@@ -402,7 +402,7 @@ public final class DataModule implements ModuleEx {
         // Scheduled collect + alerts — 审计 2026-09：旧实现把"收盘采集"挂 60min fixed-rate，
         // 实际全天候每小时跑一遍全市场采集+板块+指数（与 SchedulerModule 15:30 任务重复），
         // 且 fixed-rate 相位随长任务永久漂移、Error 会静默杀死后续全部周期。
-        // 现拆两种节律：采集 = 每日 15:30 自排程（fixed-delay 重对齐墙钟）；告警 = 每小时。
+        // 现拆两种节律：采集 = 每日 15:30 由 SchedulerModule 的墙钟 tick 触发；告警 = 每小时。
         // 深补暂停的启动恢复（2026-11-21）：进程被杀/重启后，磁盘进度 paused 且 pausedUntil
         // 已过 → 自动续跑一次（旧实现只在内存里安排定时器，重启后永远不跑）
         b.contribute(RuntimeHook.class).add("backfill.autoresume", new RuntimeHook() {
