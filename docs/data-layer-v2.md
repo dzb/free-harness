@@ -137,7 +137,7 @@ List<KLineBar> query(code, market, period, from, to, adjust)   // NONE 直读 / 
 |---|---|
 | `FactorEngine` / `ScoringSignalProvider` | query 显式传 `ADJUST_QFQ`（动量/52周计算必须复权价） |
 | `KLineMarketDataAccess`（回测） | 显式传口径；回测口径策略可配置（默认 QFQ） |
-| `DiagnosisReplayService` / `DataHandlers`（图表） | 图表默认 QFQ（与现状一致） |
+| `DataHandlers`（图表） | 图表默认 QFQ（与现状一致） |
 | `PeriodKLineDeriver` | 无改动（跟随日线口径） |
 
 ### 4.5 收益

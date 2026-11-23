@@ -6,7 +6,7 @@
 
 > 判断标准：**前端/TUI/agent 工具都不调它，但运维确实需要它。**
 > 与之相对的另一类——"功能完备但没接线"，比如 `/api/analysis/{code}/report`（诊断报告 HTML）
-> 和 `/api/backtest/batch/{market}/csv`——是有界面价值的，正在接进 WebUI，不在这里。
+> ——是有界面价值的，正在接进 WebUI，不在这里。
 
 ## 鉴权
 
@@ -66,7 +66,6 @@ loopback 客户端始终免 token（否则本机 WebUI 的管理按钮全废）�
 
 | 接口 | 为什么不接按钮 |
 |---|---|
-| `GET /api/backtest/batch/{market}/csv` | 对自选股**逐只、逐交易日**跑完整的诊断回放（`DiagnosisReplayService.run` 会对区间内每个交易日调一次 `diagnoseWithDate`）。10 只自选 × 20 个交易日 ≈ 200 次 LLM 调用，实测 20 秒连响应头都拿不到。要批量回测结果请走 `POST /api/backtest/jobs` 的异步任务，不要点这个 |
 | `GET /api/analysis/{code}/report` | **默认已经便宜了**：只渲染最近一条正式诊断（毫秒级、不调 LLM）；但 `?refresh=1` 会现场重跑整轮 DAG（1–2 分钟 + 一次 LLM），脚本里要不要加这个参数自己掂量 |
 
 这条记录是 2026-11-21 接线时实测出来的——审计只能看出"没人调用"，看不出"调了要多久"。
