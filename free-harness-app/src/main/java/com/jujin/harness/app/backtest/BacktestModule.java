@@ -3,7 +3,6 @@ import com.jujin.harness.app.diagnosis.BatchDiagnosisService;
 import com.jujin.harness.backtest.report.BacktestLog;
 import com.jujin.harness.backtest.report.BacktestResultWriter;
 
-import com.jujin.harness.app.diagnosis.handler.DiagnosisReplayHandlers;
 import com.jujin.harness.app.backtest.handler.BacktestHandlers;
 import com.jujin.harness.app.backtest.handler.BatchScoringHandlers;
 import com.jujin.harness.backtest.engine.BacktestEngine;
@@ -94,9 +93,6 @@ public final class BacktestModule implements ModuleEx {
         routes.add(Route.get("/api/calibration/proposals", BacktestHandlers.CalibrationProposalsList.class));
         routes.add(Route.post("/api/calibration/proposals/{id}/decide",
             BacktestHandlers.CalibrationProposalDecide.class));
-        routes.add(Route.get("/api/backtest/{code}", DiagnosisReplayHandlers.Backtest.class));
-        routes.add(Route.get("/api/backtest/batch/{market}", DiagnosisReplayHandlers.BatchBacktest.class));
-        routes.add(Route.get("/api/backtest/batch/{market}/csv", DiagnosisReplayHandlers.BatchBacktestCsv.class));
 
         // 回测事件 → 交易日志（按日净值）
         b.contribute(RuntimeHook.class).add("analysis.backtest.log", new RuntimeHook() {

@@ -216,7 +216,7 @@ free-harness-app/src/main/java/com/jujin/harness/
 ├── app/          AgentApp, AppConfigLoader, ConfigBootstrap, MetricsCollector
 ├── app/diagnosis/  DiagnosisModule（诊断编排/LLM）+ DiagnosisRunService/DiagnosisInFlight/
 │                   BatchDiagnosisService + handler/（Diagnosis/BatchDiagnosis/DiagnosisTrend/
-│                   DiagnosisReplay/Report/Compare）
+│                   Report/Compare）
 ├── app/backtest/   BacktestModule（评分/回测/标定）+ BacktestRunService/ParameterCalibrationService/
 │                   BacktestAbility + handler/（Backtest/BatchScoring）
 ├── app/portfolio/  PortfolioModule（账户/组合）+ AccountTradingService + handler/（Portfolio/Account）
@@ -242,7 +242,7 @@ free-harness-app/src/main/java/com/jujin/harness/
 - **数据运维（DataModule）**：`/api/data/{collect,stats,freshness,coverage,readiness}`、`POST /api/data/backfill`（+progress、DELETE）、`POST /api/data/periods/rebuild`、`POST /api/data/factors/{code}`、`/api/data/events/{sync,import,audit}`
 - **账户与工具面（DataModule；scheduler 两路在 SchedulerModule）**：`/api/accounts`（+`/{id}`）、`/api/tools`（观测能力池/工具面）、`/api/tools/mcp/{servers,status,reload}`、`POST /api/tools/invoke`（前端按钮 = 工具投影）；`/api/scheduler/{status,trigger/{name}}`（SchedulerModule）
 - **诊断（DiagnosisModule）**：`GET /api/analysis/{code}`、`/{code}/stream`（SSE）、`/{code}/history`、`/{code}/report`；批量 `/api/analysis/batch/{market}`；`/api/diagnosis/search`（FTS）
-- **批量评分与回测（DiagnosisModule）**：`/api/batch/{run,status,scores,recommendations}`；`POST /api/backtest/run`、`GET /api/backtest/jobs`（+`/{id}` 凭据跨重启）、`GET /api/backtest/{code}`、`GET /api/backtest/latest`、`/api/backtest/batch/{market}`（+`/csv`）、`/api/backtest/calibrate`（+`/{id}`）、`/api/calibration/proposals[?status=]` + `POST .../{id}/decide`（标定提案审批）、`/api/backtest/latest`、`/api/backtest/calibrate`（+`/{id}`）、`/api/backtest/batch/{market}`；`GET /api/calibration/proposals[?status=]` + `POST .../{id}/decide`（标定提案审批）
+- **批量评分与回测（DiagnosisModule）**：`/api/batch/{run,status,scores,recommendations}`；`POST /api/backtest/run`、`GET /api/backtest/latest`、`/api/backtest/jobs`（+`/{id}` 凭据跨重启）、`/api/backtest/calibrate`（+`/{id}`）、`GET /api/calibration/proposals[?status=]` + `POST .../{id}/decide`（标定提案审批）
 - **组合与记忆（DiagnosisModule）**：`/api/portfolio`（+`POST /api/portfolio/execute`——真金白银 interlock：缓存命中一律 409 拒绝执行，成交只吃本次新鲜计算的 full DAG 结论，用旧结论须显式 rerun 刷新，审计 2026-11-18 A3 确认为有意设计）、`/api/memory`（+`/{code}`、`/{code}/reflect`）、`/api/invalidations`、`/api/compare`、`/api/pulse/{code}`、`/api/sentiment/{market}`、`/api/search`、`/api/dag`、`/api/analysis/stats|health`、`/api/health/all`、`/api/heartbeat/status`（心跳观测面）、`/api/memory/stats`（长期记忆观测面——`/api/memory` 家族是 DiagnosisMemory 诊股复盘）
 - **对话与画像（AppModule）**：`POST /api/chat`、`GET /api/chat/stream`（对话 SSE：start→tool×N 实时→result，形状与 POST 同）、`GET /api/chat/history`（`?sessionId=` 附消息流；响应含 current）、`POST /api/chat/attachment`（附件上传）、`POST /api/chat/session/{new,switch,rename,truncate}`（多会话生命周期/编辑重发截断）、`/api/chat/session`（DELETE）、`POST /api/chat/hitl/respond`（审批恢复）、`/api/profile`（GET/PUT）、`GET /api/metrics`、`GET /api/events/stream`（SSE）、`/api/admin/{export,import}-datapack`、`GET /api/runtime/description`、`GET /api/routes`（路由身份清单）、`GET /api/roles`（诊断角色目录）
 - 基础设施：`GET /healthz`（HealthFilter 聚合各 HealthCheck）

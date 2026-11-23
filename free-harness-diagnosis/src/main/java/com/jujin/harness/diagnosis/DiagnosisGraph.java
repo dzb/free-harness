@@ -367,9 +367,8 @@ public final class DiagnosisGraph {
             ? new BigDecimal(posStr) : BigDecimal.ZERO;
 
         var failedNodes = collectDegradedNodes(ctx, isFull);
-        // 审计 2026-11-18 P2-1：复盘（diagnoseWithDate）的诊断日期此前硬编码"今天"——
-        // 历史日期跑出的结果全标成当天，复盘记录日期失真。BACKTEST_DATE 有值（复盘跑）
-        // 用之；正常跑用 CN 时区今天。
+        // 审计 2026-11-18 P2-1：as-of 跑（BACKTEST_DATE 有值）用该历史日期作为诊断日期，
+        // 否则用 CN 时区今天——否则历史日期跑出的结果全标成当天。
         LocalDate runDate = ctx.getAs(DiagnosisKeys.BACKTEST_DATE);
         if (runDate == null) runDate = com.jujin.harness.market.TimeUtils.nowCn();
         return new DiagnosisResult(code, ctx.getAs(DiagnosisKeys.NAME), runDate.toString(),
@@ -431,22 +430,6 @@ public final class DiagnosisGraph {
     }
     public DiagnosisResult diagnose(String ticker, Market market) {
         return diagnose(ticker, market, null);
-    }
-
-    /** Run diagnosis as-of a historical date (for backtest). */
-    public DiagnosisResult diagnoseWithDate(String ticker, Market market, LocalDate backtestDate) {
-        String resolved = TickerResolver.resolve(ticker);
-        final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
-        LOG.info("Starting backtest diagnosis for {} ({}) as-of {}", ticker, code, backtestDate);
-        ensureEngineReady();
-        FlowContext ctx = FlowContext.of();
-        ctx.put(DiagnosisKeys.CODE, code); ctx.put(DiagnosisKeys.MARKET, market); ctx.put(DiagnosisKeys.MODE, "full");
-        ctx.put(DiagnosisKeys.BACKTEST_DATE, backtestDate);
-        ctx.put(DiagnosisKeys.INVEST_STYLE_CTX, investStyle.toContext());
-        ctx.put(DiagnosisKeys.INVEST_STYLE_ID, investStyle.id());
-        ctx.put(PipelineContract.DEBATE_ROUNDS_KEY, effectiveDebateRounds());
-        engine.run(buildGraph(), ctx);
-        return buildResult(code, ctx, "full");
     }
 
     private String buildSynthesisContext(FlowContext ctx) {
