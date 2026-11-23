@@ -3,9 +3,11 @@
     <NButton size="small" secondary @click="askAgent">🤖 问 Agent 解读</NButton>
   </div>
   <SectorPanel />
+  <div style="margin-top: 8px"><SectorTrendPanel /></div>
 </template>
 <script setup lang="ts">
 import SectorPanel from '../components/SectorPanel.vue'
+import SectorTrendPanel from '../components/SectorTrendPanel.vue'
 // F3：板块视图对话入口（板块数据在 agent 侧工具可达，上下文只表达用户位置）
 import { useRouter } from 'vue-router'
 import { useUiStore } from '../stores/ui'
