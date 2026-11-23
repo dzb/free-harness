@@ -6,6 +6,19 @@
 ## 未发布
 
 
+### 删除：诊断复盘回放的整套 HTTP 面（2026-11-23）
+
+`/api/backtest/{code}`、`/api/backtest/batch/{market}`、`/api/backtest/batch/{market}/csv`
+三个路由，连同 `DiagnosisReplayHandlers`、`DiagnosisReplayService`、`DiagnosisGraph.diagnoseWithDate`
+一并删除（策略回测 `/api/backtest/run|latest|jobs|calibrate` 不受影响）。
+
+删的理由不是"零调用"本身，而是**代价与结果不成正比**：`/csv` 会对区间内每一个交易日跑一次完整
+诊断 DAG，10 只自选 × 20 个交易日 ≈ 200 次 LLM 调用，实测 20 秒连响应头都拿不到；而输出里的
+`decision` 列取的是回放结果里**第一条**的结论（`stats.results().get(0)`），与整段区间的胜率、
+收益毫无对应关系，很容易被当成"批量回测结论"。要评估诊断质量，请直接读已存的诊断台账
+（`DiagnosisStore`，零 LLM 成本），不要为此重跑历史。完整的历史教训仍留在 `LESSONS.md` 第 28 条。
+
+
 ### 清理：死代码与「写了没接线」的功能残留（2026-11-21）
 
 两路审计一致的死代码直接删除：`ToolRuntime.fetchDetail`（连同 detail 缓存——大结果截断后
