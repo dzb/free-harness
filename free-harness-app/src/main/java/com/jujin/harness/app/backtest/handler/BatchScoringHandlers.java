@@ -1,15 +1,11 @@
 package com.jujin.harness.app.backtest.handler;
 import static com.jujin.harness.market.DataUtils.errorMessage;
-import static com.jujin.harness.market.DataUtils.intParam;
-import static com.jujin.harness.market.DataUtils.queryParam;
 
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.app.diagnosis.BatchDiagnosisService;
 import com.jujin.harness.strategy.RecommendationService;
-import java.time.LocalDate;
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -47,29 +43,6 @@ public final class BatchScoringHandlers {
                 var m = status.toJson();
                 m.put("running", service.isRunning());
                 ctx.sendJson(200, m);
-            } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", errorMessage(e)));
-            }
-        }
-    }
-
-    /** GET /api/batch/scores — 查询评分结果。 */
-    public static final class BatchScores implements RouteHandler {
-        private final BatchDiagnosisService service;
-        public BatchScores(@Inject BatchDiagnosisService service) { this.service = service; }
-        @Override public void handle(HttpExchange ctx) throws Exception {
-            try {
-                String dateStr = queryParam(ctx, "date", com.jujin.harness.market.TimeUtils.nowCn().toString());
-                int topN = intParam(ctx, "topN", 50);
-                String strategy = queryParam(ctx, "strategy");
-                var date = LocalDate.parse(dateStr);
-                var scores = service.queryScores(date, topN, strategy);
-                var result = new LinkedHashMap<String, Object>();
-                result.put("date", dateStr);
-                result.put("count", scores.size());
-                result.put("strategy", strategy != null ? strategy : "all");
-                result.put("scores", scores.stream().map(s -> (Map<String, Object>) s.toJson()).toList());
-                ctx.sendJson(200, result);
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", errorMessage(e)));
             }

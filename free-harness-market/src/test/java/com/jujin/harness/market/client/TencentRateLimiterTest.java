@@ -59,15 +59,18 @@ class TencentRateLimiterTest {
                 try { r.acquire(); } catch (InterruptedException ignored) { }
             });
             Thread.sleep(200); // 让 acquire 进入冷却等待
+            // 阈值 500ms 而非 50ms：这里防的是"被冷却睡眠持锁"——真出问题时耗时会等于整段
+            // 冷却（秒到分钟级），而不是几十毫秒。50ms 在机器跑全市场采集时会被调度抖动
+            // 误伤（2026-11-23 实测 164ms 假红）。判据仍是量级区分，不是精确计时。
             long t0 = System.nanoTime();
             assertTrue(r.isBlocked());
             long isBlockedMs = (System.nanoTime() - t0) / 1_000_000;
-            assertTrue(isBlockedMs < 50, "isBlocked() 不得被 acquire 的冷却睡眠锁死: " + isBlockedMs + "ms");
+            assertTrue(isBlockedMs < 500, "isBlocked() 不得被 acquire 的冷却睡眠锁死: " + isBlockedMs + "ms");
 
             t0 = System.nanoTime();
             r.configure(500, 100);
             long configureMs = (System.nanoTime() - t0) / 1_000_000;
-            assertTrue(configureMs < 50, "configure() 不得被冷却睡眠锁死: " + configureMs + "ms");
+            assertTrue(configureMs < 500, "configure() 不得被冷却睡眠锁死: " + configureMs + "ms");
             sleeping.interrupt();
         } finally {
             while (r.blockLevel() > level0) {

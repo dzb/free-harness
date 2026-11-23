@@ -249,21 +249,5 @@ public final class BacktestHandlers {
         }
     }
 
-    /** GET /api/backtest/calibrate/{id} — 单份标定报告（内存或磁盘回读）。 */
-    public static final class BacktestCalibrateReport implements RouteHandler {
-        private final ParameterCalibrationService calib;
-        public BacktestCalibrateReport(@Inject ParameterCalibrationService calib) { this.calib = calib; }
-        @Override public void handle(HttpExchange ctx) throws Exception {
-            String id = pathVar(ctx, "id");
-            // 轮次 7 修复 #7：与 BacktestAbility 同款白名单（一致性——路由层已拒
-            // 穿越，此处防未来新调用点踩坑）
-            if (!id.strip().matches("[A-Za-z0-9-]+")) {
-                ctx.sendJson(400, Map.of("error", "非法 id（防路径注入）: " + id)); return;
-            }
-            var report = calib.getReport(id);
-            if (report.isEmpty()) ctx.sendJson(404, Map.of("error", "report not found: " + id));
-            else ctx.sendJson(200, report.get().toJson());
-        }
-    }
 
 }
