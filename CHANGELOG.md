@@ -5,6 +5,25 @@
 
 ## 未发布
 
+### 修复：调度器改 30s 墙钟 tick，修「休眠后每日任务整体推迟」（2026-11-23）
+
+事故：14:39 合盖休眠、晚上唤醒后，15:30 的 `data_collect` 实际要到墙钟 20:35 才触发（迟到 5 小时），
+当天所有每日任务整体顺延。根因是 `ScheduledThreadPoolExecutor` 的延迟基于 `System.nanoTime()`
+（Linux `CLOCK_MONOTONIC`），系统休眠期间不前进。
+
+- `SchedulerModule` 改为单一 tick（`scheduleWithFixedDelay` 30s）+ 每日计划表 `SchedulerPlan`：
+  「今天已过点 且 今天还没跑过（按 CN 日期）」即补跑——休眠醒来 / 应用在目标时刻之后启动，
+  ≤30 秒内自动补上当天任务
+- tick 只判断/提交，任务跑在独立单线程执行器：20 分钟的全市场采集不堵 tick；补跑按时刻顺序
+  串行，前一个跑完后下一个立即执行（不并发轰炸、也不丢弃）
+- `/api/scheduler/status` 文案改为现场墙钟生成：`ok @15:31 · next 15:30 (明天 · 今天已跑)` /
+  `未运行 · next 17:00 (今天待补跑)` / `排队中 · next 20:30 (今天)`，不再回放启动时算出的
+  `scheduled in 139 min`
+- 手动 trigger 也写 `lastRunAt`：当天不再自动补跑（墙钟判重依赖它）
+- 结构化工具 `get_scheduler_status` 增加 `dueNow`（今天已过点、当前 tick 正在补跑）
+- 测试/应急开关 `freeway.scheduler.daily.skip`（只在 CI 整容器 smoke 里设置，生产不设；
+  否则 smoke 会真跑全市场采集）
+
 ### 修复：板块涨幅口径少 100 倍、heat 恒 0、家数取成时间戳（2026-11-23）
 
 板块快照统一存**百分比**（东财 f3 原值，`7.74` = `+7.74%`），不再 /100：

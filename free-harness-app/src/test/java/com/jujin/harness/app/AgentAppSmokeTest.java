@@ -43,7 +43,7 @@ class AgentAppSmokeTest {
         for (String k : new String[]{"harness.app.dir", "harness.data.dir", "freeway.db.url",
                 "freeway.db.username", "freeway.db.password", "freeway.data.firstboot.skip",
                 "freeway.data.warmup.skip", "freeway.data.catchup.skip",
-                "freeway.data.universe.autoseed"}) {
+                "freeway.data.universe.autoseed", "freeway.scheduler.daily.skip"}) {
             System.clearProperty(k);
         }
     }
@@ -58,6 +58,9 @@ class AgentAppSmokeTest {
         System.setProperty("freeway.data.firstboot.skip", "true");
         System.setProperty("freeway.data.warmup.skip", "true");
         System.setProperty("freeway.data.catchup.skip", "true");
+        // 墙钟 tick（2026-11-23）：启动即补跑当天任务——CI 里必须关掉，
+        // 否则会在 smoke 容器里真跑全市场采集/自动诊断
+        System.setProperty("freeway.scheduler.daily.skip", "true");
         System.setProperty("freeway.data.universe.autoseed", "false");
 
         // 镜像 AgentApp.initDataDirs 的最小前置：app 级数据目录先建出来

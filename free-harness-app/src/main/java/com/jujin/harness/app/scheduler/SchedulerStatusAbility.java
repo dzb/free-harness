@@ -26,15 +26,8 @@ import java.util.function.Supplier;
  */
 public final class SchedulerStatusAbility implements Ability {
 
-    /** 每日计划表（与 SchedulerModule 的 schedule(...) 调用一致）。 */
-    static final Map<String, LocalTime> SCHEDULE = Map.of(
-        "cleanup", LocalTime.of(4, 0),
-        "auto_reflect", LocalTime.of(6, 0),
-        "invalidation_check", LocalTime.of(6, 30),
-        "pre_market", LocalTime.of(9, 0),
-        "data_collect", LocalTime.of(15, 30),
-        "auto_diag", LocalTime.of(17, 0),
-        "batch_score", LocalTime.of(20, 30));
+    /** 每日计划表 — 单一真源在 {@link SchedulerPlan}（tick 与状态工具不再各维护一份）。 */
+    static final Map<String, LocalTime> SCHEDULE = SchedulerPlan.dailyMap();
 
     /** 心跳周期（分钟）。 */
     static final int HEARTBEAT_MINUTES = 5;
@@ -75,7 +68,8 @@ public final class SchedulerStatusAbility implements Ability {
     public List<ToolDef> tools(Bindings run) {
         return List.of(ToolDef.builder("get_scheduler_status")
             .description("查看定时任务状态（**只读**）：每个任务最近一次状态/上次执行时间/下次计划时间"
-                + "（下次时间按每日计划表推算），以及心跳。不要用日志或猜。")
+                + "（下次时间按每日计划表推算；dueNow=true 表示今天已过点、正在补跑），以及心跳。"
+                + "不要用日志或猜。")
             .readOnly().timeoutMs(5_000)
             .executor(args -> JsonUtils.toJson(snapshot()))
             .build());
@@ -126,24 +120,43 @@ public final class SchedulerStatusAbility implements Ability {
         m.put("lastStatus", status);
         long last = lastRunAtOf != null ? lastRunAtOf.apply(name) : 0L;
         m.put("lastRunAt", last > 0 ? Instant.ofEpochMilli(last).toString() : null);
-        m.put("nextRunAt", nextRunAt(name, now));
+        m.put("nextRunAt", nextRunAt(name, now, last));
+        // 已过点、今天还没跑 = 当前 tick 正在补跑（wall-clock 语义，2026-11-23）
+        m.put("dueNow", dueNow(name, now, last));
         m.put("running", runningOf != null && runningOf.test(name));
         String err = errorOf(status);
         if (err != null) m.put("lastError", err);
         return m;
     }
 
-    /** 下次计划执行时间（每日计划表；心跳按固定周期；未知任务 null）。 */
+    /** 下次计划槽位（纯日历；不知道今天是否已跑——保留给 2 参调用/旧语义）。 */
     static String nextRunAt(String name, LocalTime now) {
+        return nextRunAt(name, now, 0L);
+    }
+
+    /**
+     * 下次计划槽位：今天已跑过（含手动 trigger）→ 次日；否则未到点 → 今天、已过点 → 次日。
+     * 已过点未跑的"正在补跑"由 {@link #dueNow} 单独表达，不篡改槽位语义。
+     */
+    static String nextRunAt(String name, LocalTime now, long lastRunAtMillis) {
         var today = java.time.LocalDate.now(TimeUtils.CN_ZONE);
         if ("agent_heartbeat".equals(name)) {
             return today.atTime(now).plusMinutes(HEARTBEAT_MINUTES).toString();
         }
         LocalTime at = SCHEDULE.get(name);
         if (at == null) return null;
-        // 今天没到点 → 今天；已过点 → 明天
-        var date = at.isAfter(now) ? today : today.plusDays(1);
+        boolean ranToday = SchedulerPlan.ranToday(lastRunAtMillis, today);
+        var date = (at.isAfter(now) && !ranToday) ? today : today.plusDays(1);
         return date.atTime(at).toString();
+    }
+
+    /** 今天已过点且今天还没跑（下一个 tick ≤30s 会补跑）。 */
+    static boolean dueNow(String name, LocalTime now, long lastRunAtMillis) {
+        LocalTime at = SCHEDULE.get(name);
+        if (at == null) return false;
+        return !now.isBefore(at)
+            && !SchedulerPlan.ranToday(lastRunAtMillis,
+                java.time.LocalDate.now(TimeUtils.CN_ZONE));
     }
 
     /** 从展示态里取错误信息（"error: X" / "manual-error: X"）。 */
