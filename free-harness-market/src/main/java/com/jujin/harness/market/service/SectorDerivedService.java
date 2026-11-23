@@ -125,7 +125,9 @@ public final class SectorDerivedService {
             if (count < 2) continue; // need at least 2 stocks with price data
 
             double avgChange = sum / count;
-            results.add(new SectorEntry(concept, avgChange, count, ""));
+            // 统一口径：缓存里的 changePct 一律是百分比（1.23 = 1.23%），与东财 f3 对齐。
+            // 这里 sum/count 是小数收益率（0.0123），落库前 ×100，否则下游 heat/展示少 100 倍。
+            results.add(new SectorEntry(concept, avgChange * 100.0, count, ""));
         }
 
         // 6. Sort by absolute change descending (hottest first)
