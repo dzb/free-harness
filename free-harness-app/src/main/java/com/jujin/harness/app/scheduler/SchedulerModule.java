@@ -57,7 +57,7 @@ import org.slf4j.LoggerFactory;
  * 20:30  batch_score    批量评分
  * 06:00  auto_reflect   记忆反思（含经验闭环 C1 矛盾复盘）
  * 06:30  invalidation_check 验证单巡检（经验闭环 C2）
- * 04:00  cleanup        输出清理 + DB 备份
+ * 04:00  cleanup        输出清理 + 记忆过期清理
  * 5min   agent_heartbeat 心跳 tick（独立线程；节拍判定在 HeartbeatClock）
  * </pre>
  *
@@ -536,51 +536,6 @@ public final class SchedulerModule implements ModuleEx {
         LOG.info("Pre-market refresh: {} stocks", stocks.size());
     }
 
-    /**
-     * 行情库每日一致性快照 — {@code VACUUM INTO}（SQLite 官方 API），留最近 7 份。
-     * 先 VACUUM 到临时名、成功才原子改名：半成品永不冒充当日备份。
-     */
-    static void backupDatabase() {
-        var dbFile = com.jujin.harness.kernel.DataLayout.marketDb();
-        var backupDir = com.jujin.harness.kernel.DataLayout.backupsDir();
-        var ts = java.time.LocalDate.now(com.jujin.harness.market.TimeUtils.CN_ZONE).toString();
-        var backup = backupDir.resolve("market-" + ts + ".db");
-        try {
-            if (!Files.exists(dbFile)) {
-                LOG.warn("SQLite backup skipped: 行情库不存在 {}", dbFile);
-                return;
-            }
-            Files.createDirectories(backupDir);
-            if (Files.exists(backup)) return;   // 当日已备份
-            var tmp = backupDir.resolve(".market-" + ts + ".db.vacuuming");
-            Files.deleteIfExists(tmp);
-            try (var conn = java.sql.DriverManager.getConnection("jdbc:sqlite:" + dbFile);
-                 var ps = conn.prepareStatement("VACUUM INTO ?")) {
-                ps.setString(1, tmp.toString());
-                ps.execute();
-            }
-            try {
-                Files.move(tmp, backup, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(tmp, backup, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
-            LOG.info("SQLite backup: {} ({}MB)", backup.getFileName(),
-                Files.size(backup) / 1024 / 1024);
-            // 保留最近 7 份（含旧命名 fundamentals-*，让存量自然轮转掉）
-            try (var files = Files.list(backupDir)) {
-                var sorted = files
-                    .filter(p -> {
-                        String n = p.getFileName().toString();
-                        return n.startsWith("market-") || n.startsWith("fundamentals-");
-                    })
-                    .sorted(java.util.Comparator.reverseOrder()).toList();
-                for (int i = 7; i < sorted.size(); i++) {
-                    try { Files.delete(sorted.get(i)); } catch (IOException ignored) {}
-                }
-            }
-        } catch (Exception e) { LOG.warn("SQLite backup failed: {}", e.getMessage()); }
-    }
-
     /** 清理过期记忆（TTL 到期的 stock/pattern/digest 条目）。 */
     static void purgeExpiredMemories(Container c) {
         try {
@@ -703,7 +658,7 @@ public final class SchedulerModule implements ModuleEx {
             case "invalidation_check" -> invalidationCheck(c);
             case "agent_heartbeat" -> c.get(com.jujin.harness.diagnosis.experience.AgentHeartbeat.class).tick(true);
             case "pre_market"   -> preMarket(c);
-            case "cleanup"      -> { cleanupOldOutputs(); backupDatabase(); purgeExpiredMemories(c); }
+            case "cleanup"      -> { cleanupOldOutputs(); purgeExpiredMemories(c); }
             case "run_backtest" -> runBacktest(c);
             default -> throw new IllegalArgumentException("Unknown task: " + name);
         }
