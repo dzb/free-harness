@@ -284,6 +284,11 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 - **Investor profiles:** 4 profiles (momentum/value/garp/quant). `InvestStyleProfile` hard-caps max position.
 - **LLM clients:** `FastLlmClient` (analysts + debate/risk + trader, 16K), `DeepLlmClient` (plan/catalyst/observer/neutral, 16K), `ThinkingLlmClient` (PM final, 32K + reasoning)。重试集中在 `HttpLlmClient`（429/408/5xx 指数退避 + Retry-After + 空/解析失败重试，单次调用最多 3 发；analyst 节点不各自重试；失败文案"暂不可用"）。Unparseable/truncated LLM output fails loudly; collect/plan/trader/pm failure aborts the run (never persisted/cached)。
 - **No secrets in code.** All API keys and URLs via env vars or `~/.free-harness/config.json`.
+- **分支与 PR：合并即删（2026-11-24 固化）** — 一个 PR 一个分支；合并后本地 `git branch -d`，
+  远端分支由仓库的「Automatically delete head branches」自动清理（已开启）。worker 用完的
+  worktree 立刻 `git worktree remove`，不要跨任务复用同一个（`target/` 会累积到几百 MB）。
+  背景：2026-11-23 一次性积到 **104 个已合并分支 + 2 个残留 worktree（890MB）**——
+  当时每个 PR 顺手删一下就没事，攒起来却要专门做一次清理。
 - **管理端点鉴权（A16）**：HTTP 默认只绑 `127.0.0.1`（freeway `HttpServerConfig.DEFAULT_HOST`）。
   显式改 `freeway.http.server.host` 时启动打 WARN；配置 `HARNESS_ADMIN_TOKEN` 后，
   **非 loopback** 来源访问 `/api/admin/**`（DataPack 导入导出）与 MCP server 管理端点
