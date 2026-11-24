@@ -9,7 +9,6 @@ import com.jujin.harness.diagnosis.dag.NodeOutput;
 import com.jujin.harness.diagnosis.LlmClient;
 import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
 import com.jujin.harness.diagnosis.prompt.MarketLabels;
-import com.jujin.harness.market.indicator.CounterStrikeDetector;
 import com.jujin.harness.market.indicator.VolumeProfileEngine;
 import com.jujin.harness.market.Market;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -20,15 +19,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 艾古理论观察员 — 用量价背离、反趋势、庄影识别的框架审视全部诊断结果。
+ * 艾古理论观察员 — 用量价结构、多空兵力部署、路线图的框架审视全部诊断结果。
  *
- * <p>艾古理论的核心命题:
+ * <p>艾古理论的核心公理（docs/aigu-framework.md）:
  * <ol>
- *   <li><b>反者道之动</b> — 趋势一旦形成确认，往往即将转势。</li>
- *   <li><b>量价背离</b> — 价涨量缩 = 衰竭，价跌量增 = 吸筹。</li>
- *   <li><b>庄的法则</b> — "有庄不见头，无庄不见底"。</li>
- *   <li><b>确定性追求</b> — 没有确定性的交易就是赌博。</li>
- *   <li><b>路线图</b> — 一切大牛股都有必经的轨迹。</li>
+ *   <li><b>获利必回吐</b> — 所有人获利 = 抛压最大。</li>
+ *   <li><b>买入因想赚钱</b> — 追涨/抄底/听消息都是"认为会涨"，预期越一致越脆弱。</li>
+ *   <li><b>多空同源、阴阳互化</b> — 多头由空头转化，空头由多头转化；整体平衡、局部失衡。</li>
+ *   <li><b>机构 = 散户</b> — 只受资金量差异制约，同一法则；不做庄股分析。</li>
+ *   <li><b>看得见的机会就是风险</b> — 走势越漂亮、一致看好，越要警惕逆击。</li>
  * </ol>
  */
 /**
@@ -225,17 +224,35 @@ public final class BiasHunter {
                     }
                 } catch (Exception e) { /* skip */ }
 
-                // 逆击检测
+                // 艾古框架 — 与策略同一套判定（基元/R1-R8/否决/空头镜像）
                 try {
-                    var profile2 = new VolumeProfileEngine().build(bars);
-                    var strikes = new CounterStrikeDetector().detect(bars, profile2);
-                    if (strikes.hasActiveSignal()) {
-                        var s = strikes.latestSignal();
-                        sb.append("⚡逆击信号: ").append(s.description()).append("\n");
-                        sb.append("  置信度: %.0f/100 | 类型: %s\n".formatted(
-                            s.confidence(), s.type()));
-                    } else {
-                        sb.append("逆击信号: 无\n");
+                    var a = new com.jujin.harness.market.indicator.AiguFramework(
+                        com.jujin.harness.market.indicator.AiguConfig.framework()).evaluate(bars);
+                    var aiguCtx = a.context();
+                    sb.append("艾古框架: ").append(a.summary()).append("\n");
+                    sb.append("  基元: P=%.0f%% 上方筹码=%.0f%%".formatted(
+                        aiguCtx.profitRatio() * 100, aiguCtx.pressure().overheadRatio() * 100));
+                    if (aiguCtx.pressure().nearestHvnDistance() > 0) {
+                        sb.append(" | 最近上方HVN +%.1f%%(占%.1f%%)".formatted(
+                            aiguCtx.pressure().nearestHvnDistance() * 100,
+                            aiguCtx.pressure().nearestHvnShare() * 100));
+                    }
+                    sb.append("\n");
+                    for (var s : a.triggers()) {
+                        sb.append("  ⚡触发: ").append(s.rule().label())
+                            .append(" ").append(Math.round(s.confidence())).append("/100 — ")
+                            .append(s.detail()).append("\n");
+                    }
+                    for (var s : a.vetoes()) {
+                        sb.append("  ⛔否决: ").append(s.rule().label())
+                            .append(" — ").append(s.detail()).append("\n");
+                    }
+                    for (var s : a.shortSignals()) {
+                        sb.append("  ⚠空头镜像: ").append(s.rule().label())
+                            .append(" — ").append(s.detail()).append("\n");
+                    }
+                    if (a.watchers().size() > 0) {
+                        sb.append("  观察: ").append(a.watchers().get(0).rule().label()).append("\n");
                     }
                 } catch (Exception e) { /* skip */ }
             }
@@ -287,16 +304,20 @@ public final class BiasHunter {
         You are observing the %s market through the lens of your theory.
 
         Think like Aigu:
-        - 反者道之动: The moment a trend is "confirmed" by consensus, it is already dying.
-        - 量价背离: Price lies, volume tells the truth. Price up + volume down = exhaustion.
-        - 庄的法则: "有庄不见头, 无庄不见底" — with smart money you won't see the top.
-        - 确定性: No certainty = no trade. Find the structurally inevitable signal.
-        - 路线图: 底部吸筹→试盘拉升→洗盘回踩→主升浪→出货。Which stage?
+        - 获利必回吐: Everyone in profit means maximum selling pressure waiting to happen.
+        - 买入因想赚钱: Every buy is a bet on future profit; when the bet is obvious to all,
+          the marginal buyer is already in.
+        - 多空同源: Bulls are converted bears and bears are converted bulls; look for the
+          local imbalance where one side is trapped.
+        - 机构 = 散户: Size is the only difference. Do not mystify "smart money" — judge the
+          volume-price evidence itself.
+        - 看得见的机会就是风险: The prettier and more consensus-confirmed the chart,
+          the more it deserves an ambush test.
 
         Your task:
         1. What ONE volume-price truth did the analysts miss?
-        2. Where is the 反者道之动 hiding?
-        3. 庄影识别 — is smart money present?
+        2. Where is the local 多空失衡 (one side trapped) hiding?
+        3. 兵力部署 — where is the overhead supply / below-cost profit pile?
         4. Which stage of the 路线图 is this stock in?
         5. Rate CERTAINTY: 必然 | 高概率 | 赌
 
@@ -304,8 +325,8 @@ public final class BiasHunter {
         {
           "llm_observer_insight": "<the ONE volume-price truth, in Chinese, 2-3 sentences>",
           "llm_observer_flaws": "<量价盲区, in Chinese>",
-          "llm_observer_inversion": "<反者道之动 — where is the reversal?, in Chinese>",
-          "llm_observer_principles": "<路线图阶段 + 庄影判断, in Chinese>",
+          "llm_observer_inversion": "<多空失衡/逆击位置, in Chinese>",
+          "llm_observer_principles": "<路线图阶段 + 上方套牢/下方获利盘判断, in Chinese>",
           "llm_observer_quality": "必然|高概率|赌",
           "llm_observer_advice": "<one sentence of Aigu-style trading advice, in Chinese>"
         }

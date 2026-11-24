@@ -1,6 +1,7 @@
 package com.jujin.harness.market.indicator;
 
 import com.jujin.harness.market.KLineBar;
+import com.jujin.harness.market.indicator.AiguSignal.AiguRule;
 import java.util.List;
 
 /**
@@ -115,17 +116,15 @@ public final class AiguSignalDetector {
      * @param bars 日K线(至少80根, 复权口径一致)
      */
     public static Signals detect(List<? extends KLineBar> bars) {
-        int n = bars.size();
-        boolean r2 = bullReversal(bars, n - 1);
-        double r2Conf = r2 ? bullReversalConfidence(bars, n - 1) : 0;
-        boolean r4 = !r2 && doubleBottom(bars);
-        double r4Conf = r4 ? doubleBottomConfidence(bars) : 0;
-        boolean r8 = !r2 && !r4 && healthyExhaust(bars);
-        double r8Conf = r8 ? healthyExhaustConfidence(bars) : 0;
-        boolean r1 = bearishCongestion(bars);
-        boolean strike = bearishStrike(bars);
-        boolean trap = DistributionDayDetector.isDistributionDay(bars);
-        // 否决惩罚: 有否决信号时返回 100(完全否决), 否则 0
+        // 规则判定统一走 AiguFramework（calibrated = 重构前的阈值与启用集合）。
+        // 本方法只做旧 API 的字段映射；新增能力请直接用 AiguAssessment。
+        var a = new AiguFramework(AiguConfig.calibrated()).evaluate(bars);
+        boolean r2 = a.hasRule(AiguRule.R2_BULL_REVERSAL);
+        boolean r4 = a.hasRule(AiguRule.R4_DOUBLE_BOTTOM);
+        boolean r8 = a.hasRule(AiguRule.R8_HEALTHY_EXHAUST);
+        boolean r1 = a.hasVeto(AiguRule.R1_BEARISH_CONGESTION);
+        boolean strike = a.hasVeto(AiguRule.BEARISH_STRIKE);
+        boolean trap = a.hasVeto(AiguRule.DISTRIBUTION_DAY);
         double vetoPenalty = (r1 || strike || trap) ? 100 : 0;
         // 高频形态仅计算供观测, 不参与触发(entryTriggered 控制开关)
         boolean hs  = headShouldersBottom(bars);
@@ -133,7 +132,10 @@ public final class AiguSignalDetector {
         boolean bp  = bullProtrusion(bars);
         boolean ab  = accelBottomBounce(bars);
         return new Signals(r2, false, r4, r8, hs, gp, bp, ab, r1, strike, trap,
-            r2Conf, r4Conf, r8Conf, vetoPenalty);
+            a.confidenceOf(AiguRule.R2_BULL_REVERSAL),
+            a.confidenceOf(AiguRule.R4_DOUBLE_BOTTOM),
+            a.confidenceOf(AiguRule.R8_HEALTHY_EXHAUST),
+            vetoPenalty);
     }
 
     // ═══════════════════════════════════════════════════
