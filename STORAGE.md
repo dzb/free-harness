@@ -22,8 +22,6 @@
                                        #   错误信息含路径 / 属主 / chown 与 HARNESS_APP_DIR 两条出路
 ├── market.db                          # 行情主库（~1.9GB，详见下文 Schema）
 ├── experiments.db                     # agent 实验库（回测 runs + 验证账本）
-├── backups/                           # 派生备份（每日 VACUUM INTO 快照，留 7 份）
-│   └── market-<date>.db（整库 VACUUM INTO 快照，保留 7 份）
 ├── memory/                            # agent 长期记忆（跨 OS 用户共享）
 │   └── {type}_{hash}.md               #   五类型 markdown 分片（user/feedback/stock/pattern/digest）
 └── cache/                             # JSONL 缓存（可重抓）
@@ -90,7 +88,7 @@ config / logs 跟随同一判定：
 | **config**<br>config.json（LLM key）/ mcp.json | `HARNESS_CONFIG_DIR` / `-Dharness.config.dir` | 用户数据根 | `${XDG_CONFIG_HOME:-$HOME/.config}/free-harness` |
 | **logs** | `HARNESS_LOG_DIR` / `-Dharness.log.dir` | `<用户数据根>/logs` | `${XDG_STATE_HOME:-$HOME/.local/state}/free-harness/logs` |
 | **易失 port/pid**<br>http.port / app.pid | `HARNESS_RUNTIME_DIR` / `-Dharness.runtime.dir` | `<用户数据根>/runtime` | `$XDG_RUNTIME_DIR/free-harness`（0700）→ 回落 `<用户数据根>/runtime` |
-| **app 级数据**<br>market.db / documents.db / experiments.db / memory/ / cache/ / backups/ | `HARNESS_APP_DIR` / `-Dharness.app.dir` | 走 `appDataDir()` 检测链，与布局模式**无关**（见下） | 同左 |
+| **app 级数据**<br>market.db / documents.db / experiments.db / memory/ / cache/ | `HARNESS_APP_DIR` / `-Dharness.app.dir` | 走 `appDataDir()` 检测链，与布局模式**无关**（见下） | 同左 |
 
 **app 级（`market.db` 那套）为什么不在 XDG 三选一里**：它是**机器共享**的重资产（CN 全市场约 2GB），
 不是"某个用户的数据"。多个 OS 用户应当共用同一份，而不是各自复制一份。所以它保留自己的检测链：
@@ -346,7 +344,6 @@ curl -s http://127.0.0.1:$(cat $XDG_RUNTIME_DIR/free-harness/http.port)/api/boot
 
 | 项目 | 规则 |
 |---|---|
-| backups/ | 每日 `VACUUM INTO` 一致性快照 `market-<date>.db（整库 VACUUM INTO 快照，保留 7 份）`，保留 7 份（半成品先落临时名再原子改名） |
 | score-cache | 按版本淘汰（legacy 白名单 `value` 例外） |
 | backtest/ batch/ recommendations/ | >30 天删除（batch/latest 除外） |
 | 诊断检查点 | 24h TTL 自动清理 |

@@ -126,7 +126,6 @@ public final class AgentApp {
      * <p>调用本方法后，以下目录/文件保证存在：
      * <pre>
      *   &lt;install&gt;/data/market.db     # app 级公共库（由 ensureTables 建表）
-     *   &lt;install&gt;/data/backups/       # 派生备份（fundamentals 等）
      *   &lt;install&gt;/data/memory/        # agent 记忆
      *   &lt;install&gt;/data/cache/         # 公共缓存
      *   $DATA/accounts/{id}.db        # 每账号全态（account_info + 交易态，无注册表）
@@ -143,7 +142,6 @@ public final class AgentApp {
         mk(DataLayout.appDataDir());
         mk(DataLayout.cacheDir());
         mk(DataLayout.memoryDir());
-        mk(DataLayout.backupsDir());
         // 用户级
         mk(DataLayout.dataRoot());
         mk(DataLayout.runtimeDir());
@@ -216,9 +214,6 @@ public final class AgentApp {
             root.resolve("users/chat"), DataLayout.sessionsDir());
         moved |= DataLayout.migrateDir(
             root.resolve("chat"), DataLayout.sessionsDir());
-        // 派生备份 → app 级 backups/（2026-11-07 收编，原游离 dataRoot/db/backup）
-        moved |= DataLayout.migrateDir(
-            root.resolve("db/backup"), DataLayout.backupsDir());
         // 用户画像 → dataRoot/profiles/（原 store/profiles 遗留路径）
         moved |= DataLayout.migrateDir(
             root.resolve("store/profiles"), DataLayout.profilesDir());

@@ -5,6 +5,16 @@
 
 ## 未发布
 
+### 移除：行情库每日备份（2026-11-25）
+
+用户判定每日 `VACUUM INTO` 快照没有价值：行情数据可重新采集，快照占 1.9GB/天、无恢复场景。
+彻底移除该能力，而不是加保留策略。
+
+- `SchedulerModule.backupDatabase()` 删除；04:00 `cleanup` 只保留输出清理与记忆过期清理
+- `DataLayout.backupsDir()` 删除；启动不再创建 `data/backups/`，旧的 `db/backup` 迁移一并移除
+- 文档（AGENTS.md / STORAGE.md / DataLayout 注释）同步删掉备份目录与目录树条目
+- 导入数据包前的 `VACUUM INTO` 回滚快照不受影响（那是替换整库时的安全网，写在 `outputs/`）
+
 ### 修复：批量评分与采集撞库被拒上万次，评分结果静默残缺（2026-11-23）
 
 事故：新调度器首拍补跑 `batch_score` 时，`data-warmup` 的 stale 采集正持有 K 线写事务，
