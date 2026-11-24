@@ -98,6 +98,8 @@ interface TradingStrategy {
 核心：形态 + 理论双重确认的择时型策略。判定标准不在本文展开——语义见
 `docs/aigu-theory-standard.md`，形态阈值与参数定稿见 `docs/aigu-pattern-standard.md`；
 参数实现为 `AiguTradeParams`，插件入口 `AiguPlugin`。
+评分与判定同源：`FactorEngine` 的 `CHIP_PROFIT` / `OVERHEAD_PRESSURE` 直接复用
+`AiguPrimitives`（获利盘 P / 近距离上方套牢压力），见 `docs/aigu-framework.md` §11。
 
 ---
 
