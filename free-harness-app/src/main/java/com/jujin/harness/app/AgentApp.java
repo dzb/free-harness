@@ -185,7 +185,7 @@ public final class AgentApp {
         } catch (Exception e) {
             throw new IllegalStateException(
                 "数据库迁移失败（freeway.db → harness.db）: " + e.getMessage()
-                    + " — 请手动改名或恢复备份", e);
+                    + " — 请检查磁盘空间与权限，手动改名后重试", e);
         }
     }
 
