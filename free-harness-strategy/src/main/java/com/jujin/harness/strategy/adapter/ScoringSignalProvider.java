@@ -84,7 +84,8 @@ public final class ScoringSignalProvider implements SignalProvider {
     private static final Path SCORE_CACHE_DIR =
         com.jujin.harness.kernel.DataLayout.outputsDir().resolve("score-cache");
     /** 因子/排序逻辑变更时隔离旧缓存，避免回测悄悄继续使用旧权重。 */
-    private static final String SCORE_CACHE_VERSION = "v7";
+    // v9 (2026-11-25): AIGU 权重新增 CHIP_PROFIT / OVERHEAD_PRESSURE（艾古框架基元同源）
+    private static final String SCORE_CACHE_VERSION = "v9";
 
     /**
      * 清理已被当前版本淘汰的缓存文件（版本 < SCORE_CACHE_VERSION 且不在 legacy 迁移白名单）。

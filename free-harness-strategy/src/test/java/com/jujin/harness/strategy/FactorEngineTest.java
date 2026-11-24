@@ -54,4 +54,21 @@ class FactorEngineTest {
         var bars = risingBars(100, 10, 30, 1000, 1900, 20);
         assertEquals(80, FactorEngine.roadmapStage(bars, 0.90), 1e-9);
     }
+
+    @Test
+    void aiguStructureFactorsMirrorProfitAndOverhead() {
+        // 单边上涨：人人获利（P 高），头顶没有套牢盘
+        var up = FactorEngine.aiguStructure(risingBars(140, 10, 20, 1000, 1000, 0));
+        assertTrue(up.get(Factor.CHIP_PROFIT) > 85,
+            "上涨末端 P 应接近 1，实际 " + up.get(Factor.CHIP_PROFIT));
+        assertTrue(up.get(Factor.OVERHEAD_PRESSURE) < 20,
+            "上涨末端上方套牢盘应很少，实际 " + up.get(Factor.OVERHEAD_PRESSURE));
+
+        // 单边下跌：人人亏损（P 低），上方全是套牢盘
+        var down = FactorEngine.aiguStructure(risingBars(140, 20, 10, 1000, 1000, 0));
+        assertTrue(down.get(Factor.CHIP_PROFIT) < 20,
+            "下跌末端 P 应接近 0，实际 " + down.get(Factor.CHIP_PROFIT));
+        assertTrue(down.get(Factor.OVERHEAD_PRESSURE) > 80,
+            "下跌末端上方套牢盘应占多数，实际 " + down.get(Factor.OVERHEAD_PRESSURE));
+    }
 }

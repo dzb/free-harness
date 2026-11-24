@@ -185,6 +185,10 @@ public enum ScoringProfile {
         w.put(Factor.ROADMAP, 0.08);
         w.put(Factor.COUNTER_STRIKE, 0.15);     // 有效逆击一票通过
         w.put(Factor.SUPPLY_EXHAUST, 0.08);     // 空头健康释放
+        // 艾古框架基元（与 AiguPrimitives 同源）：底部逆击交易偏好"获利盘薄、头顶套牢轻"，
+        // 持仓获利越厚（P→1）越接近公理一的抛压极值，上方 HVN 越重越难突破。
+        w.put(Factor.CHIP_PROFIT, -0.08);
+        w.put(Factor.OVERHEAD_PRESSURE, -0.06);
         w.put(Factor.PRICE52W, 0.03);
         w.put(Factor.SENTIMENT, 0.02);
         w.put(Factor.FLOW, 0.03);
