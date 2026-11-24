@@ -363,13 +363,28 @@ AiguAssessment {
 
 ---
 
-## 十一、下一步（不阻塞当前框架）
+## 十一、评分同源（FactorEngine）
 
-- [ ] 把 P 与上方抛压做成 `FactorEngine` 的正式因子（`CHIP_PROFIT` / `OVERHEAD_PRESSURE`），
-      让评分与框架同源。
-- [ ] 诊断 `BiasHunter` 直接读 `AiguAssessment`，替换手写的量价摘要。
+P 与上方抛压已经是 `Factor` 的正式成员，评分与框架共用同一套基元：
+
+| 因子 | 计算 | 语义 | AIGU 权重 |
+|---|---|---|---|
+| `CHIP_PROFIT` | `AiguPrimitives.profitRatio(...) × 100` | 获利盘越厚，越接近公理一"所有人获利 = 抛压最大" | **-0.08** |
+| `OVERHEAD_PRESSURE` | `AiguPrimitives.overheadRatio(...) × 100` | 上方套牢盘越重，突破要吃的空头越多 | **-0.06** |
+
+- 方向：AIGU 默认触发链（R2/R4/R8）买的是底部反转，偏好"获利盘薄、头顶套牢轻"，
+  所以两个因子都是负权重。R7 这类"高位仍涨"的强势形态若晋级触发链，需要单独覆盖权重。
+- 性能：批量评分每只股票都要算，`overheadRatio` 用 O(250) 的成本近似（零对象分配），
+  与 `AiguPrimitives.pressure()` 的 `overheadRatio` 完全同口径；完整的 30 桶量能分布
+  （HVN 距离/占比）只在框架判定时按候选股计算。
+- 缓存：因子/权重变更必须递增 `ScoringSignalProvider.SCORE_CACHE_VERSION`（本次 v9），
+  否则回测会命中旧分数缓存、结果与改动完全一致（这次踩过：v7 下改权重回测数字一字不差）。
+
+## 十二、下一步（不阻塞当前框架）
+
+- [ ] 诊断 `BiasHunter` 直接读 `AiguAssessment`，替换手写的量价摘要（已部分接线）。
 - [ ] 接入分时/逐笔数据后，用真实分时校验日线代理的误报率。
-- [ ] 样本外（2022-10 → 2024-12）复核 framework/theory 两套配置。
+- [ ] 样本外（2022-10 → 2024-12）复核 framework/theory 两套配置与新因子权重。
 
 ---
 

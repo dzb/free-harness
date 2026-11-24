@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=%i
-ExecStart=/usr/bin/java -XX:+UseZGC -Xms512m -Xmx2g -jar %h/free-harness/bin/free-harness.jar
+ExecStart=/usr/bin/java -XX:+UseZGC -Xms512m -Xmx6g -jar %h/free-harness/bin/free-harness.jar
 Restart=on-failure
 RestartSec=5
 WorkingDirectory=%h/free-harness

@@ -4,6 +4,7 @@ import com.jujin.harness.market.store.FundamentalsStore;
 import com.jujin.harness.market.cache.FundFlowCache;
 import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.cache.NewsCache;
+import com.jujin.harness.market.indicator.AiguPrimitives;
 import com.jujin.harness.market.indicator.CounterStrikeDetector;
 import com.jujin.harness.market.indicator.VolumeProfileEngine;
 import com.jujin.harness.market.indicator.VolumePriceClassifier;
@@ -138,6 +139,10 @@ public final class FactorEngine {
                 if (bars.size() >= 250) {
                     f.put(Factor.ROADMAP, roadmapStage(bars, pricePos52w));
                 }
+                // 艾古框架基元: 获利盘 P + 上方套牢盘占比（与 AiguPrimitives 同源）
+                if (bars.size() >= 60) {
+                    f.putAll(aiguStructure(bars));
+                }
 
                 // 估值: TTM PE（复用 fundLines）
                 // 负利润闸门: 最新季报亏损时不计算PE, 避免TTM聚合掩盖当前亏损
@@ -210,6 +215,29 @@ public final class FactorEngine {
         } catch (Exception ignored) {
             // 逆击检测是辅助信号，失败不阻塞评分
         }
+    }
+
+    /**
+     * 艾古框架基元因子 — 直接复用 {@link AiguPrimitives}，保证评分与买卖判定同源。
+     *
+     * <ul>
+     *   <li>{@link Factor#CHIP_PROFIT} = P×100：获利盘越厚，越接近公理一
+     *       "所有人获利 = 抛压最大"的极值；对底部反转策略（R2/R4/R8）是负面因子</li>
+     *   <li>{@link Factor#OVERHEAD_PRESSURE} = 上方套牢盘占比×100：头顶 HVN 越重，
+     *       突破需要吃掉的空头越多（路线侦察的量化）</li>
+     * </ul>
+     */
+    static Map<Factor, Double> aiguStructure(List<? extends KLineBar> bars) {
+        if (bars == null || bars.size() < 60) return Map.of();
+        int last = bars.size() - 1;
+        var out = new EnumMap<Factor, Double>(Factor.class);
+        out.put(Factor.CHIP_PROFIT,
+            ScoreUtils.clamp(AiguPrimitives.profitRatio(bars, last, 120, 40) * 100));
+        // 成本近似版套牢盘占比：O(250)、零对象分配，与 AiguPrimitives.pressure 同口径。
+        // 全市场批量评分每只股票都要算，不能在这里构建 30 桶量能分布。
+        out.put(Factor.OVERHEAD_PRESSURE,
+            ScoreUtils.clamp(AiguPrimitives.overheadRatio(bars, last, 250) * 100));
+        return out;
     }
 
     // ═══════════════════════════════════════════════════

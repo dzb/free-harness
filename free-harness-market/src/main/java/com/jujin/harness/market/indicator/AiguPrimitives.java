@@ -142,6 +142,28 @@ public final class AiguPrimitives {
         return total > 0 ? below / total : 0;
     }
 
+    /**
+     * 上方套牢盘占比（按K线成本近似）：最近 {@code lookback} 根K线中，
+     * 成本（VWAP/典型价）高于当前收盘价的成交量占比。
+     *
+     * <p>O(lookback)、零对象分配 — 供 FactorEngine 在全市场批量评分里调用；
+     * 与 {@link #pressure} 的 {@code overheadRatio} 同一口径，后者只是多了 HVN 细节。
+     */
+    public static double overheadRatio(List<? extends KLineBar> bars, int i, int lookback) {
+        if (i < 0 || bars.isEmpty()) return 0;
+        double price = bars.get(i).close().doubleValue();
+        if (price <= 0) return 0;
+        int start = Math.max(0, i - lookback + 1);
+        double total = 0, above = 0;
+        for (int k = start; k <= i; k++) {
+            double vol = bars.get(k).volume();
+            if (vol <= 0) continue;
+            total += vol;
+            if (costOf(bars.get(k)) > price) above += vol;
+        }
+        return total > 0 ? above / total : 0;
+    }
+
     /** 当根K线的成本代理：VWAP（有成交额）否则典型价。 */
     private static double costOf(KLineBar b) {
         double amount = b.amount().doubleValue();
@@ -192,22 +214,21 @@ public final class AiguPrimitives {
         var profile = new VolumeProfileEngine().build(sub);
         if (!profile.isValid()) return Pressure.invalid(price);
 
-        double total = 0, above = 0, below = 0;
+        double total = 0;
         double nearest = Double.MAX_VALUE, nearestShare = 0;
         for (var lvl : profile.levels()) {
             double mid = (lvl.priceBottom() + lvl.priceTop()) / 2;
             total += lvl.volume();
-            if (mid > price) {
-                above += lvl.volume();
-                // 最近的上方 HVN（排除与现价同一桶的噪音，要求至少高 1%）
-                if (lvl.isHVN() && mid >= price * 1.01 && mid < nearest) {
-                    nearest = mid;
-                }
-            } else {
-                below += lvl.volume();
+            // 最近的上方 HVN（排除与现价同一桶的噪音，要求至少高 1%）
+            if (mid > price && lvl.isHVN() && mid >= price * 1.01 && mid < nearest) {
+                nearest = mid;
             }
         }
         if (total <= 0) return Pressure.invalid(price);
+        // 套牢盘占比走成本近似：与 FactorEngine 的 OVERHEAD_PRESSURE 完全同口径，
+        // 且不用为 30 个价格桶逐个判断（批量评分每只股票都要算）。
+        double overhead = overheadRatio(bars, i, lookback);
+        double below = 1 - overhead;
         double nearestDist = 0;
         if (nearest != Double.MAX_VALUE) {
             nearestDist = nearest / price - 1;
@@ -221,7 +242,7 @@ public final class AiguPrimitives {
         } else {
             nearest = 0;
         }
-        return new Pressure(price, above / total, below / total,
+        return new Pressure(price, overhead, below,
             nearest, nearestDist, nearestShare, true);
     }
 

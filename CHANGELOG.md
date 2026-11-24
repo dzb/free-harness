@@ -5,6 +5,22 @@
 
 ## 未发布
 
+### 新增：艾古框架基元进入评分（2026-11-25）
+
+让评分与买卖判定同源，而不是两套口径：
+
+- `Factor.CHIP_PROFIT`：获利盘比例 P×100（与 `AiguPrimitives.profitRatio` 同源）；
+  AIGU 权重 **-0.08**——底部反转策略偏好获利盘薄
+- `Factor.OVERHEAD_PRESSURE`：上方套牢盘占比×100（与 `AiguPrimitives.overheadRatio`
+  同口径）；AIGU 权重 **-0.06**——头顶 HVN 越重越难突破
+- `AiguPrimitives.overheadRatio` 用 O(250) 成本近似、零对象分配；完整 30 桶量能分布
+  （HVN 距离/占比）只在框架判定时按候选股计算，避免全市场批量评分被拖垮
+- `SCORE_CACHE_VERSION` v7 → v9：因子/权重变更必须隔离旧分数缓存，
+  否则回测会一字不差地复用旧权重结果（本次实测踩到）
+- JVM 默认堆 2g → 6g（`start.sh/free.sh/systemd unit`）：冷启动批量因子
+  （5127 只 × 136 万根K线）在 2g/4g 下会 OOM；6g 实测通过。这是既有峰值问题
+  （`BatchFactorPipeline` 每日批量装载全部K线），被评分缓存失效暴露
+
 ### 新增：艾古量化框架（2026-11-25）
 
 把用户提供的原文落到一个分层、可测试、可切换的框架里，作为 free-harness 中艾古判断的
