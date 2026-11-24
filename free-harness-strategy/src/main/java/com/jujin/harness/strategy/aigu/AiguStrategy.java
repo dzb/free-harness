@@ -1,5 +1,7 @@
 package com.jujin.harness.strategy.aigu;
-import com.jujin.harness.market.indicator.AiguSignalDetector.Signals;
+import com.jujin.harness.market.indicator.AiguAssessment;
+import com.jujin.harness.market.indicator.AiguConfig;
+import com.jujin.harness.market.indicator.AiguFramework;
 
 import com.jujin.harness.backtest.execution.MarketSnapshot;
 import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
@@ -10,7 +12,6 @@ import com.jujin.harness.backtest.execution.Order;
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.store.KLineStore;
-import com.jujin.harness.market.indicator.AiguSignalDetector;
 import com.jujin.harness.strategy.GateRules;
 import com.jujin.harness.strategy.StockFactors;
 import com.jujin.harness.strategy.StockScore;
@@ -52,6 +53,8 @@ public final class AiguStrategy implements TradingStrategy {
     private final TimingPolicy timing;
     private final KLineStore klineStore;
     private final List<ExitRule> exitRules;
+    /** 艾古框架 — 全部规则/否决/过滤的唯一判定入口。 */
+    private final AiguFramework aigu;
 
     /** 策略定义 (评分入口 score + 规范 id)。 */
     private final ScoringProfile def = ScoringProfile.AIGU;
@@ -61,14 +64,34 @@ public final class AiguStrategy implements TradingStrategy {
 
     /** 广度计数 — 已触发且未否决(含已持仓), 仅用于门禁, 与开仓资格解耦。 */
     private int triggeredCount(LocalDate date, List<StockScore> todayRanked, int scanTopN) {
-        int scanned = 0, triggered = 0;
+        int scanned = 0, triggered = 0, triggeredButVetoed = 0;
+        boolean diag = Boolean.getBoolean("aigu.diag");
+        var hist = new java.util.TreeMap<String, Integer>();
+        var trigHist = new java.util.TreeMap<String, Integer>();
         for (StockScore s : todayRanked) {
             if (scanned >= scanTopN) break;
             scanned++;
             List<KLineBar> bars = barsThrough(s.code(), date);
             if (bars == null || bars.size() < 80) continue;
-            Signals sig = AiguSignalDetector.detect(bars);
-            if (sig.entryTriggered() && !sig.vetoed()) triggered++;
+            var a = aigu.evaluate(bars);
+            if (diag) {
+                for (var t : a.triggers()) trigHist.merge(t.rule().name(), 1, Integer::sum);
+            }
+            if (a.triggered()) {
+                triggered++;
+            } else if (diag && a.context().valid()) {
+                if (!a.triggers().isEmpty()) triggeredButVetoed++;
+                for (var v : a.vetoes()) hist.merge(v.rule().name(), 1, Integer::sum);
+                for (var v : a.shortSignals()) hist.merge(v.rule().name(), 1, Integer::sum);
+                if (a.vetoes().isEmpty() && a.shortSignals().isEmpty()) {
+                    hist.merge(a.watchers().isEmpty() ? "NO_SIGNAL" : "WATCH_ONLY", 1, Integer::sum);
+                }
+            }
+        }
+        if (diag) {
+            LOG.info("广度诊断@" + date + " 扫描=" + scanned + " 触发=" + triggered
+                + " 有信号被否=" + triggeredButVetoed + " 触发规则=" + trigHist
+                + " 明细=" + hist);
         }
         return triggered;
     }
@@ -89,6 +112,10 @@ public final class AiguStrategy implements TradingStrategy {
         this.klineStore = klineStore;
         this.exitRules = List.of(
             new ExitRule.SignalReversal(30, StockScore::momentumScore));
+        // 默认 calibrated = 与重构前逐笔等价；-Daigu.framework.mode=framework 启用
+        // R1 修复、抛压/加速赶顶风险降档、空头镜像（实测未跑赢基线，见 docs/aigu-framework.md §9）。
+        this.aigu = new AiguFramework(
+            AiguConfig.byMode(System.getProperty("aigu.framework.mode", "calibrated")));
     }
 
     @Override public String strategyId() { return def.id(); }
@@ -124,6 +151,19 @@ public final class AiguStrategy implements TradingStrategy {
                 var e = exit.orElse(null); if (e != null) { orders.add(e); ruleExited = true; break; }
             }
             if (ruleExited) continue;
+            // 艾古否决出场（仅 framework 模式）：持仓股命中一票否决/空头镜像 → 当日退出。
+            // 旧实现只检查动量分崩塌，文档写了"持仓命中否决必须当日退出"但代码没做。
+            if (aigu.config().filters().exitOnVeto() || aigu.config().filters().exitOnShort()) {
+                List<KLineBar> heldBars = barsThrough(pos.code(), date);
+                if (heldBars != null && heldBars.size() >= 80) {
+                    var heldAssessment = aigu.evaluate(heldBars);
+                    if (heldAssessment.exitSignal()) {
+                        orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
+                            "AIGU 否决离场: " + heldAssessment.exitReason()));
+                        continue;
+                    }
+                }
+            }
             // 时间止损: 持有超过 maxHolding 且未获利 → 形态失败, 认输
             if (pos.holdingDays(date) > tp.maxHoldingCalendarDays() && pos.returnPct() < 0.03) {
                 orders.add(new Order.Exit(pos.code(), ExitReason.TIME_STOP,
@@ -196,7 +236,9 @@ public final class AiguStrategy implements TradingStrategy {
 
         // 收集所有可开仓候选（不再计入已持仓编码的假广度），按入场时机评分排序
         var candidates = new ArrayList<CandidateEntry>();
-        int scanned = 0;
+        var vetoHist = new java.util.TreeMap<String, Integer>();
+        boolean diag = Boolean.getBoolean("aigu.diag");
+        int scanned = 0, triggered = 0;
         for (StockScore s : todayRanked) {
             if (scanned >= tp.scanTopN()) break;
             if (heldCodes.contains(s.code()) || exited.contains(s.code())) continue;
@@ -205,18 +247,37 @@ public final class AiguStrategy implements TradingStrategy {
             List<KLineBar> bars = barsThrough(s.code(), date);
             if (bars == null || bars.size() < 80) continue;
 
-            Signals sig = AiguSignalDetector.detect(bars);
-            if (!sig.entryTriggered() || sig.vetoed()) continue;
+            AiguAssessment assessment = aigu.evaluate(bars);
+            if (!assessment.triggered()) {
+                if (diag && assessment.context().valid()) {
+                    for (var v : assessment.vetoes()) {
+                        vetoHist.merge(v.rule().name(), 1, Integer::sum);
+                    }
+                    for (var v : assessment.shortSignals()) {
+                        vetoHist.merge(v.rule().name(), 1, Integer::sum);
+                    }
+                    if (assessment.vetoes().isEmpty() && assessment.shortSignals().isEmpty()) {
+                        vetoHist.merge("NO_SIGNAL", 1, Integer::sum);
+                    }
+                }
+                continue;
+            }
+            triggered++;
 
             double price = snapshot.price(s.code());
             if (price <= 0) continue;
 
-            // 入场时机评分: 预排名分 × 0.4 + R规则置信度 × 0.6
+            // 入场时机评分: 预排名分 × 0.4 + 框架置信度 × 0.6
             double baseScore = s.compositeFor(def.id());
-            double signalConf = sig.entryTimingScore();
+            double signalConf = assessment.entryTimingScore();
             double entryTimingScore = baseScore * 0.4 + signalConf * 0.6;
 
-            candidates.add(new CandidateEntry(s, sig, price, entryTimingScore));
+            candidates.add(new CandidateEntry(s, assessment, price, entryTimingScore));
+        }
+
+        if (diag && candidates.isEmpty() && slots > 0) {
+            LOG.info("候选诊断@" + date + " 扫描=" + scanned + " 触发=" + triggered
+                + " 否决=" + vetoHist);
         }
 
         // 按入场时机评分降序排序，选择最佳入场
@@ -235,7 +296,7 @@ public final class AiguStrategy implements TradingStrategy {
             int lots = (int) Math.max(1, Math.floor(
                 nav * entryPct / cand.price() / 100));
             orders.add(new Order.Enter(cand.score().code(), cand.score().name(), lots * 100 * cand.price(), cand.price,
-                "AIGU " + cand.signals().describe() + " 评分=" + Math.round(cand.entryTimingScore),
+                "AIGU " + cand.assessment().describe() + " 评分=" + Math.round(cand.entryTimingScore),
                 (int) cand.entryTimingScore, lots));
             heldCodes.add(cand.score().code());
             slots--;
@@ -246,7 +307,7 @@ public final class AiguStrategy implements TradingStrategy {
     /** 候选入场记录。 */
     private record CandidateEntry(
         StockScore score,
-        Signals signals,
+        AiguAssessment assessment,
         double price,
         double entryTimingScore
     ) {}
