@@ -18,7 +18,6 @@ import java.nio.file.attribute.PosixFileAttributeView;
  *   │   ├── market.db                  # 行情/因子/财务/事件/universe/覆盖账本 (1.9GB)
  *   │   ├── documents.db               # web 沉淀知识层
  *   │   ├── experiments.db             # 回测 runs + 验证账本（agent 级实验闭环）
- *   │   ├── backups/                   # fundamentals 等派生备份（可再生）
  *   │   ├── memory/                    # agent 记忆（五类型分片 md）— 跨 OS 用户共享
  *   │   └── cache/                     # 新闻/资金流/板块 JSONL 滚动窗口
  *
@@ -238,7 +237,7 @@ public final class DataLayout {
             + "  来源：" + via + "\n"
             + "  原因：" + reason + "\n"
             + "  属主：" + owner + "；当前用户：" + user + "\n"
-            + "  market.db（含 WAL）、experiments.db、backups/、memory/、cache/ 都落在这里，必须可写。\n"
+            + "  market.db（含 WAL）、experiments.db、memory/、cache/ 都落在这里，必须可写。\n"
             + "  两条出路：\n"
             + "    1) 把目录交给当前用户：sudo chown -R " + user + " " + dir + "\n"
             + "    2) 指定一个可写的 app 数据目录：HARNESS_APP_DIR=<可写目录> bin/free.sh";
@@ -310,9 +309,6 @@ public final class DataLayout {
 
     /** 公共缓存（新闻/资金流/板块 JSONL 滚动窗口）。 */
     public static Path cacheDir() { return appDataDir().resolve("cache"); }
-
-    /** 派生数据备份（fundamentals 快照等，可再生 — 跟随 market.db 的所有权）。 */
-    public static Path backupsDir() { return appDataDir().resolve("backups"); }
 
     /** 旧 SQLite 目录（迁移引用用——新路径已迁移到 appDataDir/ 和 users/）。 */
     public static Path sqliteDir() { return dataRoot().resolve("store/sqlite"); }

@@ -253,7 +253,6 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 
 - **app 级 `<install>/data/market.db`**（启动自检一次定死，按顺序命中即停：`HARNESS_APP_DIR` 显式设置 → 部署态安装目录有 `market.db` → 部署态用户池 `$HARNESS_DATA_DIR/data` 有 `market.db` → 首启（两处都无库）安装目录可写则用它、否则用户池；开发态恒 `$HARNESS_DATA_DIR/data`。选中的目录必须可写，否则启动失败并给出 `chown` / `HARNESS_APP_DIR` 两条出路；`boot.json` 记 `appDataDir`，与本次解析不一致视为首启重新自举） — 公共/可再生：kline_*/factor_daily/fin_data/corporate_events/universe/data_coverage/documents（~1.9GB，不按 OS 用户复制）
 - **app 级 `experiments.db`** — agent 级实验闭环：backtest_runs（回测 job 历史，凭据跨重启）+ invalidation_tickets（假设验证账本）+ calibration_proposals（标定提案账本：proposed→approved|rejected 一次定型，agent 有实验权无产线权）
-- **app 级 `backups/`** — market-<date>.db 整库 VACUUM INTO 快照（每日，留 7 份）
 - **app 级 `memory/`** — agent 记忆分片（markdown shard 真源 + FTS）
 - **用户级 `accounts/{id}.db`** — 每账号全态：account_info（元数据）+ account_state（现金）+ watchlist/holdings/trades。文件即账号，**目录扫描即注册表（`AccountDbManager.storedIds`）**；成交=trade+holdings+cash 单文件事务
 - **用户级 `sessions/`** — 对话会话落盘（sess_*.json + {userId}.session）
