@@ -165,6 +165,33 @@ public final class AiguPrimitives {
     }
 
     /**
+     * 近距离上方套牢压力 ∈ [0,1]：只看当前价上方 {@code bandPct} 价格带内的筹码，
+     * 按距离线性衰减后占总成交量的比例。
+     *
+     * <p>与 {@link #overheadRatio}（全部上方筹码占比）的区别：后者与 P 完全互补，
+     * 作为第二个因子会与 CHIP_PROFIT 共线；本方法只惩罚"头顶近处"的密集成交区，
+     * 对应原文"若上方密集成交区获利盘巨大且近，则回避"。O(lookback)、零对象分配。
+     */
+    public static double overheadPressure(List<? extends KLineBar> bars, int i,
+                                          int lookback, double bandPct) {
+        if (i < 0 || bars.isEmpty() || bandPct <= 0) return 0;
+        double price = bars.get(i).close().doubleValue();
+        if (price <= 0) return 0;
+        int start = Math.max(0, i - lookback + 1);
+        double total = 0, near = 0;
+        for (int k = start; k <= i; k++) {
+            double vol = bars.get(k).volume();
+            if (vol <= 0) continue;
+            total += vol;
+            double cost = costOf(bars.get(k));
+            if (cost <= price) continue;
+            double dist = (cost - price) / price;
+            if (dist < bandPct) near += vol * (1 - dist / bandPct);
+        }
+        return total > 0 ? near / total : 0;
+    }
+
+    /**
      * 当根K线的成本代理：VWAP（有成交额）否则典型价。
      *
      * <p><b>量单位混用</b>（2026-11-25 实库核对）：A 股多数源 volume 是"手"（100股），

@@ -233,10 +233,10 @@ public final class FactorEngine {
         var out = new EnumMap<Factor, Double>(Factor.class);
         out.put(Factor.CHIP_PROFIT,
             ScoreUtils.clamp(AiguPrimitives.profitRatio(bars, last, 120, 40) * 100));
-        // 成本近似版套牢盘占比：O(250)、零对象分配，与 AiguPrimitives.pressure 同口径。
-        // 全市场批量评分每只股票都要算，不能在这里构建 30 桶量能分布。
+        // 近距离上方套牢压力（20% 价格带内按距离衰减）：O(250)、零对象分配。
+        // 不用全量 overheadRatio —— 它与 P 完全互补，作为第二个因子会共线。
         out.put(Factor.OVERHEAD_PRESSURE,
-            ScoreUtils.clamp(AiguPrimitives.overheadRatio(bars, last, 250) * 100));
+            ScoreUtils.clamp(AiguPrimitives.overheadPressure(bars, last, 250, 0.20) * 100));
         return out;
     }
 

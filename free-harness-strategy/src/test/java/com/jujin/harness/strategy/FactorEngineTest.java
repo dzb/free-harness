@@ -62,13 +62,25 @@ class FactorEngineTest {
         assertTrue(up.get(Factor.CHIP_PROFIT) > 85,
             "上涨末端 P 应接近 1，实际 " + up.get(Factor.CHIP_PROFIT));
         assertTrue(up.get(Factor.OVERHEAD_PRESSURE) < 20,
-            "上涨末端上方套牢盘应很少，实际 " + up.get(Factor.OVERHEAD_PRESSURE));
+            "上涨末端上方套牢压力应很小，实际 " + up.get(Factor.OVERHEAD_PRESSURE));
 
-        // 单边下跌：人人亏损（P 低），上方全是套牢盘
-        var down = FactorEngine.aiguStructure(risingBars(140, 20, 10, 1000, 1000, 0));
-        assertTrue(down.get(Factor.CHIP_PROFIT) < 20,
-            "下跌末端 P 应接近 0，实际 " + down.get(Factor.CHIP_PROFIT));
-        assertTrue(down.get(Factor.OVERHEAD_PRESSURE) > 80,
-            "下跌末端上方套牢盘应占多数，实际 " + down.get(Factor.OVERHEAD_PRESSURE));
+        // 近期小幅回落：套牢盘就在头顶 10% 内 → 压力高
+        var near = new ArrayList<KLineBar>();
+        for (int i = 0; i < 120; i++) near.add(new Bar(
+            LocalDate.of(2025, 1, 1).plusDays(i), BigDecimal.valueOf(11),
+            BigDecimal.valueOf(11.1), BigDecimal.valueOf(10.9), BigDecimal.valueOf(11), 1000));
+        for (int i = 0; i < 20; i++) near.add(new Bar(
+            LocalDate.of(2025, 5, 2).plusDays(i), BigDecimal.valueOf(10),
+            BigDecimal.valueOf(10.1), BigDecimal.valueOf(9.9), BigDecimal.valueOf(10), 1000));
+        var nearF = FactorEngine.aiguStructure(near);
+        assertTrue(nearF.get(Factor.CHIP_PROFIT) < 20,
+            "回落末端 P 应接近 0，实际 " + nearF.get(Factor.CHIP_PROFIT));
+        assertTrue(nearF.get(Factor.OVERHEAD_PRESSURE) > 40,
+            "头顶 10% 内的套牢盘应形成高压力，实际 " + nearF.get(Factor.OVERHEAD_PRESSURE));
+
+        // 从 20 跌到 10：套牢盘在 100% 之外 → 近距离压力应显著更低（证明两因子不共线）
+        var far = FactorEngine.aiguStructure(risingBars(140, 20, 10, 1000, 1000, 0));
+        assertTrue(far.get(Factor.OVERHEAD_PRESSURE) < 20,
+            "远处套牢盘不应算近距离压力，实际 " + far.get(Factor.OVERHEAD_PRESSURE));
     }
 }
