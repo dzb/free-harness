@@ -11,14 +11,14 @@
 
 - `Factor.CHIP_PROFIT`：获利盘比例 P×100（与 `AiguPrimitives.profitRatio` 同源）；
   AIGU 权重 **-0.08**——底部反转策略偏好获利盘薄
-- `Factor.OVERHEAD_PRESSURE`：上方套牢盘占比×100（与 `AiguPrimitives.overheadRatio`
-  同口径）；AIGU 权重 **-0.06**——头顶 HVN 越重越难突破
+- `Factor.OVERHEAD_PRESSURE`：近距离上方套牢压力×100（20% 价格带内按距离衰减，
+  `AiguPrimitives.overheadPressure`）；AIGU 权重 **-0.06**——用近距离带避免与 P 完全共线
 - `AiguPrimitives.overheadRatio` 用 O(250) 成本近似、零对象分配；完整 30 桶量能分布
   （HVN 距离/占比）只在框架判定时按候选股计算，避免全市场批量评分被拖垮
 - **修复成本口径**：`amount/volume` 的量单位混用——多数源 volume 是"手"（×100股），
   688981 等是"股"；直接用比值会让 77.5% 的K线（amount>0）成本变成 100 倍，
   P 恒为 0、上方套牢恒为 100%。改为用典型价 5 倍上界识别并除以 100，已加单测
-- `SCORE_CACHE_VERSION` v7 → v10：因子/权重变更必须隔离旧分数缓存，
+- `SCORE_CACHE_VERSION` v7 → v11：因子/权重变更必须隔离旧分数缓存，
   否则回测会一字不差地复用旧权重结果（本次实测踩到）
 - JVM 默认堆 2g → 6g（`start.sh/free.sh/systemd unit`）：冷启动批量因子
   （5127 只 × 136 万根K线）在 2g/4g 下会 OOM；6g 实测通过。这是既有峰值问题
