@@ -169,7 +169,7 @@ else
   if [ -f "$LOG_FILE" ] && [ "$(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0)" -gt 52428800 ]; then
     mv "$LOG_FILE" "$LOG_FILE.1"
   fi
-  nohup java -XX:+UseZGC -Xms512m -Xmx2g -jar "$JAR" >> "$LOG_FILE" 2>&1 &
+  nohup java -XX:+UseZGC -Xms512m -Xmx6g -jar "$JAR" >> "$LOG_FILE" 2>&1 &
   LAUNCHED_PID=$!
   write_pid "$LAUNCHED_PID"
   write_last_launch "$LAUNCHED_PID"
