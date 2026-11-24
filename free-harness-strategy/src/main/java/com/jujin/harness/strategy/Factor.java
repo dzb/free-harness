@@ -61,7 +61,11 @@ public enum Factor {
 
     // ── 艾古逆击信号 (momentum ++, garp +) ──
     COUNTER_STRIKE,    // 逆击信号: 阻击型/突击型逆击检测 强度: 越高逆击越明确
-    SUPPLY_EXHAUST;    // 供应消耗: 缩量通过HVN(空头已消耗) 强度: 越高消耗越彻底
+    SUPPLY_EXHAUST,    // 供应消耗: 缩量通过HVN(空头已消耗) 强度: 越高消耗越彻底
+
+    // ── 艾古框架基元 (与 AiguPrimitives 同源) ──
+    CHIP_PROFIT,       // 获利盘比例 P: 越高=获利盘越厚(公理一: 潜在抛压越大)
+    OVERHEAD_PRESSURE; // 近距离上方套牢压力(20%带内按距离衰减): 越高=头顶阻力越重
 
     /** 因子强度缺省值(无数据时视为中性)。 */
     public static final double NEUTRAL = 50.0;
