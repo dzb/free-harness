@@ -164,13 +164,25 @@ public final class AiguPrimitives {
         return total > 0 ? above / total : 0;
     }
 
-    /** 当根K线的成本代理：VWAP（有成交额）否则典型价。 */
+    /**
+     * 当根K线的成本代理：VWAP（有成交额）否则典型价。
+     *
+     * <p><b>量单位混用</b>（2026-11-25 实库核对）：A 股多数源 volume 是"手"（100股），
+     * `amount/volume` 会是真实价格的 100 倍；但 688981 等个别源是"股"，比值正好是价格。
+     * 直接用 amount/volume 会让这些K线的成本变成 100 倍 → P 恒为 0、上方套牢恒为 100%。
+     * VWAP 不可能偏离典型价 5 倍，用这个上界识别"手"并除以 100。
+     */
     private static double costOf(KLineBar b) {
         double amount = b.amount().doubleValue();
         long vol = b.volume();
-        if (amount > 0 && vol > 0) return amount / vol;
-        return (b.high().doubleValue() + b.low().doubleValue()
+        double typical = (b.high().doubleValue() + b.low().doubleValue()
             + b.close().doubleValue()) / 3;
+        if (amount > 0 && vol > 0) {
+            double vwap = amount / vol;
+            if (typical > 0 && vwap > typical * 5) vwap /= 100;
+            return vwap;
+        }
+        return typical;
     }
 
     // ═══════════════════════════════════════════════════════════
