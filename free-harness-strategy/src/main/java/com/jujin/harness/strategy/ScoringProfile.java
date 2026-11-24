@@ -174,7 +174,7 @@ public enum ScoringProfile {
     }
 
     /** AIGU: 形态事件驱动。候选排序仅作预筛(逆击/吸筹/路线图/量价健康优先),
-     * 实际入场由 AiguSignalDetector 的 R 规则触发, 不依赖综合分高低。 */
+     * 实际入场由 AiguFramework 的 R 规则触发, 不依赖综合分高低。 */
     private static Map<Factor, Double> aiguFactors() {
         var w = new EnumMap<Factor, Double>(Factor.class);
         w.put(Factor.MOMENTUM, 0.05);
@@ -185,10 +185,13 @@ public enum ScoringProfile {
         w.put(Factor.ROADMAP, 0.08);
         w.put(Factor.COUNTER_STRIKE, 0.15);     // 有效逆击一票通过
         w.put(Factor.SUPPLY_EXHAUST, 0.08);     // 空头健康释放
-        // 艾古框架基元（与 AiguPrimitives 同源）：底部逆击交易偏好"获利盘薄、头顶套牢轻"，
-        // 持仓获利越厚（P→1）越接近公理一的抛压极值，上方 HVN 越重越难突破。
-        w.put(Factor.CHIP_PROFIT, -0.08);
-        w.put(Factor.OVERHEAD_PRESSURE, -0.06);
+        // 艾古框架基元（与 AiguPrimitives 同源）。
+        // 方向来自样本 IC（2025-03/06/09、2026-03 四个截面的 20 日前瞻收益）：
+        // P 的 IC 均值为正（强者更强），上方近处套牢 IC 均值为负（阻力）。
+        // v11 曾用 P=-0.08/O=-0.06：21 个月 +59.82%→+10.03%，主要是把右尾强票挤出前 50；
+        // 改为小权重、P 正向，仅做轻微倾斜，避免破坏已标定的触发链。
+        w.put(Factor.CHIP_PROFIT, 0.04);
+        w.put(Factor.OVERHEAD_PRESSURE, -0.02);
         w.put(Factor.PRICE52W, 0.03);
         w.put(Factor.SENTIMENT, 0.02);
         w.put(Factor.FLOW, 0.03);
