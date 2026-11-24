@@ -52,6 +52,40 @@ class AiguFrameworkTest {
     // ── 基元 ──
 
     @Test
+    void costHandlesLotAndShareVolumeWithAmount() {
+        // 实库 600519/000001 的 amount/volume = 价格×100（volume=手），
+        // 而 688981 是价格×1（volume=股）。两种口径都必须算出同一个 P。
+        var lots = new ArrayList<KLineBar>();
+        var shares = new ArrayList<KLineBar>();
+        for (int i = 0; i < 120; i++) {
+            double p = 10 + i * 0.05;
+            long vol = 1000;
+            LocalDate d = D0.plusDays(i + 1);
+            lots.add(barAmount(d, p, p + 0.05, p - 0.05, p, vol, p * vol * 100));
+            shares.add(barAmount(d, p, p + 0.05, p - 0.05, p, vol, p * vol));
+        }
+        double pLots = AiguPrimitives.profitRatio(lots, 119, 120, 40);
+        double pShares = AiguPrimitives.profitRatio(shares, 119, 120, 40);
+        assertTrue(pLots > 0.95, "手口径 P 应接近 1，实际 " + pLots);
+        assertEquals(pLots, pShares, 1e-6, "两种量单位应得到同一个 P");
+        assertTrue(AiguPrimitives.overheadRatio(lots, 119, 250) < 0.05,
+            "单边上涨不应有上方套牢盘");
+    }
+
+    private static KLineBar barAmount(LocalDate d, double o, double h, double l,
+                                      double c, long v, double amount) {
+        return new KLineBar() {
+            @Override public LocalDate date() { return d; }
+            @Override public BigDecimal open() { return BigDecimal.valueOf(o); }
+            @Override public BigDecimal high() { return BigDecimal.valueOf(h); }
+            @Override public BigDecimal low() { return BigDecimal.valueOf(l); }
+            @Override public BigDecimal close() { return BigDecimal.valueOf(c); }
+            @Override public long volume() { return v; }
+            @Override public BigDecimal amount() { return BigDecimal.valueOf(amount); }
+        };
+    }
+
+    @Test
     void profitRatioNearOneWhenEveryoneProfits() {
         var bs = new ArrayList<B>();
         for (int i = 0; i < 120; i++) {

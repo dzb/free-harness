@@ -78,6 +78,7 @@ assessment。持仓语义由调用方用 `exitSignal()` 决定，市况门控留
 | 当日K线指纹 | 实体占比、上/下影、收盘位置、缺口、涨跌幅 | — | `AiguContext` |
 
 P 的模型假设写在 `profitRatio` 的 Javadoc：没有流通股本数据，用成交量 + 半衰期近似换手衰减；
+成本优先用 VWAP，但 `amount/volume` 的量单位在源之间混用（手/股），按"偏离典型价 5 倍即除以 100"归一；
 它是**相对量**，用于比较同一只股票不同时点的抛压，不是精确筹码比例。
 
 ---
@@ -307,7 +308,7 @@ AiguAssessment {
     **逐字段一致**（重构安全网）。
   - P 单调性、ZigZag 三浪、抛压地图、R2 触发、R1 否决、theory 阈值差异、
     抛压否决与强逆击例外、否决离场开关。
-- 全量 `free-harness-market` 484 + `free-harness-strategy` 58 测试通过。
+- 全量 `free-harness-market` 485 + `free-harness-strategy` 59 测试通过（全仓 1333）。
 
 ### 9.2 回测 A/B（2025-01-01 → 2026-10-31）
 
@@ -377,7 +378,7 @@ P 与上方抛压已经是 `Factor` 的正式成员，评分与框架共用同�
 - 性能：批量评分每只股票都要算，`overheadRatio` 用 O(250) 的成本近似（零对象分配），
   与 `AiguPrimitives.pressure()` 的 `overheadRatio` 完全同口径；完整的 30 桶量能分布
   （HVN 距离/占比）只在框架判定时按候选股计算。
-- 缓存：因子/权重变更必须递增 `ScoringSignalProvider.SCORE_CACHE_VERSION`（本次 v9），
+- 缓存：因子/权重变更必须递增 `ScoringSignalProvider.SCORE_CACHE_VERSION`（本次 v10），
   否则回测会命中旧分数缓存、结果与改动完全一致（这次踩过：v7 下改权重回测数字一字不差）。
 
 ## 十二、下一步（不阻塞当前框架）
