@@ -128,7 +128,7 @@ public final class FactorEngine {
                     double mom = momentumRaw(bars); // 复用动量原始值
                     f.put(Factor.REVERSAL, reversalIntensity(mom));
                 }
-                // 庄影吸筹: 缩量收敛后放量突破（位置感知）
+                // 有效放量吸筹: 缩量收敛后放量突破（位置感知）
                 if (bars.size() >= 60) {
                     f.put(Factor.ACCUMULATION, accumulationIntensity(bars, pricePos52w));
                 }
@@ -570,7 +570,7 @@ public final class FactorEngine {
     }
 
     /**
-     * 庄影吸筹: 缩量窄幅整理 → 突然放量突破。
+     * 有效放量吸筹: 缩量窄幅整理 → 突然放量突破（公理四：只看量价证据，不猜"庄"）。
      * <p>得分 = 振幅收敛分(40) + 量能突破分(40) + 方向分(20).
      *
      * <p>艾古位置感知修正:
@@ -631,7 +631,7 @@ public final class FactorEngine {
     }
 
     /**
-     * 路线图阶段: 分类股票在庄运作五阶段中的位置。
+     * 路线图阶段: 分类股票在吸筹/试盘/洗盘/主升/出货五阶段中的位置。
      * <p>返回阶段分数: 0=出货/混沌, 20=吸筹, 40=试盘, 60=洗盘回踩, 80=主升浪。
      *
      * <p>顺序即优先级: 出货(极高位+巨量)先于主升判定 — 主升条件是出货条件的子集,
