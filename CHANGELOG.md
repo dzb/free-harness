@@ -10,12 +10,15 @@
 - 新增 `-Daigu.framework.mode=framework-shortmirror`：空头镜像只否决新开仓，不砍持仓
 - 新增 `-Daigu.framework.mode=framework-caution`：加速顶/多头耗尽/上方抛压只记黄牌、
   扣置信度，永不硬否决（`Filters.cautionOnly`）
+- 新增 `-Daigu.framework.mode=framework-overhead`：只开上方抛压（弱触发硬否决 / 强触发黄牌）
 - 结果（2025-01→2026-10，v12 默认权重，基线复跑逐字节一致）：
   - shortmirror：+47.84% vs +52.67%，Sharpe 1.61 vs 1.65，回撤 9.05% vs 9.04%，
     成交 252 vs 254；右尾捕获下降（688485 65,210→45,126）
   - caution：+36.07%，回撤 **6.96%**（-2.08pp），Sharpe 1.46，成交 255；
     收益 -16.6pp，前三大赢家捕获全面下降（116,704→80,525 等）
-- 结论：两项都不晋级默认；caution 是唯一真正降回撤的旋钮，留作弱市/风控档候选
+  - overhead：+46.79%，回撤 **7.94%**（-1.10pp），Sharpe 1.58，成交 254；
+    成交数与基线相同，收益/回撤比 5.89（基线 5.83），三项里性价比最好
+- 结论：三项都不晋级默认；弱市/风控档优先 overhead，caution 作为更保守档
 
 ### 重构：艾古仓位档位单一来源 + ETS 权重可标定（2026-11-25，Phase 0）
 

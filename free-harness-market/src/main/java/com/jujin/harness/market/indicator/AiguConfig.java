@@ -192,6 +192,10 @@ public record AiguConfig(
             case "framework-caution" -> new AiguConfig(Primitives.defaults(),
                 Rules.calibrated(), new Filters(60, true, false, true, false, 0.05, 0.03,
                     false, false, false, false, true), Set.of());
+            // Phase 1 消融：只开上方抛压（弱触发硬否决 / 强触发黄牌）
+            case "framework-overhead" -> new AiguConfig(Primitives.defaults(),
+                Rules.calibrated(), new Filters(60, true, false, true, true, 0.05, 0.03,
+                    false, false, false, false, false), Set.of());
             case "theory" -> theory();
             default -> calibrated();
         };
