@@ -372,6 +372,15 @@ public final class DataCollector {
                 parallelCollect(stocks, code -> {
                     DiagnosticContext.put("task", task);
                     try {
+                        // 回测优先：有回测在等采集结束 → 本轮提前让路（剩余留待下一轮）
+                        if (com.jujin.harness.kernel.DbActivityGuard.isBacktestPending()) {
+                            int done = i.incrementAndGet();
+                            if (aborted.compareAndSet(false, true)) {
+                                LOG.info("{}: 回测等待中，采集提前让路（剩余 {} 只留待下一轮）",
+                                    task, Math.max(0, stocks.size() - done));
+                            }
+                            return;
+                        }
                         if (abortIfHostsCooling && TencentKLineClient.allHostsCoolingDown()) {
                             // 本轮剩下的请求都会撞冷却：提前中止，交给 catchUpLoop 等待重试
                             int done = i.incrementAndGet();

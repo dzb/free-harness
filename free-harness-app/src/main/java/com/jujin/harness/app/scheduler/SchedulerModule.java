@@ -36,6 +36,7 @@ import com.jujin.freeway.ioc.RuntimeHook;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.util.concurrent.ConcurrentHashMap;
@@ -393,7 +394,26 @@ public final class SchedulerModule implements ModuleEx {
     /** 维度预热上限（新闻源限流下自选并集通常远小于此）。 */
     private static final int DIMENSION_WARM_MAX = 200;
 
+    /**
+     * 每日采集 — 与回测互斥（同一份 SQLite，跨线程事务会让回测查询被拒）。
+     * 回测/面板构建在跑时最多等 30 分钟；仍占用则本轮让路并记日志。
+     */
     static void collect(Container c) {
+        if (BacktestGuard.isRunning() || BacktestGuard.isBacktestPending()) {
+            LOG.info("[scheduler] 采集让路：回测进行中或正在等待，最多等 30 分钟");
+        }
+        if (!BacktestGuard.beginCollection(Duration.ofMinutes(30))) {
+            LOG.warn("[scheduler] 采集让路失败：回测/另一采集仍占用，本轮跳过");
+            return;
+        }
+        try {
+            collectBody(c);
+        } finally {
+            BacktestGuard.endCollection();
+        }
+    }
+
+    private static void collectBody(Container c) {
         var col = c.get(DataCollector.class);
         var sec = c.get(SectorCollector.class);
         var derived = c.get(SectorDerivedService.class);
@@ -419,6 +439,11 @@ public final class SchedulerModule implements ModuleEx {
         // （零 qfq 行情请求；异步不阻塞主采集；hithink 2s 限流自控）
         var evCodes = new java.util.ArrayList<>(stocks);
         Thread.ofVirtual().name("event-sync").start(() -> {
+            // 事件同步同样读库/重建因子：与回测互斥，等主采集/回测让出后再占位
+            if (!BacktestGuard.beginCollection(Duration.ofMinutes(30))) {
+                LOG.warn("Event factor sync skipped: 回测/采集占用");
+                return;
+            }
             try {
                 var es = c.get(com.jujin.harness.market.collector.CorporateEventSyncService.class);
                 int done = 0;
@@ -433,6 +458,8 @@ public final class SchedulerModule implements ModuleEx {
                 }
             } catch (Exception e) {
                 LOG.warn("Event factor sync failed: {}", e.getMessage());
+            } finally {
+                BacktestGuard.endCollection();
             }
         });
         refresh.resetBatch();
@@ -448,12 +475,19 @@ public final class SchedulerModule implements ModuleEx {
         var warmList = warmCodes.stream().limit(DIMENSION_WARM_MAX).toList();
         if (!warmList.isEmpty()) {
             Thread.ofVirtual().name("dimension-warm").start(() -> {
+                // 维度预热写 news/fundflow：与回测互斥，避免跨线程事务拒掉回测查询
+                if (!BacktestGuard.beginCollection(Duration.ofMinutes(30))) {
+                    LOG.warn("Dimension warm skipped: 回测/采集占用");
+                    return;
+                }
                 try {
                     var bf = c.get(com.jujin.harness.market.collector.DataBackfillService.class);
                     var prog = bf.backfill(java.util.Set.of("news", "fundflow"), warmList);
                     LOG.info("Dimension warm done: phases={} codes={}", prog.phases.keySet(), warmList.size());
                 } catch (Exception e) {
                     LOG.warn("Dimension warm failed: {}", e.getMessage());
+                } finally {
+                    BacktestGuard.endCollection();
                 }
             });
         }
