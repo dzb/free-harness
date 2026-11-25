@@ -26,4 +26,14 @@ class AiguStrategyEtsTest {
         assertEquals(100.0, AiguStrategy.composeEts(100, 0, 1.0, 0.0), 1e-9);
         assertEquals(0.0, AiguStrategy.composeEts(100, 0, 0.0, 0.0), 1e-9);
     }
+
+    /** 弱择时首仓减半：仅在 0 < timing < 阈值时 0.5；阈值 <=0 关闭。 */
+    @Test
+    void weakTimingScaleHalvesOnlyInBand() {
+        assertEquals(0.5, AiguStrategy.weakTimingScale(45, 50), 1e-9);
+        assertEquals(1.0, AiguStrategy.weakTimingScale(50, 50), 1e-9);
+        assertEquals(1.0, AiguStrategy.weakTimingScale(80, 50), 1e-9);
+        assertEquals(1.0, AiguStrategy.weakTimingScale(45, 0), 1e-9);
+        assertEquals(0.5, AiguStrategy.weakTimingScale(39.9, 40), 1e-9);
+    }
 }

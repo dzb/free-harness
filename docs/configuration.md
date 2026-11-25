@@ -340,7 +340,9 @@ free-harness 是建立在 Freeway 之上的单一应用,**应用入口即配置�
   `aigu.ets.rankWeight` / `aigu.ets.confidenceWeight` 覆盖入场时机评分（ETS）的排名分/置信度
   权重，默认 0.4 / 0.6，不做归一化，每次评估现读；`aigu.phase2.overheadCaution=true`
   启用弱市档（regime ≤ `aigu.phase2.weakRegimeMax` 或 timing < `aigu.phase2.weakTimingBelow`，
-  默认 1 / 50：弱市只把上方抛压当黄牌，强市保持 calibrated；实测无杠杆，默认关闭）
+  默认 1 / 50：弱市只把上方抛压当黄牌，强市保持 calibrated；实测无杠杆，默认关闭）；
+  `aigu.entry.weakTimingHalfBelow`（弱择时首仓减半阈值，默认 0=关闭；设为 50 时
+  决策日 timing<50 的首仓减半；timing<40 本来就被市况门控拦下）
 - `factor.panel.enabled`（因子面板开关，默认 **true**；设为 false 回旧路径。数据修订号文件
   `runtime/factor-panel.revision`，深补 K 线/财报、数据包导入、复权因子重写时自动递增，
   `POST /api/admin/factor-panel/invalidate` 可手工递增；修订号每次读写现读，立即生效。
