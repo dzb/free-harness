@@ -342,7 +342,10 @@ free-harness 是建立在 Freeway 之上的单一应用,**应用入口即配置�
   启用弱市档（regime ≤ `aigu.phase2.weakRegimeMax` 或 timing < `aigu.phase2.weakTimingBelow`，
   默认 1 / 50：弱市只把上方抛压当黄牌，强市保持 calibrated；实测无杠杆，默认关闭）；
   `aigu.entry.weakTimingHalfBelow`（弱择时首仓减半阈值，默认 0=关闭；设为 50 时
-  决策日 timing<50 的首仓减半；timing<40 本来就被市况门控拦下）
+  决策日 timing<50 的首仓减半；timing<40 本来就被市况门控拦下）；
+  `aigu.regime0.risk`（弱市持仓风控，默认 false；开启后 regime=0 时按
+  `aigu.regime0.trailPct`(0.05) 收紧移动止盈、`aigu.regime0.timeStopDays`(20) +
+  `aigu.regime0.profitFloor`(0.03) 提前离场）
 - `factor.panel.enabled`（因子面板开关，默认 **true**；设为 false 回旧路径。数据修订号文件
   `runtime/factor-panel.revision`，深补 K 线/财报、数据包导入、复权因子重写时自动递增，
   `POST /api/admin/factor-panel/invalidate` 可手工递增；修订号每次读写现读，立即生效。
