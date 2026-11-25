@@ -92,6 +92,23 @@ public final class AiguStrategy implements TradingStrategy {
     static final String WEAK_TIMING_HALF_KEY = "aigu.entry.weakTimingHalfBelow";
     private final double weakTimingHalfBelow;
 
+    /**
+     * Phase 4 弱市持仓风控：regime=0（基准跌破 200MA）时收紧移动止盈并提前离场。
+     * 默认关闭（{@code -Daigu.regime0.risk=true} 打开）；参数：
+     * {@code aigu.regime0.trailPct}(0.05) / {@code aigu.regime0.timeStopDays}(20) /
+     * {@code aigu.regime0.profitFloor}(0.03)。
+     */
+    static final String REGIME0_RISK_KEY = "aigu.regime0.risk";
+    static final String REGIME0_TRAIL_KEY = "aigu.regime0.trailPct";
+    static final String REGIME0_TIMESTOP_KEY = "aigu.regime0.timeStopDays";
+    static final String REGIME0_FLOOR_KEY = "aigu.regime0.profitFloor";
+    private final boolean regime0Risk;
+    private final double regime0TrailPct;
+    private final int regime0TimeStopDays;
+    private final double regime0ProfitFloor;
+    /** 持仓峰值价 — 弱市移动止盈用（开启时才更新）。 */
+    private final Map<String, Double> peakPx = new HashMap<>();
+
     /** 策略定义 (评分入口 score + 规范 id)。 */
     private final ScoringProfile def = ScoringProfile.AIGU;
 
@@ -158,6 +175,10 @@ public final class AiguStrategy implements TradingStrategy {
         this.phase2WeakRegimeMax = Integer.getInteger(PHASE2_WEAK_REGIME_KEY, 1);
         this.phase2WeakTimingBelow = CalibrationSettings.num(PHASE2_WEAK_TIMING_KEY, 50);
         this.weakTimingHalfBelow = CalibrationSettings.num(WEAK_TIMING_HALF_KEY, 0);
+        this.regime0Risk = Boolean.parseBoolean(System.getProperty(REGIME0_RISK_KEY, "false"));
+        this.regime0TrailPct = CalibrationSettings.num(REGIME0_TRAIL_KEY, 0.05);
+        this.regime0TimeStopDays = CalibrationSettings.intNum(REGIME0_TIMESTOP_KEY, 20);
+        this.regime0ProfitFloor = CalibrationSettings.num(REGIME0_FLOOR_KEY, 0.03);
         this.aiguWeak = phase2
             ? new AiguFramework(AiguConfig.withOverheadCaution(baseConfig)) : null;
         LOG.info("AIGU 策略初始化: framework.mode="
@@ -168,12 +189,20 @@ public final class AiguStrategy implements TradingStrategy {
             + ", phase2.overheadCaution=" + phase2
             + (phase2 ? " (regime≤" + phase2WeakRegimeMax
                 + ", timing<" + phase2WeakTimingBelow + ")" : "")
-            + ", weakTimingHalfBelow=" + weakTimingHalfBelow);
+            + ", weakTimingHalfBelow=" + weakTimingHalfBelow
+            + ", regime0Risk=" + regime0Risk
+            + (regime0Risk ? " (trail=" + regime0TrailPct + ", timeStop=" + regime0TimeStopDays
+                + "d, floor=" + regime0ProfitFloor + ")" : ""));
     }
 
     /** 弱择时首仓倍率：{@code halfBelow>0 && timing<halfBelow} → 0.5，否则 1.0。纯函数便于单测。 */
     static double weakTimingScale(double timingScore, double halfBelow) {
         return halfBelow > 0 && timingScore < halfBelow ? 0.5 : 1.0;
+    }
+
+    /** 弱市移动止盈：盈利中且从峰值回撤 ≥ trailPct 时离场。纯函数便于单测。 */
+    static boolean regime0TrailHit(double returnPct, double peak, double px, double trailPct) {
+        return returnPct > 0 && peak > 0 && trailPct > 0 && px <= peak * (1 - trailPct);
     }
 
     /** 入场时机评分 = 排名分×w1 + 框架置信度×w2（纯函数，便于单测与标定回放）。 */
@@ -216,6 +245,10 @@ public final class AiguStrategy implements TradingStrategy {
 
         // 持仓编码集(供换股审视使用) — 在出场循环前声明
         var heldCodes = holdingCodes(holdings);
+        if (regime0Risk) {
+            // 已离场的编码清掉峰值，重进时从新成本重新跟踪
+            peakPx.keySet().retainAll(heldCodes);
+        }
 
         // ══ 出场: 硬止损/移动止盈交给组合级金字塔; 此处管信号反转+时间止损+加速赶顶 ══
         for (Position pos : holdings) {
@@ -226,6 +259,35 @@ public final class AiguStrategy implements TradingStrategy {
                 var e = exit.orElse(null); if (e != null) { orders.add(e); ruleExited = true; break; }
             }
             if (ruleExited) continue;
+
+            // Phase 4 弱市持仓风控：regime=0 时收紧移动止盈 + 提前离场（默认关闭）
+            if (regime0Risk) {
+                double px = pos.currentPrice();
+                if (px <= 0) {
+                    try { px = snapshot.price(pos.code()); } catch (Exception ignored) { px = 0; }
+                }
+                if (px > 0) {
+                    double peak = Math.max(peakPx.getOrDefault(pos.code(), pos.avgCost()), px);
+                    peakPx.put(pos.code(), peak);
+                    if (snapshot.trendRegime() == 0) {
+                        double ret = pos.returnPct();
+                        if (regime0TrailHit(ret, peak, px, regime0TrailPct)) {
+                            orders.add(new Order.Exit(pos.code(), ExitReason.TAKE_PROFIT,
+                                "弱市移动止盈 峰值回撤"
+                                    + Math.round((1 - px / peak) * 1000) / 10.0 + "%"));
+                            continue;
+                        }
+                        if (pos.holdingDays(date) > regime0TimeStopDays
+                                && ret < regime0ProfitFloor) {
+                            orders.add(new Order.Exit(pos.code(), ExitReason.TIME_STOP,
+                                "弱市提前离场 " + pos.holdingDays(date) + "天 收益"
+                                    + Math.round(ret * 1000) / 10.0 + "%"));
+                            continue;
+                        }
+                    }
+                }
+            }
+
             // 艾古否决出场（仅 framework 模式）：持仓股命中一票否决/空头镜像 → 当日退出。
             // 旧实现只检查动量分崩塌，文档写了"持仓命中否决必须当日退出"但代码没做。
             if (aigu.config().filters().exitOnVeto() || aigu.config().filters().exitOnShort()) {
