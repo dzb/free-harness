@@ -16,7 +16,9 @@
   - 面板关闭时明确记录并退化为顺序运行，不假装加速
 - 评分权重可运行时覆盖：`aigu.weight.chipProfit` / `aigu.weight.overheadPressure`
   （默认 0.04 / -0.02；改后需让分数缓存失效，否则会读旧分）
-- 验收数据见 docs/factor-panel-design.md 的 Phase 2 实施记录
+- 验收（2025-01→2026-10，129 个评分日）：冷启动 46.60min（面板 40.17min + 四策略 6.42min）；
+  四策略单跑逐笔一致；调权（AIGU 0.04→0.05）面板热命中 8.4s、总 6.55min，
+  value/momentum/garp 与冷启动一致，AIGU 由 +52.67% 变为 +48.85%
 
 ### 新增：因子面板 Phase 1（2026-11-25）
 
