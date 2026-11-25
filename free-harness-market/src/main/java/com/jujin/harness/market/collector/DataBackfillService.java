@@ -825,6 +825,12 @@ public final class DataBackfillService {
         progress.status = cancelled ? "cancelled" : (deepPaused ? "paused" : "completed");
         progress.completedAt = Instant.now().toString();
         saveProgress(progress);
+        // 历史 K线/财报被改写 → 面板失效（新闻/资金流不影响面板，不 bump）
+        if (phases == null || phases.contains("kline_daily") || phases.contains("fundamentals")) {
+            var rev = com.jujin.harness.kernel.FactorPanelRevision.bump(
+                com.jujin.harness.kernel.DataLayout.runtimeDir());
+            LOG.info("Factor panel revision bumped to {}", rev);
+        }
         LOG.info("Backfill completed. {} phases done.", progress.phases.size());
         return progress;
     }

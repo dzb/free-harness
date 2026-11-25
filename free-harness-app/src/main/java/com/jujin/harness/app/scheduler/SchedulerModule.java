@@ -424,6 +424,13 @@ public final class SchedulerModule implements ModuleEx {
                 int done = 0;
                 for (String code : evCodes) done += es.syncFromHithink(code);
                 LOG.info("Event factor sync: {} watchlist codes processed", evCodes.size());
+                if (done > 0) {
+                    // 复权因子被重写 → 历史前复权价变化 → 旧因子面板失效
+                    var rev = com.jujin.harness.kernel.FactorPanelRevision.bump(
+                        com.jujin.harness.kernel.DataLayout.runtimeDir());
+                    LOG.info("Factor panel revision bumped to {} ({} factor rows rewritten)",
+                        rev, done);
+                }
             } catch (Exception e) {
                 LOG.warn("Event factor sync failed: {}", e.getMessage());
             }

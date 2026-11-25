@@ -60,7 +60,8 @@ public final class FactorPanelStore {
             System.getProperty("factor.panel.enabled", "false"));
         Path root = DataLayout.outputsDir().resolve("factor-panel");
         if (!enabled) return new FactorPanelStore(root, "r0", false);
-        return new FactorPanelStore(root, readRevision(), true);
+        return new FactorPanelStore(root,
+            com.jujin.harness.kernel.FactorPanelRevision.current(DataLayout.runtimeDir()), true);
     }
 
     public boolean enabled() { return enabled; }
@@ -186,19 +187,6 @@ public final class FactorPanelStore {
 
     private static boolean bool(Boolean b) { return Boolean.TRUE.equals(b); }
     private static double dbl(Double d) { return d != null ? d : 0; }
-
-    private static String readRevision() {
-        try {
-            Path f = DataLayout.runtimeDir().resolve("factor-panel.revision");
-            if (Files.isRegularFile(f)) {
-                String s = Files.readString(f).strip();
-                if (!s.isBlank()) return s;
-            }
-        } catch (Exception e) {
-            LOG.warn("FactorPanel: 读取 revision 失败，使用 r0: {}", e.getMessage());
-        }
-        return "r0";
-    }
 
     private static String sanitize(String s) {
         if (s == null || s.isBlank()) return "r0";

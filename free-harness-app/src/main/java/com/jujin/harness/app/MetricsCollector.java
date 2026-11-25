@@ -168,6 +168,9 @@ public final class MetricsCollector {
         // Agent 循环预算（进程内累计、重启清零）：source → runs / budgetExhausted
         m.put("agentBudget", com.jujin.harness.agent.runner.AgentRunner.stats());
 
+        // 因子面板命中/构建（进程内累计、重启清零）
+        m.put("factorPanel", com.jujin.harness.strategy.FactorPanelMetrics.snapshot());
+
         // Data collection
         if (lastCollectionTime != null) {
             var coll = new LinkedHashMap<String, Object>();
