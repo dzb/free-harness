@@ -45,6 +45,8 @@ public final class BatchFactorPipeline {
     private final StockInfoIndex stockInfoIndex;
     private final SectorHeatService sectorHeatService;
     private final EventBus eventBus;
+    /** 因子面板 — 默认关闭；打开后同一 (date, lag) 的稳定因子跨策略复用。 */
+    private final FactorPanelStore panelStore;
 
     /** 共享因子缓存 — 同一日期多策略复用。 */
     private static final FactorCache FACTOR_CACHE = FactorCache.GLOBAL;
@@ -59,12 +61,25 @@ public final class BatchFactorPipeline {
                                 StockInfoIndex stockInfoIndex,
                                 SectorHeatService sectorHeatService,
                                 EventBus eventBus) {
+        this(klineStore, finDataStore, factorEngine, stockInfoIndex,
+            sectorHeatService, eventBus, FactorPanelStore.fromEnvironment());
+    }
+
+    /** 测试用：可注入临时面板目录/开关。 */
+    BatchFactorPipeline(KLineStore klineStore,
+                        FundamentalsStore finDataStore,
+                        FactorEngine factorEngine,
+                        StockInfoIndex stockInfoIndex,
+                        SectorHeatService sectorHeatService,
+                        EventBus eventBus,
+                        FactorPanelStore panelStore) {
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
         this.factorEngine = factorEngine;
         this.stockInfoIndex = stockInfoIndex;
         this.sectorHeatService = sectorHeatService;
         this.eventBus = eventBus;
+        this.panelStore = panelStore;
     }
 
     /**
@@ -86,6 +101,16 @@ public final class BatchFactorPipeline {
                                                            int publishLagDays) {
         long t0 = System.nanoTime();
 
+        // ══ Phase 0: 因子面板命中 → 完全跳过批量 K 线加载 ══
+        if (panelStore.enabled()) {
+            var cached = panelStore.load(asOf, publishLagDays);
+            if (cached.isPresent()) {
+                LOG.info("BatchFactor: panel hit {} rows for {} (lag={})",
+                    cached.get().size(), asOf, publishLagDays);
+                return finish(scoreFromPanel(cached.get(), def, asOf), t0);
+            }
+        }
+
         // ══ Phase 1: 批量 I/O ══
         LOG.info("BatchFactor: loading kline batch for {}", asOf);
         // 必须与逐股路径同口径：BatchFactorPipeline 曾直读原始价(NONE)，而 FactorEngine 走 QFQ，
@@ -101,6 +126,14 @@ public final class BatchFactorPipeline {
         var allCodes = klineBatch.codes().stream()
             .filter(c -> stockInfoIndex.getIdentity(c) != null)
             .toList();
+
+        // ══ Phase 1.5: 面板未命中 → 为**全市场**构建稳定因子面板 ══
+        // 注意：不能只算当前策略过滤后的股票，否则其它策略命中时会缺行。
+        if (panelStore.enabled()) {
+            var panel = buildPanel(allCodes, klineBatch, asOf, publishLagDays);
+            panelStore.save(panel);
+            return finish(scoreFromPanel(panel, def, asOf), t0);
+        }
 
         // ══ Phase 2: 过滤（内存中，零 DB） ══
         var filtered = new ArrayList<String>(allCodes.size());
@@ -138,11 +171,118 @@ public final class BatchFactorPipeline {
         }
         ranked.sort(Map.Entry.<StockScore, Double>comparingByValue().reversed());
 
+        return finish(ranked, t0);
+    }
+
+    /** 统一收尾：日志 + 指标事件（冷路径与面板路径共用）。 */
+    private List<Map.Entry<StockScore, Double>> finish(
+            List<Map.Entry<StockScore, Double>> ranked, long t0) {
         long duration = (System.nanoTime() - t0) / 1_000_000;
         LOG.info("BatchFactor: {} stocks scored in {}ms", ranked.size(), duration);
         if (eventBus != null) {
             eventBus.publishEvent(new MetricEvent.DataCollectionComplete(ranked.size(), duration));
         }
+        return ranked;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // Factor panel
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * 为全市场构建稳定因子面板（只算 {@link FactorEngine#computeStable}，
+     * 不含新闻/资金流/板块等瞬时因子）。
+     *
+     * <p>必须覆盖**所有** identity 可用的股票，不能只算当前策略过滤后的集合 —
+     * 否则另一个策略命中面板时会缺行。
+     */
+    private FactorPanel buildPanel(List<String> codes, KLineStore.BatchResult batch,
+                                   LocalDate asOf, int lag) {
+        long t0 = System.nanoTime();
+        var rows = new ConcurrentHashMap<String, FactorPanel.Row>();
+        var failed = new java.util.concurrent.atomic.AtomicInteger();
+
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var futures = new ArrayList<java.util.concurrent.Future<?>>();
+            for (String code : codes) {
+                futures.add(executor.submit(() -> {
+                    try {
+                        var id = stockInfoIndex.getIdentity(code);
+                        if (id == null) return;
+                        var bars = batch.forCode(code);
+                        if (bars.isEmpty()) return;
+
+                        var fundLines = finDataStore.queryHistory(code, asOf, lag, 16);
+                        var stable = factorEngine.computeStable(id, asOf, bars, fundLines);
+                        boolean has20 = bars.size() >= 20;
+                        rows.put(code, new FactorPanel.Row(code, Map.copyOf(stable),
+                            UniverseFilter.isLiquid(code, asOf, bars),
+                            UniverseFilter.isStStock(id.name()),
+                            UniverseFilter.isBseCode(code),
+                            GateRules.valueQualityPass(fundLines),
+                            GateRules.momentumQualityPass(fundLines),
+                            has20,
+                            has20 ? FactorEngine.momentumRaw20(bars) : 0));
+                    } catch (Exception e) {
+                        failed.incrementAndGet();
+                        LOG.debug("FactorPanel: row failed {}: {}", code, e.getMessage());
+                    }
+                }));
+            }
+            for (var f : futures) {
+                try { f.get(); } catch (Exception e) { failed.incrementAndGet(); }
+            }
+        }
+
+        LOG.info("BatchFactor: panel built {} rows ({} failed) in {}ms",
+            rows.size(), failed.get(), (System.nanoTime() - t0) / 1_000_000);
+        return new FactorPanel(FactorPanelStore.PANEL_VERSION, lag, asOf,
+            panelStore.revision(), rows);
+    }
+
+    /**
+     * 从面板行恢复评分：门禁用快照，稳定因子来自面板，瞬时因子现算。
+     * 逻辑与冷路径的「过滤 → 因子 → 分数」逐项对应。
+     */
+    private List<Map.Entry<StockScore, Double>> scoreFromPanel(FactorPanel panel,
+                                                                ScoringProfile def,
+                                                                LocalDate asOf) {
+        var scored = new ArrayList<Map.Entry<StockScore, Double>>();
+        int gatePassed = 0;
+
+        for (var row : panel.rows().values()) {
+            var id = stockInfoIndex.getIdentity(row.code());
+            if (id == null) continue;
+            if (def == ScoringProfile.VALUE && row.bse()) continue;
+            if (row.st() || !row.liquid()) continue;
+
+            boolean gate = switch (def) {
+                case VALUE, GARP -> row.valueGatePass();
+                case MOMENTUM, AIGU -> row.momentumGatePass();
+            };
+            if (!gate) continue;
+
+            var f = new EnumMap<Factor, Double>(Factor.class);
+            f.putAll(row.factors());
+            factorEngine.applyTransient(id, asOf, f,
+                row.hasStockChg20() ? row.stockChg20() : Double.NaN);
+            var factors = StockFactors.of(f);
+            if (factors.available() < 3) continue;
+            gatePassed++;
+
+            if (def == ScoringProfile.VALUE && !GateRules.valueClassPass(factors)) continue;
+            double custom = def.score(factors);
+            var ss = StockScore.fromFactors(row.code(), id.name(), industryOf(id), factors);
+            scored.add(new AbstractMap.SimpleEntry<>(ss, custom));
+        }
+        lastGatePassCount = gatePassed;
+
+        List<Map.Entry<StockScore, Double>> ranked = scored;
+        if (def == ScoringProfile.VALUE) {
+            ranked = IndustryScoreNormalizer.normalize(scored,
+                code -> sectorHeatService.getConceptTags(code));
+        }
+        ranked.sort(Map.Entry.<StockScore, Double>comparingByValue().reversed());
         return ranked;
     }
 

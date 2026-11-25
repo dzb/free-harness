@@ -1,12 +1,20 @@
 # 因子面板设计（Factor Panel）
 
-> 状态：设计稿（2026-11-25）· 目标：让多策略回测/参数扫描共享一份历史因子面板，
+> 状态：**Phase 1 已实现（默认关闭）**（2026-11-25）· 目标：让多策略回测/参数扫描共享一份历史因子面板，
 > 把"每个策略、每次调权都重新算全市场因子"的成本降下来。
 >
 > 现状与瓶颈见 [factor-panel-design.md#一现状](#一现状与瓶颈)；
 > 实现入口规划为 `FactorPanelStore` + `BatchFactorPipeline` 的 panel 分支。
 
 ---
+
+## Phase 1 实施记录（2026-11-25）
+
+- 开关：默认 `factor.panel.enabled=false`，关闭时行为与性能不变；打开后按日惰性填充。
+- 等价性（2025 Q1，57 个交易日）：`off` 314.5s / `on` 冷启动 316.1s / `on` 面板热命中 **17.5s**；
+  三者 metrics 与逐日 records（NAV/持仓/委托）**完全一致**。
+- 面板体积：约 1.1 MB/日（gzip，5000+ 行稳定因子+门禁快照）。
+- 代价：冷启动多算全市场稳定因子（Q1 仅 +1.6s），换来后续策略/调权接近免算。
 
 ## 一、现状与瓶颈
 
@@ -271,7 +279,7 @@ stamp(asOf) = hash(
 
 | 键 | 默认 | 说明 |
 |---|---|---|
-| `factor.panel.enabled` | `true`（灰度期可 false） | 关闭则完全走旧路径 |
+| `factor.panel.enabled` | `false`（Phase 1 默认关闭，验证后再开） | 关闭则完全走旧路径 |
 | `factor.panel.dir` | `DataLayout.outputsDir()/factor-panel` | 存储根 |
 | `factor.panel.version` | 代码常量 | 公式版本 |
 | `factor.panel.maxBytes` | 5 GB | 超限清理最旧修订/日期 |
