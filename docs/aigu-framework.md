@@ -275,6 +275,15 @@ AiguAssessment {
 - 评分/诊断：可直接读 `context.profitRatio()`、`context.pressure()`；
   后续可把 P 与上方抛压做成因子（见"下一步"）。
 
+**仓位档位单一来源（Phase 0，2026-11-25）**：60/45 阈值与 1.0/0.7/0.5 倍率只在
+`EntrySizing` 定义——框架用 `EntrySizing.scaleFor(confidence)` 出 `positionScale`，
+策略用同一个 `scaleFor(entryTimingScore)` 乘首仓比例（20cm 股再减半）。
+两个输入仍不同（框架只拿信号置信度，排名分是策略资产），但档位语义不再两处漂移；
+Phase 2 若要让仓位直接跟随框架档，用 `EntrySizing.min(a, b)`，不要复制阈值。
+
+**ETS 权重可标定**：`-Daigu.ets.rankWeight` / `-Daigu.ets.confidenceWeight`（默认 0.4 / 0.6，
+不做归一化，每次评估现读）。Phase 0 只提供旋钮，默认值与改造前完全一致，回测逐笔不变。
+
 ---
 
 ## 八、与旧实现的差异（修正清单）

@@ -134,7 +134,7 @@ public final class AiguFramework {
             for (var s : triggers) raw = Math.max(raw, s.confidence());
             confidence = Math.max(0, raw - Math.min(30, cautions.size() * 10.0));
         }
-        double scale = confidence >= 60 ? 1.0 : confidence >= 45 ? 0.7 : 0.5;
+        double scale = EntrySizing.scaleFor(confidence);
 
         boolean exit = false;
         String exitReason = "";
