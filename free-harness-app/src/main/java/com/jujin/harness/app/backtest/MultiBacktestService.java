@@ -116,13 +116,10 @@ public final class MultiBacktestService {
         if (job.panelEnabled) {
             job.phase = "panel";
             long p0 = System.nanoTime();
-            for (LocalDate d : union) {
+            pipeline.ensurePanels(union, 90, d -> {
                 job.currentDate = d.toString();
-                if (pipeline.ensurePanel(d, 90) == null) {
-                    throw new IllegalStateException("面板构建失败: " + d);
-                }
                 job.panelDone++;
-            }
+            });
             job.panelMs = (System.nanoTime() - p0) / 1_000_000;
             LOG.info("MultiBacktest {}: panel warm {} dates in {}ms",
                 job.id, union.size(), job.panelMs);
