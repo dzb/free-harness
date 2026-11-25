@@ -100,6 +100,8 @@ public final class BacktestModule implements ModuleEx {
             com.jujin.harness.app.backtest.handler.FactorPanelHandlers.Progress.class));
         routes.add(Route.get("/api/admin/factor-panel/status",
             com.jujin.harness.app.backtest.handler.FactorPanelHandlers.Status.class));
+        routes.add(Route.post("/api/admin/factor-panel/invalidate",
+            com.jujin.harness.app.backtest.handler.FactorPanelHandlers.Invalidate.class));
         routes.add(Route.post("/api/backtest/calibrate", BacktestHandlers.BacktestCalibrate.class));
         routes.add(Route.get("/api/backtest/calibrate", BacktestHandlers.BacktestCalibrateList.class));
         routes.add(Route.get("/api/calibration/proposals", BacktestHandlers.CalibrationProposalsList.class));
