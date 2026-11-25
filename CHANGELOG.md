@@ -5,6 +5,17 @@
 
 ## 未发布
 
+### 实验：艾古 Phase 2 弱市抛压黄牌（2026-11-25）
+
+- 新增 `aigu.phase2.overheadCaution`（默认 false）+ `aigu.phase2.weakRegimeMax`(1) /
+  `aigu.phase2.weakTimingBelow`(50)：弱市日按"上方抛压仅黄牌"框架评估，强市保持 calibrated
+- 新增 `AiguConfig.overheadCaution()` / `withOverheadCaution(...)` 与 `Filters.overheadCautionOnly`
+- 结果：regime 实测只有 BULL/BEAR 两态，regime≤1 门控在可交易日从不触发；改用 timing<50 后
+  唯一弱建仓日（2026-04-01）也没有近处上方套牢，黄牌命中 0 次——两种门控回测都与基线
+  **逐字节相同**（sha256 `e6297d08…`）
+- 结论：框架信号 + 市况门控在现有策略上没有杠杆；弱市降回撤应改做策略级择时门槛
+  （timing<40/50 不建仓或首仓减半），留作下一步实验
+
 ### 实验：艾古 Phase 1 消融（2026-11-25）
 
 - 新增 `-Daigu.framework.mode=framework-shortmirror`：空头镜像只否决新开仓，不砍持仓

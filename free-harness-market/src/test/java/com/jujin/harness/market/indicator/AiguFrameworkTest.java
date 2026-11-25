@@ -242,7 +242,7 @@ class AiguFrameworkTest {
             "默认不定稿否决离场（实测劣于基线）");
         var exitCfg = new AiguConfig(AiguConfig.Primitives.defaults(), AiguConfig.Rules.framework(),
             new AiguConfig.Filters(60, true, true, true, true, 0.05, 0.03,
-                true, false, true, false, false), java.util.Set.of());
+                true, false, true, false, false, false), java.util.Set.of());
         assertTrue(new AiguFramework(exitCfg).evaluate(bars).exitSignal(),
             "打开 exitOnVeto 后命中否决应给出离场信号");
     }
@@ -286,6 +286,26 @@ class AiguFrameworkTest {
         assertFalse(caution.hasVeto(AiguRule.OVERHEAD_PRESSURE), "黄牌-only 不允许硬否决");
         assertTrue(caution.cautions().stream()
             .anyMatch(s -> s.rule() == AiguRule.OVERHEAD_PRESSURE), "应记入黄牌");
+    }
+
+    /** Phase 2 弱市档：上方抛压仅作黄牌，不否决、不评估其他风险。 */
+    @Test
+    void overheadCautionPresetOnlyCautionsOverhead() {
+        var cfg = AiguConfig.overheadCaution();
+        assertTrue(cfg.filters().overheadCautionOnly());
+        assertFalse(cfg.filters().cautionOnly());
+        assertFalse(cfg.filters().overheadVeto());
+        assertFalse(cfg.filters().accelTopVeto());
+        assertFalse(cfg.filters().shortMirror());
+        assertFalse(cfg.filters().exitOnVeto());
+        assertFalse(cfg.filters().exitOnShort());
+        assertTrue(cfg.filters().distributionVeto());
+        assertTrue(cfg.filters().bearishStrikeVeto());
+
+        var a = new AiguFramework(cfg).evaluate(toBars(overheadSetupBars()));
+        assertFalse(a.hasVeto(AiguRule.OVERHEAD_PRESSURE), "弱市档不允许抛压硬否决");
+        assertTrue(a.cautions().stream()
+            .anyMatch(s -> s.rule() == AiguRule.OVERHEAD_PRESSURE), "抛压应记入黄牌");
     }
 
     /** Phase 1 消融：framework-overhead 只开上方抛压，其余风险过滤保持关闭。 */
