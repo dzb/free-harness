@@ -31,6 +31,9 @@ class AbilityRegistryDiagnosticTest {
         System.clearProperty("freeway.db.password");
         System.clearProperty("harness.data.dir");
         System.clearProperty("harness.app.dir");
+        System.clearProperty("freeway.data.warmup.skip");
+        System.clearProperty("freeway.data.catchup.skip");
+        System.clearProperty("freeway.scheduler.daily.skip");
     }
 
     @Test
@@ -40,6 +43,11 @@ class AbilityRegistryDiagnosticTest {
         System.setProperty("freeway.db.url", "jdbc:sqlite:" + dir.resolve("m.db") + "?busy_timeout=10000");
         System.setProperty("freeway.db.username", "sa");
         System.setProperty("freeway.db.password", "");
+        // 禁网 + 不启动采集：data-warmup 会领 DbActivityGuard 采集租约做网络采集，
+        // 在测试 JVM 里会拖住后续 BacktestRunService 用例（2026-11-26 实测）
+        System.setProperty("freeway.data.warmup.skip", "true");
+        System.setProperty("freeway.data.catchup.skip", "true");
+        System.setProperty("freeway.scheduler.daily.skip", "true");
         try (var c = Freeway.create(
                 new AppModule(),
                 new com.jujin.harness.app.chat.ChatModule(),
