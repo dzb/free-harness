@@ -5,6 +5,14 @@
 
 ## 未发布
 
+### 重构：艾古仓位档位单一来源 + ETS 权重可标定（2026-11-25，Phase 0）
+
+- 新增 `EntrySizing`：60/45 阈值与 1.0/0.7/0.5 倍率只此一处；框架 `positionScale` 与
+  策略最终仓位档位共用，消除两套 if/else
+- ETS 权重可标定：`-Daigu.ets.rankWeight` / `-Daigu.ets.confidenceWeight`（默认 0.4 / 0.6，
+  不归一化，每次评估现读）
+- **行为不变**：默认路径回测 metrics/records 与改造前逐笔一致（Phase 0 验收）
+
 ### 新增：因子面板 Phase 3（2026-11-25）
 
 - 滚动 K 线窗口（`BatchFactorPipeline.ensurePanels`）：首日装载 400 日全市场，之后只补
