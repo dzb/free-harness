@@ -113,8 +113,10 @@ public final class AiguFramework {
                 }
             }
 
-            // ── 路线侦察：上方近处套牢盘太重 → 回避（弱触发）/ 降档（强触发） ──
-            if (config.filters().overheadVeto()) {
+            // ── 路线侦察：Phase 2 弱市档只记黄牌；否则弱触发否决/强触发降档 ──
+            if (config.filters().overheadCautionOnly()) {
+                add(cautions, overheadPressure(ctx, config, last));
+            } else if (config.filters().overheadVeto()) {
                 var pressure = overheadPressure(ctx, config, last);
                 if (pressure != null) {
                     if (bestTrigger < 45) vetoes.add(pressure); else cautions.add(pressure);
