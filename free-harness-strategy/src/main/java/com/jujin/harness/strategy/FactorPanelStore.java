@@ -31,7 +31,7 @@ import java.util.zip.GZIPOutputStream;
  *
  * <p>设计见 docs/factor-panel-design.md。要点：
  * <ul>
- *   <li>默认关闭（{@code -Dfactor.panel.enabled=true} 打开），关闭时不读写、不建目录</li>
+ *   <li>默认开启（{@code -Dfactor.panel.enabled=false} 关闭），关闭时不读写、不建目录</li>
  *   <li>原子写：临时文件 → ATOMIC_MOVE，半成品不冒充完整面板</li>
  *   <li>损坏文件：记 warn、删除、回退冷算；面板失败绝不影响回测</li>
  *   <li>版本/滞后/修订号任一不匹配 → 视为未命中</li>
@@ -45,34 +45,50 @@ public final class FactorPanelStore {
     static final String PANEL_VERSION = "v1";
 
     private final Path root;
-    private final String revision;
+    private final String fixedRevision;
+    private final java.util.function.Supplier<String> revisionSupplier;
     private final boolean enabled;
 
+    /** 固定修订号（测试/显式构造）。 */
     public FactorPanelStore(Path root, String revision, boolean enabled) {
         this.root = root;
-        this.revision = sanitize(revision);
+        this.fixedRevision = sanitize(revision);
+        this.revisionSupplier = null;
         this.enabled = enabled;
     }
 
-    /** 生产入口：默认关闭；打开时读取 runtime/factor-panel.revision。 */
+    private FactorPanelStore(Path root, java.util.function.Supplier<String> revisionSupplier,
+                             boolean enabled) {
+        this.root = root;
+        this.fixedRevision = null;
+        this.revisionSupplier = revisionSupplier;
+        this.enabled = enabled;
+    }
+
+    /** 生产入口：默认开启；关闭用 {@code -Dfactor.panel.enabled=false}。修订号每次操作现读，bump 立即生效。 */
     public static FactorPanelStore fromEnvironment() {
         boolean enabled = Boolean.parseBoolean(
-            System.getProperty("factor.panel.enabled", "false"));
+            System.getProperty("factor.panel.enabled", "true"));
         Path root = DataLayout.outputsDir().resolve("factor-panel");
         if (!enabled) return new FactorPanelStore(root, "r0", false);
         return new FactorPanelStore(root,
-            com.jujin.harness.kernel.FactorPanelRevision.current(DataLayout.runtimeDir()), true);
+            () -> com.jujin.harness.kernel.FactorPanelRevision.current(DataLayout.runtimeDir()), true);
     }
 
     public boolean enabled() { return enabled; }
-    public String revision() { return revision; }
+
+    /** 当前修订号：生产路径每次现读 revision 文件，回填/导入/手工 invalidate 后无需重启即刻失效。 */
+    public String revision() {
+        return revisionSupplier != null ? sanitize(revisionSupplier.get()) : fixedRevision;
+    }
+
     public Path root() { return root; }
 
     /** 面板文件路径（测试与运维用）。 */
     Path file(LocalDate asOf, int publishLagDays) {
         return root.resolve(PANEL_VERSION)
             .resolve("lag" + publishLagDays)
-            .resolve(revision)
+            .resolve(revision())
             .resolve(asOf + ".jsonl.gz");
     }
 
@@ -100,7 +116,7 @@ public final class FactorPanelStore {
             try { Files.deleteIfExists(f); } catch (Exception ignored) { /* best effort */ }
             return Optional.empty();
         }
-        return Optional.of(new FactorPanel(PANEL_VERSION, publishLagDays, asOf, revision, rows));
+        return Optional.of(new FactorPanel(PANEL_VERSION, publishLagDays, asOf, revision(), rows));
     }
 
     public void save(FactorPanel panel) {
