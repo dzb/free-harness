@@ -335,7 +335,8 @@ free-harness 是建立在 Freeway 之上的单一应用,**应用入口即配置�
 - `value.*`（约 22 个标定/实验旋钮：entryValueMin/entryFundMin/valuationMin/entryPct/
   entryPctFloor/gateDeclineQuarters/class{On,Cheap,Div,PsMax,Roe}/brick*/ddGuard*/ddRecover/model/noTrailing）
 - `aigu.*`（firstEntryPct/holdCount/maxSlots；`aigu.framework.mode=calibrated|framework|theory`
-  选择艾古框架预设，默认 calibrated；`aigu.diag=true` 输出广度/候选否决直方图）
+  选择艾古框架预设，默认 calibrated；`aigu.diag=true` 输出广度/候选否决直方图；
+  `aigu.weight.chipProfit` / `aigu.weight.overheadPressure` 覆盖评分因子权重）
 - `factor.panel.enabled`（因子面板开关，默认 false；数据修订号文件 `runtime/factor-panel.revision`）
 - `collect.sinaFallback`（新浪第二锚点开关）
 - `TICKFLOW_API_KEY`（TickFlowClient）
