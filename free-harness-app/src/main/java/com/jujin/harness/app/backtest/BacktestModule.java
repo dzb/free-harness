@@ -65,6 +65,10 @@ public final class BacktestModule implements ModuleEx {
         b.bind(StrategyPluginRegistry.class).to(StrategyPluginRegistry.class);
         b.bind(BacktestResultWriter.class).to(BacktestResultWriter.class);
         b.bind(BacktestRunService.class).to(BacktestRunService.class);
+        b.bind(com.jujin.harness.app.backtest.MultiBacktestService.class)
+            .to(com.jujin.harness.app.backtest.MultiBacktestService.class);
+        b.bind(com.jujin.harness.app.backtest.FactorPanelBuildService.class)
+            .to(com.jujin.harness.app.backtest.FactorPanelBuildService.class);
         b.bind(ParameterCalibrationService.class).to(ParameterCalibrationService.class);
         b.bind(KLineMarketDataAccess.class).to(KLineMarketDataAccess.class);
         b.bind(BatchDiagnosisService.class).to(BatchDiagnosisService.class);
@@ -86,6 +90,16 @@ public final class BacktestModule implements ModuleEx {
         routes.add(Route.get("/api/backtest/jobs", BacktestHandlers.BacktestJobList.class));
         routes.add(Route.get("/api/backtest/jobs/{id}", BacktestHandlers.BacktestJobStatus.class));
         routes.add(Route.delete("/api/backtest/jobs/{id}", BacktestHandlers.BacktestJobCancel.class));
+        routes.add(Route.post("/api/backtest/multi",
+            com.jujin.harness.app.backtest.handler.MultiBacktestHandlers.Submit.class));
+        routes.add(Route.get("/api/backtest/multi/{id}",
+            com.jujin.harness.app.backtest.handler.MultiBacktestHandlers.Status.class));
+        routes.add(Route.post("/api/admin/factor-panel/build",
+            com.jujin.harness.app.backtest.handler.FactorPanelHandlers.Build.class));
+        routes.add(Route.get("/api/admin/factor-panel/build/progress",
+            com.jujin.harness.app.backtest.handler.FactorPanelHandlers.Progress.class));
+        routes.add(Route.get("/api/admin/factor-panel/status",
+            com.jujin.harness.app.backtest.handler.FactorPanelHandlers.Status.class));
         routes.add(Route.post("/api/backtest/calibrate", BacktestHandlers.BacktestCalibrate.class));
         routes.add(Route.get("/api/backtest/calibrate", BacktestHandlers.BacktestCalibrateList.class));
         routes.add(Route.get("/api/calibration/proposals", BacktestHandlers.CalibrationProposalsList.class));

@@ -53,6 +53,18 @@ loopback 客户端始终免 token（否则本机 WebUI 的管理按钮全废）�
 | `POST /api/data/events/import` | 手工导入事件 |
 | `GET/POST /api/data/factors/{code}` | 查/改某只股票的复权因子 |
 
+## 因子面板与多策略回测
+
+| 接口 | 用途 | 注意 |
+|---|---|---|
+| `POST /api/admin/factor-panel/build?from=2025-01-01&to=2025-06-30&lag=90` | 异步预构建面板 | 需 `-Dfactor.panel.enabled=true`；单飞，回测期间不可同时构建 |
+| `GET /api/admin/factor-panel/build/progress` | 当前/最近一次构建进度 | `done/total`、`currentDate`、`elapsedMs` |
+| `GET /api/admin/factor-panel/status?lag=90` | 面板版本/修订/覆盖/占用 | 当前版本与修订目录 |
+| `POST /api/backtest/multi?strategies=value,momentum,garp,aigu&start=&end=&capital=` | 异步四策略回测 | 先求评分日期并集并预热面板，再逐策略运行 |
+| `GET /api/backtest/multi/{id}` | 多策略 job 状态 | 返回 `phase/panelDone/panelMs` 与逐策略 `elapsedMs/metrics/resultFile` |
+
+多策略 job 与单策略 job 共用 `BacktestGuard`：同一时间只跑一轮；面板关闭时自动退化为顺序运行。
+
 ## 数据包（跨机搬运）
 
 | 接口 | 用途 |

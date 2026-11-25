@@ -190,8 +190,10 @@ public enum ScoringProfile {
         // P 的 IC 均值为正（强者更强），上方近处套牢 IC 均值为负（阻力）。
         // v11 曾用 P=-0.08/O=-0.06：21 个月 +59.82%→+10.03%，主要是把右尾强票挤出前 50；
         // 改为小权重、P 正向，仅做轻微倾斜，避免破坏已标定的触发链。
-        w.put(Factor.CHIP_PROFIT, 0.04);
-        w.put(Factor.OVERHEAD_PRESSURE, -0.02);
+        w.put(Factor.CHIP_PROFIT,
+            com.jujin.harness.market.CalibrationSettings.num("aigu.weight.chipProfit", 0.04));
+        w.put(Factor.OVERHEAD_PRESSURE,
+            com.jujin.harness.market.CalibrationSettings.num("aigu.weight.overheadPressure", -0.02));
         w.put(Factor.PRICE52W, 0.03);
         w.put(Factor.SENTIMENT, 0.02);
         w.put(Factor.FLOW, 0.03);
