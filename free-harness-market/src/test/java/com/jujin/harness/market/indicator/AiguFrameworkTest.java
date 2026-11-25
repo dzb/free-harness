@@ -236,7 +236,7 @@ class AiguFrameworkTest {
             "默认不定稿否决离场（实测劣于基线）");
         var exitCfg = new AiguConfig(AiguConfig.Primitives.defaults(), AiguConfig.Rules.framework(),
             new AiguConfig.Filters(60, true, true, true, true, 0.05, 0.03,
-                true, false, true, false), java.util.Set.of());
+                true, false, true, false, false), java.util.Set.of());
         assertTrue(new AiguFramework(exitCfg).evaluate(bars).exitSignal(),
             "打开 exitOnVeto 后命中否决应给出离场信号");
     }
@@ -256,6 +256,40 @@ class AiguFrameworkTest {
         assertFalse(cfg.triggerEnabled(AiguRule.R3_SHAKEOUT_DONE));
         assertFalse(cfg.triggerEnabled(AiguRule.R6_IPO_PATTERN));
         assertFalse(cfg.triggerEnabled(AiguRule.R7_STRONG_BULL));
+    }
+
+    /** Phase 1 消融：framework-caution 只出黄牌，不硬否决。 */
+    @Test
+    void cautionOnlyAblationNeverVetoesRisk() {
+        var cfg = AiguConfig.byMode("framework-caution");
+        assertTrue(cfg.filters().cautionOnly());
+        assertFalse(cfg.filters().overheadVeto());
+        assertFalse(cfg.filters().accelTopVeto());
+        assertFalse(cfg.filters().shortMirror());
+        assertFalse(cfg.filters().exitOnVeto());
+        assertFalse(cfg.filters().exitOnShort());
+        assertTrue(cfg.filters().distributionVeto());
+        assertTrue(cfg.filters().bearishStrikeVeto());
+
+        // 与 overheadPressureVetoesEntry 同一组 K 线：framework 模式硬否决，黄牌模式只记风险
+        var bs = new ArrayList<B>();
+        for (int i = 0; i < 200; i++) {
+            bs.add(new B(20.4, 20.6, 20.2, 20.4, 5000));
+        }
+        for (int i = 0; i < 5; i++) {
+            double p = 20.4 - i * 0.28;
+            bs.add(new B(p, p + 0.1, p - 0.2, p - 0.05, 1200));
+        }
+        bs.add(new B(19.1, 19.4, 18.9, 19.0, 1000));
+        bs.add(new B(18.9, 20.1, 18.8, 20.0, 8000));
+        var bars = toBars(bs);
+
+        assertTrue(new AiguFramework(AiguConfig.framework()).evaluate(bars)
+            .hasVeto(AiguRule.OVERHEAD_PRESSURE), "framework 模式仍应硬否决");
+        var caution = new AiguFramework(cfg).evaluate(bars);
+        assertFalse(caution.hasVeto(AiguRule.OVERHEAD_PRESSURE), "黄牌-only 不允许硬否决");
+        assertTrue(caution.cautions().stream()
+            .anyMatch(s -> s.rule() == AiguRule.OVERHEAD_PRESSURE), "应记入黄牌");
     }
 
     // ── 与旧实现逐字段等价（重构安全网）──
