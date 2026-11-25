@@ -336,7 +336,9 @@ free-harness 是建立在 Freeway 之上的单一应用,**应用入口即配置�
   entryPctFloor/gateDeclineQuarters/class{On,Cheap,Div,PsMax,Roe}/brick*/ddGuard*/ddRecover/model/noTrailing）
 - `aigu.*`（firstEntryPct/holdCount/maxSlots；`aigu.framework.mode=calibrated|framework|theory`
   选择艾古框架预设，默认 calibrated；`aigu.diag=true` 输出广度/候选否决直方图；
-  `aigu.weight.chipProfit` / `aigu.weight.overheadPressure` 覆盖评分因子权重）
+  `aigu.weight.chipProfit` / `aigu.weight.overheadPressure` 覆盖评分因子权重；
+  `aigu.ets.rankWeight` / `aigu.ets.confidenceWeight` 覆盖入场时机评分（ETS）的排名分/置信度
+  权重，默认 0.4 / 0.6，不做归一化，每次评估现读）
 - `factor.panel.enabled`（因子面板开关，默认 **true**；设为 false 回旧路径。数据修订号文件
   `runtime/factor-panel.revision`，深补 K 线/财报、数据包导入、复权因子重写时自动递增，
   `POST /api/admin/factor-panel/invalidate` 可手工递增；修订号每次读写现读，立即生效。

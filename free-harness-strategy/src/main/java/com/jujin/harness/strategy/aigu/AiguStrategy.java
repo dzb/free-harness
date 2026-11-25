@@ -2,6 +2,8 @@ package com.jujin.harness.strategy.aigu;
 import com.jujin.harness.market.indicator.AiguAssessment;
 import com.jujin.harness.market.indicator.AiguConfig;
 import com.jujin.harness.market.indicator.AiguFramework;
+import com.jujin.harness.market.indicator.EntrySizing;
+import com.jujin.harness.market.CalibrationSettings;
 
 import com.jujin.harness.backtest.execution.MarketSnapshot;
 import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
@@ -48,6 +50,16 @@ public final class AiguStrategy implements TradingStrategy {
      * 2025 广度充足(主升年)。扫 4/6/8 三档定位甜点。
      */
     private static final int MIN_TRIGGERED_CANDIDATES = 5;
+
+    /**
+     * 入场时机评分（ETS）权重 — 排名分与框架置信度的混合比例。
+     * 标定旋钮：{@code -Daigu.ets.rankWeight=0.4}、{@code -Daigu.ets.confidenceWeight=0.6}；
+     * 不做归一化（默认相加为 1），改动后无需重启即可生效（每次评估现读）。
+     */
+    static final String ETS_RANK_WEIGHT_KEY = "aigu.ets.rankWeight";
+    static final String ETS_CONFIDENCE_WEIGHT_KEY = "aigu.ets.confidenceWeight";
+    static final double ETS_RANK_WEIGHT_DEFAULT = 0.4;
+    static final double ETS_CONFIDENCE_WEIGHT_DEFAULT = 0.6;
 
     private final AiguTradeParams tp;
     private final TimingPolicy timing;
@@ -116,6 +128,12 @@ public final class AiguStrategy implements TradingStrategy {
         // R1 修复、抛压/加速赶顶风险降档、空头镜像（实测未跑赢基线，见 docs/aigu-framework.md §9）。
         this.aigu = new AiguFramework(
             AiguConfig.byMode(System.getProperty("aigu.framework.mode", "calibrated")));
+    }
+
+    /** 入场时机评分 = 排名分×w1 + 框架置信度×w2（纯函数，便于单测与标定回放）。 */
+    static double composeEts(double baseScore, double confidence,
+                             double rankWeight, double confidenceWeight) {
+        return baseScore * rankWeight + confidence * confidenceWeight;
     }
 
     @Override public String strategyId() { return def.id(); }
@@ -238,6 +256,10 @@ public final class AiguStrategy implements TradingStrategy {
         var candidates = new ArrayList<CandidateEntry>();
         var vetoHist = new java.util.TreeMap<String, Integer>();
         boolean diag = Boolean.getBoolean("aigu.diag");
+        // 标定旋钮每次评估现读（ParameterCalibrationService 运行期可改）
+        double etsRankWeight = CalibrationSettings.num(ETS_RANK_WEIGHT_KEY, ETS_RANK_WEIGHT_DEFAULT);
+        double etsConfidenceWeight = CalibrationSettings.num(
+            ETS_CONFIDENCE_WEIGHT_KEY, ETS_CONFIDENCE_WEIGHT_DEFAULT);
         int scanned = 0, triggered = 0;
         for (StockScore s : todayRanked) {
             if (scanned >= tp.scanTopN()) break;
@@ -267,10 +289,11 @@ public final class AiguStrategy implements TradingStrategy {
             double price = snapshot.price(s.code());
             if (price <= 0) continue;
 
-            // 入场时机评分: 预排名分 × 0.4 + 框架置信度 × 0.6
+            // 入场时机评分: 预排名分 × w1 + 框架置信度 × w2（默认 0.4 / 0.6，可标定）
             double baseScore = s.compositeFor(def.id());
             double signalConf = assessment.entryTimingScore();
-            double entryTimingScore = baseScore * 0.4 + signalConf * 0.6;
+            double entryTimingScore = composeEts(baseScore, signalConf,
+                etsRankWeight, etsConfidenceWeight);
 
             candidates.add(new CandidateEntry(s, assessment, price, entryTimingScore));
         }
@@ -289,10 +312,8 @@ public final class AiguStrategy implements TradingStrategy {
             // 分级仓位: 高置信给足, 低置信降档; 20cm 股(创业/科创)首仓减半(波动大、止损宽)
             double entryPct = tp.firstEntryPct();
             if (BacktestPortfolio.isWideSwingCode(cand.score().code())) entryPct *= 0.5;
-            double ets = cand.entryTimingScore();
-            if (ets >= 60) { /* 高置信全档 */ }
-            else if (ets >= 45) entryPct *= 0.7;
-            else entryPct *= 0.5;
+            // 仓位档与框架 positionScale 同源（EntrySizing）：60/45 阈值只在那一处定义
+            entryPct *= EntrySizing.scaleFor(cand.entryTimingScore());
             int lots = (int) Math.max(1, Math.floor(
                 nav * entryPct / cand.price() / 100));
             orders.add(new Order.Enter(cand.score().code(), cand.score().name(), lots * 100 * cand.price(), cand.price,
