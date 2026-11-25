@@ -85,6 +85,13 @@ public final class AiguStrategy implements TradingStrategy {
     private final int phase2WeakRegimeMax;
     private final double phase2WeakTimingBelow;
 
+    /**
+     * 弱择时首仓减半：决策日 {@code timingScore < 该值} 时首仓比例 ×0.5。
+     * {@code <=0} 关闭（默认）；timing&lt;40 本来就被市况门控拦下，这里管 40–50 的弱档。
+     */
+    static final String WEAK_TIMING_HALF_KEY = "aigu.entry.weakTimingHalfBelow";
+    private final double weakTimingHalfBelow;
+
     /** 策略定义 (评分入口 score + 规范 id)。 */
     private final ScoringProfile def = ScoringProfile.AIGU;
 
@@ -150,6 +157,7 @@ public final class AiguStrategy implements TradingStrategy {
         boolean phase2 = Boolean.parseBoolean(System.getProperty(PHASE2_OVERHEAD_KEY, "false"));
         this.phase2WeakRegimeMax = Integer.getInteger(PHASE2_WEAK_REGIME_KEY, 1);
         this.phase2WeakTimingBelow = CalibrationSettings.num(PHASE2_WEAK_TIMING_KEY, 50);
+        this.weakTimingHalfBelow = CalibrationSettings.num(WEAK_TIMING_HALF_KEY, 0);
         this.aiguWeak = phase2
             ? new AiguFramework(AiguConfig.withOverheadCaution(baseConfig)) : null;
         LOG.info("AIGU 策略初始化: framework.mode="
@@ -159,7 +167,13 @@ public final class AiguStrategy implements TradingStrategy {
                 ETS_CONFIDENCE_WEIGHT_KEY, ETS_CONFIDENCE_WEIGHT_DEFAULT)
             + ", phase2.overheadCaution=" + phase2
             + (phase2 ? " (regime≤" + phase2WeakRegimeMax
-                + ", timing<" + phase2WeakTimingBelow + ")" : ""));
+                + ", timing<" + phase2WeakTimingBelow + ")" : "")
+            + ", weakTimingHalfBelow=" + weakTimingHalfBelow);
+    }
+
+    /** 弱择时首仓倍率：{@code halfBelow>0 && timing<halfBelow} → 0.5，否则 1.0。纯函数便于单测。 */
+    static double weakTimingScale(double timingScore, double halfBelow) {
+        return halfBelow > 0 && timingScore < halfBelow ? 0.5 : 1.0;
     }
 
     /** 入场时机评分 = 排名分×w1 + 框架置信度×w2（纯函数，便于单测与标定回放）。 */
@@ -363,6 +377,13 @@ public final class AiguStrategy implements TradingStrategy {
             if (BacktestPortfolio.isWideSwingCode(cand.score().code())) entryPct *= 0.5;
             // 仓位档与框架 positionScale 同源（EntrySizing）：60/45 阈值只在那一处定义
             entryPct *= EntrySizing.scaleFor(cand.entryTimingScore());
+            // 弱择时档（Phase 3 实验）：40–50 的决策日首仓减半；timing<40 已被市况门控拦下
+            double weakScale = weakTimingScale(snapshot.timingScore(), weakTimingHalfBelow);
+            if (weakScale < 1.0) {
+                entryPct *= weakScale;
+                LOG.info("AIGU 弱择时减半@" + date + " " + cand.score().code()
+                    + " timing=" + Math.round(snapshot.timingScore()));
+            }
             int lots = (int) Math.max(1, Math.floor(
                 nav * entryPct / cand.price() / 100));
             orders.add(new Order.Enter(cand.score().code(), cand.score().name(), lots * 100 * cand.price(), cand.price,
