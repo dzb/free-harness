@@ -89,36 +89,37 @@ public final class AiguFramework {
         if (config.filters().distributionVeto()) add(vetoes, AiguRules.distributionDay(bars, ctx));
         add(vetoes, AiguRules.r1(bars, ctx, config));
 
-        // ── 黄牌（软风险）：强触发下只降置信度/仓位，不直接否决 ──
-        if (config.filters().accelTopVeto()) {
-            var accel = AiguRules.accelTop(bars, ctx);
-            if (accel != null) {
-                if (bestTrigger < 45) vetoes.add(accel); else cautions.add(accel);
+        // ── Phase 1 黄牌-only 消融：风险只扣置信度/仓位，永不否决 ──
+        if (config.filters().cautionOnly()) {
+            add(cautions, AiguRules.accelTop(bars, ctx));
+            add(cautions, AiguRules.shortExhaustion(bars, ctx, config));
+            add(cautions, overheadPressure(ctx, config, last));
+        } else {
+            // ── 黄牌（软风险）：强触发下只降置信度/仓位，不直接否决 ──
+            if (config.filters().accelTopVeto()) {
+                var accel = AiguRules.accelTop(bars, ctx);
+                if (accel != null) {
+                    if (bestTrigger < 45) vetoes.add(accel); else cautions.add(accel);
+                }
             }
-        }
 
-        // ── 空头镜像：反转/双顶硬否决；多头耗尽在强触发下降级为黄牌 ──
-        if (config.filters().shortMirror()) {
-            add(shorts, AiguRules.shortReversal(bars, ctx, config));
-            add(shorts, AiguRules.shortDoubleTop(bars, ctx, config));
-            var exhaust = AiguRules.shortExhaustion(bars, ctx, config);
-            if (exhaust != null) {
-                if (bestTrigger < 45) shorts.add(exhaust); else cautions.add(exhaust);
+            // ── 空头镜像：反转/双顶硬否决；多头耗尽在强触发下降级为黄牌 ──
+            if (config.filters().shortMirror()) {
+                add(shorts, AiguRules.shortReversal(bars, ctx, config));
+                add(shorts, AiguRules.shortDoubleTop(bars, ctx, config));
+                var exhaust = AiguRules.shortExhaustion(bars, ctx, config);
+                if (exhaust != null) {
+                    if (bestTrigger < 45) shorts.add(exhaust); else cautions.add(exhaust);
+                }
             }
-        }
 
-        // ── 路线侦察：上方近处套牢盘太重 → 回避（弱触发）/ 降档（强触发） ──
-        if (config.filters().overheadVeto() && ctx.overheadNear(
-                config.filters().overheadNearPct(), config.filters().overheadShareMin())) {
-            double share = ctx.pressure().nearestHvnShare();
-            double dist = ctx.pressure().nearestHvnDistance();
-            double conf = 55 + Math.min(25, share * 300)
-                + Math.min(20, (config.filters().overheadNearPct() - dist)
-                    / config.filters().overheadNearPct() * 40);
-            var pressure = new AiguSignal(AiguRule.OVERHEAD_PRESSURE, AiguSide.BEAR,
-                Math.min(100, conf), last,
-                "上方 " + pct(dist) + " 处有 HVN（占总量 " + pct(share) + "）");
-            if (bestTrigger < 45) vetoes.add(pressure); else cautions.add(pressure);
+            // ── 路线侦察：上方近处套牢盘太重 → 回避（弱触发）/ 降档（强触发） ──
+            if (config.filters().overheadVeto()) {
+                var pressure = overheadPressure(ctx, config, last);
+                if (pressure != null) {
+                    if (bestTrigger < 45) vetoes.add(pressure); else cautions.add(pressure);
+                }
+            }
         }
 
         // ── 结论 ──
@@ -163,6 +164,19 @@ public final class AiguFramework {
 
     private static void add(List<AiguSignal> list, AiguSignal signal) {
         if (signal != null) list.add(signal);
+    }
+
+    /** 上方近处套牢盘信号；未命中返回 null（硬否决与黄牌共用同一口径）。 */
+    private static AiguSignal overheadPressure(AiguContext ctx, AiguConfig config, int last) {
+        var f = config.filters();
+        if (!ctx.overheadNear(f.overheadNearPct(), f.overheadShareMin())) return null;
+        double share = ctx.pressure().nearestHvnShare();
+        double dist = ctx.pressure().nearestHvnDistance();
+        double conf = 55 + Math.min(25, share * 300)
+            + Math.min(20, (f.overheadNearPct() - dist) / f.overheadNearPct() * 40);
+        return new AiguSignal(AiguRule.OVERHEAD_PRESSURE, AiguSide.BEAR,
+            Math.min(100, conf), last,
+            "上方 " + pct(dist) + " 处有 HVN（占总量 " + pct(share) + "）");
     }
 
     private static String summary(Action action, List<AiguSignal> triggers,
