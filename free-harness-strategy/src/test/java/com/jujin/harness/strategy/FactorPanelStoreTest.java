@@ -1,0 +1,96 @@
+package com.jujin.harness.strategy;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** 因子面板存储：round-trip、版本/修订/滞后隔离、损坏回退。 */
+class FactorPanelStoreTest {
+
+    private static final LocalDate DATE = LocalDate.of(2025, 1, 2);
+
+    @TempDir
+    Path tmp;
+
+    private static FactorPanel.Row row(String code, double momentum, double profit,
+                                       boolean liquid, boolean valueGate, boolean momGate) {
+        var f = new EnumMap<Factor, Double>(Factor.class);
+        f.put(Factor.MOMENTUM, momentum);
+        f.put(Factor.CHIP_PROFIT, profit);
+        return new FactorPanel.Row(code, Map.copyOf(f), liquid, false, false,
+            valueGate, momGate, true, 0.123);
+    }
+
+    private static FactorPanel panel(String revision) {
+        var rows = new LinkedHashMap<String, FactorPanel.Row>();
+        rows.put("600519", row("600519", 62.5, 97.0, true, true, true));
+        rows.put("000001", row("000001", 41.0, 12.0, false, false, true));
+        return new FactorPanel(FactorPanelStore.PANEL_VERSION, 90, DATE, revision, rows);
+    }
+
+    @Test
+    void roundTripPreservesFactorsAndGates() {
+        var store = new FactorPanelStore(tmp, "r1", true);
+        store.save(panel("r1"));
+
+        var loaded = store.load(DATE, 90).orElseThrow();
+        assertEquals(2, loaded.size());
+        var a = loaded.rows().get("600519");
+        assertNotNull(a);
+        assertEquals(62.5, a.factors().get(Factor.MOMENTUM), 1e-9);
+        assertEquals(97.0, a.factors().get(Factor.CHIP_PROFIT), 1e-9);
+        assertTrue(a.liquid());
+        assertTrue(a.valueGatePass());
+        assertTrue(a.momentumGatePass());
+        assertTrue(a.hasStockChg20());
+        assertEquals(0.123, a.stockChg20(), 1e-9);
+
+        var b = loaded.rows().get("000001");
+        assertFalse(b.liquid());
+        assertFalse(b.valueGatePass());
+    }
+
+    @Test
+    void revisionMismatchIsMiss() {
+        new FactorPanelStore(tmp, "r1", true).save(panel("r1"));
+        var other = new FactorPanelStore(tmp, "r2", true);
+        assertTrue(other.load(DATE, 90).isEmpty());
+    }
+
+    @Test
+    void lagMismatchIsMiss() {
+        new FactorPanelStore(tmp, "r1", true).save(panel("r1"));
+        var store = new FactorPanelStore(tmp, "r1", true);
+        assertTrue(store.load(DATE, 91).isEmpty());
+    }
+
+    @Test
+    void disabledStoreNeverReadsOrWrites() {
+        var store = new FactorPanelStore(tmp, "r1", false);
+        store.save(panel("r1"));
+        assertFalse(Files.exists(store.file(DATE, 90)));
+        assertTrue(store.load(DATE, 90).isEmpty());
+    }
+
+    @Test
+    void corruptFileFallsBackAndIsDeleted() throws Exception {
+        var store = new FactorPanelStore(tmp, "r1", true);
+        store.save(panel("r1"));
+        Files.writeString(store.file(DATE, 90), "not-gzip");
+        assertTrue(store.load(DATE, 90).isEmpty());
+        assertFalse(Files.exists(store.file(DATE, 90)), "损坏文件应删除以便重建");
+    }
+
+    @Test
+    void missingFileIsMiss() {
+        assertTrue(new FactorPanelStore(tmp, "r1", true).load(DATE, 90).isEmpty());
+    }
+}
