@@ -241,6 +241,23 @@ class AiguFrameworkTest {
             "打开 exitOnVeto 后命中否决应给出离场信号");
     }
 
+    /** Phase 1 消融：framework-shortmirror 只加空头镜像否决，其余保持校准。 */
+    @Test
+    void shortMirrorOnlyAblationLeavesOtherFiltersCalibrated() {
+        var cfg = AiguConfig.byMode("framework-shortmirror");
+        assertTrue(cfg.filters().shortMirror(), "镜像必须开启");
+        assertFalse(cfg.filters().exitOnShort(), "不能砍持仓（与 framework-shortexit 的区别）");
+        assertFalse(cfg.filters().exitOnVeto());
+        assertFalse(cfg.filters().accelTopVeto(), "黄牌不参与本消融");
+        assertFalse(cfg.filters().overheadVeto(), "抛压不参与本消融");
+        assertTrue(cfg.filters().distributionVeto());
+        assertTrue(cfg.filters().bearishStrikeVeto());
+        assertTrue(cfg.triggerEnabled(AiguRule.R2_BULL_REVERSAL));
+        assertFalse(cfg.triggerEnabled(AiguRule.R3_SHAKEOUT_DONE));
+        assertFalse(cfg.triggerEnabled(AiguRule.R6_IPO_PATTERN));
+        assertFalse(cfg.triggerEnabled(AiguRule.R7_STRONG_BULL));
+    }
+
     // ── 与旧实现逐字段等价（重构安全网）──
 
     @Test
