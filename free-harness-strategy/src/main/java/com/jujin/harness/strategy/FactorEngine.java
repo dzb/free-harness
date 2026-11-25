@@ -95,12 +95,30 @@ public final class FactorEngine {
     private StockFactors computeWithData(StockIdentity stock, LocalDate asOf,
                                          List<? extends KLineBar> preFetchedBars,
                                          List<String> fundLines) {
-        Map<Factor, Double> f = new EnumMap<>(Factor.class);
-
         List<? extends KLineBar> bars = preFetchedBars != null
             ? preFetchedBars
             : klineStore.query(stock.code(), Market.CN, KLineStore.Period.DAILY,
                 asOf.minusDays(400), asOf, KLineStore.ADJUST_QFQ); // V2: 显式前复权口径
+
+        Map<Factor, Double> f = computeStable(stock, asOf, bars, fundLines);
+        double stockChg20 = bars != null && bars.size() >= 20
+            ? momentumRaw20(bars) : Double.NaN;
+        applyTransient(stock, asOf, f, stockChg20);
+        return StockFactors.of(f);
+    }
+
+    /**
+     * 稳定因子 — 只依赖 {@code (asOf, bars, fundLines)}，可写入因子面板跨策略复用。
+     *
+     * <p>不含 SENTIMENT / FLOW / SECTOR_HEAT / MOMENTUM_LEADERSHIP（瞬时因子，
+     * 见 {@link #applyTransient}）。调用方负责传入截至 asOf 的前复权 K 线与
+     * 按出版滞后截断的财报行。
+     */
+    Map<Factor, Double> computeStable(StockIdentity stock, LocalDate asOf,
+                                      List<? extends KLineBar> bars,
+                                      List<String> fundLines) {
+        Map<Factor, Double> f = new EnumMap<>(Factor.class);
+        List<String> lines = fundLines != null ? fundLines : List.of();
 
         // 艾古位置感知: 52周价格位置 0.0-1.0, 用于修正量价因子方向（外部作用域）
         double pricePos52w = 0.5;
@@ -146,17 +164,31 @@ public final class FactorEngine {
 
                 // 估值: TTM PE（复用 fundLines）
                 // 负利润闸门: 最新季报亏损时不计算PE, 避免TTM聚合掩盖当前亏损
-                boolean latestLossMaking = latestHasLoss(fundLines);
-                Double ttmEps = ValuationScoreUtil.ttmEpsFromCacheLines(fundLines);
+                boolean latestLossMaking = latestHasLoss(lines);
+                Double ttmEps = ValuationScoreUtil.ttmEpsFromCacheLines(lines);
                 if (!latestLossMaking && ttmEps != null && ttmEps > 0) {
                     f.put(Factor.PE, peIntensity(price / ttmEps));
                 }
 
                 // 基本面 + 成长 + 稳定性 + PS + 股息率（复用 fundLines）
-                computeFundamentals(fundLines, price, f);
+                computeFundamentals(lines, price, f);
             }
         }
 
+        // 交互因子: TRUE_PROFIT = min(CASH_QUALITY, ROE)
+        if (f.containsKey(Factor.CASH_QUALITY) && f.containsKey(Factor.ROE)) {
+            f.put(Factor.TRUE_PROFIT, Math.min(f.get(Factor.CASH_QUALITY), f.get(Factor.ROE)));
+        }
+        return f;
+    }
+
+    /**
+     * 瞬时因子 — 新闻/资金流/板块缓存与板块领导力。
+     *
+     * @param stockChg20 个股近 20 日收益；数据不足时传 {@link Double#NaN}
+     */
+    void applyTransient(StockIdentity stock, LocalDate asOf, Map<Factor, Double> f,
+                        double stockChg20) {
         // 情绪
         double sent = ScoreUtils.scoreSentiment(newsCache.query(stock.code(), asOf));
         f.put(Factor.SENTIMENT, sent);
@@ -167,29 +199,21 @@ public final class FactorEngine {
         // 板块热度
         var sectorHeat = sectorHeatService.getStockSectorHeatValue(stock.code(), asOf);
         if (sectorHeat.isPresent()) {
-        // 以 50 为中性，保留板块下跌的负向信息，避免下跌板块退化为缺失值。
-        // 板块日涨跌通常 ±3% 以内：×500 映射到 35–65，±10% 打满 0/100。
-        // 旧 ×100 标尺下 ±5% 只给 45–55，加权后贡献约 ±0.2 分，实为安慰剂。
-        f.put(Factor.SECTOR_HEAT,
-            ScoreUtils.clamp(50 + sectorHeat.getAsDouble() * 500));
+            // 以 50 为中性，保留板块下跌的负向信息，避免下跌板块退化为缺失值。
+            // 板块日涨跌通常 ±3% 以内：×500 映射到 35–65，±10% 打满 0/100。
+            f.put(Factor.SECTOR_HEAT,
+                ScoreUtils.clamp(50 + sectorHeat.getAsDouble() * 500));
         }
 
         // 注: SECTOR_RS_ACCEL 因子已移除（无策略加权引用；价值侧展示经 SectorRSService 直接读取）。
         // MOMENTUM_CONFIRMED（动量×量能交互项）已移除（信息已被 MOMENTUM/VOLUME 各自权重覆盖）。
 
-        // 交互因子: TRUE_PROFIT = min(CASH_QUALITY, ROE)
-        if (f.containsKey(Factor.CASH_QUALITY) && f.containsKey(Factor.ROE)) {
-            f.put(Factor.TRUE_PROFIT, Math.min(f.get(Factor.CASH_QUALITY), f.get(Factor.ROE)));
-        }
         // 板块领导力: 个股20日涨跌幅 − 所属板块涨跌幅 = 超额收益
-        if (bars != null && bars.size() >= 20 && sectorHeat.isPresent()) {
-            double stockChg = momentumRaw20(bars);  // 个股近20日收益
-            double sectorChg = sectorHeat.getAsDouble(); // 板块涨跌
-            double leadership = stockChg - sectorChg;
+        if (!Double.isNaN(stockChg20) && sectorHeat.isPresent()) {
+            double sectorChg = sectorHeat.getAsDouble();
+            double leadership = stockChg20 - sectorChg;
             f.put(Factor.MOMENTUM_LEADERSHIP, ScoreUtils.clamp((leadership + 0.15) / 0.30 * 100));
         }
-
-        return StockFactors.of(f);
     }
 
     /**
@@ -575,7 +599,7 @@ public final class FactorEngine {
     }
 
     /** 20日动量(短期趋势)。 */
-    private static double momentumRaw20(List<? extends KLineBar> bars) {
+    static double momentumRaw20(List<? extends KLineBar> bars) {
         int n = bars.size();
         double now = bars.get(n - 1).close().doubleValue();
         double past = bars.get(Math.max(0, n - 20)).close().doubleValue();

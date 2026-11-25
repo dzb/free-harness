@@ -5,6 +5,19 @@
 
 ## 未发布
 
+### 新增：因子面板 Phase 1（2026-11-25）
+
+按 `docs/factor-panel-design.md` 落地存储与惰性填充，**默认关闭**（`-Dfactor.panel.enabled=true` 开启），
+关闭时行为与性能完全不变。
+
+- `FactorPanelStore`：按日 JSONL.gz，路径带 `公式版本 / lag / 数据修订号`；原子写、损坏回退冷算
+- `FactorEngine` 拆分 `computeStable`（K线+财报）与 `applyTransient`（新闻/资金流/板块/领导力）；
+  冷算与面板路径共用同一套计算
+- `BatchFactorPipeline`：面板命中时跳过批量 K 线加载；未命中时为**全市场**构建面板并落盘；
+  门禁快照（liquid/ST/BSE/valueGate/momentumGate）随面板保存
+- 单测：round-trip、版本/修订/lag 隔离、损坏回退、关闭时不写盘
+- 等价性验收：Q1 2025 回测开/关面板的 metrics 与逐日 NAV 需逐笔一致（见 PR）
+
 ### 新增：艾古框架基元进入评分（2026-11-25）
 
 让评分与买卖判定同源，而不是两套口径：
