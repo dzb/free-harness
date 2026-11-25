@@ -1,6 +1,6 @@
 # 因子面板设计（Factor Panel）
 
-> 状态：**Phase 3 已实现（默认关闭）**（2026-11-25）· 目标：让多策略回测/参数扫描共享一份历史因子面板，
+> 状态：**Phase 3 已实现（默认开启）**（2026-11-25）· 目标：让多策略回测/参数扫描共享一份历史因子面板，
 > 把"每个策略、每次调权都重新算全市场因子"的成本降下来。
 >
 > 现状与瓶颈见 [factor-panel-design.md#一现状](#一现状与瓶颈)；
@@ -10,7 +10,7 @@
 
 ## Phase 1 实施记录（2026-11-25）
 
-- 开关：默认 `factor.panel.enabled=false`，关闭时行为与性能不变；打开后按日惰性填充。
+- 开关：Phase 1 默认 `factor.panel.enabled=false`（Phase 3 起改为默认 `true`），关闭时行为与性能不变；打开后按日惰性填充。
 - 等价性（2025 Q1，57 个交易日）：`off` 314.5s / `on` 冷启动 316.1s / `on` 面板热命中 **17.5s**；
   三者 metrics 与逐日 records（NAV/持仓/委托）**完全一致**。
 - 面板体积：约 1.1 MB/日（gzip，5000+ 行稳定因子+门禁快照）。
@@ -54,6 +54,9 @@
   旧面板目录整体失效；读取侧只认当前修订号。
 - **观测**：`FactorPanelMetrics`（命/未命中、构建次数/耗时/行数、错误）接入
   `/api/metrics.factorPanel` 与 `/api/admin/factor-panel/status.stats`，进程内累计、重启清零。
+- **默认开启**（2026-11-25）：`factor.panel.enabled` 缺省 `true`，要回旧路径显式设 `false`。
+  同时加**面板资格**：只服务已收盘的历史交易日（`asOf < 今天(CN)`）——当日 K 线未定稿，
+  若固化成面板，盘后修正/收盘价落地后旧面板会与实时重算分叉，而修订号只覆盖深补/导入/复权重写。
 - **完整窗口实测（2025-01-01 → 2026-10-31，129 个评分日，r1）**：
   - 面板：129/129，**140,003ms（2.33min）**，668,860 行，0 错误，136MB；
     对比 Phase 2 逐日重载 **2,410,297ms（40.17min）→ 17.2×**（18.7s/日 → 1.08s/日）。
@@ -329,25 +332,25 @@ stamp(asOf) = hash(
 
 | 键 | 默认 | 说明 |
 |---|---|---|
-| `factor.panel.enabled` | `false`（Phase 1 默认关闭，验证后再开） | 关闭则完全走旧路径 |
+| `factor.panel.enabled` | `true`（Phase 3 起默认开启；`=false` 回旧路径） | 仅历史交易日用面板，当日实时计算 |
 | `factor.panel.dir` | `DataLayout.outputsDir()/factor-panel` | 存储根 |
 | `factor.panel.version` | 代码常量 | 公式版本 |
-| `factor.panel.maxBytes` | 5 GB | 超限清理最旧修订/日期 |
+| `factor.panel.maxBytes` | 未实现 | 面板按日期线性增长（约 1.1MB/日），当前靠手工清理旧修订目录 |
 
 ### 8.2 API
 
 | 接口 | 用途 |
 |---|---|
 | `GET /api/admin/factor-panel/status` | 版本/修订号/日期范围/文件数/占用/命中率 |
-| `POST /api/admin/factor-panel/build?from=&to=&lag=90` | 异步预构建；单飞；进度可查 |
+| `POST /api/admin/factor-panel/build?from=&to=&lag=90` | 异步预构建；单飞；进度可查；当日不建 |
 | `GET /api/admin/factor-panel/build/progress` | 构建进度 |
-| `POST /api/admin/factor-panel/invalidate?from=&to=` | 失效区间 |
+| `POST /api/admin/factor-panel/invalidate` | 递增数据修订号（整体失效，不是区间） |
 
 ### 8.3 清理
 
-- 每日 `cleanup` 顺带删除：旧 `FACTOR_PANEL_VERSION` 目录、旧 `dataRevision` 目录、
-  超过 `maxBytes` 的最旧日期。
-- 清理与构建共用同一把单飞锁，避免边写边删。
+- 未实现自动清理。修订号 bump 后旧目录不再被引用，可在无回测运行时手工删除；
+  同一修订内面板按日期线性增长（约 1.1MB/日）。
+- 删除只影响下次回测的面板构建耗时，不影响回测结果。
 
 ---
 

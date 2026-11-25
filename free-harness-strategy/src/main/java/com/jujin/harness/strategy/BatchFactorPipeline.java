@@ -10,6 +10,7 @@ import com.jujin.harness.market.MetricEvent;
 import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.harness.market.service.UniverseFilter;
 import com.jujin.harness.market.StockIdentity;
+import com.jujin.harness.market.TimeUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.event.EventBus;
 import java.time.LocalDate;
@@ -103,7 +104,7 @@ public final class BatchFactorPipeline {
         long t0 = System.nanoTime();
 
         // ══ Phase 0: 因子面板命中/惰性构建 → 跳过普通批量路径 ══
-        if (panelStore.enabled()) {
+        if (panelStore.enabled() && panelEligible(asOf)) {
             var panel = ensurePanel(asOf, publishLagDays);
             if (panel != null) {
                 return finish(scoreFromPanel(panel, def, asOf), t0);
@@ -186,13 +187,24 @@ public final class BatchFactorPipeline {
     public java.nio.file.Path panelRoot() { return panelStore.root(); }
 
     /**
+     * 面板只服务**已收盘的历史交易日**。
+     *
+     * <p>当日（含盘中）K 线尚未定稿：若固化成面板，盘后收盘价/修正落地后，
+     * 旧面板会与"实时读库重算"分叉，而修订号 bump 只覆盖深补/导入/复权重写。
+     * 因此 asOf 不早于今天时一律走实时计算（单日成本与关闭面板相同）。
+     */
+    static boolean panelEligible(LocalDate asOf) {
+        return asOf != null && asOf.isBefore(TimeUtils.nowCn());
+    }
+
+    /**
      * 确保某日面板存在：命中直接返回；未命中则批量装载一次并落盘。
      *
      * <p>供单策略冷路径、预构建 API、多策略编排共用。面板关闭或构建失败返回 null，
      * 调用方回退到普通批量路径；面板失败绝不让回测失败。
      */
     public FactorPanel ensurePanel(LocalDate asOf, int publishLagDays) {
-        if (!panelStore.enabled()) return null;
+        if (!panelStore.enabled() || !panelEligible(asOf)) return null;
         var cached = panelStore.load(asOf, publishLagDays);
         if (cached.isPresent()) {
             FactorPanelMetrics.hit();
@@ -241,6 +253,10 @@ public final class BatchFactorPipeline {
         int built = 0;
         for (LocalDate d : ordered) {
             if (onDate != null) onDate.accept(d);
+            if (!panelEligible(d)) {
+                LOG.info("BatchFactor: panel skip {} — 当日数据未定稿，走实时计算", d);
+                continue;
+            }
             if (panelStore.load(d, publishLagDays).isPresent()) {
                 FactorPanelMetrics.hit();
                 continue;
