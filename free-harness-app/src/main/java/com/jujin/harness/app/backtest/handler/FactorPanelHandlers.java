@@ -65,6 +65,22 @@ public final class FactorPanelHandlers {
         }
     }
 
+    /** POST /api/admin/factor-panel/invalidate — 递增数据修订号，旧面板立即失效。 */
+    public static final class Invalidate implements RouteHandler {
+        private final FactorPanelBuildService service;
+        public Invalidate(@Inject FactorPanelBuildService service) { this.service = service; }
+
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            try {
+                ctx.sendJson(200, service.invalidate());
+            } catch (IllegalStateException busy) {
+                ctx.sendJson(409, Map.of("error", busy.getMessage()));
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", errorMessage(e)));
+            }
+        }
+    }
+
     private static int intParam(HttpExchange ctx, String name, int dft) {
         return ctx.queryParam(name).map(v -> {
             try { return Integer.parseInt(v); } catch (NumberFormatException e) { return dft; }

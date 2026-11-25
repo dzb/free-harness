@@ -39,7 +39,7 @@ public final class FactorPanelBuildService {
 
     public Job submit(LocalDate from, LocalDate to, int lag) {
         if (!pipeline.panelEnabled()) {
-            throw new IllegalStateException("因子面板未启用：启动时加 -Dfactor.panel.enabled=true");
+            throw new IllegalStateException("因子面板已被显式关闭（-Dfactor.panel.enabled=false）");
         }
         if (from == null || to == null || to.isBefore(from)) {
             throw new IllegalArgumentException("日期区间非法: " + from + " → " + to);
@@ -95,6 +95,26 @@ public final class FactorPanelBuildService {
         } finally {
             BacktestGuard.end();
         }
+    }
+
+    /**
+     * 手工失效：递增数据修订号，下一次读取立即走新目录（旧目录不再被引用，可手工删除）。
+     *
+     * <p>回测/面板构建运行中拒绝执行，避免同一轮回测跨两个修订目录。
+     */
+    public Map<String, Object> invalidate() {
+        if (BacktestGuard.isRunning()) {
+            throw new IllegalStateException("回测/面板构建运行中 — 请等待完成后再失效");
+        }
+        String previous = com.jujin.harness.kernel.FactorPanelRevision.current(
+            com.jujin.harness.kernel.DataLayout.runtimeDir());
+        String next = com.jujin.harness.kernel.FactorPanelRevision.bump(
+            com.jujin.harness.kernel.DataLayout.runtimeDir());
+        LOG.info("FactorPanel: revision {} → {} (admin invalidate)", previous, next);
+        var out = new LinkedHashMap<String, Object>();
+        out.put("previous", previous);
+        out.put("revision", next);
+        return out;
     }
 
     /** 当前版本/修订下的面板覆盖与占用（不触发构建）。 */
