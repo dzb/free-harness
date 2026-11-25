@@ -1,0 +1,387 @@
+# 因子面板设计（Factor Panel）
+
+> 状态：设计稿（2026-11-25）· 目标：让多策略回测/参数扫描共享一份历史因子面板，
+> 把"每个策略、每次调权都重新算全市场因子"的成本降下来。
+>
+> 现状与瓶颈见 [factor-panel-design.md#一现状](#一现状与瓶颈)；
+> 实现入口规划为 `FactorPanelStore` + `BatchFactorPipeline` 的 panel 分支。
+
+---
+
+## 一、现状与瓶颈
+
+### 1.1 现在的回测评分链路
+
+```
+BacktestPipeline.runDay(date)
+  → ScoringSignalProvider.computeScoresAsOf(date)
+      ① 磁盘分数缓存 outputs/score-cache/<strategy>_v<ver>_<date>.jsonl
+         命中 → 直接返回，完全不碰因子
+      ② 未命中 → BatchFactorPipeline.computeAsOf(date, strategy, lag)
+           a. 一次批量查 400 自然日 QFQ K 线
+              （约 5000 只 × 260 根 ≈ 130 万行，~20s，峰值内存数 GB）
+           b. FactorCache（进程内 LRU，键 code+date+lag，约 3 个日期）
+           c. FactorEngine.compute 逐股算 30+ 因子（虚拟线程并行）
+           d. 最终 StockScore 排名写回磁盘分数缓存
+```
+
+实测（2026-11-25，v12）：21 个月单策略冷启动 **~30 分钟**；分数缓存热后 **~100 秒**。
+四个内置策略各跑一次冷回测 ≈ 2 小时，其中绝大部分是重复的因子计算。
+
+### 1.2 为什么分数缓存解决不了多策略/调权
+
+分数缓存键是 `策略 + 日期 + SCORE_CACHE_VERSION`，存的是**最终排名**：
+
+- 换策略 → 缓存不可用（门禁、权重、行业标准化都不同）
+- 只改权重/因子方向 → 缓存必须作废（本次 v11→v12 就是一次全量冷启动）
+- 多策略 → 同一日期的 K 线被重复批量加载 N 次
+
+真正可共享的是**中间层**：同一 `(date, code, lag)` 的原始因子强度。
+这就是因子面板。
+
+---
+
+## 二、目标与非目标
+
+### 目标
+
+1. **多策略共享**：同一日期、同一基本面滞后下，因子只算一次，四个策略复用。
+2. **调权不重算**：只改 `ScoringProfile` 权重/因子方向时，面板仍有效，只重算分数。
+3. **冷启动可控**：单策略首次回测仍按需填充；面板热后，第二至第 N 个策略接近秒级。
+4. **正确性优先**：严格 as-of，不引入前视；数据回填/财报修订能让面板失效。
+5. **可运维**：版本、修订号、状态、清理、重建都是一等能力。
+
+### 非目标
+
+- 不替代分数缓存（分数缓存仍是"同策略重复回测"的最快路径）。
+- 不把面板做成实时行情快照；它只服务回测/历史评分。
+- 不在第一阶段做列式存储/分布式；单机文件即可。
+
+---
+
+## 三、总体架构
+
+```
+                    ┌─────────────────────────────────────────┐
+Backtest (策略A) ──▶│ ScoringSignalProvider                    │
+Backtest (策略B) ──▶│   ① 分数缓存命中？→ 返回                 │
+Backtest (策略C) ──▶│   ② 否 → BatchFactorPipeline              │
+                    │        ③ 面板命中？→ 读因子 + 补瞬时因子   │
+                    │        ④ 否 → 批量K线 → 算稳定因子 → 写面板│
+                    │        ⑤ 门禁/排序/分数缓存               │
+                    └─────────────────────────────────────────┘
+                                      │
+                                      ▼
+                    ~/.free-harness/outputs/factor-panel/
+                      v1/lag90/rev<hash>/2025-01-02.jsonl.gz
+```
+
+关键点：**面板在分数之前、门禁之后的位置不参与策略逻辑**。它只保存"客观因子强度"，
+不保存任何策略权重、排名或买卖判断。
+
+---
+
+## 四、数据模型
+
+### 4.1 面板行
+
+```java
+/** 一只股票在一个交易日的稳定因子与门禁快照。 */
+public record PanelRow(
+    String code,
+    Map<Factor, Float> stableFactors,  // 0-100，只存实际算出的因子
+    boolean liquid,                    // UniverseFilter.isLiquid
+    boolean st,                        // 名称 ST
+    boolean bse,                       // 北交所
+    boolean valueGatePass,             // GateRules.valueQualityPass
+    boolean momentumGatePass,          // GateRules.momentumQualityPass
+    int stableAvailable                // stableFactors.size()
+) {}
+```
+
+门禁布尔值必须进面板：否则为了判断 `liquid`/`qualityGate` 仍要回查 K 线和财报，
+面板就失去"不再批量装载 130 万行"的意义。
+
+### 4.2 稳定因子 vs 瞬时因子
+
+`FactorEngine.compute` 目前把两类因子混在一起算。面板只存**只依赖
+`(asOf, bars, fundLines)` 的稳定因子**，瞬时因子在评分时现算并合并：
+
+| 类别 | 因子 | 来源 | 面板 |
+|---|---|---|---|
+| 稳定 | MOMENTUM / PRICE52W / VOLUME / VOL_PRICE_DIV / REVERSAL / ACCUMULATION / COUNTER_STRIKE / SUPPLY_EXHAUST / ROADMAP / CHIP_PROFIT / OVERHEAD_PRESSURE | K 线 | ✅ |
+| 稳定 | PE / PB / PS / ROE / GROSS_MARGIN / NET_MARGIN / STABILITY / DEBT / CURRENT_RATIO / EPS_GROWTH / REV_GROWTH / REVENUE_SCALE / ASSET_SCALE / CASH_QUALITY / EQUITY_MULTIPLIER / TRUE_PROFIT / SECTOR_EARNINGS | 财报（按出版滞后） | ✅ |
+| 瞬时 | SENTIMENT | `NewsCache.query(code, asOf)` | ❌ 现算 |
+| 瞬时 | FLOW | `FundFlowCache.query(code, asOf)` | ❌ 现算 |
+| 瞬时 | SECTOR_HEAT / MOMENTUM_LEADERSHIP | `SectorHeatService.getStockSectorHeatValue(code, asOf)` | ❌ 现算 |
+
+为什么分开：
+
+- 新闻/资金流/板块缓存是**可重建的派生数据**，可能在回填或重抓后变化；把它们冻进面板
+  会让"面板正确"依赖"缓存永不更新"，很难解释。
+- 这三类都是按 `(code, date)` 的缓存查询，成本远低于重算 30 个因子；现算不心疼。
+- 面板命中时仍需要一次 `StockIdentity` 查询（名称/行业），但这是内存索引，不是 DB 批量。
+
+### 4.3 面板键与版本
+
+```
+PanelKey = (FACTOR_PANEL_VERSION, publishLagDays, asOf, dataRevision)
+```
+
+- `FACTOR_PANEL_VERSION`：因子公式/门禁口径的代码版本，手工递增（类似
+  `SCORE_CACHE_VERSION`，但**不含策略权重**）。
+- `publishLagDays`：当前四个策略都是 90；未来不同策略可各自成目录，互不污染。
+- `asOf`：交易日。
+- `dataRevision`：历史数据修订号，见第七节。
+
+**权重不属于面板键**——这是本设计最重要的收益：`ScoringProfile` 调权不再触发面板重建。
+
+---
+
+## 五、存储格式
+
+### 5.1 目录
+
+```
+$DATA/outputs/factor-panel/
+  v1/                          # FACTOR_PANEL_VERSION
+    lag90/                     # publishLagDays
+      r20261125-3/             # dataRevision
+        2025-01-02.jsonl.gz
+        2025-01-03.jsonl.gz
+        ...
+```
+
+- 按日一文件，便于惰性填充、原子写入、按日期删除。
+- 文件名只含日期，修订号在父目录；换修订号即整目录失效，旧目录由清理任务删除。
+- 放在 `outputs/`（用户级、可再生）而不是 app 级 market.db，避免污染主库、便于单独清理。
+
+### 5.2 行格式（第一阶段 JSONL.gz）
+
+每行一只股票：
+
+```json
+{"c":"600519","f":{"MOMENTUM":62.1,"ROE":88.4,"CHIP_PROFIT":97.2},"lq":1,"st":0,"bse":0,"vg":1,"mg":1}
+```
+
+- 短键降低体积；读取端按 `FACTOR_PANEL_VERSION` 解析，未知键忽略。
+- 缺失因子不写（对应 `StockFactors.has` 语义）。
+- 文件头不写 schema；版本由目录承担。
+
+体积估算：5000 只 × 约 20 个稳定因子 × 短键 JSON ≈ 1.5–2.5 MB/日，
+gzip 后约 0.3–0.6 MB/日；4 年约 500–900 MB。单机可接受。
+若后续需要更快，可升级为定长二进制（code + bitmask + float[]，约 0.6 MB/日未压缩）；
+第一阶段先用 JSONL，正确性和可调试性优先。
+
+### 5.3 原子写
+
+1. 写 `2025-01-02.jsonl.gz.tmp`
+2. `fsync` 后 `ATOMIC_MOVE` 到正式名
+3. 读取端只认正式名；半成品永不冒充完整面板。
+
+---
+
+## 六、读写路径
+
+### 6.1 读
+
+```java
+Optional<FactorPanel> panel = factorPanelStore.load(asOf, lag);
+if (panel.isPresent()) {
+    // 1) 用 panel 行做门禁过滤（liquid/st/bse/valueGate/momentumGate）
+    // 2) 对每只股票合并瞬时因子（news/flow/sector）
+    // 3) def.score(factors) → StockScore → 现有分数缓存
+} else {
+    // 走现有 BatchFactorPipeline 冷路径，算完写面板
+}
+```
+
+面板命中时**不再调用 `KLineStore.batchQuery`**；这是省内存/省时间的关键。
+
+### 6.2 写（惰性填充）
+
+冷路径在 `BatchFactorPipeline.computeAsOf` 内完成：
+
+1. 批量 K 线 + 财报 → 计算稳定因子 + 门禁布尔值
+2. 组装 `FactorPanel`（全部行）
+3. 原子写面板
+4. 继续算分数
+
+这样不需要单独的"预计算任务"才能用面板；第一次回测自然把面板填出来。
+
+### 6.3 多策略
+
+- 顺序跑四个策略：第一个策略填充面板，后三个直接命中（同一日期/ lag）。
+- 不同策略的重仓日（调仓日）可能不同：按**并集日期**惰性填充，未命中的日期各自冷一次。
+- 第二阶段可加 `POST /api/admin/factor-panel/build` 预构建指定日期区间；
+  多策略 job 先构建并集，再并行/串行跑策略。
+
+---
+
+## 七、失效与数据修订
+
+面板最大的正确性风险是"数据变了，面板还是旧的"。设计三层失效：
+
+### 7.1 因子版本
+
+任何 `FactorEngine` 公式、因子枚举、门禁规则变更 → 递增 `FACTOR_PANEL_VERSION`。
+旧目录不再读取，由清理任务删除。
+
+### 7.2 数据修订号 `dataRevision`
+
+一个单调递增的字符串（如 `r20261125-3`），存放在
+`$DATA/runtime/factor-panel.revision`，由以下事件递增：
+
+- 深补/回补（`/api/data/backfill` 完成，或 `collect?force=1` 覆盖历史区间）
+- 数据包导入（`/api/admin/import-datapack`）
+- 财报历史修订（`fin_data` 中 `publish_date <= asOf-lag` 的行被更新）
+- 手工执行 `POST /api/admin/factor-panel/invalidate`
+
+**日常 15:30 追加当日 K 线不递增**：它只新增 `date > 旧面板 asOf` 的数据，
+不影响已生成的历史面板。
+
+### 7.3 逐日数据指纹（可选第二阶段）
+
+如果担心漏 bump，可为每个日期存一个轻量指纹：
+
+```
+stamp(asOf) = hash(
+    max(trade_date <= asOf),
+    count(kline rows in [asOf-400, asOf]),
+    max(publish_date <= asOf-lag),
+    count(fin rows with publish_date <= asOf-lag)
+)
+```
+
+读取时对命中日期重算 stamp；不一致则重建该日。
+代价是每天两次 count（可缓存/由覆盖账本提供），换来"漏 bump 也能自愈"。
+第一阶段先用 revision 号，stamp 作为后续加固。
+
+### 7.4 手工兜底
+
+- `POST /api/admin/factor-panel/invalidate?from=&to=`：删除区间文件并 bump revision。
+- 文档明确：绕过应用直接改 `market.db`/`fin_data` 时，必须手工失效。
+- 面板损坏（gzip/JSON 解析失败）：记 warn、删除该文件、按冷路径重算；**绝不因面板失败而失败回测**。
+
+---
+
+## 八、接口与运维
+
+### 8.1 配置
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `factor.panel.enabled` | `true`（灰度期可 false） | 关闭则完全走旧路径 |
+| `factor.panel.dir` | `DataLayout.outputsDir()/factor-panel` | 存储根 |
+| `factor.panel.version` | 代码常量 | 公式版本 |
+| `factor.panel.maxBytes` | 5 GB | 超限清理最旧修订/日期 |
+
+### 8.2 API
+
+| 接口 | 用途 |
+|---|---|
+| `GET /api/admin/factor-panel/status` | 版本/修订号/日期范围/文件数/占用/命中率 |
+| `POST /api/admin/factor-panel/build?from=&to=&lag=90` | 异步预构建；单飞；进度可查 |
+| `GET /api/admin/factor-panel/build/progress` | 构建进度 |
+| `POST /api/admin/factor-panel/invalidate?from=&to=` | 失效区间 |
+
+### 8.3 清理
+
+- 每日 `cleanup` 顺带删除：旧 `FACTOR_PANEL_VERSION` 目录、旧 `dataRevision` 目录、
+  超过 `maxBytes` 的最旧日期。
+- 清理与构建共用同一把单飞锁，避免边写边删。
+
+---
+
+## 九、性能预期
+
+以 2025-01→2026-10（约 440 个交易日，约 60 个调仓评分日）估算：
+
+| 场景 | 现状 | 面板后 |
+|---|---|---|
+| 单策略首次冷回测 | ~30 min | ~30 min（首次填充面板，不变） |
+| 同策略重复回测（分数缓存热） | ~100 s | ~100 s（不变） |
+| **改权重后重跑** | ~30 min（分数缓存作废） | **~1–3 min（面板命中，只重算分数）** |
+| **四策略冷跑** | ~2 h（4×30 min） | **~30–40 min**（面板只填一次） |
+| 四策略热跑 | ~7 min | ~2–3 min |
+| 单日面板读取 | — | 约 50–150 ms/日（JSONL.gz，5000 行） |
+| 磁盘 | 0 | 约 0.3–0.6 MB/日，4 年 0.5–1 GB |
+
+最大的收益不是"首次"，而是**调参/调权/多策略**——这正是把回测做成卖点的场景。
+
+---
+
+## 十、实现拆分（建议按 PR 推进）
+
+### Phase 1：面板存储 + 惰性填充（1 个 PR）
+
+- `FactorPanel` / `PanelRow` / `FactorPanelStore`（读、写、key、revision）
+- `FactorEngine` 拆分 `computeStable` / `applyTransient`
+- `BatchFactorPipeline` 增加 panel 分支：命中跳过 `batchQuery`，未命中算完写面板
+- 开关 `factor.panel.enabled`，默认 false 灰度
+- 单测：
+  - 面板 round-trip（因子/gates 完全一致）
+  - 面板命中 vs 冷算的 `StockFactors` 逐字段一致
+  - 无前视：面板构建后，asOf 之后的数据不进入
+  - 版本/修订不匹配 → 重建
+  - 损坏文件 → 回退冷算
+- 等价性：同一回测开关前后交易/收益完全一致
+
+### Phase 2：预构建 + 多策略编排
+
+- `FactorPanelBuildService`（日期区间、单飞、进度）
+- API / 运维文档
+- 多策略 job（或脚本）先构建并集日期，再跑策略
+- 性能基准脚本/测试
+
+### Phase 3：加固与优化
+
+- 逐日 stamp 自愈
+- 定长二进制格式（如需）
+- 面板命中率/构建耗时指标接入 `/api/metrics`
+- 把日更批量评分也接入面板（仅当需要历史重放时；日常评分只算今天，收益有限）
+
+---
+
+## 十一、风险与对策
+
+| 风险 | 对策 |
+|---|---|
+| 前视/错口径 | 面板只从 `(asOf, lag)` 构建；单测断言"asOf 后数据不进入"；与冷算逐字段对比 |
+| 数据回填后面板过期 | `dataRevision` 自动 bump + 手工 invalidate + 可选逐日 stamp |
+| 新闻/资金流/板块缓存变化 | 瞬时因子不进面板，评分时现算 |
+| 磁盘膨胀 | 日文件 + 修订目录；`maxBytes` 清理；gzip |
+| 面板构建仍要批量 K 线 | 第一阶段接受（首次成本不变）；第二阶段可做按日期区间的滚动批量 |
+| 版本碎片 | 只保留当前 `FACTOR_PANEL_VERSION` + 当前 revision；CI/启动日志打印版本 |
+| 并发构建/读取 | 原子写；同 key 单飞锁；回测本身已由 `BacktestGuard` 串行 |
+
+---
+
+## 十二、验收标准
+
+1. **正确性**：同一配置、同一数据修订下，`factor.panel.enabled=true/false` 的回测
+   交易明细与最终收益**逐笔一致**。
+2. **性能**：
+   - 权重变更后的 21 个月回测从 ~30 min 降到 **≤3 min**；
+   - 四策略冷跑从 ~2 h 降到 **≤40 min**；
+   - 单日面板读取 ≤200 ms。
+3. **可运维**：status 接口能回答"面板覆盖哪些日期、版本/修订号、命中率、占用"；
+   invalidate 后下一次回测自动重建。
+4. **可回退**：关闭开关即回到旧路径，无数据迁移。
+
+---
+
+## 十三、与现有缓存的关系
+
+| 缓存 | 键 | 存什么 | 何时失效 |
+|---|---|---|---|
+| FactorCache（内存） | code+date+lag | StockFactors | 进程退出；LRU 3 个日期 |
+| **FactorPanel（新）** | version+lag+date+revision | 稳定因子+gates | 公式版本/数据修订 |
+| ScoreCache（磁盘） | strategy+date+scoreVersion | 最终 StockScore 排名 | 策略权重/排序逻辑 |
+
+三层各司其职：面板解决"多策略/调权"，分数缓存解决"同策略重跑"，内存缓存解决"同日多策略"。
+`SCORE_CACHE_VERSION` 与 `FACTOR_PANEL_VERSION` **独立递增**：调权只 bump 前者，改公式两者都 bump。
+
+---
+
+*设计稿版本：2026-11-25 · 对应代码基线 `AiguFramework` + v12 评分因子*
