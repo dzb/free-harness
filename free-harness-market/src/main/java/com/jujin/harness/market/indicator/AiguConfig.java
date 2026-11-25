@@ -179,6 +179,10 @@ public record AiguConfig(
             case "framework-shortexit" -> new AiguConfig(Primitives.defaults(),
                 Rules.calibrated(), new Filters(60, true, false, true, false, 0.05, 0.03,
                     true, false, false, true), Set.of());
+            // Phase 1 消融：空头镜像**只否决新开仓**（不砍持仓、不碰 R1/抛压/黄牌）
+            case "framework-shortmirror" -> new AiguConfig(Primitives.defaults(),
+                Rules.calibrated(), new Filters(60, true, false, true, false, 0.05, 0.03,
+                    true, false, false, false), Set.of());
             case "theory" -> theory();
             default -> calibrated();
         };
