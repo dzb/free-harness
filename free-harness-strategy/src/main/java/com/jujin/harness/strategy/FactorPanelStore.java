@@ -65,6 +65,7 @@ public final class FactorPanelStore {
 
     public boolean enabled() { return enabled; }
     public String revision() { return revision; }
+    public Path root() { return root; }
 
     /** 面板文件路径（测试与运维用）。 */
     Path file(LocalDate asOf, int publishLagDays) {
