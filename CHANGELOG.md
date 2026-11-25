@@ -5,6 +5,19 @@
 
 ## 未发布
 
+### 新增：因子面板 Phase 2（2026-11-25）
+
+- 预构建 API：`POST /api/admin/factor-panel/build?from=&to=&lag=90`（异步单飞）、
+  `GET .../build/progress`、`GET .../status`（版本/修订/覆盖/占用）
+- 多策略编排：`POST /api/backtest/multi?strategies=...&start=&end=&capital=`
+  - 先按各策略 `scoreRefreshInterval` 求**评分日期并集**（首日 + 每 interval-1 个交易日），
+    一次性 ensurePanel，再逐策略运行
+  - 异步 job：`GET /api/backtest/multi/{id}` 返回阶段、面板进度、逐策略耗时/指标/结果文件
+  - 面板关闭时明确记录并退化为顺序运行，不假装加速
+- 评分权重可运行时覆盖：`aigu.weight.chipProfit` / `aigu.weight.overheadPressure`
+  （默认 0.04 / -0.02；改后需让分数缓存失效，否则会读旧分）
+- 验收数据见 docs/factor-panel-design.md 的 Phase 2 实施记录
+
 ### 新增：因子面板 Phase 1（2026-11-25）
 
 按 `docs/factor-panel-design.md` 落地存储与惰性填充，**默认关闭**（`-Dfactor.panel.enabled=true` 开启），

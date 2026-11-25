@@ -101,13 +101,11 @@ public final class BatchFactorPipeline {
                                                            int publishLagDays) {
         long t0 = System.nanoTime();
 
-        // ══ Phase 0: 因子面板命中 → 完全跳过批量 K 线加载 ══
+        // ══ Phase 0: 因子面板命中/惰性构建 → 跳过普通批量路径 ══
         if (panelStore.enabled()) {
-            var cached = panelStore.load(asOf, publishLagDays);
-            if (cached.isPresent()) {
-                LOG.info("BatchFactor: panel hit {} rows for {} (lag={})",
-                    cached.get().size(), asOf, publishLagDays);
-                return finish(scoreFromPanel(cached.get(), def, asOf), t0);
+            var panel = ensurePanel(asOf, publishLagDays);
+            if (panel != null) {
+                return finish(scoreFromPanel(panel, def, asOf), t0);
             }
         }
 
@@ -126,14 +124,6 @@ public final class BatchFactorPipeline {
         var allCodes = klineBatch.codes().stream()
             .filter(c -> stockInfoIndex.getIdentity(c) != null)
             .toList();
-
-        // ══ Phase 1.5: 面板未命中 → 为**全市场**构建稳定因子面板 ══
-        // 注意：不能只算当前策略过滤后的股票，否则其它策略命中时会缺行。
-        if (panelStore.enabled()) {
-            var panel = buildPanel(allCodes, klineBatch, asOf, publishLagDays);
-            panelStore.save(panel);
-            return finish(scoreFromPanel(panel, def, asOf), t0);
-        }
 
         // ══ Phase 2: 过滤（内存中，零 DB） ══
         var filtered = new ArrayList<String>(allCodes.size());
@@ -188,6 +178,44 @@ public final class BatchFactorPipeline {
     // ═══════════════════════════════════════════════════════════════
     // Factor panel
     // ═══════════════════════════════════════════════════════════════
+
+    public boolean panelEnabled() { return panelStore.enabled(); }
+    public String panelVersion() { return FactorPanelStore.PANEL_VERSION; }
+    public String panelRevision() { return panelStore.revision(); }
+    public java.nio.file.Path panelRoot() { return panelStore.root(); }
+
+    /**
+     * 确保某日面板存在：命中直接返回；未命中则批量装载一次并落盘。
+     *
+     * <p>供单策略冷路径、预构建 API、多策略编排共用。面板关闭或构建失败返回 null，
+     * 调用方回退到普通批量路径；面板失败绝不让回测失败。
+     */
+    public FactorPanel ensurePanel(LocalDate asOf, int publishLagDays) {
+        if (!panelStore.enabled()) return null;
+        var cached = panelStore.load(asOf, publishLagDays);
+        if (cached.isPresent()) {
+            LOG.info("BatchFactor: panel hit {} rows for {} (lag={})",
+                cached.get().size(), asOf, publishLagDays);
+            return cached.get();
+        }
+        try {
+            long t0 = System.nanoTime();
+            var batch = klineStore.batchQuery(Market.CN, KLineStore.Period.DAILY,
+                asOf.minusDays(MAX_LOOKBACK_DAYS), asOf, KLineStore.ADJUST_QFQ);
+            var codes = batch.codes().stream()
+                .filter(c -> stockInfoIndex.getIdentity(c) != null)
+                .toList();
+            var panel = buildPanel(codes, batch, asOf, publishLagDays);
+            panelStore.save(panel);
+            LOG.info("BatchFactor: panel ensured {} rows for {} in {}ms",
+                panel.size(), asOf, (System.nanoTime() - t0) / 1_000_000);
+            return panel.rows().isEmpty() ? null : panel;
+        } catch (Exception e) {
+            LOG.warn("FactorPanel: build failed for {} — 回退普通批量路径: {}",
+                asOf, e.getMessage());
+            return null;
+        }
+    }
 
     /**
      * 为全市场构建稳定因子面板（只算 {@link FactorEngine#computeStable}，
