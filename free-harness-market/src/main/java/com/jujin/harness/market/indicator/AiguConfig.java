@@ -125,18 +125,23 @@ public record AiguConfig(
         boolean shortMirror,
         boolean clarityGate,
         boolean exitOnVeto,
-        boolean exitOnShort
+        boolean exitOnShort,
+        /**
+         * 黄牌-only：加速赶顶 / 多头耗尽 / 上方抛压只进 cautions（扣置信度、降仓位），
+         * 永不硬否决；同时不启用空头反转/双顶的硬否决。Phase 1 消融用。
+         */
+        boolean cautionOnly
     ) {
         public static Filters calibrated() {
             // 与重构前 AiguSignalDetector.vetoed() 完全一致：
             // 只否决 R1/空头逆击/出货日；加速赶顶与空头镜像此前都**没有**进入否决
             return new Filters(60, true, false, true,
-                false, 0.05, 0.03, false, false, false, false);
+                false, 0.05, 0.03, false, false, false, false, false);
         }
 
         public static Filters theory() {
             return new Filters(60, true, true, true,
-                true, 0.05, 0.03, true, true, true, false);
+                true, 0.05, 0.03, true, true, true, false, false);
         }
     }
 
@@ -159,7 +164,7 @@ public record AiguConfig(
         // R1 自否决修复、上方抛压/加速赶顶/多头耗尽的风险降档、空头反转否决。
         // R3/R6/R7 仅观察（证据不足），否决离场默认关闭（实测见 docs/aigu-framework.md §9）。
         return new AiguConfig(Primitives.defaults(), Rules.framework(),
-            new Filters(60, true, true, true, true, 0.05, 0.03, true, false, false, false),
+            new Filters(60, true, true, true, true, 0.05, 0.03, true, false, false, false, false),
             Set.of());
     }
 
@@ -174,15 +179,19 @@ public record AiguConfig(
             // 消融实验：只开风险降档/空头镜像（R1 保持校准）
             case "framework-risks" -> new AiguConfig(Primitives.defaults(),
                 Rules.calibrated(), new Filters(60, true, true, true, true, 0.05, 0.03,
-                    true, false, false, false), Set.of());
+                    true, false, false, false, false), Set.of());
             // 消融实验：只开空头镜像 + 空头信号离场（不碰 R1/抛压）
             case "framework-shortexit" -> new AiguConfig(Primitives.defaults(),
                 Rules.calibrated(), new Filters(60, true, false, true, false, 0.05, 0.03,
-                    true, false, false, true), Set.of());
+                    true, false, false, true, false), Set.of());
             // Phase 1 消融：空头镜像**只否决新开仓**（不砍持仓、不碰 R1/抛压/黄牌）
             case "framework-shortmirror" -> new AiguConfig(Primitives.defaults(),
                 Rules.calibrated(), new Filters(60, true, false, true, false, 0.05, 0.03,
-                    true, false, false, false), Set.of());
+                    true, false, false, false, false), Set.of());
+            // Phase 1 消融：黄牌-only（加速顶/多头耗尽/上方抛压只扣置信度，不否决）
+            case "framework-caution" -> new AiguConfig(Primitives.defaults(),
+                Rules.calibrated(), new Filters(60, true, false, true, false, 0.05, 0.03,
+                    false, false, false, false, true), Set.of());
             case "theory" -> theory();
             default -> calibrated();
         };
