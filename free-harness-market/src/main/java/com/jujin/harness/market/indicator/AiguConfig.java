@@ -130,18 +130,23 @@ public record AiguConfig(
          * 黄牌-only：加速赶顶 / 多头耗尽 / 上方抛压只进 cautions（扣置信度、降仓位），
          * 永不硬否决；同时不启用空头反转/双顶的硬否决。Phase 1 消融用。
          */
-        boolean cautionOnly
+        boolean cautionOnly,
+        /**
+         * 仅上方抛压作黄牌（Phase 2 弱市档）：只把 overheadPressure 记入 cautions，
+         * 不评估加速顶/多头耗尽，也不硬否决。
+         */
+        boolean overheadCautionOnly
     ) {
         public static Filters calibrated() {
             // 与重构前 AiguSignalDetector.vetoed() 完全一致：
             // 只否决 R1/空头逆击/出货日；加速赶顶与空头镜像此前都**没有**进入否决
             return new Filters(60, true, false, true,
-                false, 0.05, 0.03, false, false, false, false, false);
+                false, 0.05, 0.03, false, false, false, false, false, false);
         }
 
         public static Filters theory() {
             return new Filters(60, true, true, true,
-                true, 0.05, 0.03, true, true, true, false, false);
+                true, 0.05, 0.03, true, true, true, false, false, false);
         }
     }
 
@@ -164,8 +169,31 @@ public record AiguConfig(
         // R1 自否决修复、上方抛压/加速赶顶/多头耗尽的风险降档、空头反转否决。
         // R3/R6/R7 仅观察（证据不足），否决离场默认关闭（实测见 docs/aigu-framework.md §9）。
         return new AiguConfig(Primitives.defaults(), Rules.framework(),
-            new Filters(60, true, true, true, true, 0.05, 0.03, true, false, false, false, false),
+            new Filters(60, true, true, true, true, 0.05, 0.03, true, false, false, false, false, false),
             Set.of());
+    }
+
+    /** 弱市档：只把上方抛压当作黄牌（Phase 2 分段实验用，策略按 regime 切换）。 */
+    public static AiguConfig overheadCaution() {
+        return withOverheadCaution(calibrated());
+    }
+
+    /**
+     * 在给定配置上把"上方抛压"改成仅黄牌（Phase 2 弱市档）：
+     * 保留原基元/规则/触发集合，只替换风险过滤开关。
+     */
+    public static AiguConfig withOverheadCaution(AiguConfig base) {
+        var f = base.filters();
+        // 抛压黄牌依赖量能分布；calibrated 的 pressureLookback=0（不建图），这里强制打开
+        var p = base.primitives();
+        var primitives = p.pressureLookback() > 0 ? p
+            : new Primitives(p.profitLookback(), p.profitHalfLife(), p.rsiPeriod(), p.volumeMa(),
+                p.boxLookback(), p.waveLookback(), p.waveMinSwing(), 250, p.positionLookback());
+        return new AiguConfig(primitives, base.rules(),
+            new Filters(f.minBars(), f.distributionVeto(), f.accelTopVeto(), f.bearishStrikeVeto(),
+                false, f.overheadNearPct(), f.overheadShareMin(), f.shortMirror(), f.clarityGate(),
+                f.exitOnVeto(), f.exitOnShort(), f.cautionOnly(), true),
+            base.extraTriggers());
     }
 
     /** 按模式名取预设；未知值回落到 calibrated（宁可保守，不静默换策略）。 */
@@ -179,23 +207,25 @@ public record AiguConfig(
             // 消融实验：只开风险降档/空头镜像（R1 保持校准）
             case "framework-risks" -> new AiguConfig(Primitives.defaults(),
                 Rules.calibrated(), new Filters(60, true, true, true, true, 0.05, 0.03,
-                    true, false, false, false, false), Set.of());
+                    true, false, false, false, false, false), Set.of());
             // 消融实验：只开空头镜像 + 空头信号离场（不碰 R1/抛压）
             case "framework-shortexit" -> new AiguConfig(Primitives.defaults(),
                 Rules.calibrated(), new Filters(60, true, false, true, false, 0.05, 0.03,
-                    true, false, false, true, false), Set.of());
+                    true, false, false, true, false, false), Set.of());
             // Phase 1 消融：空头镜像**只否决新开仓**（不砍持仓、不碰 R1/抛压/黄牌）
             case "framework-shortmirror" -> new AiguConfig(Primitives.defaults(),
                 Rules.calibrated(), new Filters(60, true, false, true, false, 0.05, 0.03,
-                    true, false, false, false, false), Set.of());
+                    true, false, false, false, false, false), Set.of());
             // Phase 1 消融：黄牌-only（加速顶/多头耗尽/上方抛压只扣置信度，不否决）
             case "framework-caution" -> new AiguConfig(Primitives.defaults(),
                 Rules.calibrated(), new Filters(60, true, false, true, false, 0.05, 0.03,
-                    false, false, false, false, true), Set.of());
+                    false, false, false, false, true, false), Set.of());
             // Phase 1 消融：只开上方抛压（弱触发硬否决 / 强触发黄牌）
             case "framework-overhead" -> new AiguConfig(Primitives.defaults(),
                 Rules.calibrated(), new Filters(60, true, false, true, true, 0.05, 0.03,
-                    false, false, false, false, false), Set.of());
+                    false, false, false, false, false, false), Set.of());
+            // Phase 1 消融：只把上方抛压当黄牌（无 regime 门控；Phase 2 由策略按 regime 选）
+            case "framework-overhead-caution" -> overheadCaution();
             case "theory" -> theory();
             default -> calibrated();
         };

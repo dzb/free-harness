@@ -68,6 +68,23 @@ public final class AiguStrategy implements TradingStrategy {
     /** 艾古框架 — 全部规则/否决/过滤的唯一判定入口。 */
     private final AiguFramework aigu;
 
+    /**
+     * Phase 2 弱市档：regime ≤ {@link #phase2WeakRegimeMax} 时改用"上方抛压仅黄牌"框架，
+     * 更高 regime 保持 calibrated，避免在高景气段压缩右尾仓位。
+     * 默认关闭（{@code -Daigu.phase2.overheadCaution=true} 打开）。
+     */
+    static final String PHASE2_OVERHEAD_KEY = "aigu.phase2.overheadCaution";
+    static final String PHASE2_WEAK_REGIME_KEY = "aigu.phase2.weakRegimeMax";
+    /**
+     * 择时评分弱档阈值：可交易日里 timingScore &lt; 该值时开抛压黄牌。
+     * regime 实测只有 BULL/BEAR 两态（CHOP 仅数据不足时出现），单靠 regime 无法分层，
+     * 所以弱市档以择时分作为真正判据。
+     */
+    static final String PHASE2_WEAK_TIMING_KEY = "aigu.phase2.weakTimingBelow";
+    private final AiguFramework aiguWeak;
+    private final int phase2WeakRegimeMax;
+    private final double phase2WeakTimingBelow;
+
     /** 策略定义 (评分入口 score + 规范 id)。 */
     private final ScoringProfile def = ScoringProfile.AIGU;
 
@@ -75,7 +92,8 @@ public final class AiguStrategy implements TradingStrategy {
     private final Map<String, List<KLineBar>> barCache = new HashMap<>();
 
     /** 广度计数 — 已触发且未否决(含已持仓), 仅用于门禁, 与开仓资格解耦。 */
-    private int triggeredCount(LocalDate date, List<StockScore> todayRanked, int scanTopN) {
+    private int triggeredCount(LocalDate date, List<StockScore> todayRanked, int scanTopN,
+                               AiguFramework framework) {
         int scanned = 0, triggered = 0, triggeredButVetoed = 0;
         boolean diag = Boolean.getBoolean("aigu.diag");
         var hist = new java.util.TreeMap<String, Integer>();
@@ -85,7 +103,7 @@ public final class AiguStrategy implements TradingStrategy {
             scanned++;
             List<KLineBar> bars = barsThrough(s.code(), date);
             if (bars == null || bars.size() < 80) continue;
-            var a = aigu.evaluate(bars);
+            var a = framework.evaluate(bars);
             if (diag) {
                 for (var t : a.triggers()) trigHist.merge(t.rule().name(), 1, Integer::sum);
             }
@@ -126,13 +144,22 @@ public final class AiguStrategy implements TradingStrategy {
             new ExitRule.SignalReversal(30, StockScore::momentumScore));
         // 默认 calibrated = 与重构前逐笔等价；-Daigu.framework.mode=framework 启用
         // R1 修复、抛压/加速赶顶风险降档、空头镜像（实测未跑赢基线，见 docs/aigu-framework.md §9）。
-        this.aigu = new AiguFramework(
-            AiguConfig.byMode(System.getProperty("aigu.framework.mode", "calibrated")));
+        var baseConfig = AiguConfig.byMode(
+            System.getProperty("aigu.framework.mode", "calibrated"));
+        this.aigu = new AiguFramework(baseConfig);
+        boolean phase2 = Boolean.parseBoolean(System.getProperty(PHASE2_OVERHEAD_KEY, "false"));
+        this.phase2WeakRegimeMax = Integer.getInteger(PHASE2_WEAK_REGIME_KEY, 1);
+        this.phase2WeakTimingBelow = CalibrationSettings.num(PHASE2_WEAK_TIMING_KEY, 50);
+        this.aiguWeak = phase2
+            ? new AiguFramework(AiguConfig.withOverheadCaution(baseConfig)) : null;
         LOG.info("AIGU 策略初始化: framework.mode="
             + System.getProperty("aigu.framework.mode", "calibrated")
             + ", ets.rankWeight=" + CalibrationSettings.num(ETS_RANK_WEIGHT_KEY, ETS_RANK_WEIGHT_DEFAULT)
             + ", ets.confidenceWeight=" + CalibrationSettings.num(
-                ETS_CONFIDENCE_WEIGHT_KEY, ETS_CONFIDENCE_WEIGHT_DEFAULT));
+                ETS_CONFIDENCE_WEIGHT_KEY, ETS_CONFIDENCE_WEIGHT_DEFAULT)
+            + ", phase2.overheadCaution=" + phase2
+            + (phase2 ? " (regime≤" + phase2WeakRegimeMax
+                + ", timing<" + phase2WeakTimingBelow + ")" : ""));
     }
 
     /** 入场时机评分 = 排名分×w1 + 框架置信度×w2（纯函数，便于单测与标定回放）。 */
@@ -162,6 +189,17 @@ public final class AiguStrategy implements TradingStrategy {
                                  List<StockScore> todayRanked) {
         var orders = new ArrayList<Order>();
 
+        // Phase 2 弱市档：regime ≤ weakMax 或择时 < weakTimingBelow 时改用
+        // "上方抛压仅黄牌"框架；高景气段保持 calibrated，避免压缩右尾仓位。
+        boolean weakDay = aiguWeak != null
+            && (snapshot.trendRegime() <= phase2WeakRegimeMax
+                || snapshot.timingScore() < phase2WeakTimingBelow);
+        AiguFramework fw = weakDay ? aiguWeak : aigu;
+        if (weakDay) {
+            LOG.info("Phase2 弱市档@" + date + " regime=" + snapshot.trendRegime()
+                + " timing=" + Math.round(snapshot.timingScore()));
+        }
+
         // 持仓编码集(供换股审视使用) — 在出场循环前声明
         var heldCodes = holdingCodes(holdings);
 
@@ -179,7 +217,7 @@ public final class AiguStrategy implements TradingStrategy {
             if (aigu.config().filters().exitOnVeto() || aigu.config().filters().exitOnShort()) {
                 List<KLineBar> heldBars = barsThrough(pos.code(), date);
                 if (heldBars != null && heldBars.size() >= 80) {
-                    var heldAssessment = aigu.evaluate(heldBars);
+                    var heldAssessment = fw.evaluate(heldBars);
                     if (heldAssessment.exitSignal()) {
                         orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
                             "AIGU 否决离场: " + heldAssessment.exitReason()));
@@ -237,7 +275,7 @@ public final class AiguStrategy implements TradingStrategy {
         // 2023 残差 -3.24% 为已知边界, 空仓不亏原则下接受。
         // 门禁诊断日志: 每调仓日一行, 记录被哪层拦/触发广度, 无行为影响(已回归验证。
         // 供"为何未买"归因与未来标定, 勿删)。
-        int triggeredBreadth = triggeredCount(date, todayRanked, tp.scanTopN());
+        int triggeredBreadth = triggeredCount(date, todayRanked, tp.scanTopN(), fw);
         if (snapshot.trendRegime() < 1 || snapshot.timingScore() < 40
                 || !snapshot.fallback().benchmarkMa200Rising(date)) {
             LOG.info("门禁诊断@" + date + " 市况拦: regime=" + snapshot.trendRegime()
@@ -274,7 +312,13 @@ public final class AiguStrategy implements TradingStrategy {
             List<KLineBar> bars = barsThrough(s.code(), date);
             if (bars == null || bars.size() < 80) continue;
 
-            AiguAssessment assessment = aigu.evaluate(bars);
+            AiguAssessment assessment = fw.evaluate(bars);
+            if (weakDay && assessment.triggered() && !assessment.cautions().isEmpty()) {
+                LOG.info("Phase2 黄牌@" + date + " " + s.code() + " "
+                    + assessment.cautions().stream()
+                        .map(c -> c.rule().name() + "/" + Math.round(c.confidence()))
+                        .toList());
+            }
             if (!assessment.triggered()) {
                 if (diag && assessment.context().valid()) {
                     for (var v : assessment.vetoes()) {
