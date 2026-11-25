@@ -340,6 +340,13 @@ public final class DataModule implements ModuleEx {
                     return;
                 }
                 Thread.ofVirtual().name("data-warmup").start(() -> {
+                    // 与回测互斥（同一 SQLite；采集事务会让回测查询被拒）。
+                    if (!com.jujin.harness.kernel.DbActivityGuard.beginCollection(
+                            java.time.Duration.ofMinutes(30))) {
+                        LOG.warn("Data warm-up skipped: 回测/采集占用");
+                        return;
+                    }
+                    try {
                     // Benchmark index K-lines first — 只有几只，先行拉取，
                     // 避免被全市场采集的限流队列饿死；首启就绪判定也需要它。
                     try {
@@ -398,6 +405,9 @@ public final class DataModule implements ModuleEx {
                             LOG.debug("Sector derived warm-up skipped: {}", e.getMessage());
                         }
                     }
+                    } finally {
+                        com.jujin.harness.kernel.DbActivityGuard.endCollection();
+                    }
                 });
             }
         }).afterIfPresent("app.events");
@@ -418,10 +428,17 @@ public final class DataModule implements ModuleEx {
                         LOG.info("[backfill] 磁盘进度为 paused 且已到期 → 启动自动续跑（{}）",
                             p.pausedUntil);
                         Thread.ofVirtual().name("backfill-startup-resume").start(() -> {
+                            if (!com.jujin.harness.kernel.DbActivityGuard.beginCollection(
+                                    java.time.Duration.ofMinutes(30))) {
+                                LOG.warn("[backfill] 启动续跑让路：回测/采集占用");
+                                return;
+                            }
                             try {
                                 svc.resumeDeep();
                             } catch (Throwable t) {
                                 LOG.error("[backfill] 启动续跑失败", t);
+                            } finally {
+                                com.jujin.harness.kernel.DbActivityGuard.endCollection();
                             }
                         });
                     }

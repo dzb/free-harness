@@ -84,8 +84,11 @@ public final class MultiBacktestService {
     }
 
     private void run(Job job, Map<String, Object> params) {
-        if (!BacktestGuard.begin()) {
-            job.fail("回测执行权被抢占（single-flight）");
+        if (BacktestGuard.isCollecting()) {
+            LOG.info("MultiBacktest {} waiting for data collection to finish", job.id);
+        }
+        if (!BacktestGuard.beginAfterCollection(java.time.Duration.ofMinutes(30))) {
+            job.fail("回测/采集占用超时 — 请重试");
             return;
         }
         try {

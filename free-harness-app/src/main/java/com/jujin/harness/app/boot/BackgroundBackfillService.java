@@ -188,13 +188,15 @@ public final class BackgroundBackfillService {
         }
     }
 
-    /** 让路：用户活动窗口内或用户采集在跑时等待（500ms 复查）。 */
+    /** 让路：用户活动窗口内、用户采集在跑、或回测在跑/等待时暂停（500ms 复查）。 */
     private void awaitQuiet() {
         while (true) {
             boolean userRecent = activity != null
                 && activity.activeWithin(cooldownSeconds() * 1000L);
             boolean collecting = collector != null && collector.isCollecting();
-            if (!userRecent && !collecting) return;
+            boolean backtest = com.jujin.harness.backtest.guard.BacktestGuard.isRunning()
+                || com.jujin.harness.backtest.guard.BacktestGuard.isBacktestPending();
+            if (!userRecent && !collecting && !backtest) return;
             try {
                 Thread.sleep(500);
             } catch (InterruptedException e) {
