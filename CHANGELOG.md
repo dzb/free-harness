@@ -5,6 +5,17 @@
 
 ## 未发布
 
+### 修复：回测与数据采集/事件同步互斥（2026-11-26）
+
+- `BacktestGuard` 扩展为回测 / 采集共用互斥锁：`beginCollection()` 与 `begin()` 互斥，
+  新增 `beginAfterCollection(timeout)` / `beginCollection(timeout)` / 等待辅助
+- 采集（`SchedulerModule.collect`）、事件同步、维度预热都先检查回测租约：
+  回测在跑时等待其结束（最多 30 分钟），仍占用则本轮跳过并记日志
+- 回测提交（单策略 job / 多策略 job / 面板构建）在采集进行中等待采集结束（最多 30 分钟），
+  同步 `/api/backtest/run` 等 5 分钟、超时返回 409；不再出现
+  `another thread holds an active transaction` 的中途失败
+- 单测覆盖互斥、双向等待与超时
+
 ### 实验：艾古 Phase 2 弱市抛压黄牌（2026-11-25）
 
 - 新增 `aigu.phase2.overheadCaution`（默认 false）+ `aigu.phase2.weakRegimeMax`(1) /

@@ -86,6 +86,13 @@ public final class BacktestHandlers {
             this.jobs = jobs; this.serializer = serializer;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
+            // 采集/事件同步进行中时等它结束（最多 5 分钟），不再让 DB 事务把回测拒掉
+            if (BacktestGuard.isCollecting()
+                    && !BacktestGuard.awaitCollectionIdle(java.time.Duration.ofMinutes(5))) {
+                ctx.sendJson(409, Map.of("error",
+                    "数据采集进行中 — 请稍后重试", "retryAfter", "30s"));
+                return;
+            }
             if (!BacktestGuard.begin()) {
                 ctx.sendJson(409, Map.of("error", "回测已在运行中 — 组合回测串行执行，请等待完成"));
                 return;

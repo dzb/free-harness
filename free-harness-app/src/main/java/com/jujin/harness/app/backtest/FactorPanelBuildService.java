@@ -73,8 +73,11 @@ public final class FactorPanelBuildService {
     }
 
     private void run(Job job, List<LocalDate> dates) {
-        if (!BacktestGuard.begin()) {
-            job.fail("回测执行权被抢占（single-flight）");
+        if (BacktestGuard.isCollecting()) {
+            LOG.info("FactorPanel build {} waiting for data collection to finish", job.id);
+        }
+        if (!BacktestGuard.beginAfterCollection(java.time.Duration.ofMinutes(30))) {
+            job.fail("回测/采集占用超时 — 请重试");
             return;
         }
         try {

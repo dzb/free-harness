@@ -174,10 +174,13 @@ public final class BacktestRunService {
             LOG.info("Backtest job {} skipped — cancelled before start", id);
             return;
         }
-        if (!BacktestGuard.begin()) {
+        if (BacktestGuard.isCollecting()) {
+            LOG.info("Backtest job {} waiting for data collection to finish", id);
+        }
+        if (!BacktestGuard.beginAfterCollection(java.time.Duration.ofMinutes(30))) {
             update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
                 "failed", j.submittedAt(), java.time.Instant.now().toString(), null,
-                "回测执行权被抢占（single-flight）— 请重试"));
+                "回测/采集占用超时 — 请重试"));
             return;
         }
         try {
