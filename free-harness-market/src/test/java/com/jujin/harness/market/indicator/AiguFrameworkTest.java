@@ -202,8 +202,8 @@ class AiguFrameworkTest {
         assertFalse(theory.hasRule(AiguRule.R2_BULL_REVERSAL));
     }
 
-    @Test
-    void overheadPressureVetoesEntry() {
+    /** 上方 2% 处有密集套牢区 + 弱放量逆击（抛压相关测试共用）。 */
+    private static List<B> overheadSetupBars() {
         var bs = new ArrayList<B>();
         for (int i = 0; i < 200; i++) {
             bs.add(new B(20.4, 20.6, 20.2, 20.4, 5000));
@@ -216,7 +216,13 @@ class AiguFrameworkTest {
         // 给一个触发（放量长阳反包），但放量强度不足以吃掉上方套牢盘
         bs.add(new B(19.1, 19.4, 18.9, 19.0, 1000));
         bs.add(new B(18.9, 20.1, 18.8, 20.0, 8000));
-        var a = new AiguFramework(AiguConfig.framework()).evaluate(toBars(bs));
+        return bs;
+    }
+
+    @Test
+    void overheadPressureVetoesEntry() {
+        var a = new AiguFramework(AiguConfig.framework())
+            .evaluate(toBars(overheadSetupBars()));
         assertTrue(a.hasVeto(AiguRule.OVERHEAD_PRESSURE), "上方近处 HVN 应否决: " + a.summary());
     }
 
@@ -272,17 +278,7 @@ class AiguFrameworkTest {
         assertTrue(cfg.filters().bearishStrikeVeto());
 
         // 与 overheadPressureVetoesEntry 同一组 K 线：framework 模式硬否决，黄牌模式只记风险
-        var bs = new ArrayList<B>();
-        for (int i = 0; i < 200; i++) {
-            bs.add(new B(20.4, 20.6, 20.2, 20.4, 5000));
-        }
-        for (int i = 0; i < 5; i++) {
-            double p = 20.4 - i * 0.28;
-            bs.add(new B(p, p + 0.1, p - 0.2, p - 0.05, 1200));
-        }
-        bs.add(new B(19.1, 19.4, 18.9, 19.0, 1000));
-        bs.add(new B(18.9, 20.1, 18.8, 20.0, 8000));
-        var bars = toBars(bs);
+        var bars = toBars(overheadSetupBars());
 
         assertTrue(new AiguFramework(AiguConfig.framework()).evaluate(bars)
             .hasVeto(AiguRule.OVERHEAD_PRESSURE), "framework 模式仍应硬否决");
@@ -290,6 +286,24 @@ class AiguFrameworkTest {
         assertFalse(caution.hasVeto(AiguRule.OVERHEAD_PRESSURE), "黄牌-only 不允许硬否决");
         assertTrue(caution.cautions().stream()
             .anyMatch(s -> s.rule() == AiguRule.OVERHEAD_PRESSURE), "应记入黄牌");
+    }
+
+    /** Phase 1 消融：framework-overhead 只开上方抛压，其余风险过滤保持关闭。 */
+    @Test
+    void overheadOnlyAblationKeepsOtherRiskFiltersOff() {
+        var cfg = AiguConfig.byMode("framework-overhead");
+        assertTrue(cfg.filters().overheadVeto());
+        assertFalse(cfg.filters().cautionOnly());
+        assertFalse(cfg.filters().accelTopVeto());
+        assertFalse(cfg.filters().shortMirror());
+        assertFalse(cfg.filters().exitOnVeto());
+        assertFalse(cfg.filters().exitOnShort());
+        assertTrue(cfg.filters().distributionVeto());
+        assertTrue(cfg.filters().bearishStrikeVeto());
+
+        // 弱触发（置信度 <45）下抛压照旧硬否决
+        var a = new AiguFramework(cfg).evaluate(toBars(overheadSetupBars()));
+        assertTrue(a.hasVeto(AiguRule.OVERHEAD_PRESSURE), "弱触发下抛压应硬否决: " + a.summary());
     }
 
     // ── 与旧实现逐字段等价（重构安全网）──
