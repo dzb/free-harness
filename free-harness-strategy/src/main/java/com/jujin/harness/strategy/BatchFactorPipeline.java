@@ -4,6 +4,7 @@ import com.jujin.harness.strategy.policy.TradingStrategy;
 
 import com.jujin.harness.market.store.FundamentalsStore;
 import com.jujin.harness.market.store.KLineStore;
+import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.MetricEvent;
 import com.jujin.harness.market.service.StockInfoIndex;
@@ -194,10 +195,12 @@ public final class BatchFactorPipeline {
         if (!panelStore.enabled()) return null;
         var cached = panelStore.load(asOf, publishLagDays);
         if (cached.isPresent()) {
+            FactorPanelMetrics.hit();
             LOG.info("BatchFactor: panel hit {} rows for {} (lag={})",
                 cached.get().size(), asOf, publishLagDays);
             return cached.get();
         }
+        FactorPanelMetrics.miss();
         try {
             long t0 = System.nanoTime();
             var batch = klineStore.batchQuery(Market.CN, KLineStore.Period.DAILY,
@@ -205,16 +208,104 @@ public final class BatchFactorPipeline {
             var codes = batch.codes().stream()
                 .filter(c -> stockInfoIndex.getIdentity(c) != null)
                 .toList();
-            var panel = buildPanel(codes, batch, asOf, publishLagDays);
+            var panel = buildPanel(codes, batch::forCode, asOf, publishLagDays);
             panelStore.save(panel);
+            long ms = (System.nanoTime() - t0) / 1_000_000;
+            FactorPanelMetrics.built(ms, panel.size());
             LOG.info("BatchFactor: panel ensured {} rows for {} in {}ms",
-                panel.size(), asOf, (System.nanoTime() - t0) / 1_000_000);
+                panel.size(), asOf, ms);
             return panel.rows().isEmpty() ? null : panel;
         } catch (Exception e) {
+            FactorPanelMetrics.error();
             LOG.warn("FactorPanel: build failed for {} — 回退普通批量路径: {}",
                 asOf, e.getMessage());
             return null;
         }
+    }
+
+    /**
+     * 批量确保多日面板 — 用**滚动 K 线窗口**，只对日期差量补查，不再逐日重载 400 日全市场。
+     *
+     * <p>冷启动从首日一次装载；之后每推进一个评分日，只查 {@code (loadedThrough, date]}
+     * 这段新数据（通常 5–20 个交易日，约几万行），裁掉 400 日以前的数据再构建面板。
+     * 129 个评分日的面板构建从 ~40min 降到分钟级。
+     *
+     * @param onDate 每完成一个日期回调（用于 job 进度），可为 null
+     * @return 实际新建的面板数（命中不计）
+     */
+    public int ensurePanels(List<LocalDate> dates, int publishLagDays,
+                            java.util.function.Consumer<LocalDate> onDate) {
+        if (!panelStore.enabled() || dates == null || dates.isEmpty()) return 0;
+        var ordered = dates.stream().distinct().sorted().toList();
+        KLineWindow window = null;
+        int built = 0;
+        for (LocalDate d : ordered) {
+            if (onDate != null) onDate.accept(d);
+            if (panelStore.load(d, publishLagDays).isPresent()) {
+                FactorPanelMetrics.hit();
+                continue;
+            }
+            FactorPanelMetrics.miss();
+            try {
+                long t0 = System.nanoTime();
+                if (window == null) {
+                    var batch = klineStore.batchQuery(Market.CN, KLineStore.Period.DAILY,
+                        d.minusDays(MAX_LOOKBACK_DAYS), d, KLineStore.ADJUST_QFQ);
+                    window = new KLineWindow();
+                    window.append(batch);
+                    window.loadedThrough = d;
+                } else if (d.isAfter(window.loadedThrough)) {
+                    var gap = klineStore.batchQuery(Market.CN, KLineStore.Period.DAILY,
+                        window.loadedThrough.plusDays(1), d, KLineStore.ADJUST_QFQ);
+                    window.append(gap);
+                    window.loadedThrough = d;
+                }
+                window.trimBefore(d.minusDays(MAX_LOOKBACK_DAYS));
+                var codes = window.codes().stream()
+                    .filter(c -> stockInfoIndex.getIdentity(c) != null)
+                    .toList();
+                var panel = buildPanel(codes, window::bars, d, publishLagDays);
+                panelStore.save(panel);
+                long ms = (System.nanoTime() - t0) / 1_000_000;
+                FactorPanelMetrics.built(ms, panel.size());
+                built++;
+                LOG.info("BatchFactor: panel ensured {} rows for {} in {}ms (window {} codes)",
+                    panel.size(), d, ms, window.codes().size());
+            } catch (Exception e) {
+                FactorPanelMetrics.error();
+                LOG.warn("FactorPanel: build failed for {} — 中止批量构建: {}",
+                    d, e.getMessage());
+                throw new IllegalStateException("面板构建失败: " + d, e);
+            }
+        }
+        LOG.info("BatchFactor: ensurePanels done — {} built / {} dates", built, ordered.size());
+        return built;
+    }
+
+    /** 滚动 K 线窗口：按 code 保存最近 400 天 bars，增量 append + 前端 trim。 */
+    private static final class KLineWindow {
+        private final Map<String, ArrayList<KLineBar>> byCode = new HashMap<>();
+        private LocalDate loadedThrough;
+
+        void append(KLineStore.BatchResult batch) {
+            for (String code : batch.codes()) {
+                byCode.computeIfAbsent(code, k -> new ArrayList<>())
+                    .addAll(batch.forCode(code));
+            }
+        }
+
+        void trimBefore(LocalDate cutoff) {
+            for (var list : byCode.values()) {
+                list.removeIf(b -> b.date().isBefore(cutoff));
+            }
+        }
+
+        List<KLineBar> bars(String code) {
+            var list = byCode.get(code);
+            return list != null ? list : List.of();
+        }
+
+        java.util.Set<String> codes() { return byCode.keySet(); }
     }
 
     /**
@@ -224,7 +315,8 @@ public final class BatchFactorPipeline {
      * <p>必须覆盖**所有** identity 可用的股票，不能只算当前策略过滤后的集合 —
      * 否则另一个策略命中面板时会缺行。
      */
-    private FactorPanel buildPanel(List<String> codes, KLineStore.BatchResult batch,
+    private FactorPanel buildPanel(List<String> codes,
+                                   java.util.function.Function<String, List<KLineBar>> barsOf,
                                    LocalDate asOf, int lag) {
         long t0 = System.nanoTime();
         var rows = new ConcurrentHashMap<String, FactorPanel.Row>();
@@ -237,7 +329,7 @@ public final class BatchFactorPipeline {
                     try {
                         var id = stockInfoIndex.getIdentity(code);
                         if (id == null) return;
-                        var bars = batch.forCode(code);
+                        var bars = barsOf.apply(code);
                         if (bars.isEmpty()) return;
 
                         var fundLines = finDataStore.queryHistory(code, asOf, lag, 16);

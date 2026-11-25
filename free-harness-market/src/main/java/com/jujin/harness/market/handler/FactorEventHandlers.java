@@ -26,6 +26,13 @@ public final class FactorEventHandlers {
 
     private FactorEventHandlers() {}
 
+    /** 复权因子被重写 → 历史前复权价变化 → 旧因子面板失效。 */
+    private static void bumpPanelRevisionIfRewritten(int factorRows) {
+        if (factorRows <= 0) return;
+        com.jujin.harness.kernel.FactorPanelRevision.bump(
+            com.jujin.harness.kernel.DataLayout.runtimeDir());
+    }
+
     /**
      * GET/POST /api/data/factors/{code} — 开放复权因子事件机制。
      *
@@ -62,6 +69,7 @@ public final class FactorEventHandlers {
                 if ("ratio".equalsIgnoreCase(mode)) {
                     // 强制比值法重算（无视事件表）— 恢复完整因子的重算入口
                     int factors = factorSync.forceSyncFromRatio(code);
+                    bumpPanelRevisionIfRewritten(factors);
                     ctx.sendJson(200, Map.of("code", code, "mode", "ratio",
                         "factorsGenerated", factors));
                     return;
@@ -90,6 +98,7 @@ public final class FactorEventHandlers {
                 }
                 int written = eventStore.upsertEvents(code, Market.CN, events);
                 int factors = factorSync.syncFromEvents(code);
+                bumpPanelRevisionIfRewritten(factors);
                 ctx.sendJson(200, Map.of("code", code, "eventsWritten", written,
                     "factorsGenerated", factors));
                 return;

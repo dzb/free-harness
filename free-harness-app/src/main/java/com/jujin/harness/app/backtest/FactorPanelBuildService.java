@@ -80,15 +80,10 @@ public final class FactorPanelBuildService {
         try {
             long t0 = System.nanoTime();
             job.status = "running";
-            for (LocalDate d : dates) {
+            pipeline.ensurePanels(dates, job.lag, d -> {
                 job.currentDate = d.toString();
-                var panel = pipeline.ensurePanel(d, job.lag);
-                if (panel == null) {
-                    job.fail("面板构建失败: " + d + "（可能无数据或面板被关闭）");
-                    return;
-                }
                 job.done++;
-            }
+            });
             job.elapsedMs = (System.nanoTime() - t0) / 1_000_000;
             job.status = "completed";
             job.finishedAt = Instant.now().toString();
@@ -137,6 +132,7 @@ public final class FactorPanelBuildService {
         out.put("firstDate", first);
         out.put("lastDate", last);
         var j = current.get();
+        out.put("stats", com.jujin.harness.strategy.FactorPanelMetrics.snapshot());
         out.put("job", j != null ? j.toJson() : null);
         return out;
     }

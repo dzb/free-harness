@@ -207,6 +207,11 @@ public final class DataPackService {
                             throw new IllegalStateException("导入后校验失败，已回滚: " + e.getMessage(), e);
                         }
                     }
+                    if (replaced != null) {
+                        var rev = com.jujin.harness.kernel.FactorPanelRevision.bump(
+                            com.jujin.harness.kernel.DataLayout.runtimeDir());
+                        LOG.info("Factor panel revision bumped to {} after datapack import", rev);
+                    }
                     LOG.info("data-pack 导入完成: market.db={} cacheFiles={} 备份={}（dbReplaced={}，重启生效）",
                         replaced != null, cacheFiles, backupDir, replaced != null);
                     return new ImportResult(backupDir, replaced != null);

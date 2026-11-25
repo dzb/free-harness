@@ -5,6 +5,19 @@
 
 ## 未发布
 
+### 新增：因子面板 Phase 3（2026-11-25）
+
+- 滚动 K 线窗口（`BatchFactorPipeline.ensurePanels`）：首日装载 400 日全市场，之后只补
+  `(loadedThrough, date]` 的增量并裁旧数据，129 个评分日的面板构建
+  **40.17min → 2.33min（17.2×）**
+- 数据修订号（`FactorPanelRevision`，`runtime/factor-panel.revision`）：深补 K 线/财报、
+  数据包导入、复权因子重写后自动递增，旧面板整体失效；手工事件接口与每日事件同步都覆盖
+- 面板观测：`FactorPanelMetrics` 接入 `/api/metrics.factorPanel` 与
+  `/api/admin/factor-panel/status.stats`（hits/misses/hitRate/builds/buildMs/buildRows/errors）
+- 验收（2025-01→2026-10，129 个评分日）：四策略 metrics 与全部 records 与逐日构建
+  **逐笔一致**；129 个面板文件与 r0 **语义一致**；四策略总耗时 46.60min → 9.78min
+- 兼容：`factor.panel.enabled` 仍默认 false，关闭时行为不变
+
 ### 新增：因子面板 Phase 2（2026-11-25）
 
 - 预构建 API：`POST /api/admin/factor-panel/build?from=&to=&lag=90`（异步单飞）、
