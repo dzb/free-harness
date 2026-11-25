@@ -128,6 +128,11 @@ public final class AiguStrategy implements TradingStrategy {
         // R1 修复、抛压/加速赶顶风险降档、空头镜像（实测未跑赢基线，见 docs/aigu-framework.md §9）。
         this.aigu = new AiguFramework(
             AiguConfig.byMode(System.getProperty("aigu.framework.mode", "calibrated")));
+        LOG.info("AIGU 策略初始化: framework.mode="
+            + System.getProperty("aigu.framework.mode", "calibrated")
+            + ", ets.rankWeight=" + CalibrationSettings.num(ETS_RANK_WEIGHT_KEY, ETS_RANK_WEIGHT_DEFAULT)
+            + ", ets.confidenceWeight=" + CalibrationSettings.num(
+                ETS_CONFIDENCE_WEIGHT_KEY, ETS_CONFIDENCE_WEIGHT_DEFAULT));
     }
 
     /** 入场时机评分 = 排名分×w1 + 框架置信度×w2（纯函数，便于单测与标定回放）。 */
