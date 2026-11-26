@@ -93,4 +93,73 @@ class FactorPanelStoreTest {
     void missingFileIsMiss() {
         assertTrue(new FactorPanelStore(tmp, "r1", true).load(DATE, 90).isEmpty());
     }
+
+    // ── 清理（默认开启后的运维底线） ──
+
+    @Test
+    void cleanupRemovesOldVersionsAndRevisions() throws Exception {
+        var store = new FactorPanelStore(tmp, "r2", true);
+        Path oldVer = tmp.resolve("v0/lag90/r1/2025-01-02.jsonl.gz");
+        Files.createDirectories(oldVer.getParent());
+        Files.writeString(oldVer, "x");
+        Path oldRev = tmp.resolve("v1/lag90/r1/2025-01-02.jsonl.gz");
+        Files.createDirectories(oldRev.getParent());
+        Files.writeString(oldRev, "x");
+        store.save(panel("r2"));
+        Path keep = store.file(DATE, 90);
+        assertTrue(Files.exists(keep));
+
+        var stats = store.cleanup(0);
+        assertFalse(Files.exists(tmp.resolve("v0")), "旧公式版本应删除");
+        assertFalse(Files.exists(tmp.resolve("v1/lag90/r1")), "旧修订应删除");
+        assertTrue(Files.exists(keep), "当前修订必须保留");
+        assertTrue(((Number) stats.get("removedDirs")).intValue() >= 2,
+            "至少删除版本目录 + 修订目录: " + stats);
+    }
+
+    @Test
+    void cleanupEnforcesMaxBytesOldestFirst() throws Exception {
+        var store = new FactorPanelStore(tmp, "r1", true);
+        for (int i = 1; i <= 5; i++) {
+            Path f = store.file(LocalDate.of(2025, 1, i), 90);
+            Files.createDirectories(f.getParent());
+            Files.write(f, new byte[100]);
+        }
+        long budget = 250;
+        var stats = store.cleanup(budget);
+        long kept;
+        try (var s = Files.list(tmp.resolve("v1/lag90/r1"))) {
+            kept = s.mapToLong(p -> p.toFile().length()).sum();
+        }
+        assertTrue(kept <= budget, "应裁剪到上限内，实际 " + kept);
+        assertFalse(Files.exists(store.file(LocalDate.of(2025, 1, 1), 90)), "最旧日期先删");
+        assertTrue(Files.exists(store.file(LocalDate.of(2025, 1, 5), 90)), "最新日期保留");
+        assertTrue(((Number) stats.get("prunedDates")).intValue() >= 3, stats.toString());
+    }
+
+    @Test
+    void cleanupSkippedWhenBusy() throws Exception {
+        var store = new FactorPanelStore(tmp, "r1", true);
+        store.save(panel("r1"));
+        Path f = store.file(DATE, 90);
+        assertTrue(com.jujin.harness.kernel.DbActivityGuard.beginCollection());
+        try {
+            var stats = store.cleanup(0);
+            assertEquals("回测/采集运行中", stats.get("skipped"));
+            assertTrue(Files.exists(f), "忙碌时不得删除任何文件");
+        } finally {
+            com.jujin.harness.kernel.DbActivityGuard.endCollection();
+        }
+    }
+
+    @Test
+    void disabledStoreCleanupIsNoOp() throws Exception {
+        var store = new FactorPanelStore(tmp, "r1", false);
+        Path f = tmp.resolve("v1/lag90/r1/2025-01-02.jsonl.gz");
+        Files.createDirectories(f.getParent());
+        Files.writeString(f, "x");
+        var stats = store.cleanup(0);
+        assertEquals(false, stats.get("enabled"));
+        assertTrue(Files.exists(f));
+    }
 }

@@ -5,6 +5,15 @@
 
 ## 未发布
 
+### 新增：因子面板自动清理（2026-11-26）
+
+- `FactorPanelStore.cleanup(maxBytes)`：删除旧公式版本目录、当前版本下的旧修订目录、
+  超过 `factor.panel.maxBytes`（默认 5GB）的最旧日期文件，以及超过 1 天的 `.tmp-*` 半成品
+- 触发：启动异步钩子 `backtest.factor-panel.cleanup` + 每日 `cleanup` 任务
+- 安全边界：回测/面板构建/采集运行中直接跳过（不删正在读的文件）；只删文件不改修订号，
+  被裁日期下次回测按需重建；`status` 增加 `maxBytes` 便于对照
+- 单测：旧版本/旧修订删除、maxBytes 最旧优先裁剪、忙碌跳过、禁用 no-op
+
 ### 修复：回测与数据采集/事件同步互斥（2026-11-26）
 
 - `BacktestGuard` 扩展为回测 / 采集共用互斥锁：`beginCollection()` 与 `begin()` 互斥，

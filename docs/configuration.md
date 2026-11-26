@@ -350,6 +350,9 @@ free-harness 是建立在 Freeway 之上的单一应用,**应用入口即配置�
   `runtime/factor-panel.revision`，深补 K 线/财报、数据包导入、复权因子重写时自动递增，
   `POST /api/admin/factor-panel/invalidate` 可手工递增；修订号每次读写现读，立即生效。
   面板只覆盖已收盘的历史交易日，当日与未来日期一律实时计算）
+- `factor.panel.maxBytes`（面板当前修订的总占用上限，默认 5GB；`0` 关闭按大小裁剪。
+  启动与每日 `cleanup` 任务会删除旧公式版本/旧修订目录，并按日期最旧优先裁剪；
+  回测/采集运行中自动跳过，被裁日期下次回测按需重建）
 - `collect.sinaFallback`（新浪第二锚点开关）
 - `TICKFLOW_API_KEY`（TickFlowClient）
 - `freeway.data.catchupOnStart`、`freeway.data.warmup.skip`
