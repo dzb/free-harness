@@ -73,7 +73,7 @@ public final class ChatAgent {
 
     /** Chat = 第二个显式 Agent：一般对话可动用行情搜索/联网核验/MCP 外部工具/长期记忆。 */
     static final AgentSpec SPEC = AgentSpec.of("chat", "对话助手",
-        List.of("quotes", "portfolio", "portfolio-sentiment", "screen", "diagnosis-history",
+        List.of("quotes", "aigu-framework", "portfolio", "portfolio-sentiment", "screen", "diagnosis-history",
             "diagnosis-run", "compare-stocks", "batch-analyze", "pulse", "scheduler-status",
             "invalidation", "backtest", "ops-status",
             "data-router", "market-data", "web-research", "mcp-external", "memory"));

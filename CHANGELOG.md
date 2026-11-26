@@ -5,6 +5,17 @@
 
 ## 未发布
 
+### 新增：艾古框架 agent 诊断工具（2026-11-26）
+
+- 新增只读 ability `aigu-framework` / 工具 `aigu_diagnose`：给定代码（可选 `asOf`、
+  `preset=calibrated|framework|theory`）返回 AiguAssessment 的完整判定——结论、仓位系数、
+  离场信号、基元、最近 HVN、箱体、波浪、触发/否决/黄牌/空头镜像/观察项
+- 与策略、BiasHunter 共用同一 `AiguAssessment`，避免诊断另写一套指标；数据不足/读取失败
+  明确返回 `degraded=true` 与原因
+- 接入 chat 与诊断 agent 模式的能力池；只读免审批
+- 单测：预设解析、工具只读、格式化输出；文档 `docs/aigu-framework.md` §十一之二、
+  `docs/agent-autonomy-design.md` §2.6
+
 ### 实验：Risk-budget 组合风控 + 艾古2 框架原生策略（2026-11-26，均未晋级）
 
 - **risk-budget**（旧 aigu 可选旋钮，默认关闭）：按组合回撤给新仓降档
