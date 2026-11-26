@@ -94,9 +94,28 @@ public final class BacktestRunService {
      *          weeklyTrendConfirm/baseLots/addProfit/addInterval/addMax/firstAddPct/
      *          stopLoss/trailing/trailingExit/fullExitBelow/wideStop）
      */
+    /**
+     * 策略 id 归一：**插件 id 精确命中优先**，否则按评分 profile 别名归一。
+     *
+     * <p>不能反过来：`aigu2` 若先走 {@code ScoringProfile.fromId} 会被归并成 `aigu`，
+     * 回测于是静默跑成旧策略。别名（艾古/trend 等）仍按原语义落到 canonical profile。
+     */
+    static String canonicalStrategyId(String requested, java.util.List<String> pluginIds) {
+        return pluginIds.contains(requested)
+            ? requested
+            : com.jujin.harness.strategy.ScoringProfile.fromId(requested).id();
+    }
+
     public BacktestResult execute(Map<String, Object> p) throws Exception {
         String strategyId = str(p, "strategy", "momentum");
-        String canonical = com.jujin.harness.strategy.ScoringProfile.fromId(strategyId).id();
+        // 插件 id 精确命中优先（aigu2 这类新策略不能先被评分别名归并成 aigu）；
+        // 其余别名（艾古/trend 等）仍按评分 profile 归一。
+        var plugins = registry.all();
+        String canonical = plugins == null || plugins.isEmpty()
+            // 测试替身/精简容器可能没有插件清单：按请求 id 原样交给 require 校验
+            ? strategyId
+            : canonicalStrategyId(strategyId,
+                plugins.stream().map(pl -> pl.id()).toList());
         boolean valueStrategy = "value".equals(canonical);
         LocalDate start = LocalDate.parse(str(p, "start", "2025-01-01"));
         LocalDate end = LocalDate.parse(str(p, "end", com.jujin.harness.market.TimeUtils.nowCn().toString()));
