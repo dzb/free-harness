@@ -585,6 +585,16 @@ public final class SchedulerModule implements ModuleEx {
         } catch (Exception e) { LOG.warn("Memory purge failed: {}", e.getMessage()); }
     }
 
+    /** 因子面板清理（每日 cleanup 顺带）：旧版本/旧修订/超限最旧日期。 */
+    static void cleanupFactorPanels(Container c) {
+        try {
+            long maxBytes = Long.getLong("factor.panel.maxBytes", 5L * 1024 * 1024 * 1024);
+            c.get(com.jujin.harness.strategy.BatchFactorPipeline.class).cleanupPanels(maxBytes);
+        } catch (Exception e) {
+            LOG.warn("Factor panel cleanup failed: {}", e.getMessage());
+        }
+    }
+
     static void cleanupOldOutputs() {
         var base = com.jujin.harness.kernel.DataLayout.outputsDir();
         try {
@@ -699,7 +709,8 @@ public final class SchedulerModule implements ModuleEx {
             case "invalidation_check" -> invalidationCheck(c);
             case "agent_heartbeat" -> c.get(com.jujin.harness.diagnosis.experience.AgentHeartbeat.class).tick(true);
             case "pre_market"   -> preMarket(c);
-            case "cleanup"      -> { cleanupOldOutputs(); purgeExpiredMemories(c); }
+            case "cleanup"      -> { cleanupOldOutputs(); cleanupFactorPanels(c);
+                                     purgeExpiredMemories(c); }
             case "run_backtest" -> runBacktest(c);
             default -> throw new IllegalArgumentException("Unknown task: " + name);
         }

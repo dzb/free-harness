@@ -84,6 +84,175 @@ public final class FactorPanelStore {
 
     public Path root() { return root; }
 
+    /**
+     * 面板清理 — 默认开启后的运维底线：
+     * <ol>
+     *   <li>删除非当前 {@link #PANEL_VERSION} 的目录（公式升级后的旧版本）</li>
+     *   <li>删除当前版本下**非当前修订号**的 lag 目录（回填/导入/手工失效后的旧修订）</li>
+     *   <li>{@code maxBytes > 0} 时按日期从旧到新删除当前修订的日文件，直到占用 ≤ 上限</li>
+     *   <li>清理超过 1 天的 {@code .tmp-*} 半成品</li>
+     * </ol>
+     *
+     * <p>回测/面板构建/采集运行中直接跳过（不删正在读的文件）。
+     * 删除只影响下次该日期的面板构建耗时，不影响回测结果。
+     *
+     * @param maxBytes 当前修订的总字节上限；{@code <=0} 表示不按大小裁剪
+     */
+    public Map<String, Object> cleanup(long maxBytes) {
+        var out = new LinkedHashMap<String, Object>();
+        out.put("enabled", enabled);
+        if (!enabled) return out;
+        if (com.jujin.harness.kernel.DbActivityGuard.isRunning()
+                || com.jujin.harness.kernel.DbActivityGuard.isCollecting()) {
+            out.put("skipped", "回测/采集运行中");
+            return out;
+        }
+        String rev = revision();
+        long freed = 0;
+        int removedFiles = 0;
+        int removedDirs = 0;
+
+        // 1) 旧公式版本目录
+        if (Files.isDirectory(root)) {
+            for (Path p : list(root)) {
+                if (!Files.isDirectory(p)) continue;
+                if (PANEL_VERSION.equals(p.getFileName().toString())) continue;
+                freed += sizeOf(p);
+                removedFiles += countFiles(p);
+                deleteRecursively(p);
+                removedDirs++;
+            }
+        }
+
+        // 2) 当前版本下的旧修订目录
+        Path versionRoot = root.resolve(PANEL_VERSION);
+        if (Files.isDirectory(versionRoot)) {
+            for (Path lagDir : list(versionRoot)) {
+                if (!Files.isDirectory(lagDir)) continue;
+                for (Path revDir : list(lagDir)) {
+                    if (!Files.isDirectory(revDir)) continue;
+                    if (rev.equals(revDir.getFileName().toString())) continue;
+                    freed += sizeOf(revDir);
+                    removedFiles += countFiles(revDir);
+                    deleteRecursively(revDir);
+                    removedDirs++;
+                }
+            }
+        }
+
+        // 3) 当前修订按日期裁剪（最旧优先；同一日期跨 lag 一起删）
+        long kept = currentRevisionBytes(versionRoot, rev);
+        int prunedDates = 0;
+        if (maxBytes > 0 && kept > maxBytes) {
+            var dates = new java.util.ArrayList<>(
+                currentRevisionDates(versionRoot, rev).entrySet());
+            dates.sort(Map.Entry.comparingByKey());
+            for (var e : dates) {
+                if (kept <= maxBytes) break;
+                for (Path f : e.getValue()) {
+                    long sz = size(f);
+                    if (delete(f)) {
+                        kept -= sz;
+                        freed += sz;
+                        removedFiles++;
+                    }
+                }
+                prunedDates++;
+                LOG.info("FactorPanel: pruned {} ({} files)", e.getKey(), e.getValue().size());
+            }
+        }
+
+        // 4) 陈旧临时文件
+        removeStaleTemps(root);
+
+        out.put("revision", rev);
+        out.put("freedBytes", freed);
+        out.put("removedFiles", removedFiles);
+        out.put("removedDirs", removedDirs);
+        out.put("prunedDates", prunedDates);
+        out.put("keptBytes", kept);
+        LOG.info("FactorPanel cleanup: rev={} freed={}MB files={} dirs={} prunedDates={} kept={}MB",
+            rev, freed / 1_048_576, removedFiles, removedDirs, prunedDates, kept / 1_048_576);
+        return out;
+    }
+
+    // ── 清理辅助 ──
+
+    private static java.util.List<Path> list(Path dir) {
+        try (var s = Files.list(dir)) { return s.toList(); }
+        catch (Exception e) { return java.util.List.of(); }
+    }
+
+    private static long size(Path f) {
+        try { return Files.isRegularFile(f) ? Files.size(f) : 0; }
+        catch (Exception e) { return 0; }
+    }
+
+    private static long sizeOf(Path dir) {
+        long total = 0;
+        for (Path p : list(dir)) total += Files.isDirectory(p) ? sizeOf(p) : size(p);
+        return total;
+    }
+
+    private static int countFiles(Path dir) {
+        int n = 0;
+        for (Path p : list(dir)) n += Files.isDirectory(p) ? countFiles(p) : 1;
+        return n;
+    }
+
+    private static void deleteRecursively(Path dir) {
+        for (Path p : list(dir)) {
+            if (Files.isDirectory(p)) deleteRecursively(p); else delete(p);
+        }
+        delete(dir);
+    }
+
+    private static boolean delete(Path p) {
+        try { Files.deleteIfExists(p); return true; }
+        catch (Exception e) { return false; }
+    }
+
+    private long currentRevisionBytes(Path versionRoot, String rev) {
+        long total = 0;
+        for (Path lagDir : list(versionRoot)) {
+            Path revDir = lagDir.resolve(rev);
+            if (Files.isDirectory(revDir)) total += sizeOf(revDir);
+        }
+        return total;
+    }
+
+    /** 当前修订的日期 → 文件列表（同一日期可能有多个 lag 目录）。 */
+    private java.util.TreeMap<LocalDate, java.util.List<Path>> currentRevisionDates(
+            Path versionRoot, String rev) {
+        var byDate = new java.util.TreeMap<LocalDate, java.util.List<Path>>();
+        for (Path lagDir : list(versionRoot)) {
+            Path revDir = lagDir.resolve(rev);
+            if (!Files.isDirectory(revDir)) continue;
+            for (Path f : list(revDir)) {
+                String name = f.getFileName().toString();
+                if (!name.endsWith(".jsonl.gz")) continue;
+                try {
+                    LocalDate d = LocalDate.parse(name.substring(0, name.length() - ".jsonl.gz".length()));
+                    byDate.computeIfAbsent(d, k -> new java.util.ArrayList<>()).add(f);
+                } catch (Exception ignored) { /* 非日期文件不参与裁剪 */ }
+            }
+        }
+        return byDate;
+    }
+
+    private static void removeStaleTemps(Path root) {
+        if (!Files.isDirectory(root)) return;
+        long cutoff = System.currentTimeMillis() - 24L * 3600 * 1000;
+        for (Path p : list(root)) {
+            if (Files.isDirectory(p)) { removeStaleTemps(p); continue; }
+            String n = p.getFileName().toString();
+            if (!n.contains(".tmp-")) continue;
+            try {
+                if (Files.getLastModifiedTime(p).toMillis() < cutoff) delete(p);
+            } catch (Exception ignored) { /* best effort */ }
+        }
+    }
+
     /** 面板文件路径（测试与运维用）。 */
     Path file(LocalDate asOf, int publishLagDays) {
         return root.resolve(PANEL_VERSION)

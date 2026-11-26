@@ -126,6 +126,7 @@ public final class FactorPanelBuildService {
         out.put("enabled", pipeline.panelEnabled());
         out.put("version", pipeline.panelVersion());
         out.put("revision", pipeline.panelRevision());
+        out.put("maxBytes", Long.getLong("factor.panel.maxBytes", 5L * 1024 * 1024 * 1024));
         out.put("lag", lag);
         Path dir = pipeline.panelRoot()
             .resolve(pipeline.panelVersion())

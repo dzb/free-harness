@@ -59,7 +59,7 @@ loopback 客户端始终免 token（否则本机 WebUI 的管理按钮全废）�
 |---|---|---|
 | `POST /api/admin/factor-panel/build?from=2025-01-01&to=2025-06-30&lag=90` | 异步预构建面板 | 面板被显式关闭（`-Dfactor.panel.enabled=false`）时拒绝；单飞，回测期间不可同时构建；当日不建面板 |
 | `GET /api/admin/factor-panel/build/progress` | 当前/最近一次构建进度 | `done/total`、`currentDate`、`elapsedMs` |
-| `GET /api/admin/factor-panel/status?lag=90` | 面板版本/修订/覆盖/占用 | 当前版本与修订目录；`stats` 为进程内命中/构建统计 |
+| `GET /api/admin/factor-panel/status?lag=90` | 面板版本/修订/覆盖/占用 | 当前版本与修订目录；`maxBytes` 为清理上限；`stats` 为进程内命中/构建统计 |
 | `POST /api/admin/factor-panel/invalidate` | 手工失效面板 | 递增数据修订号，下一次读取立即切换新目录；回测/构建运行中返回 409 |
 | `POST /api/backtest/multi?strategies=value,momentum,garp,aigu&start=&end=&capital=` | 异步四策略回测 | 先求评分日期并集并预热面板，再逐策略运行 |
 | `GET /api/backtest/multi/{id}` | 多策略 job 状态 | 返回 `phase/panelDone/panelMs` 与逐策略 `elapsedMs/metrics/resultFile` |
