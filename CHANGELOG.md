@@ -5,6 +5,14 @@
 
 ## 未发布
 
+### 新增：calibrated-pressure 诊断预设（2026-11-26）
+
+- `AiguConfig.calibratedPressure()` / `byMode("calibrated-pressure")`：calibrated 的
+  规则与过滤**完全不变**，只把抛压图窗口从 0 改为 250，用于诊断时查看上方筹码/
+  下方获利/HVN；不产生否决或离场，交易默认仍是 calibrated
+- `aigu_diagnose` 增加 `preset=calibrated-pressure`（`calibrated+pressure` 等价别名）
+- 单测：过滤/规则与 calibrated 逐字段一致、抛压窗口 250；文档与工具说明同步
+
 ### 新增：艾古框架 agent 诊断工具（2026-11-26）
 
 - 新增只读 ability `aigu-framework` / 工具 `aigu_diagnose`：给定代码（可选 `asOf`、
