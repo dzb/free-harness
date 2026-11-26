@@ -173,6 +173,9 @@ public final class DataModule implements ModuleEx {
             .addDeferred(com.jujin.harness.market.ability.DataRouterAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.market.ability.QuotesAbility.class);
+        // 艾古框架诊断工具（aigu_diagnose）— 与策略/BiasHunter 共用 AiguAssessment
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
+            .addDeferred(com.jujin.harness.market.ability.AiguDiagnosisAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.market.ability.PortfolioAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)

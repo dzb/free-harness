@@ -52,7 +52,7 @@ public final class ResearchManager {
 
     /** agent 自由模式 SPEC — TaskContract 约束（objective/successCriteria），更高自治。 */
     static final AgentSpec AGENT_SPEC = AgentSpec.of("research-manager", "研究总监（agent 模式）",
-        List.of("orchestration", "market-data", "quotes", "web-research", "mcp-external"),
+        List.of("orchestration", "market-data", "quotes", "aigu-framework", "web-research", "mcp-external"),
         "综合 7 位分析师的研究报告，通过工具核验关键论断、消除矛盾、量化影响，产出一份有证据链的中文投资论点。",
         "论点包含：因果链（外部事件→行业→公司→股价）、三模型估值区间、"
         + "矛盾裁决（ask_analyst）、失效条件（可观测/可量化）、"
