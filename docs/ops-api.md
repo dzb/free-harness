@@ -35,6 +35,16 @@ loopback 客户端始终免 token（否则本机 WebUI 的管理按钮全废）�
 | `GET /api/data/freshness` | 各数据集新鲜度 | |
 | `GET /api/data/sources` | 源健康台账（每 source×op 一行） | 看 `successRate`/`cooldownMs`/`available`/`recoveryWindowMs`；排查"为什么某个源不工作"先看这里 |
 
+## 分钟线（事后校验/诊断佐证）
+
+| 接口 | 用途 | 注意 |
+|---|---|---|
+| `GET /api/minute/{code}?period=5m&date=2026-11-25` | 读本地某日分钟线 | 不触网；`date` 省略取最新已存日；无数据返回 `bars: []` + note |
+| `GET /api/minute/{code}/coverage?period=5m` | 已落盘交易日与覆盖统计 | 先看这里判断要不要拉取 |
+| `POST /api/minute/{code}/fetch?period=5m&count=640` | 拉取最近窗口并落盘 | 唯一触网入口；源端不可用返回 502（≠ 无数据）。`period` 支持 1m/5m/15m/30m/60m，`count` 上限 640 |
+
+分钟线不参与回测/评分；存储与边界见 `docs/data-layer-v3.md` §5.9。
+
 ## 周期线（周/月）
 
 | 接口 | 用途 |

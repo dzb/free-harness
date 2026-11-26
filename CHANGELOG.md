@@ -5,6 +5,20 @@
 
 ## 未发布
 
+### 新增：分钟线旁路数据（2026-11-26）
+
+- 腾讯 `mkline` 客户端：m1/m5/m15/m30/m60，单次 ≤640 根（m5≈13 日、m15≈40 日），
+  与日线共用三入口轮换、`TencentRateLimiter` 与入口冷却台账
+- 存储 `$DATA/store/minute/<period>/<code>/<date>.jsonl.gz`：按日原子写、按分钟合并、
+  坏文件自愈；不写 SQLite、默认开启（`-Dminute.store.enabled=false` 关闭）
+- 接口：`GET /api/minute/{code}`（读，不触网）、`.../coverage`、
+  `POST .../fetch`（显式拉取最近窗口，源端不可用返回 502 而非空数据）
+- 定位：只用于事后校验（日线出货日代理的误报率）与诊断佐证，不参与回测/评分；
+  腾讯无历史分页，历史窗口（2025–2026）分时不可得，只能用最近窗口做前瞻校验
+- 单测 19 项：字段顺序（腾讯分钟线为 time,open,**close**,high,low）、周期解析、
+  存储合并/损坏自愈/开关、采集结果与失败传播
+- 记录在 `docs/data-layer-v3.md` §5.9
+
 ### 改进：诊断 BiasHunter 全面接入艾古框架（2026-11-26）
 
 - `BiasHunter` 的量化快照不再手写量价判断：一次 `AiguFramework(framework()).evaluate(bars)`
