@@ -70,7 +70,7 @@ freeway 2.0.0 已发布于 Maven Central，CI 无需本地 install 框架。
 | `free-harness-kernel` | 第 0 层共享内核：DataLayout（数据布局/SQLite 连接串单一真源）+ AtomicWrite（temp+rename 原子写）。纯 JDK 零依赖，谁都可依赖、它不依赖任何人 |
 | `free-harness-agent` | Agent 框架（域无关）：Ability/AnalysisAbility SPI + AgentSpec + 两能力池，ToolDef/ToolRuntime（PermissionEngine + ToolLoopGuard 守卫调度） |
 | `free-harness-market` | 行情数据层：POJO/值类型 + HTTP 客户端 + SourceAdapter 采集 + SQLite 存储（store/collector/cache/migration）+ 市场域能力（quotes/portfolio/data-router…） |
-| `free-harness-strategy` | Quantitative scoring (BatchScoreEngine, FactorEngine, ScoringProfile) + built-in strategy plugins (momentum/value/garp/aigu, self-contained params) + strategy-agnostic runtime (`ScoringSignalProvider`, `TradingStrategy`+capabilities, `StrategyProvider`, `BacktestAssembly`, `ExitRule`, `KLineMarketDataAccess`) |
+| `free-harness-strategy` | Quantitative scoring (BatchScoreEngine, FactorEngine, ScoringProfile) + built-in strategy plugins (momentum/value/garp/aigu/aigu2, self-contained params) + strategy-agnostic runtime (`ScoringSignalProvider`, `TradingStrategy`+capabilities, `StrategyProvider`, `BacktestAssembly`, `ExitRule`, `KLineMarketDataAccess`) |
 | `free-harness-diagnosis` | LLM diagnosis engine: 7 role analysts, debates, DAG (35 nodes — light runs 23; full runs 26 at default debate rounds 0, 31 at 2) |
 | `free-harness-infra` | 非行情基础设施：web 检索（SearchChain/SsrfGuard/DocumentKnowledgeIndex）+ MCP 外部工具 + 长期记忆（MemoryStore/MemoryAbility）。域无关，只用 market 的共享原语 |
 | `free-harness-backtest` | Portfolio backtesting engine + plugin host (`StrategyPlugin`/`StrategyPluginRegistry`/`BacktestAssembly`) |

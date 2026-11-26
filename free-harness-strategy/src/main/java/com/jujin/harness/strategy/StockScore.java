@@ -41,7 +41,7 @@ public record StockScore(
         return switch (strategy.toLowerCase()) {
             case "momentum" -> momentumScore;
             case "garp"     -> garpScore;
-            case "aigu"     -> aiguScore;
+            case "aigu", "aigu2" -> aiguScore;
             default         -> valueScore;
         };
     }

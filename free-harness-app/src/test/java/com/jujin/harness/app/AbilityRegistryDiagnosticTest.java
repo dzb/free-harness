@@ -70,8 +70,8 @@ class AbilityRegistryDiagnosticTest {
             // 声明式子模块——内置策略插件必须经它全部注册（1.5.7 曾不排空才改手工 bind，
             // 2.0.0 复验排空正常后回归声明式；SubModuleContributionTest 钉最小对）
             var plugins = c.extension(com.jujin.harness.backtest.plugin.StrategyPlugin.class).all();
-            assertEquals(4, plugins.size(),
-                "内置策略插件（momentum/value/garp/aigu）必须经 @SubModule 注册 — 实际 "
+            assertEquals(5, plugins.size(),
+                "内置策略插件（momentum/value/garp/aigu/aigu2）必须经 @SubModule 注册 — 实际 "
                     + plugins.size() + ": " + plugins);
             // 二次 get：验证单例固化 vs 惰性解析差异
             var again = c.get(AbilityRegistry.class).all().stream().map(a -> a.id()).sorted().toList();
