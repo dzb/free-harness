@@ -41,7 +41,11 @@ import com.jujin.harness.market.client.NewsClient;
 import com.jujin.harness.market.client.SinaQuoteClient;
 import com.jujin.harness.market.client.SignalDataClient;
 import com.jujin.harness.market.client.TencentKLineClient;
+import com.jujin.harness.market.client.TencentMinuteClient;
 import com.jujin.harness.market.client.TencentQuoteClient;
+import com.jujin.harness.market.minute.MinuteIngestService;
+import com.jujin.harness.market.minute.MinuteSource;
+import com.jujin.harness.market.minute.MinuteStore;
 import com.jujin.harness.market.client.TickFlowClient;
 import com.jujin.harness.market.cache.AnnouncementsCache;
 import com.jujin.harness.market.cache.ConsensusCache;
@@ -59,6 +63,7 @@ import com.jujin.harness.market.cache.SectorCache;
 import com.jujin.harness.market.collector.SectorCollector;
 import com.jujin.harness.market.handler.DataOpsHandlers;
 import com.jujin.harness.market.handler.FactorEventHandlers;
+import com.jujin.harness.market.handler.MinuteHandlers;
 import com.jujin.harness.market.handler.QuoteHandlers;
 import com.jujin.harness.market.handler.SectorHandlers;
 import com.jujin.harness.market.handler.WatchlistHandlers;
@@ -123,6 +128,10 @@ public final class DataModule implements ModuleEx {
         b.bind(com.jujin.harness.market.store.db.BatchReadPool.class)
             .to(com.jujin.harness.market.store.db.BatchReadPool.class);
         b.bind(com.jujin.harness.market.collector.AdjustmentFactorSyncService.class).to(com.jujin.harness.market.collector.AdjustmentFactorSyncService.class);
+        // 分钟线（事后校验/诊断佐证）：文件存储 + 腾讯 mkline 源 + 采集服务
+        b.bind(MinuteStore.class).to(c -> MinuteStore.fromEnvironment());
+        b.bind(MinuteSource.class).to(TencentMinuteClient.class);
+        b.bind(MinuteIngestService.class).to(MinuteIngestService.class);
         // 首启后台补数的「让路」信号（用户 ensure_data / request_collection 时打点）
         b.bind(com.jujin.harness.market.collector.UserActivitySignal.class)
             .to(com.jujin.harness.market.collector.UserActivitySignal.class);
@@ -273,6 +282,10 @@ public final class DataModule implements ModuleEx {
         r.add(Route.get("/api/quotes/batch", QuoteHandlers.CnBatchQuote.class));
         r.add(Route.get("/api/quote/{code}/kline", QuoteHandlers.CnKLine.class));
         r.add(Route.get("/api/screen", QuoteHandlers.Screen.class));
+        // 分钟线（读本地 / 覆盖 / 显式拉取）——事后校验与诊断佐证，不参与回测
+        r.add(Route.get("/api/minute/{code}", MinuteHandlers.MinuteBars.class));
+        r.add(Route.get("/api/minute/{code}/coverage", MinuteHandlers.Coverage.class));
+        r.add(Route.post("/api/minute/{code}/fetch", MinuteHandlers.Fetch.class));
         r.add(Route.post("/api/data/collect", DataOpsHandlers.DataCollect.class));
         r.add(Route.get("/api/data/factors/{code}", FactorEventHandlers.FactorEvents.class));
         r.add(Route.post("/api/data/factors/{code}", FactorEventHandlers.FactorEvents.class));
