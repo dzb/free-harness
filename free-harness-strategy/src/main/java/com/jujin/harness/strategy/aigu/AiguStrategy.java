@@ -109,6 +109,25 @@ public final class AiguStrategy implements TradingStrategy {
     /** 持仓峰值价 — 弱市移动止盈用（开启时才更新）。 */
     private final Map<String, Double> peakPx = new HashMap<>();
 
+    /**
+     * Risk-budget 组合风控（默认关闭）：按**组合净值回撤**给新开仓降档，
+     * 只改仓位大小、不改入场/出场（与抛压黄牌/空头镜像不同，不砍右尾的机会）。
+     * 旋钮：{@code aigu.riskbudget.enabled}、{@code warnDrawdown}(0.06)、
+     * {@code severeDrawdown}(0.12)、{@code warnScale}(0.5)、{@code severeScale}(0.25)。
+     */
+    static final String RISK_BUDGET_KEY = "aigu.riskbudget.enabled";
+    static final String RISK_BUDGET_WARN_DD_KEY = "aigu.riskbudget.warnDrawdown";
+    static final String RISK_BUDGET_SEVERE_DD_KEY = "aigu.riskbudget.severeDrawdown";
+    static final String RISK_BUDGET_WARN_SCALE_KEY = "aigu.riskbudget.warnScale";
+    static final String RISK_BUDGET_SEVERE_SCALE_KEY = "aigu.riskbudget.severeScale";
+    private final boolean riskBudget;
+    private final double riskWarnDd;
+    private final double riskSevereDd;
+    private final double riskWarnScale;
+    private final double riskSevereScale;
+    /** 组合净值高水位 — 只在 riskBudget 开启时更新，用于计算回撤。 */
+    private double peakNav;
+
     /** 策略定义 (评分入口 score + 规范 id)。 */
     private final ScoringProfile def = ScoringProfile.AIGU;
 
@@ -179,6 +198,11 @@ public final class AiguStrategy implements TradingStrategy {
         this.regime0TrailPct = CalibrationSettings.num(REGIME0_TRAIL_KEY, 0.05);
         this.regime0TimeStopDays = CalibrationSettings.intNum(REGIME0_TIMESTOP_KEY, 20);
         this.regime0ProfitFloor = CalibrationSettings.num(REGIME0_FLOOR_KEY, 0.03);
+        this.riskBudget = Boolean.parseBoolean(System.getProperty(RISK_BUDGET_KEY, "false"));
+        this.riskWarnDd = CalibrationSettings.num(RISK_BUDGET_WARN_DD_KEY, 0.06);
+        this.riskSevereDd = CalibrationSettings.num(RISK_BUDGET_SEVERE_DD_KEY, 0.12);
+        this.riskWarnScale = CalibrationSettings.num(RISK_BUDGET_WARN_SCALE_KEY, 0.5);
+        this.riskSevereScale = CalibrationSettings.num(RISK_BUDGET_SEVERE_SCALE_KEY, 0.25);
         this.aiguWeak = phase2
             ? new AiguFramework(AiguConfig.withOverheadCaution(baseConfig)) : null;
         LOG.info("AIGU 策略初始化: framework.mode="
@@ -192,12 +216,25 @@ public final class AiguStrategy implements TradingStrategy {
             + ", weakTimingHalfBelow=" + weakTimingHalfBelow
             + ", regime0Risk=" + regime0Risk
             + (regime0Risk ? " (trail=" + regime0TrailPct + ", timeStop=" + regime0TimeStopDays
-                + "d, floor=" + regime0ProfitFloor + ")" : ""));
+                + "d, floor=" + regime0ProfitFloor + ")" : "")
+            + ", riskBudget=" + riskBudget
+            + (riskBudget ? " (warn=" + riskWarnDd + "/" + riskWarnScale
+                + ", severe=" + riskSevereDd + "/" + riskSevereScale + ")" : ""));
     }
 
     /** 弱择时首仓倍率：{@code halfBelow>0 && timing<halfBelow} → 0.5，否则 1.0。纯函数便于单测。 */
     static double weakTimingScale(double timingScore, double halfBelow) {
         return halfBelow > 0 && timingScore < halfBelow ? 0.5 : 1.0;
+    }
+
+    /**
+     * Risk-budget 降档倍率：组合回撤越深，新开仓越小。
+     * 纯函数便于单测；{@code warnDd/severeDd <= 0} 表示该档关闭。
+     */
+    static double riskBudgetScale(double drawdown, double warnDd, double severeDd,
+                                  double warnScale, double severeScale) {
+        return com.jujin.harness.strategy.policy.RiskBudget.scale(
+            drawdown, warnDd, severeDd, warnScale, severeScale);
     }
 
     /** 弱市移动止盈：盈利中且从峰值回撤 ≥ trailPct 时离场。纯函数便于单测。 */
@@ -231,6 +268,12 @@ public final class AiguStrategy implements TradingStrategy {
                                  List<Position> holdings, double availableCash,
                                  List<StockScore> todayRanked) {
         var orders = new ArrayList<Order>();
+
+        // Risk-budget：每个决策日更新组合净值高水位（仅新开仓降档时用）
+        double navNow = nav(holdings, availableCash);
+        if (riskBudget) peakNav = Math.max(peakNav, navNow);
+        double portfolioDrawdown = riskBudget && peakNav > 0
+            ? Math.max(0, 1 - navNow / peakNav) : 0;
 
         // Phase 2 弱市档：regime ≤ weakMax 或择时 < weakTimingBelow 时改用
         // "上方抛压仅黄牌"框架；高景气段保持 calibrated，避免压缩右尾仓位。
@@ -431,7 +474,7 @@ public final class AiguStrategy implements TradingStrategy {
         // 按入场时机评分降序排序，选择最佳入场
         candidates.sort((a, b) -> Double.compare(b.entryTimingScore, a.entryTimingScore));
 
-        double nav = nav(holdings, availableCash);
+        double nav = navNow;
         for (var cand : candidates) {
             if (slots <= 0) break;
             // 分级仓位: 高置信给足, 低置信降档; 20cm 股(创业/科创)首仓减半(波动大、止损宽)
@@ -445,6 +488,17 @@ public final class AiguStrategy implements TradingStrategy {
                 entryPct *= weakScale;
                 LOG.info("AIGU 弱择时减半@" + date + " " + cand.score().code()
                     + " timing=" + Math.round(snapshot.timingScore()));
+            }
+            // Risk-budget：组合回撤档位只缩小新仓，不阻止入场
+            double riskScale = riskBudget
+                ? riskBudgetScale(portfolioDrawdown, riskWarnDd, riskSevereDd,
+                    riskWarnScale, riskSevereScale)
+                : 1.0;
+            if (riskScale < 1.0) {
+                entryPct *= riskScale;
+                LOG.info("AIGU 风险预算降档@" + date + " " + cand.score().code()
+                    + " 组合回撤=" + Math.round(portfolioDrawdown * 1000) / 10.0
+                    + "% ×" + riskScale);
             }
             int lots = (int) Math.max(1, Math.floor(
                 nav * entryPct / cand.price() / 100));

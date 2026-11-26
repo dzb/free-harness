@@ -38,6 +38,20 @@ class AiguStrategyEtsTest {
         assertFalse(AiguStrategy.regime0TrailHit(0.10, 10.0, 5.0, 0), "阈值 0 = 关闭");
     }
 
+    /** Risk-budget：回撤越深，新开仓降档越多；阈值<=0 关闭对应档。 */
+    @Test
+    void riskBudgetScalesTiersByDrawdown() {
+        assertEquals(1.0, AiguStrategy.riskBudgetScale(0.03, 0.06, 0.12, 0.5, 0.25), 1e-9);
+        assertEquals(0.5, AiguStrategy.riskBudgetScale(0.06, 0.06, 0.12, 0.5, 0.25), 1e-9);
+        assertEquals(0.5, AiguStrategy.riskBudgetScale(0.08, 0.06, 0.12, 0.5, 0.25), 1e-9);
+        assertEquals(0.25, AiguStrategy.riskBudgetScale(0.12, 0.06, 0.12, 0.5, 0.25), 1e-9);
+        assertEquals(0.25, AiguStrategy.riskBudgetScale(0.20, 0.06, 0.12, 0.5, 0.25), 1e-9);
+        // 关闭 severe 档后，回撤再深也只落到 warn
+        assertEquals(0.5, AiguStrategy.riskBudgetScale(0.20, 0.06, 0, 0.5, 0.25), 1e-9);
+        // warn 档关闭 = 整体关闭
+        assertEquals(1.0, AiguStrategy.riskBudgetScale(0.20, 0, 0, 0.5, 0.25), 1e-9);
+    }
+
     /** 弱择时首仓减半：仅在 0 < timing < 阈值时 0.5；阈值 <=0 关闭。 */
     @Test
     void weakTimingScaleHalvesOnlyInBand() {

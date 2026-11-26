@@ -47,7 +47,7 @@ public enum ScoringProfile {
             case "trend", "momentum" -> MOMENTUM;
             case "growth", "garp"   -> GARP;
             case "valuecontrarian", "value" -> VALUE;
-            case "艾古", "aigutech" -> AIGU;
+            case "艾古", "aigutech", "aigu2" -> AIGU;
             default -> java.util.Arrays.stream(values())
                 .filter(s -> s.id.equals(lower))
                 .findFirst()
