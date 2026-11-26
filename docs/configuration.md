@@ -346,7 +346,16 @@ free-harness 是建立在 Freeway 之上的单一应用,**应用入口即配置�
   决策日 timing<50 的首仓减半；timing<40 本来就被市况门控拦下）；
   `aigu.regime0.risk`（弱市持仓风控，默认 false；开启后 regime=0 时按
   `aigu.regime0.trailPct`(0.05) 收紧移动止盈、`aigu.regime0.timeStopDays`(20) +
-  `aigu.regime0.profitFloor`(0.03) 提前离场）
+  `aigu.regime0.profitFloor`(0.03) 提前离场）；
+  `aigu.riskbudget.enabled`（组合回撤风险预算，默认 **false**；开启后按
+  `aigu.riskbudget.warnDrawdown`(0.06)/`severeDrawdown`(0.12) 对新仓乘
+  `warnScale`(0.5)/`severeScale`(0.25)，只缩仓位不改入场/出场——实测负结果，
+  默认关闭，见 docs/aigu-framework.md §9.2.6）
+- `aigu2.*`（框架原生研究策略，插件 id `aigu2`；`aigu2.holdCount`/
+  `aigu2.firstEntryPct`/`aigu2.minConfidence`(默认 0)/`aigu2.ets.rankWeight`(0.4)/
+  `aigu2.ets.confidenceWeight`(0.6)；`aigu2.exitVeto=false` 不按出货日/空头逆击
+  赶持仓（实测开启会砍右尾）；`aigu2.riskbudget.*` 同 `aigu.riskbudget.*`，
+  默认关闭。最终配置与基线持平、未晋级，见 docs/aigu-framework.md §9.2.7）
 - `factor.panel.enabled`（因子面板开关，默认 **true**；设为 false 回旧路径。数据修订号文件
   `runtime/factor-panel.revision`，深补 K 线/财报、数据包导入、复权因子重写时自动递增，
   `POST /api/admin/factor-panel/invalidate` 可手工递增；修订号每次读写现读，立即生效。
