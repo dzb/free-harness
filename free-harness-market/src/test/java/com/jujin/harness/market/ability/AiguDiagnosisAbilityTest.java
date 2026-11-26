@@ -42,6 +42,11 @@ class AiguDiagnosisAbilityTest {
             AiguDiagnosisAbility.configFor("framework").filters().shortMirror());
         assertEquals(AiguConfig.calibrated().primitives().pressureLookback(),
             AiguDiagnosisAbility.configFor("calibrated").primitives().pressureLookback());
+        var pressure = AiguDiagnosisAbility.configFor("calibrated-pressure");
+        assertEquals(250, pressure.primitives().pressureLookback());
+        assertEquals(AiguConfig.calibrated().filters(), pressure.filters(),
+            "calibrated-pressure 只加抛压图，过滤开关必须与 calibrated 完全一致");
+        assertEquals(AiguConfig.calibrated().rules(), pressure.rules());
         assertNull(AiguDiagnosisAbility.configFor("unknown"));
     }
 
