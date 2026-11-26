@@ -68,6 +68,8 @@
   - 面板统计：hits 357 / misses 129 / hitRate 73.5% / errors 0。
 - 内存：滚动窗口常驻全市场 400 日 K 线（约 220 万根），6g 堆实测稳定。
 - 不做：逐日 stamp（修订号已覆盖失效语义）、定长二进制格式（gzip 1.09MB/日、读取 <1s，收益不足）。
+- **运维清理（2026-11-26）**：启动 + 每日 `cleanup` 自动删除旧公式版本/旧修订目录，
+  并按 `factor.panel.maxBytes`（默认 5GB）最旧优先裁剪；回测/采集运行中跳过。详见 §8.3。
 
 ## 一、现状与瓶颈
 
@@ -335,7 +337,7 @@ stamp(asOf) = hash(
 | `factor.panel.enabled` | `true`（Phase 3 起默认开启；`=false` 回旧路径） | 仅历史交易日用面板，当日实时计算 |
 | `factor.panel.dir` | `DataLayout.outputsDir()/factor-panel` | 存储根 |
 | `factor.panel.version` | 代码常量 | 公式版本 |
-| `factor.panel.maxBytes` | 未实现 | 面板按日期线性增长（约 1.1MB/日），当前靠手工清理旧修订目录 |
+| `factor.panel.maxBytes` | `5 GB`（`0` = 不按大小裁剪） | 当前修订总占用上限；超出按日期**最旧优先**裁剪（同一日期跨 lag 一起删） |
 
 ### 8.2 API
 
@@ -346,11 +348,22 @@ stamp(asOf) = hash(
 | `GET /api/admin/factor-panel/build/progress` | 构建进度 |
 | `POST /api/admin/factor-panel/invalidate` | 递增数据修订号（整体失效，不是区间） |
 
-### 8.3 清理
+### 8.3 清理（2026-11-26 落地）
 
-- 未实现自动清理。修订号 bump 后旧目录不再被引用，可在无回测运行时手工删除；
-  同一修订内面板按日期线性增长（约 1.1MB/日）。
-- 删除只影响下次回测的面板构建耗时，不影响回测结果。
+启动时（`backtest.factor-panel.cleanup` 异步钩子）与每日 `cleanup` 任务各跑一次
+`FactorPanelStore.cleanup(maxBytes)`：
+
+1. 删除非当前公式版本（`v1` 之外）的目录；
+2. 删除当前版本下**非当前修订号**的全部 lag 目录（回填/导入/手工失效后的旧修订）；
+3. `maxBytes > 0` 时按日期从旧到新删除当前修订的日文件，直到占用 ≤ 上限
+   （同一日期跨 lag 一起删；约 1.1MB/日，5GB 约够 12 年交易日）；
+4. 清理超过 1 天的 `.tmp-*` 半成品。
+
+边界：
+- **回测/面板构建/采集运行中直接跳过**（`skipped=回测/采集运行中`），不删正在读的文件；
+- 只删文件，不改修订号；被裁掉的日期下次回测按需重建，只影响当次构建耗时；
+- `cleanup` 的结果（freedBytes/removedFiles/removedDirs/prunedDates/keptBytes）写入日志；
+  `status` 增加 `maxBytes` 便于对照。
 
 ---
 
