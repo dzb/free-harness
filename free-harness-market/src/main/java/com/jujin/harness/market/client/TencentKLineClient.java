@@ -85,6 +85,16 @@ public final class TencentKLineClient {
         return java.util.Map.copyOf(HOST_DOWN_UNTIL);
     }
 
+    // ── 同包入口台账共享（分钟线客户端打同一组网关，风控合并计算） ──
+
+    static Long hostDownUntil(String host) { return HOST_DOWN_UNTIL.get(host); }
+
+    static void noteHostDown(String host, String why) { markHostDown(host, why); }
+
+    static void clearHostDown(String host) { HOST_DOWN_UNTIL.remove(host); }
+
+    static long clockNowMs() { return clock.getAsLong(); }
+
     /**
      * 单段最多 K 线根数（腾讯服务端上限，实测 640）。
      *
