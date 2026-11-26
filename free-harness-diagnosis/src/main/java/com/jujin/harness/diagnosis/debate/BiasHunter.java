@@ -9,8 +9,10 @@ import com.jujin.harness.diagnosis.dag.NodeOutput;
 import com.jujin.harness.diagnosis.LlmClient;
 import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
 import com.jujin.harness.diagnosis.prompt.MarketLabels;
-import com.jujin.harness.market.indicator.VolumeProfileEngine;
 import com.jujin.harness.market.Market;
+import com.jujin.harness.market.indicator.AiguAssessment;
+import com.jujin.harness.market.indicator.AiguConfig;
+import com.jujin.harness.market.indicator.AiguFramework;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -149,115 +151,85 @@ public final class BiasHunter {
         return sb.toString();
     }
 
-    /** 从上下文推导艾古量化因子快照 — 用行情数据算出反者道之动/庄影/路线图的数值。 */
+    /**
+     * 从上下文推导艾古框架快照 — 与策略/评分共用 {@link AiguAssessment}。
+     *
+     * <p>诊断用 {@code framework()} 预设（含上方抛压、加速赶顶、空头镜像等风险证据），
+     * 交易默认仍是 calibrated；这里不再手写量价背离/52 周位置/路线图判断，
+     * 全部来自框架基元与规则输出（docs/aigu-framework.md）。
+     */
     private static String buildFactorSnapshot(FlowContext ctx) {
+        var bars = ctx.<List<com.jujin.harness.market.KLineBar>>getAs("bars");
+        return aiguSnapshot(bars);
+    }
+
+    /**
+     * 纯函数形式（包内可见，便于单测）：给定 K 线序列生成艾古框架快照。
+     *
+     * @return {@code null} 表示无数据/评估失败（调用方不加这一段），否则为可读文本
+     */
+    static String aiguSnapshot(List<? extends com.jujin.harness.market.KLineBar> bars) {
+        if (bars == null || bars.isEmpty()) return null;
+        if (bars.size() < 60) {
+            return "艾古框架: 数据不足（" + bars.size() + " 根 < 60），跳过评估\n";
+        }
+        AiguAssessment a;
         try {
-            var bars = ctx.<List<com.jujin.harness.market.KLineBar>>getAs("bars");
-            var ts   = ctx.<com.jujin.harness.market.indicator.TechnicalSummary>getAs("technical_summary");
-            if (ts == null && bars == null) return null;
-            var sb = new StringBuilder();
+            a = new AiguFramework(AiguConfig.framework()).evaluate(bars);
+        } catch (Exception e) {
+            LOG.debug("Aigu assessment failed: {}", e.getMessage());
+            return null;
+        }
+        var c = a.context();
+        if (c == null || !c.valid()) return null;
 
-            // 量价背离: 价格 vs 成交量趋势
-            if (bars != null && bars.size() >= 20) {
-                int n = bars.size();
-                double pNow = bars.get(n-1).close().doubleValue();
-                double p20  = bars.get(n-20).close().doubleValue();
-                double pChg = p20 > 0 ? (pNow-p20)/p20*100 : 0;
-                long vol5 = 0, vol20 = 0;
-                for (int i=n-5; i<n; i++) vol5 += bars.get(i).volume();
-                for (int i=n-20; i<n; i++) vol20 += bars.get(i).volume();
-                double vRatio = vol20 > 0 ? (vol5/5.0)/(vol20/20.0) : 1;
-                sb.append("量价背离: 20日涨%.1f%% | 量比%.1fx | ".formatted(pChg, vRatio));
-                if (pChg > 5 && vRatio < 0.8) sb.append("⚠价涨量缩=衰竭\n");
-                else if (pChg < -5 && vRatio > 1.2) sb.append("⚡价跌量增=吸筹\n");
-                else sb.append("价量同向\n");
-            }
-
-            // 反者道之动: 52周位置 (≈250日)
-            if (ts != null && ts.high52w() != null) {
-                double close  = ts.latestClose().doubleValue();
-                double hi52   = ts.high52w().doubleValue();
-                double lo52   = ts.low52w().doubleValue();
-                double pos52w = hi52 > lo52 ? (close-lo52)/(hi52-lo52)*100 : 50;
-                sb.append("反者道之动: 52周位置%.0f%% | ".formatted(pos52w));
-                if (pos52w > 85) sb.append("⚠高位-趋势确认→警惕反转\n");
-                else if (pos52w < 15) sb.append("⚡低位-绝望中见底\n");
-                else sb.append("中性区间\n");
-            }
-
-            // 路线图阶段: 52周+60日联合判断
-            if (ts != null) {
-                double close  = ts.latestClose().doubleValue();
-                double hi60   = ts.high60d().doubleValue();
-                double lo60   = ts.low60d().doubleValue();
-                double chg60  = hi60 > lo60 ? (close-lo60)/(hi60-lo60)*100 : 50;
-                double pos52w = ts.high52w() != null && ts.high52w().doubleValue() > ts.low52w().doubleValue()
-                    ? (close-ts.low52w().doubleValue())/(ts.high52w().doubleValue()-ts.low52w().doubleValue())*100 : 50;
-                sb.append("路线图: 60日%.0f%% 52周%.0f%% | ".formatted(chg60, pos52w));
-                if (pos52w < 30 && chg60 < 40) sb.append("可能吸筹/洗盘\n");
-                else if (pos52w > 70 && chg60 > 60) sb.append("可能主升/出货\n");
-                else sb.append("震荡过渡\n");
-            }
-
-            // 量能分布: POC/VAH/VAL + 空头藏身之处
-            if (bars != null && bars.size() >= 60) {
-                try {
-                    var profile = new VolumeProfileEngine().build(bars);
-                    if (profile.isValid()) {
-                        sb.append("量能分布: POC=%.2f VAH=%.2f VAL=%.2f | ".formatted(
-                            profile.poc(), profile.vah(), profile.val()));
-                        double cur = profile.currentPrice();
-                        // 当前价与价值区间的关系
-                        if (cur > profile.vah()) sb.append("当前价>VAH(溢价)\n");
-                        else if (cur < profile.val()) sb.append("当前价<VAL(折价)\n");
-                        else sb.append("当前价在价值区内\n");
-
-                        // 上方HVN = 套牢盘集结
-                        int hvnAbove = 0, hvnBelow = 0;
-                        for (var lvl : profile.levels()) {
-                            double mid = (lvl.priceBottom() + lvl.priceTop()) / 2;
-                            if (lvl.isHVN() && mid > cur) hvnAbove++;
-                            if (lvl.isHVN() && mid < cur) hvnBelow++;
-                        }
-                        sb.append("空头分布: 上方%d个HVN(套牢盘) 下方%d个HVN(获利盘)\n".formatted(
-                            hvnAbove, hvnBelow));
-                    }
-                } catch (Exception e) { /* skip */ }
-
-                // 艾古框架 — 与策略同一套判定（基元/R1-R8/否决/空头镜像）
-                try {
-                    var a = new com.jujin.harness.market.indicator.AiguFramework(
-                        com.jujin.harness.market.indicator.AiguConfig.framework()).evaluate(bars);
-                    var aiguCtx = a.context();
-                    sb.append("艾古框架: ").append(a.summary()).append("\n");
-                    sb.append("  基元: P=%.0f%% 上方筹码=%.0f%%".formatted(
-                        aiguCtx.profitRatio() * 100, aiguCtx.pressure().overheadRatio() * 100));
-                    if (aiguCtx.pressure().nearestHvnDistance() > 0) {
-                        sb.append(" | 最近上方HVN +%.1f%%(占%.1f%%)".formatted(
-                            aiguCtx.pressure().nearestHvnDistance() * 100,
-                            aiguCtx.pressure().nearestHvnShare() * 100));
-                    }
-                    sb.append("\n");
-                    for (var s : a.triggers()) {
-                        sb.append("  ⚡触发: ").append(s.rule().label())
-                            .append(" ").append(Math.round(s.confidence())).append("/100 — ")
-                            .append(s.detail()).append("\n");
-                    }
-                    for (var s : a.vetoes()) {
-                        sb.append("  ⛔否决: ").append(s.rule().label())
-                            .append(" — ").append(s.detail()).append("\n");
-                    }
-                    for (var s : a.shortSignals()) {
-                        sb.append("  ⚠空头镜像: ").append(s.rule().label())
-                            .append(" — ").append(s.detail()).append("\n");
-                    }
-                    if (a.watchers().size() > 0) {
-                        sb.append("  观察: ").append(a.watchers().get(0).rule().label()).append("\n");
-                    }
-                } catch (Exception e) { /* skip */ }
-            }
-            return sb.toString();
-        } catch (Exception e) { return null; }
+        var sb = new StringBuilder();
+        sb.append("艾古框架: ").append(a.summary()).append("\n");
+        sb.append("基元: P=%.0f%%(%s) | 上方筹码=%.0f%% | 下方获利=%.0f%% | 量比=%.2fx | RSI=%.0f | 52周位置=%.0f%% | ATR=%.1f%%\n"
+            .formatted(c.profitRatio() * 100, c.profitRising() ? "升" : "降",
+                c.pressure().overheadRatio() * 100, c.pressure().belowRatio() * 100,
+                c.volRatio(), c.rsi(), c.pos52w() * 100, c.atrPct() * 100));
+        var p = c.pressure();
+        if (p.valid() && p.nearestHvnDistance() > 0) {
+            sb.append("压力: 最近上方 HVN +%.1f%%（占 %.1f%%）\n".formatted(
+                p.nearestHvnDistance() * 100, p.nearestHvnShare() * 100));
+        }
+        if (c.box() != null) {
+            sb.append("箱体: [%.2f, %.2f] 宽度 %.1f%%\n".formatted(
+                c.box().low(), c.box().high(), c.box().width() * 100));
+        }
+        var w = c.wave();
+        sb.append("波浪: ").append(w == null || !w.clear() ? "数不清"
+            : w.threeWaveDown() ? "三浪下跌末端"
+            : w.threeWaveUp() ? "三浪上涨" : "清晰摆动").append("\n");
+        sb.append("仓位系数: %.0f%%".formatted(a.positionScale() * 100));
+        if (a.exitSignal()) {
+            sb.append(" | 离场信号: ").append(a.exitReason());
+        }
+        sb.append("\n");
+        for (var s : a.triggers()) {
+            sb.append("  ⚡触发: ").append(s.rule().label())
+                .append(" ").append(Math.round(s.confidence())).append("/100 — ")
+                .append(s.detail()).append("\n");
+        }
+        for (var s : a.vetoes()) {
+            sb.append("  ⛔否决: ").append(s.rule().label())
+                .append(" — ").append(s.detail()).append("\n");
+        }
+        for (var s : a.cautions()) {
+            sb.append("  ⚠黄牌: ").append(s.rule().label())
+                .append(" — ").append(s.detail()).append("\n");
+        }
+        for (var s : a.shortSignals()) {
+            sb.append("  ⚠空头镜像: ").append(s.rule().label())
+                .append(" — ").append(s.detail()).append("\n");
+        }
+        if (!a.watchers().isEmpty()) {
+            sb.append("  观察: ").append(a.watchers().get(0).rule().label())
+                .append(a.watchers().size() > 1
+                    ? " 等 " + a.watchers().size() + " 项" : "").append("\n");
+        }
+        return sb.toString();
     }
 
     /**
