@@ -262,6 +262,7 @@ agent 工具共用同一份实现）。
 | 源（health source） | 端点 / 子域 | 限流特征 | 单位口径 | 深度 | 封禁 / 恢复 | 降级顺序 |
 |---|---|---|---|---|---|---|
 | 腾讯 K 线（`tencent`） | `web.ifzq.gtimg.cn` / `proxy.finance.qq.com/ifzqgtimg` / `ifzq.gtimg.cn` 的 `/appstock/app/fqkline/get` | 三入口限流独立；单入口约 600 次后空 JSON / WAF 501；本项目 500ms+抖动配速 | 量：688/689=股，其余=手；**无成交额**（`AmountUnit.NONE`，写库前 `mergeAmounts` 保留库内旧额） | 640 根/段、可分页全史；无北交所 | **入口级**：失败入口冷却 120s，换下一个；三者都不可用才抛错 | → 东财 → TickFlow |
+| 腾讯分钟线（`tencent`，op `minute_*`） | 三入口的 `/appstock/app/kline/mkline?param=<sym>,m5,,640` | 与日线共用 `TencentRateLimiter` 与入口冷却台账 | 量=手；第 8 字段≈换手率×100；**不复权**、无成交额 | 单次 ≤640 根：m1≈2.7 日、m5≈13 日、m15≈40 日、m30≈80 日、m60≈160 日；无北交所 | 同腾讯日线（入口冷却 120s，三入口不可用才失败） | 旁路数据，无降级源 |
 | 腾讯报价（`tencent`） | `qt.gtimg.cn/q=` | 500ms 闸 + 30/120/600s 熔断 | 股/手按板块（client 出口 canonical）、元 | 实时 | 限流 → 熔断（冷却期不发请求） | → 新浪 → 本地 |
 | 新浪 K 线（`sina`） | `quotes.sina.cn`/`money.finance.sina.com.cn` | 1500ms 全局闸（惩罚敏感） | 量=股（688 同为股）；出口 `lotsFromShares` 转 canonical；无成交额 | ≈500 根（`LIMITED_500`） | 短时限流 | 深补不用它（深度不足） |
 | 新浪报价（`sina`） | `hq.sinajs.cn/list=`（必须 `Referer: finance.sina.com.cn`） | 与 K 线共用 1500ms 闸；批量 ≤50 只/请求 | 量=股 → 手 | 实时 | 短时限流 | 报价第二源 → 逐码 |
@@ -286,6 +287,22 @@ datacenter-web、searchapi。推论：**任何整域熔断都会误伤**；现�
 
 **成交额**：腾讯 fqkline 响应无 amount（`AmountUnit.NONE`）；`KLineIngestService.mergeAmounts`
 只在库内已有正额时用旧值覆盖，**不会把 0 写成新额**——深补/采集切到腾讯不会抹掉既有成交额。
+
+## 5.9 分钟线（旁路数据，2026-11-26）
+
+分钟线只用于**事后校验**（日线出货日代理的误报率）与诊断佐证，不参与回测/评分，
+也不写 SQLite：
+
+- 存储：`$DATA/store/minute/<period>/<code>/<date>.jsonl.gz`，按日一文件、原子写；
+  重复抓取按分钟合并（新覆盖旧），分批拉取不会截断已存日期
+- 源：腾讯 `mkline`，单次 ≤640 根（m5≈13 日、m15≈40 日、m30≈80 日、m60≈160 日）；
+  不复权、量=手、无成交额；北交所无分钟线
+- 入口：`GET /api/minute/{code}`（读）、`GET /api/minute/{code}/coverage`、
+  `POST /api/minute/{code}/fetch`（显式触网拉取最近窗口）
+- 开关：`-Dminute.store.enabled=false` 全局关闭
+- 已知边界：腾讯没有历史分页，2025–2026 全窗口分时不可得；当前只能覆盖最近
+  13–160 个交易日（视周期），因此**历史窗口的日线代理误报率无法回归**，
+  只能用最近窗口做前瞻校验
 
 ## 6. 验收标准（不应再出现的症状）
 
