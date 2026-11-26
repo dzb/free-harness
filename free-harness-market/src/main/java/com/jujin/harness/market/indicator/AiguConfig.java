@@ -156,6 +156,21 @@ public record AiguConfig(
             Filters.calibrated(), Set.of());
     }
 
+    /**
+     * 诊断/研究用：calibrated 的规则与过滤**完全不变**，只额外计算 250 日抛压图。
+     *
+     * <p>解决"calibrated 看不到上方筹码"的问题：交易默认仍是 calibrated 且不建图，
+     * 需要看抛压证据时用本预设；过滤开关保持 calibrated，所以不会因此产生否决/离场。
+     */
+    public static AiguConfig calibratedPressure() {
+        var base = calibrated();
+        var p = base.primitives();
+        var primitives = new Primitives(
+            p.profitLookback(), p.profitHalfLife(), p.rsiPeriod(), p.volumeMa(),
+            p.boxLookback(), p.waveLookback(), p.waveMinSwing(), 250, p.positionLookback());
+        return new AiguConfig(primitives, base.rules(), base.filters(), base.extraTriggers());
+    }
+
     /** 原文量化阈值 — 用于对照实验。 */
     public static AiguConfig theory() {
         return new AiguConfig(Primitives.defaults(), Rules.theory(),
@@ -226,6 +241,8 @@ public record AiguConfig(
                     false, false, false, false, false, false), Set.of());
             // Phase 1 消融：只把上方抛压当黄牌（无 regime 门控；Phase 2 由策略按 regime 选）
             case "framework-overhead-caution" -> overheadCaution();
+            // 诊断/研究：calibrated 规则 + 250 日抛压图（不改过滤/离场）
+            case "calibrated-pressure", "calibrated+pressure" -> calibratedPressure();
             case "theory" -> theory();
             default -> calibrated();
         };

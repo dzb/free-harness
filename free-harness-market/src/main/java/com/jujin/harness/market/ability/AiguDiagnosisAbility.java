@@ -54,7 +54,7 @@ public final class AiguDiagnosisAbility implements Ability {
                 + "黄牌/空头镜像/观察项。默认 framework 预设；需要历史日期时传 asOf。")
             .param("code", "6 位股票代码")
             .param("asOf", "可选，YYYY-MM-DD；默认用本地最新交易日，不能晚于最新数据", false)
-            .param("preset", "可选，calibrated|framework|theory，默认 framework", false)
+            .param("preset", "可选，framework|calibrated|calibrated-pressure|theory，默认 framework", false)
             .readOnly().timeoutMs(15_000)
             .executor(args -> diagnose(args))
             .build());
@@ -115,6 +115,7 @@ public final class AiguDiagnosisAbility implements Ability {
         return switch (raw.trim().toLowerCase()) {
             case "calibrated" -> AiguConfig.calibrated();
             case "framework" -> AiguConfig.framework();
+            case "calibrated-pressure", "calibrated+pressure" -> AiguConfig.calibratedPressure();
             case "theory" -> AiguConfig.theory();
             default -> null;
         };

@@ -322,6 +322,7 @@ Phase 2 若要让仓位直接跟随框架档，用 `EntrySizing.min(a, b)`，不
 | `framework-caution` | 黄牌-only：加速赶顶 / 多头耗尽 / 上方抛压只记风险、扣置信度 | 不否决、不砍持仓；R1/出货日/空头逆击保持校准 |
 | `framework-overhead` | 只开上方抛压：弱触发（置信度<45）硬否决 / 强触发黄牌 | 其余风险过滤全关；R1/出货日/空头逆击保持校准 |
 | `framework-overhead-caution` | 上方抛压仅黄牌（无市况门控；Phase 2 由策略按 regime/timing 切换） | 其余同 calibrated |
+| `calibrated-pressure` | **诊断/研究**：calibrated 规则与过滤完全不变，只额外计算 250 日抛压图 | 不产生否决/离场；交易默认仍是 calibrated 且不建图 |
 
 `framework-shortmirror` 与 `framework-shortexit` 的差值就是"离场"这一项，单独回答
 "镜像只否决会不会也砍在右尾上"。
@@ -603,7 +604,8 @@ P 与上方抛压已经是 `Factor` 的正式成员，评分与框架共用同�
 aigu_diagnose(code, asOf?, preset?)
 ```
 
-- `preset`：`framework`（默认，诊断用；含上方抛压/风险证据）、`calibrated`、`theory`
+- `preset`：`framework`（默认，诊断用；含上方抛压/风险证据）、`calibrated`、
+  `calibrated-pressure`（calibrated 规则 + 250 日抛压图）、`theory`
 - 输出：结论（建仓/观察/回避）、仓位系数、离场信号、基元（P/上方筹码/下方获利/量比/RSI/
   52周位置/ATR）、最近上方 HVN、箱体、波浪，以及触发/否决/黄牌/空头镜像/观察项
 - 与策略、BiasHunter 共用同一个 `AiguAssessment`；只读、免审批、不改任何交易状态
