@@ -187,6 +187,14 @@ public final class BatchFactorPipeline {
     public java.nio.file.Path panelRoot() { return panelStore.root(); }
 
     /**
+     * 面板清理（运维底线）：旧版本/旧修订目录 + 当前修订按 {@code maxBytes} 裁剪。
+     * 见 {@link FactorPanelStore#cleanup(long)}；回测/采集运行中返回 skipped。
+     */
+    public Map<String, Object> cleanupPanels(long maxBytes) {
+        return panelStore.cleanup(maxBytes);
+    }
+
+    /**
      * 面板只服务**已收盘的历史交易日**。
      *
      * <p>当日（含盘中）K 线尚未定稿：若固化成面板，盘后收盘价/修正落地后，

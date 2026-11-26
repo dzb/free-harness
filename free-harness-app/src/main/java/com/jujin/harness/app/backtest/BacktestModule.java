@@ -117,5 +117,26 @@ public final class BacktestModule implements ModuleEx {
                         event.record().cash()));
             }
         });
+
+        // 因子面板清理（默认开启后的运维底线）：启动异步跑一次 —
+        // 旧公式版本目录、旧修订目录、超过 factor.panel.maxBytes 的最旧日期
+        b.contribute(RuntimeHook.class).add("backtest.factor-panel.cleanup", new RuntimeHook() {
+            @Override public void start(Container c) {
+                Thread.ofVirtual().name("factor-panel-cleanup").start(() -> {
+                    try {
+                        // 启动 warmup/采集在跑时等它结束（清理会跳过忙态）；最多等 10 分钟
+                        com.jujin.harness.kernel.DbActivityGuard.awaitCollectionIdle(
+                            java.time.Duration.ofMinutes(10));
+                        com.jujin.harness.kernel.DbActivityGuard.awaitBacktestIdle(
+                            java.time.Duration.ofMinutes(10));
+                        long maxBytes = Long.getLong("factor.panel.maxBytes",
+                            5L * 1024 * 1024 * 1024);
+                        c.get(BatchFactorPipeline.class).cleanupPanels(maxBytes);
+                    } catch (Exception e) {
+                        LOG.warn("Factor panel cleanup failed: {}", e.getMessage());
+                    }
+                });
+            }
+        });
     }
 }
