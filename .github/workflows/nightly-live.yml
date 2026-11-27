@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  MAVEN_OPTS: -Dstyle.color=never -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=warn
+  HARNESS_LIVE: '1'
   # 可选密钥（未配置时对应 live 用例按"未启用"路径走，失败由 continue-on-error 吸收）
   HITHINK_FINANCE_API_KEY: ${{ secrets.HITHINK_FINANCE_API_KEY }}
 
@@ -34,21 +34,22 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
 
-      - name: Build all modules (skip tests)
-        run: mvn -B -ntp install -DskipTests
-
-      - name: Live test suite (@Tag("live"))
+      - name: Install jeno 0.3.5
         run: |
-          mvn -B -ntp test \
-            -pl free-harness-kernel,free-harness-agent,free-harness-market,free-harness-infra,free-harness-strategy,free-harness-diagnosis,free-harness-backtest,free-harness-app \
-            -Dgroups=live
+          curl -fsSL https://github.com/dzb/jeno-cargo/releases/download/v0.3.5/install.sh | bash
+          echo "$HOME/.jeno/bin" >> "$GITHUB_PATH"
+
+      - name: Bootstrap vendor + build
+        run: ./build.sh --skip-tests
+
+      - name: Live test suite (HARNESS_LIVE=1)
+        run: jeno test
 
       - name: Upload surefire reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: live-surefire-reports
-          path: '**/target/surefire-reports/**'
+          name: live-test-results
+          path: '**/target/test-results/**'
           retention-days: 14

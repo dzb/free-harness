@@ -4,7 +4,7 @@ name: CI
 #   - 只跑 hermetic 测试（不依赖真实行情源/LLM/MCP 子进程）
 #   - 结构检查独立成一个 job，失败即整体失败
 #   - 前端 typecheck + build + 产物一致性
-# 完整 mvn test 含大量 live API 用例（打真实行情源），不进 PR 门禁。
+# 完整 live 集（真实行情源）由 HARNESS_LIVE 门控，不进 PR 门禁。
 
 on:
   push:
@@ -16,10 +16,6 @@ on:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
-
-env:
-  # freeway 依赖从 Maven Central 拉取；避免交互与彩色输出
-  MAVEN_OPTS: -Dstyle.color=never -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=warn
 
 jobs:
   structure:
@@ -43,29 +39,28 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
 
-      # freeway 2.0.0 由 freeway-parent 托管；若上游尚未发布到 Central，
-      # 这里会失败——届时改为先 checkout freeway 并 mvn install（见 README/AGENTS）。
-      - name: Build all modules (skip tests)
-        run: mvn -B -ntp install -DskipTests
-
-      # 默认门禁 = 全量 − live（审计 2026-11-19 P1-b）：
-      # 网络/子进程用例贴 @Tag("live")，其余测试默认全部纳入——新增测试无需登记
-      # 即受保护，改名/搬家也不会静默掉出门禁（此前人工白名单漏跑过 KlineAdjust）。
-      # 本地跑 live 集：mvn test -Dgroups=live（需真实行情源 / python3）。
-      - name: Hermetic regression tests
+      - name: Install jeno 0.3.5
         run: |
-          mvn -B -ntp test \
-            -pl free-harness-kernel,free-harness-agent,free-harness-market,free-harness-infra,free-harness-strategy,free-harness-diagnosis,free-harness-backtest,free-harness-app \
-            -DexcludedGroups=live
+          curl -fsSL https://github.com/dzb/jeno-cargo/releases/download/v0.3.5/install.sh | bash
+          echo "$HOME/.jeno/bin" >> "$GITHUB_PATH"
 
-      - name: Upload surefire reports on failure
+      # 冷启动：按依赖序 lock/build/package/publish 本仓模块到 vendor/。
+      # freeway 走绝对 source，不需要镜像。vendor 不入库，CI 每次重建；store 缓存可加速。
+      - name: Bootstrap vendor + build
+        run: ./build.sh --skip-tests
+
+      # 默认门禁 = 全量 − live：网络/子进程用例贴 @Tag("live") 并由 HARNESS_LIVE 门控，
+      # 未设该环境变量时自动跳过。本地跑 live 集：HARNESS_LIVE=1 jeno test。
+      - name: Hermetic regression tests
+        run: jeno test
+
+      - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: surefire-reports
-          path: '**/target/surefire-reports/**'
+          name: test-results
+          path: '**/target/test-results/**'
           retention-days: 7
 
   frontend:
