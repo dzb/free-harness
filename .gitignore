@@ -7,9 +7,9 @@ logs/
 target/
 .DS_Store
 
-# frontend build artifacts
+# JS 依赖/build artifacts（node_modules 规则不带斜杠前缀，任意层级）
+node_modules/
 free-harness-frontend/dist/
-free-harness-frontend/node_modules/
 free-harness-frontend/.vite/
 .vite/
 .claude/
@@ -30,3 +30,8 @@ dist/logs/
 dist/data/        # 安装目录自带的 app 级数据池（首次运行生成）
 dist/*.tar.gz
 dist/*.zip
+
+# jeno
+vendor/
+jeno.ws.toml
+build-logs/
