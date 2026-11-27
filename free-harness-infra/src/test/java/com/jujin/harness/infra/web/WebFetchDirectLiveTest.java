@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * <p>腾讯/新浪这类站点对 burst 敏感，本类只打 1 个请求；上游不可用时用 assumption 跳过。
  */
 @Tag("live")
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "HARNESS_LIVE", matches = "1")
 class WebFetchDirectLiveTest {
 
     /** 新浪财经个股页：响应头不带 charset，页面实为 GBK——正是用户报的那个 URL。 */

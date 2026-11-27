@@ -14,7 +14,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
-import com.jujin.harness.market.store.TestDbs;
+import com.jujin.harness.testkit.TestDbs;
 
 /** 账号分库专项 — 文件物理隔离、主库行迁移、删账户删文件、路径穿越拒绝。 */
 class AccountSplitTest {

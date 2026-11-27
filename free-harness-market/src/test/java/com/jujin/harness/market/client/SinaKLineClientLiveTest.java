@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Tag;
  * bj 前缀可覆盖北交所。新浪对 burst 敏感——本类只打 3 个请求。
  */
 @Tag("live")
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "HARNESS_LIVE", matches = "1")
 class SinaKLineClientLiveTest {
 
     private final SinaKLineClient client = new SinaKLineClient();

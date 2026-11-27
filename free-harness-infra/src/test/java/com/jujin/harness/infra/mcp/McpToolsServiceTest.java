@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Tag;
 
 /** McpToolsService 门面：三种配置形态、名称规范化、多 server 聚合、热重载。 */
 @Tag("live")
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "HARNESS_LIVE", matches = "1")
 class McpToolsServiceTest {
 
     // ── 配置形态 ────────────────────────────────────────────

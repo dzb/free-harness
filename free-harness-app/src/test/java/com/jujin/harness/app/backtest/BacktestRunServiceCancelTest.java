@@ -2,7 +2,7 @@ package com.jujin.harness.app.backtest;
 
 import com.jujin.harness.backtest.guard.BacktestGuard;
 import com.jujin.harness.market.store.BacktestRunRepository;
-import com.jujin.harness.market.store.TestDbs;
+import com.jujin.harness.testkit.TestDbs;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

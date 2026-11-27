@@ -49,22 +49,39 @@ class PromptIntegrityTest {
     void analystPromptsHaveNoUnformattedPercentEscape() throws Exception {
         String[] roles = {"AnalystTechnical", "AnalystFundamentals", "AnalystSentiment",
             "AnalystNews", "AnalystPolicy", "AnalystLockup", "AnalystHotMoney"};
+        // 模块根从类路径推导（target/test-classes → 上两级）：不依赖构建工具的 user.dir。
+        var loc = java.nio.file.Path.of(PromptIntegrityTest.class.getProtectionDomain()
+            .getCodeSource().getLocation().toURI());
+        var analystDir = loc.getParent().getParent().resolve(
+            "src/main/java/com/jujin/harness/diagnosis/analyst");
         for (String role : roles) {
-            Class<?> c = Class.forName("com.jujin.harness.diagnosis.analyst." + role);
-            var m = c.getDeclaredMethod("domainPrompt", Market.class);
-            m.setAccessible(true);
-            Object instance = null;
-            // domainPrompt 是实例方法：用 Unsafe 太脏，改走构造（各 analyst 构造签名不同）
-            // —— 简化：直接反射读常量文本不可行，故这里只校验类的字节码常量池不含 "%%"
-            // surefire 的 user.dir = 模块根（free-harness-diagnosis）
-            var src = java.nio.file.Path.of("src/main/java/com/jujin/harness/diagnosis/analyst/"
-                + role + ".java");
-            String text = java.nio.file.Files.exists(src)
-                ? java.nio.file.Files.readString(src, java.nio.charset.StandardCharsets.UTF_8)
-                : null;
-            if (text == null) return;   // 源码不在工作目录（IDE 外运行）——跳过而非误报
-            assertFalse(text.contains("%%"),
-                role + " 含 %% 但可能未调用 .formatted() —— 模型会看到字面百分号");
+            var src = analystDir.resolve(role + ".java");
+            assertTrue(java.nio.file.Files.exists(src), "源码文件不存在: " + src);
+            String text = java.nio.file.Files.readString(src,
+                java.nio.charset.StandardCharsets.UTF_8);
+            // %% 只在 .formatted(...) 的文本块/字符串里合法：块内出现 %% 时，
+            // 块的结束围栏（或单行字符串本身）必须带 .formatted(。
+            boolean inBlock = false;
+            boolean blockHasPercent = false;
+            for (var line : text.lines().toList()) {
+                String t = line.strip();
+                if (t.contains("\"\"\"")) {
+                    if (inBlock) {
+                        assertFalse(blockHasPercent && !t.contains(".formatted("),
+                            role + " 的文本块含 %% 但未调用 .formatted() —— 模型会看到字面百分号");
+                        inBlock = false;
+                        blockHasPercent = false;
+                    } else {
+                        inBlock = true;
+                    }
+                    continue;
+                }
+                if (t.contains("%%")) {
+                    if (inBlock) blockHasPercent = true;
+                    else assertTrue(t.contains(".formatted("),
+                        role + " 含 %% 但可能未调用 .formatted() —— 模型会看到字面百分号");
+                }
+            }
         }
     }
 

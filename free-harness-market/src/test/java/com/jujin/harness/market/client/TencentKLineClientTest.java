@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Tag;
  * 腾讯前复权 K 线客户端实时测试（live API，无 mock）。
  */
 @Tag("live")
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "HARNESS_LIVE", matches = "1")
 class TencentKLineClientTest {
 
     @org.junit.jupiter.api.BeforeEach
