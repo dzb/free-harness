@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
-import com.jujin.harness.market.store.TestDbs;
+import com.jujin.harness.testkit.TestDbs;
 
 /** web 沉淀知识层 — url 去重刷新、CJK 检索、时效标注、fail-soft。 */
 class DocumentKnowledgeIndexTest {

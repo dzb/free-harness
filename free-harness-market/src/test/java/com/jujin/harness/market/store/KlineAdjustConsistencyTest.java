@@ -1,4 +1,6 @@
 package com.jujin.harness.market.store;
+
+import com.jujin.harness.testkit.TestDbs;
 import com.jujin.harness.market.store.AdjustmentFactorStore;
 import com.jujin.harness.market.store.KLineStore;
 

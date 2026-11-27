@@ -8,7 +8,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
-import com.jujin.harness.market.store.TestDbs;
+import com.jujin.harness.testkit.TestDbs;
 
 /**
  * M1 验收（memory-design §6）：账户写入隔离 / 混合排序序 / hits 强化 / builder 格式与预算。

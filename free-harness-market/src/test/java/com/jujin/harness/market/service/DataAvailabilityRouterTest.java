@@ -16,7 +16,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
-import com.jujin.harness.market.store.TestDbs;
+import com.jujin.harness.testkit.TestDbs;
 
 /**
  * R1/R2 验收：决策矩阵 LOCAL_HIT/STALE/MISSING × topic（120d 季报阈值）、

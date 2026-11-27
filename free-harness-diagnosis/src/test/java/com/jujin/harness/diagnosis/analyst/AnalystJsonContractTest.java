@@ -115,21 +115,29 @@ class AnalystJsonContractTest {
     /** source 级复查：momentum/garp 等其余风格分支同样不得有重复键（渲染只覆盖缺省分支）。 */
     @Test
     void sourceFilesHaveNoDuplicateSummaryLines() throws Exception {
-        var src = java.nio.file.Path.of("src/main/java/com/jujin/harness/diagnosis/analyst");
-        if (!java.nio.file.Files.isDirectory(src)) return;   // IDE 外运行——跳过
+        // 模块根从类路径推导（target/test-classes → 上两级）：不依赖 surefire/jeno 的
+        // user.dir——Maven 的 target/test-work 曾让本测试静默跳过。
+        var loc = java.nio.file.Path.of(AnalystJsonContractTest.class.getProtectionDomain()
+            .getCodeSource().getLocation().toURI());
+        var src = loc.getParent().getParent().resolve(
+            "src/main/java/com/jujin/harness/diagnosis/analyst");
+        assertTrue(java.nio.file.Files.isDirectory(src), "源码目录不存在: " + src);
         try (var files = java.nio.file.Files.list(src)) {
             for (var f : files
                     .filter(x -> x.getFileName().toString().startsWith("Analyst")).toList()) {
                 String text = java.nio.file.Files.readString(f);
+                // 只在一个文本块（一个风格分支）内查重——跨分支同名键是不同渲染路径，合法。
+                boolean inBlock = false;
                 var seen = new LinkedHashSet<String>();
                 var dups = new LinkedHashSet<String>();
                 for (var line : text.lines().toList()) {
                     String t = line.strip();
-                    if (!t.startsWith("\"llm_")) continue;
+                    if (t.contains("\"\"\"")) { inBlock = !inBlock; seen.clear(); continue; }
+                    if (!inBlock || !t.startsWith("\"llm_")) continue;
                     String key = t.substring(0, t.indexOf("\":") + 1);
                     if (!seen.add(key)) dups.add(key);
                 }
-                assertTrue(dups.isEmpty(), f.getFileName() + " 行首重复键: " + dups);
+                assertTrue(dups.isEmpty(), f.getFileName() + " 文本块内重复键: " + dups);
             }
         }
     }

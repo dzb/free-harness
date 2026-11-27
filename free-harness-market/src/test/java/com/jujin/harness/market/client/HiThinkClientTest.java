@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Tag;
  * 全局限流 2s/请求 — 本类共 ~6 个请求，约 12s，属预期内。
  */
 @Tag("live")
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "HARNESS_LIVE", matches = "1")
 class HiThinkClientTest {
 
     @org.junit.jupiter.api.BeforeEach

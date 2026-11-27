@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Tag;
  * <p>无 python3 的环境跳过（不 mock：假 server 也要真协议）。</p>
  */
 @Tag("live")
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "HARNESS_LIVE", matches = "1")
 class McpStdioLiveTest {
 
     private static final String SERVER_PY = """
