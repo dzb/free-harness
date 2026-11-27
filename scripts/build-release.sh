@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 一键发行：前端构建 → 后端 package → assembly 发行包 → setup 脚本版本化
+# 一键发行：前端构建（含 jeno uber jar）→ 组装发行包 → setup 脚本版本化
 # 产物: free-harness-app/target/free-harness-release.tar.gz|zip + setup.sh（版本已锚定）
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -13,8 +13,16 @@ fi
 echo "[1/4] 前端构建..."
 ./scripts/build-frontend.sh
 
-echo "[2/4] 后端打包（jar + assembly）..."
-mvn -o -pl free-harness-app package -DskipTests -q
+echo "[2/4] 组装发行包（dist/ 模板 + uber jar）..."
+STAGE="free-harness-app/target/release-stage"
+rm -rf "$STAGE"
+mkdir -p "$STAGE/free-harness/bin"
+cp dist/bin/*.sh dist/bin/*.service "$STAGE/free-harness/bin/"
+cp dist/config.example.json dist/README.md "$STAGE/free-harness/"
+cp dist/bin/free-harness.jar "$STAGE/free-harness/bin/"
+chmod +x "$STAGE/free-harness/bin/"*.sh
+tar -czf free-harness-app/target/free-harness-release.tar.gz -C "$STAGE" free-harness
+(cd "$STAGE" && zip -qr ../free-harness-release.zip free-harness)
 
 echo "[3/4] 版本化 setup 脚本..."
 sed "s/__VERSION__/$VERSION/" dist/setup.sh \

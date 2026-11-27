@@ -1,0 +1,39 @@
+[project]
+name = "free-harness-app"
+version = "0.1.8"
+main = "com.jujin.harness.app.AgentApp"
+
+[java]
+version = 25
+
+[limits]
+max-depth = 8
+
+[repos.vendor]
+url = "../vendor"
+
+[deps]
+"free-harness-infra" = "vendor:0.1.8"
+"free-harness-kernel" = "vendor:0.1.8"
+"free-harness-agent" = "vendor:0.1.8"
+"free-harness-market" = "vendor:0.1.8"
+"free-harness-strategy" = "vendor:0.1.8"
+"free-harness-diagnosis" = "vendor:0.1.8"
+"free-harness-backtest" = "vendor:0.1.8"
+"freeway-ioc" = "https://dzb.github.io/freeway/@2.0.2"
+"freeway-http" = "https://dzb.github.io/freeway/@2.0.2"
+"freeway-commons" = "https://dzb.github.io/freeway/@2.0.2"
+"freeway-boot" = "https://dzb.github.io/freeway/@2.0.2"
+"freeway-flow" = "https://dzb.github.io/freeway/@2.0.2"
+"freeway-db" = "https://dzb.github.io/freeway/@2.0.2"
+"org.xerial:sqlite-jdbc" = "3.53.2.1"
+"org.slf4j:slf4j-api" = "2.0.18"
+"org.apache.pdfbox:pdfbox" = "3.0.8"
+"org.apache.pdfbox:pdfbox-io" = "3.0.8"
+"org.apache.pdfbox:fontbox" = "3.0.8"
+"org.jline:jline" = "3.26.3"
+
+[deps-dev]
+"free-harness-testkit" = "vendor:0.1.8"
+"org.junit.jupiter:junit-jupiter" = "6.1.3"
+

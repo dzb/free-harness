@@ -1,0 +1,15 @@
+[project]
+name = "free-harness-testkit"
+version = "0.1.8"
+
+[java]
+version = 25
+
+[limits]
+max-depth = 6
+
+[repos.vendor]
+url = "../vendor"
+
+[deps]
+"freeway-db" = "https://dzb.github.io/freeway/@2.0.2"

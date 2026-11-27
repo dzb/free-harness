@@ -1,0 +1,40 @@
+#!/bin/bash
+# build.sh — jeno 冷启动构建：按依赖序 lock/build/package/publish 本仓 9 个模块。
+#
+# 为什么需要脚本：模块间依赖以 jeno 原生坐标解析，而解析发生在 workspace 的本地
+# target/classes 替换之前——全新克隆的 vendor/ 为空，第一个消费兄弟模块的模块
+# 就 lock 不了。freeway 是跨仓库依赖，写绝对 source（https://dzb.github.io/freeway/@2.0.2），
+# 不需要镜像（jeno 0.3.5 起描述符可携带 absolute native source）。
+#
+# 日常开发不需要它：仓库根的 jeno.ws.toml（本机文件）让根目录的 `jeno build`/`jeno test`
+# 一次覆盖全部模块，彼此用兄弟模块的 target/classes。
+#
+# 用法: ./build.sh [--skip-tests]
+# JENO 环境变量可覆盖二进制，默认 ~/.jeno/bin/jeno。
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+JENO="${JENO:-$HOME/.jeno/bin/jeno}"
+VENDOR="$ROOT/vendor"
+MODULES="free-harness-kernel free-harness-testkit free-harness-agent free-harness-market free-harness-infra free-harness-backtest free-harness-strategy free-harness-diagnosis free-harness-app"
+RUN_TESTS=1
+[ "${1:-}" = "--skip-tests" ] && RUN_TESTS=0
+
+mkdir -p "$VENDOR"
+
+for m in $MODULES; do
+  echo "==> $m"
+  ( cd "$ROOT/$m"
+    "$JENO" lock
+    "$JENO" build
+    if [ "$RUN_TESTS" = 1 ] && [ "$m" != "free-harness-app" ]; then "$JENO" test; fi
+    "$JENO" package
+    if [ "$m" != "free-harness-app" ]; then
+      "$JENO" publish "local:$VENDOR"
+    fi
+  )
+done
+
+echo "==> app uber jar"
+( cd "$ROOT/free-harness-app" && "$JENO" package --uber )
+echo "✅ 完成: $(ls -1t "$ROOT"/free-harness-app/target/dist/free-harness-app-*-uber.jar | head -1)"

@@ -9,7 +9,7 @@
 #   2. npm run build（vue-tsc 严格检查 + vite 生产构建）→ dist/
 #   3. 拷贝 dist → free-harness-app/src/main/resources/frontend/
 #      （AppModule 已挂载 StaticResourceMount classpath /frontend + SPA fallthrough）
-#   4. mvn package 打包 free-harness.jar
+#   4. jeno 构建 8 模块并打 uber jar
 #   5. 拷贝 jar → dist/bin/free-harness.jar（发行目录，free.sh 直接启动它）
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -33,16 +33,15 @@ rm -rf "$RESOURCES"
 mkdir -p "$RESOURCES"
 cp -r "$FRONTEND/dist/"* "$RESOURCES/"
 
-echo "[4/5] 打包 free-harness.jar..."
-# 先 install 再打包：shade 从 .m2 取依赖 jar——只 package 不 install 会打进旧模块类
-# （本会话三次踩坑：NoSuchMethodError / usage 丢失，均源于 .m2 与源码不同步）
-mvn -o install -DskipTests -q
-mvn -o -pl free-harness-app package -DskipTests -q
+echo "[4/5] jeno 构建（vendor 镜像 + 8 模块 + uber jar）..."
+[ -f jeno.ws.toml ] || ~/.jeno/bin/jeno init --ws
+JENO="${JENO:-$HOME/.jeno/bin/jeno}" ./build.sh --skip-tests
 
 echo "[5/5] 拷贝 jar → $RELEASE_DIR/bin/free-harness.jar ..."
 mkdir -p "$RELEASE_DIR/bin"
+UBER=$(ls -1t free-harness-app/target/dist/free-harness-app-*-uber.jar | head -1)
 # 原子替换：直接 cp 会截断同一 inode，正在运行的 JVM 随后按需读 jar 会踩到半个文件
-cp free-harness-app/target/free-harness.jar "$RELEASE_DIR/bin/.free-harness.jar.tmp"
+cp "$UBER" "$RELEASE_DIR/bin/.free-harness.jar.tmp"
 mv -f "$RELEASE_DIR/bin/.free-harness.jar.tmp" "$RELEASE_DIR/bin/free-harness.jar"
 
 echo "✅ 完成: $RELEASE_DIR/bin/free-harness.jar（前后端一体，约 $(du -h "$RELEASE_DIR/bin/free-harness.jar" | cut -f1)）"

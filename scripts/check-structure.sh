@@ -104,7 +104,7 @@ else ok "脚本类名全部存在于源码"; fi
 say "== 4. 文档/配置中的旧类名 =="
 STALE='StrategyDescriptor|BacktestPlan\b|AnalyseGraph|AnalysisModule|GlobalQuote|FinDataStore|LocalDataStore|DataSession|DiagnosisStoreV2|LlmClientDefault|AccountTradingService\.PortfolioService'
 doc_bad=$(grep -rnE "$STALE" README.md AGENTS.md STORAGE.md docs/*.md \
-    free-harness-*/pom.xml free-harness-app/src/main/resources/*.properties 2>/dev/null \
+    free-harness-*/jeno.toml free-harness-app/src/main/resources/*.properties 2>/dev/null \
     | grep -v "naming-conventions\|CHANGELOG" || true)
 if [ -n "$doc_bad" ]; then bad "文档/POM/配置仍引用旧类名:"; printf '%s\n' "$doc_bad"; else ok "无旧类名"; fi
 
