@@ -5,24 +5,24 @@
 
 ## 构建与打包
 
-1. **shade 打包的依赖来自 `.m2`，`package` 不更新 `.m2`。** 只跑 `mvn package`（哪怕全量
-   reactor），fat jar 里的模块类可能仍是 `.m2` 旧版。本仓三次事故同源：两次
-   `NoSuchMethodError`、一次 usage 全链路静默丢失。铁律：**打 fat jar 前必须 `mvn install`**
-   （build-frontend.sh 已固定为 install → `-pl free-harness-app package` 两步）。
-2. **`-pl` 单模块构建 = 吃 `.m2` 旧依赖。** 需要单模块重打包时，前置条件是 `.m2` 刚被
-   install 刷新过，且打完包必须解 jar 验证关键类（见 3/7）。
+1. **uber jar 里的兄弟模块类来自 workspace 的 `target/classes`，不是刚发布的 jar。**
+   改了某模块却只跑 app 的 `jeno package --uber`，打进去的可能是旧 classes。铁律：
+   **打 uber 前先在仓库根 `jeno build`**（build-frontend.sh 已固定先跑 `build.sh`）。
+2. **单模块构建吃的是 workspace 兄弟模块的 classes。** 改了上游模块要先在根 `jeno build`，
+   否则下游单模块编译/测试链接的是旧的 `target/classes`（jeno 会提示 local checkout）。
 3. **jar 里的类新旧，唯一可靠证据 = 解压出 class 文件再 `javap` 比对方法体。** 两个坏方法
    都在本仓产生过误判：`unzip | javap /dev/stdin` 管道（静默失败）；jar entry 时间戳
    （它是**类文件的编译时间**，不代表 jar 打包时间，更不代表内容新旧）。
-3b. **依赖升级（SNAPSHOT→正式版）后，`mvn compile` 增量编译会留陈旧字节码。**
+3b. **依赖升级（SNAPSHOT→正式版）后，增量编译会留陈旧字节码。**
    未改动文件不重编——链接的还是旧签名，编译"全绿"；测试/runtime 一跑就
-   `NoSuchMethodError`。升级依赖版本后第一步必须是 **`mvn clean compile`**：
+   `NoSuchMethodError`。升级依赖版本后第一步必须是 **`jeno clean && jeno build`**：
    让真断裂一次性现形，而不是逐个测试类撞出来（2026-11-17 freeway 2.0.0
-   适配：首次增量编译假绿，clean 后 45 处 EventBus 改名一处不漏）。
+   适配：首次增量编译假绿，clean 后 45 处 EventBus 改名一处不漏）。jeno 下对应
+   命令是 `jeno clean && jeno build`（`jeno clean` 只删本模块 target/）。
 
 ## 退出码与管道
 
-4. **管道之后 `$?` 是管道最后一个命令的退出码。** `mvn ... | grep -v ... | head` 之后的
+4. **管道之后 `$?` 是管道最后一个命令的退出码。** `jeno build | tail -1` 之后的
    `$?` 恒 0——编译失败被静默吞掉（usage 排查因此多绕数轮）。验证构建结果用
    `${PIPESTATUS[0]}` 或 `set -o pipefail`。
 5. **过滤管道输出为空 ≠ 成功。** `grep -v | head` 把编译错误和正常安静都变成空输出；

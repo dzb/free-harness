@@ -2,11 +2,11 @@
 
 **AI-powered A-share stock analysis platform with LLM diagnosis, quantitative strategies, and portfolio backtesting.** Stack: Java 25+ (Freeway IoC), Vue 3 + Vite 8 + TS frontend。入口为 Web 前端与 TUI 终端客户端；脚本化走 HTTP API。
 
-> 本文件只描述**现状**。版本变更史见 [CHANGELOG.md](CHANGELOG.md)，数据布局细则见 [STORAGE.md](STORAGE.md)。运行于 **freeway 2.0.0 正式版**（2026-11-17 自 SNAPSHOT 升级；适配面：HttpContext→HttpExchange、Row asXxx 访问器、JsonUtils.toJson、FlowEngine.run、Contribution.addDeferred、ErrorMapper/HealthResult 契约、EventBus 频道词汇 publishEvent/subscribeEvent、StaticResourceMount.withRouteFallback；详见 freeway CHANGELOG 2.0.0 段）。
+> 本文件只描述**现状**。版本变更史见 [CHANGELOG.md](CHANGELOG.md)，数据布局细则见 [STORAGE.md](STORAGE.md)。构建工具 = **jeno 0.3.5**；运行于 **freeway 2.0.2**（jeno 仓库 `https://dzb.github.io/freeway/`。2.0.0 的适配面：HttpContext→HttpExchange、Row asXxx 访问器、JsonUtils.toJson、FlowEngine.run、Contribution.addDeferred、ErrorMapper/HealthResult 契约、EventBus 频道词汇 publishEvent/subscribeEvent、StaticResourceMount.withRouteFallback；2.0.1–2.0.2 详见 freeway CHANGELOG）。
 
 ## Project
 
-- **Owner:** `com.jujin8.freeway:free-harness-parent:0.1.7` (Maven multi-module)
+- **Owner:** `com.jujin8.freeway:free-harness-parent:0.1.8` (jeno multi-module)
 - **Backend entry:** `free-harness-app/.../AgentApp.main()` — IoC container with `AppModule` + `DbModule` + `DataModule` + `DiagnosisModule`（诊断编排）+ `BacktestModule`（评分/回测）+ `PortfolioModule`（账户/组合）+ `OpsModule`（工具面/检索/运维）+ `SchedulerModule` + `FlowModule` + `HttpModule`
 - **Frontend entry:** `free-harness-frontend/` — Vue 3 + Vite 8 + naive-ui + Pinia + vue-router
 - **Config:** `~/.free-harness/config.json`（经 `AppConfigLoader` 装配，`HARNESS_DATA_DIR` 可重定向）
@@ -38,30 +38,34 @@ HARNESS_APP_DIR                  # app 级数据目录强制覆盖（压过启�
 ## Commands
 
 ```bash
-mvn install -DskipTests                      # build everything（GPG 签名默认跳过）
-mvn test                                     # all tests (live API, no mocks)
-mvn -pl free-harness-app test -Dtest=XxxTest  # single test
-mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentApp  # run backend (random port → ~/.free-harness/runtime/http.port)
-mvn -pl free-harness-app package -DskipTests && java -jar target/free-harness.jar
+./build.sh                                  # 冷启动：按依赖序 build/test/package，兄弟模块发布到 vendor/
+./build.sh --skip-tests                     # 同上但跳过测试（CI/前端一体构建用）
+jeno build                                  # workspace 内全模块编译（首次需 jeno init --ws）
+jeno test                                   # 全模块测试（hermetic；live 集见下）
+cd free-harness-app && jeno package --uber  # 前后端一体 uber jar → target/dist/
+cd free-harness-app && jeno run             # 启动后端（[project].main，随机端口 → runtime/http.port）
+cd free-harness-market && jeno build        # 单模块编译
 
-dist/bin/free.sh  # TUI 终端客户端（dist/ 即发行目录，或 java -cp jar tui.TuiMain）
+dist/bin/free.sh  # TUI 终端客户端（dist/ 即发行目录）
 cd free-harness-frontend && npm install && npm run dev  # frontend :3000, proxies /api → discovered backend port
-./scripts/build-frontend.sh                # 一键构建前后端一体 free-harness.jar
-mvn -pl free-harness-market compile       # build the data module alone
-
+./scripts/build-frontend.sh                # 一键构建前后端一体 jar（dist/bin/free-harness.jar）
 ./scripts/check-structure.sh              # 结构门禁（检查项见脚本：package=目录/测试类名/依赖方向/旧类名/时区/freeway internal）
 ```
 
+**构建模型：** 模块间依赖以 jeno 原生坐标解析——本仓模块写 `vendor:0.1.8`（本地仓库由 `build.sh`
+按依赖序发布），freeway 写**绝对 source** `https://dzb.github.io/freeway/@2.0.2`（jeno 0.3.5 起
+描述符可携带 absolute native source，框架无需镜像进 vendor）。`vendor/` 与 `jeno.ws.toml` 都是本机
+文件、不入库。日常在仓库根跑 `jeno build`/`jeno test` 时，workspace 用兄弟模块的 `target/classes`
+代替已发布 jar。
+日常在仓库根跑 `jeno build`/`jeno test` 时，workspace 用兄弟模块的 `target/classes` 代替已发布 jar。
+
 **CI（`.github/workflows/ci.yml`）三个 job：**
 1. `structure` — `scripts/check-structure.sh` 静态检查（不需编译，秒级；检查项以脚本为准）
-2. `backend` — `mvn install -DskipTests` + **全量测试 − live**（`-DexcludedGroups=live`）：
-   网络/子进程用例贴 `@Tag("live")`，其余测试默认全部纳入——新增测试无需登记即受保护
+2. `backend` — 安装 jeno 0.3.5 → `./build.sh --skip-tests` → `jeno test`（全模块 hermetic）
 3. `frontend` — `vue-tsc` + `eslint`（0 error）+ `vite build` + **dist↔resources 哈希一致**
 
-完整 `mvn test` 含大量 live API 用例（打真实行情源/LLM），**不进 PR 门禁**；需要时本地或夜间跑。
-live 集：`mvn test -Dgroups=live`（需真实行情源 / python3）。新增触网或启动子进程的测试**必须**
-贴 `@Tag("live")`，否则会进 PR 门禁并在 CI 上触网失败。
-freeway 2.0.0 已发布于 Maven Central，CI 无需本地 install 框架。
+live 集（真实行情源 / LLM / 子进程）由 `HARNESS_LIVE=1 jeno test` 开启；未设时自动跳过。
+新增触网或启动子进程的测试**必须**贴 `@Tag("live")` 并带 `HARNESS_LIVE` 门控，否则会进 PR 门禁。
 
 ## Architecture
 
