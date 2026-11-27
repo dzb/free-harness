@@ -11,7 +11,7 @@
 
 ```bash
 export DEEPSEEK_API_KEY=sk-xxxx      # 或 LLM_API_KEY，二选一
-mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentApp
+cd free-harness-app && jeno run
 ```
 
 启动 banner 打印 `LLM: enabled` 即表示 key 已被识别。其余配置项均有默认值,按需覆盖。

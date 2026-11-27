@@ -3,7 +3,7 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
-## 未发布
+## 0.1.8 — 2026-11-28
 
 ### 新增：calibrated-pressure 诊断预设（2026-11-26）
 
@@ -1602,8 +1602,18 @@ runtime 描述端点）全通。
 
 ### 构建
 
-- freeway 依赖 `1.5.7-SNAPSHOT` → `1.5.7` 正式版（root + 五个模块 POM）。
-- 继承自 freeway-parent 的 GPG 签名默认跳过（`gpg.skip=true`）；需要签名时 `-Dgpg.skip=false`。
+- **构建体系由 Maven 迁移到 jeno 0.3.5**：9 个模块各一份 `jeno.toml`，仓库根 `jeno.ws.toml`
+  为本地 workspace（不入库）；`vendor/` 是本地 jeno 仓库，由 `build.sh` 按依赖序发布本仓模块。
+- freeway 依赖写绝对 source `https://dzb.github.io/freeway/@2.0.2`（0.3.5 起描述符可携带
+  absolute native source）——不再需要把框架镜像进 vendor。
+- freeway 依赖 `1.5.7-SNAPSHOT` → `1.5.7` → **2.0.2**（jeno 仓库消费，锁定版本与 sha256）。
+- Maven 的 shade/assembly 由 `jeno package --uber` + `scripts/build-release.sh` 组装替代；
+  `pom.xml` 全部删除。
+- 跨模块测试夹具独立成 `free-harness-testkit` 模块（`TestDbs` 从 market test-jar 迁出），
+  消费方在 `[deps-dev]` 声明；其 freeway-db 依赖与其他模块一样走 vendor 仓库。
+- live 测试增加 `HARNESS_LIVE=1` 门控（jeno 无 tag 过滤）；两个源码扫描测试改用类路径定位
+  模块根，不再依赖构建工具的 `user.dir`——此前在 Maven 下静默跳过。
+- CI `backend` job 改为安装 jeno → `build.sh --skip-tests` → `jeno test`。
 
 ### 自主能力批次 B1：AgentRunner 自由循环执行器
 
