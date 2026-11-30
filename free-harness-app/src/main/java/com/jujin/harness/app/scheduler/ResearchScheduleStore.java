@@ -70,6 +70,7 @@ public final class ResearchScheduleStore {
         task.put("id", "rt_" + UUID.randomUUID().toString().substring(0, 8));
         task.put("createdAt", now);
         task.put("updatedAt", now);
+        task.put("lastStatus", "never");
         tasks.add(task);
         write(tasks);
         return task;
@@ -87,6 +88,9 @@ public final class ResearchScheduleStore {
             throw new IllegalArgumentException("任务名已存在: " + validated.get("name"));
         validated.put("id", id);
         validated.put("createdAt", tasks.get(idx).get("createdAt"));
+        // 运行记录不属于可编辑配置：PATCH 不得把历史抹掉
+        for (var e : tasks.get(idx).entrySet())
+            if (e.getKey().startsWith("last")) validated.put(e.getKey(), e.getValue());
         validated.put("updatedAt", Instant.now().toString());
         tasks.set(idx, validated);
         write(tasks);
@@ -100,6 +104,48 @@ public final class ResearchScheduleStore {
         tasks.remove(idx);
         write(tasks);
         return true;
+    }
+
+    /** 开始执行：先落 {@code lastRunAt}（当天判重依据），再交给执行器。 */
+    public synchronized void markRunning(String id) {
+        var tasks = read();
+        int idx = indexOf(tasks, id);
+        if (idx < 0) return;
+        var t = tasks.get(idx);
+        t.put("lastRunAt", Instant.now().toString());
+        t.put("lastStatus", "running");
+        t.remove("lastError");
+        write(tasks);
+    }
+
+    /** 执行结束：状态与产物指针落盘（失败也可见，不静默）。 */
+    public synchronized void markFinished(String id, String status, String error,
+                                          String reportId, String reportUrl, long elapsedMs) {
+        var tasks = read();
+        int idx = indexOf(tasks, id);
+        if (idx < 0) return;
+        var t = tasks.get(idx);
+        t.put("lastStatus", status);
+        t.put("lastDurationMs", elapsedMs);
+        if (error != null && !error.isBlank()) t.put("lastError", error);
+        else t.remove("lastError");
+        if (reportId != null) t.put("lastReportId", reportId);
+        if (reportUrl != null) t.put("lastReportUrl", reportUrl);
+        write(tasks);
+    }
+
+    /** 进程重启把遗留的 running 标成 interrupted（避免永远显示在跑）。 */
+    public synchronized void resetStaleRunning() {
+        var tasks = read();
+        boolean changed = false;
+        for (var t : tasks) {
+            if ("running".equals(String.valueOf(t.get("lastStatus")))) {
+                t.put("lastStatus", "interrupted");
+                t.put("lastError", "进程中断，本次执行未完成");
+                changed = true;
+            }
+        }
+        if (changed) write(tasks);
     }
 
     /** 白名单（API 返回给前端/agent，避免猜 kind）。 */
