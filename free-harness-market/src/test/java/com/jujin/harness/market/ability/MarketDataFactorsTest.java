@@ -33,4 +33,14 @@ class MarketDataFactorsTest {
         assertTrue(tool(a).execute(JsonUtils.parseObject("{\"code\":\"000001\"}"))
             .contains("没有因子覆盖记录"));
     }
+
+    @Test
+    void signalsViaInjectedSource() throws Exception {
+        var a = MarketDataAbility.withSignalSource((c, d) -> "龙虎榜: " + c + " 最近" + d + "日");
+        var out = a.tools(Ability.Bindings.NONE).stream()
+            .filter(t -> t.name().equals("get_signals")).findFirst().orElseThrow()
+            .execute(JsonUtils.parseObject("{\"code\":\"600519\",\"days\":5}"));
+        assertTrue(out.contains("600519"));
+        assertTrue(out.contains("最近5日"));
+    }
 }

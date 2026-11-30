@@ -1,0 +1,104 @@
+package com.jujin.harness.market.ability;
+
+import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.harness.agent.ability.Ability;
+import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.market.store.CorporateEventStore;
+import com.jujin.harness.market.store.FinDataEntity;
+import com.jujin.harness.market.store.IndexKLineStore;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** 基本面/事件工具（本地数据只读面）的行为。 */
+class FundamentalsAbilityTest {
+
+    private static ToolDef tool(FundamentalsAbility a, String name) {
+        return a.tools(Ability.Bindings.NONE).stream()
+            .filter(t -> t.name().equals(name)).findFirst().orElseThrow();
+    }
+
+    private static FinDataEntity row(String date, String revenue, String net) {
+        return new FinDataEntity("600519", LocalDate.parse(date), LocalDate.parse(date),
+            new BigDecimal(revenue), new BigDecimal(net), new BigDecimal("18.5"),
+            new BigDecimal("12.3"), BigDecimal.ONE, new BigDecimal("91.0"),
+            new BigDecimal("52.0"), new BigDecimal("22.0"), new BigDecimal("3.1"),
+            new BigDecimal("10.0"), new BigDecimal("11.0"), new BigDecimal("9.8"),
+            null, null);
+    }
+
+    @Test
+    void financialsReturnRecentQuarters() throws Exception {
+        var a = FundamentalsAbility.withSources(
+            code -> List.of(row("2025-03-31", "500", "250"), row("2025-06-30", "520", "260")),
+            null, null, null, null);
+        var m = JsonUtils.parseObject(tool(a, "get_financials")
+            .execute(JsonUtils.parseObject("{\"code\":\"600519\",\"quarters\":1}")));
+        assertEquals(1, m.getInt("count").intValue());
+        var q = m.getArray("quarters").getObject(0);
+        assertEquals("2025-06-30", q.getString("reportDate"));
+        assertEquals(520.0, q.getDouble("revenue"), 1e-9);
+    }
+
+    @Test
+    void announcementsFilterByKeyword() throws Exception {
+        var a = FundamentalsAbility.withSources(null,
+            null,
+            new FundamentalsAbility.AnnouncementSource() {
+                @Override public List<String> recent(String code, LocalDate asOf) {
+                    return List.of("公告A: 分红方案", "公告B: 股东减持");
+                }
+                @Override public Optional<LocalDate> latest(String code) {
+                    return Optional.of(LocalDate.parse("2025-06-30"));
+                }
+            }, null, null);
+        String out = tool(a, "search_announcements")
+            .execute(JsonUtils.parseObject("{\"code\":\"600519\",\"query\":\"分红\"}"));
+        assertTrue(out.contains("公告A"));
+        assertFalse(out.contains("公告B"));
+    }
+
+    @Test
+    void corporateEventsMapFields() throws Exception {
+        var ev = new CorporateEventStore.CorporateEvent(LocalDate.parse("2025-06-26"),
+            new BigDecimal("28.02"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, "hithink-dump");
+        var a = FundamentalsAbility.withSources(null, null, null, code -> List.of(ev), null);
+        var m = JsonUtils.parseObject(tool(a, "get_corporate_events")
+            .execute(JsonUtils.parseObject("{\"code\":\"600519\"}")));
+        assertEquals(1, m.getInt("count").intValue());
+        var e = m.getArray("events").getObject(0);
+        assertEquals("2025-06-26", e.getString("exDate"));
+        assertEquals("hithink-dump", e.getString("source"));
+    }
+
+    @Test
+    void indexQuoteSummarizesChanges() throws Exception {
+        var bars = List.<com.jujin.harness.market.KLineBar>of(
+            new IndexKLineStore.Bar(LocalDate.parse("2025-06-27"), new BigDecimal("3900"),
+                new BigDecimal("3950"), new BigDecimal("3890"), new BigDecimal("3900"), 100),
+            new IndexKLineStore.Bar(LocalDate.parse("2025-06-30"), new BigDecimal("3900"),
+                new BigDecimal("4000"), new BigDecimal("3895"), new BigDecimal("3990"), 120));
+        var a = FundamentalsAbility.withSources(null, null, null, null,
+            (code, from, to) -> bars);
+        var m = JsonUtils.parseObject(tool(a, "get_index_quote")
+            .execute(JsonUtils.parseObject("{\"code\":\"000300\"}")));
+        assertEquals("SH000300", m.getString("code"));
+        assertEquals(3990.0, m.getDouble("close"), 1e-9);
+        assertEquals(2.31, m.getDouble("changePct"), 0.01);
+    }
+
+    @Test
+    void missingDataSaysSoWithoutFabrication() throws Exception {
+        var a = FundamentalsAbility.withSources(code -> List.of(), null, null, null, null);
+        assertTrue(tool(a, "get_financials").execute(JsonUtils.parseObject("{\"code\":\"600519\"}"))
+            .contains("本地无该码财报数据"));
+        assertTrue(tool(a, "get_consensus").execute(JsonUtils.parseObject("{\"code\":\"600519\"}"))
+            .contains("未接入"));
+    }
+}
