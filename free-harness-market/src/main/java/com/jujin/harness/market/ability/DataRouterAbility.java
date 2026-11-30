@@ -16,7 +16,6 @@ import java.util.Map;
  * <ul>
  *   <li>{@code resolve_data} — 只读决策（decideAll，"我知道什么/缺什么"）</li>
  *   <li>{@code ensure_data} — 执行式路由（STALE/MISSING → 采集 → 复核，一次调用闭环）</li>
- *   <li>{@code request_collection} — 窄语义保留（仅 K线；ensure_data 的 KLINE 分支同款）</li>
  * </ul>
  */
 public final class DataRouterAbility implements Ability {
@@ -98,7 +97,7 @@ public final class DataRouterAbility implements Ability {
         // 漏掉 readOnly 会把 resolve_data 也拦进审批（冒烟 2026-11-13 实测抓出）
         // 周/月线重建与事件同步：本地/低频、幂等（single-flight + 幂等 upsert），免审批；
         // 两者都写审计日志（谁在什么时候触发了什么），可追溯。
-        return readOnly || "request_collection".equals(toolName) || "ensure_data".equals(toolName)
+        return readOnly || "ensure_data".equals(toolName)
             || "rebuild_periods".equals(toolName) || "sync_events".equals(toolName);
     }
 
@@ -106,7 +105,7 @@ public final class DataRouterAbility implements Ability {
 
     @Override public String whenToUse() {
         return "数据就绪路由：ensure_data 一次调用完成「缺什么→采集→复核」闭环（回测/诊断/指标"
-            + "计算前必用）；resolve_data 只读查看一只股票本地数据覆盖全貌与路由建议"
+            + "计算前必用）；data_status 只读查看覆盖/缺口与数据源健康；resolve_data 给出路由建议"
             + "（get_quote/get_indicator 报无数据时的第一步）。";
     }
 
@@ -115,13 +114,10 @@ public final class DataRouterAbility implements Ability {
         var out = new ArrayList<ToolDef>();
         out.add(resolveDataTool());
         out.add(ensureDataTool());
-        out.add(requestCollectionTool());
-        out.add(marketCoverageTool());
+        out.add(dataStatusTool());
         out.add(backfillDataTool());
-        out.add(backfillProgressTool());
-        out.add(sourceHealthTool());
+        out.add(jobStatusTool());
         out.add(rebuildPeriodsTool());
-        out.add(rebuildProgressTool());
         out.add(syncEventsTool());
         out.add(auditEventsTool());
         return List.copyOf(out);
@@ -204,7 +200,7 @@ public final class DataRouterAbility implements Ability {
         String key = switch (topic) {
             case "KLINE" -> "kline";
             case "FUNDAMENTALS" -> "fundamentals";
-            default -> null;   // NEWS / FUND_FLOW 的滚动窗口在 market_coverage 里报
+            default -> null;   // NEWS / FUND_FLOW 的滚动窗口在 data_status 里报
         };
         if (key == null) return;
         Object section = described.get(key);
@@ -224,47 +220,74 @@ public final class DataRouterAbility implements Ability {
     }
 
     /** 只读覆盖报告（全市场聚合或单码）。 */
-    private ToolDef marketCoverageTool() {
-        return ToolDef.builder("market_coverage")
-            .description("数据覆盖与缺口（只读）——全市场聚合或单只股票：日线最早/最新/覆盖数与缺口、"
-                + "基本面季报缺口、新闻/资金流/公告的滚动窗口实际覆盖到哪天。"
-                + "新闻类源端有上限，只报「实际能到 XXXX-XX」，不假装成功。")
+        /** 数据状态（只读）：覆盖/缺口 + 数据源健康，一次回答「数据全不全、源可用吗」。 */
+    private ToolDef dataStatusTool() {
+        return ToolDef.builder("data_status")
+            .description("**用户问「数据到哪一天 / 有没有缺口 / 数据源是否正常」时用这个**（只读）："
+                + "全市场或单只股票的日线/基本面/新闻/资金流/公告覆盖（最早/最新/覆盖数/缺口），"
+                + "以及各数据源当前健康度（成功率/p50/p95/连续失败/限流冷却）。"
+                + "要看路由建议用 resolve_data；要补齐缺口用 ensure_data / backfill_data。")
             .param("code", "string", false, "6 位股票代码（省略 = 全市场聚合）")
             .param("topic", "string", false, "可选：kline|fundamentals|news|fundflow|announcements（只看一块）")
             .readOnly().timeoutMs(10_000)
             .executor(args -> {
-                if (coverage == null) return "覆盖服务不可用";
                 String code = args != null ? args.getString("code") : null;
                 String topic = args != null ? args.getString("topic") : null;
-                var report = coverage.report("CN", code != null && !code.isBlank() ? code.trim() : null);
                 var sb = new StringBuilder();
-                sb.append(code != null && !code.isBlank() ? "覆盖 " + code : "全市场覆盖")
-                  .append(":\n");
-                for (var entry : report.entrySet()) {
-                    if ("market".equals(entry.getKey()) || "code".equals(entry.getKey())) continue;
-                    if (topic != null && !topic.isBlank() && !entry.getKey().equals(topic.trim())) continue;
-                    sb.append("- ").append(entry.getKey()).append(": ");
-                    if (entry.getValue() instanceof java.util.Map<?, ?> m) {
-                        sb.append("earliest=").append(m.get("earliest"))
-                          .append(", latest=").append(m.get("latest"));
-                        if (m.containsKey("covered")) {
-                            sb.append(", covered=").append(m.get("covered"))
-                              .append('/').append(m.get("total"));
+                if (coverage != null) {
+                    var report = coverage.report("CN",
+                        code != null && !code.isBlank() ? code.trim() : null);
+                    sb.append(code != null && !code.isBlank() ? "覆盖 " + code : "全市场覆盖")
+                      .append(":\n");
+                    for (var entry : report.entrySet()) {
+                        if ("market".equals(entry.getKey()) || "code".equals(entry.getKey())) continue;
+                        if (topic != null && !topic.isBlank() && !entry.getKey().equals(topic.trim())) continue;
+                        sb.append("- ").append(entry.getKey()).append(": ");
+                        if (entry.getValue() instanceof java.util.Map<?, ?> m) {
+                            sb.append("earliest=").append(m.get("earliest"))
+                              .append(", latest=").append(m.get("latest"));
+                            if (m.containsKey("covered")) {
+                                sb.append(", covered=").append(m.get("covered"))
+                                  .append('/').append(m.get("total"));
+                            }
+                            Object gaps = m.get("gaps");
+                            if (gaps instanceof java.util.Map<?, ?> g) {
+                                sb.append(", 缺口=").append(g.get("total")).append(" 处");
+                            }
+                            if (m.get("note") != null) sb.append("（").append(m.get("note")).append("）");
+                        } else {
+                            sb.append(entry.getValue());
                         }
-                        Object gaps = m.get("gaps");
-                        if (gaps instanceof java.util.Map<?, ?> g) {
-                            sb.append(", 缺口=").append(g.get("total")).append(" 处");
-                        }
-                        if (m.get("note") != null) sb.append("（").append(m.get("note")).append("）");
-                    } else {
-                        sb.append(entry.getValue());
+                        sb.append('\n');
                     }
-                    sb.append('\n');
+                } else {
+                    sb.append("覆盖服务不可用\n");
+                }
+                if (topic == null || topic.isBlank()) {
+                    var rows = com.jujin.harness.market.health.SourceHealth.snapshot();
+                    if (rows.isEmpty()) {
+                        sb.append("数据源：暂无调用记录\n");
+                    } else {
+                        sb.append("数据源健康:\n");
+                        for (var r : rows) {
+                            sb.append("- ").append(r.get("source")).append('/').append(r.get("op"))
+                              .append(": 成功率=").append(r.get("successRate"))
+                              .append(" p50=").append(r.get("p50Ms")).append("ms")
+                              .append(" p95=").append(r.get("p95Ms")).append("ms")
+                              .append(" 连续失败=").append(r.get("consecutiveFails"))
+                              .append(" 可用=").append(r.get("available"));
+                            long cd = r.get("cooldownMs") instanceof Number n ? n.longValue() : 0;
+                            if (cd > 0) sb.append(" 冷却剩余=").append(cd / 1000).append('s');
+                            sb.append('\n');
+                        }
+                    }
                 }
                 return sb.toString();
             })
             .build();
     }
+
+
 
     /** 显式深补（走窗口外层 + 水位线引擎；since 早于地板明确拒绝）。 */
     private ToolDef backfillDataTool() {
@@ -347,34 +370,44 @@ public final class DataRouterAbility implements Ability {
      * 补数进度（只读）：读 {@code DataBackfillService.loadProgress()} 并**去掉明细**
      * （doneCodes/errors 会让返回跑到几十 KB）。
      */
-    private ToolDef backfillProgressTool() {
-        return ToolDef.builder("get_backfill_progress")
-            .description("**用户问「补数跑到哪了 / 补完了吗」时用这个**（发起补数用 backfill_data）。"
-                + "返回运行状态、sinceDate、当前取数源 source（tencent/eastmoney）、各阶段 completed/total/errorCount/sourceRejected；暂停时带 "
-                + "pausedReason/pausedUntil（到期自动续跑）。不含 doneCodes 与 errors 明细。可传 phase 只看一个阶段。")
-            .param("phase", "string", false, "只看某个阶段（如 kline_daily / fundamentals）")
+        /**
+     * 异步数据任务进度（只读）：kind=backfill 看深补，kind=rebuild 看周/月线重建。
+     * 一个入口替代原来的两个进度工具。
+     */
+    private ToolDef jobStatusTool() {
+        return ToolDef.builder("get_job_status")
+            .description("查询异步数据任务的进度（只读）：kind=backfill（深补，含分期/源/暂停原因）"
+                + "或 kind=rebuild（周/月线重建）。发起任务分别用 backfill_data / rebuild_periods。")
+            .param("kind", "string", false, "backfill|rebuild（缺省 backfill）")
+            .param("phase", "string", false, "kind=backfill 时可只看一个阶段（如 kline_daily）")
             .readOnly().timeoutMs(5_000)
             .executor(args -> {
+                String kind = args != null ? args.getString("kind") : null;
+                if (kind != null && "rebuild".equalsIgnoreCase(kind.strip())) {
+                    return rebuildStatusJson();
+                }
+                return backfillStatusJson(args != null ? args.getString("phase") : null);
+            })
+            .build();
+    }
+
+    /** 深补进度 JSON（原 get_backfill_progress 的返回体）。 */
+    private String backfillStatusJson(String only) {
                 if (backfill == null) return "回填服务不可用";
-                String only = args != null ? args.getString("phase") : null;
                 var p = backfill.loadProgress();
                 var sb = new StringBuilder();
                 sb.append("{\"running\":").append(backfill.isRunning())
                   .append(",\"status\":\"").append(p.status).append("\"");
                 if (p.sinceDate != null) sb.append(",\"sinceDate\":\"").append(p.sinceDate).append("\"");
-                // 当前取数源（tencent/eastmoney）——切源后如实告诉用户这批是谁补的
                 if (backfill.currentSource() != null) {
                     sb.append(",\"source\":\"").append(backfill.currentSource()).append("\"");
                 }
-                if (backfill.eastmoneySticky()) {
-                    sb.append(",\"sourceSticky\":true");
-                }
+                if (backfill.eastmoneySticky()) sb.append(",\"sourceSticky\":true");
                 sb.append(",\"normalizerRejected\":").append(backfill.normalizerRejected());
                 if (p.startedAt != null) sb.append(",\"startedAt\":\"").append(p.startedAt).append("\"");
                 if (p.completedAt != null) sb.append(",\"updatedAt\":\"").append(p.completedAt).append("\"");
                 var paused = backfill.pausedReason();
                 if (paused != null) sb.append(",\"pausedReason\":\"").append(paused).append("\"");
-                // 暂停→自动续跑时间点（限流等待不算暂停，不会出现在这里）
                 if (backfill.pausedUntilIso() != null) {
                     sb.append(",\"pausedUntil\":\"").append(backfill.pausedUntilIso()).append("\"");
                 }
@@ -394,9 +427,9 @@ public final class DataRouterAbility implements Ability {
                 }
                 sb.append("}}");
                 return sb.toString();
-            })
-            .build();
     }
+
+
 
     /**
      * 数据源健康度（只读）：让 agent 自己看到延迟/成功率/限流——它看不到真实网络。
@@ -405,7 +438,7 @@ public final class DataRouterAbility implements Ability {
     private ToolDef rebuildPeriodsTool() {
         return ToolDef.builder("rebuild_periods")
             .description("**深补或修复日线后用这个重建周/月线**（异步、纯本地派生，不消耗数据源配额）。"
-                + "已在跑时返回进行中（single-flight）；进度用 get_rebuild_progress 查。")
+                + "已在跑时返回进行中（single-flight）；进度用 get_job_status(kind=rebuild) 查。")
             .param("market", "string", false, "市场（默认 CN）")
             .timeoutMs(10_000)
             .executor(args -> {
@@ -419,26 +452,22 @@ public final class DataRouterAbility implements Ability {
                 LOG.info("[audit] tool=rebuild_periods market=CN started={}", started);
                 return started
                     ? "{\"state\":\"started\",\"market\":\"CN\",\"hint\":\"异步重建中，"
-                        + "用 get_rebuild_progress 查进度；纯本地计算、不消耗数据源配额\"}"
+                        + "用 get_job_status(kind=rebuild) 查进度；纯本地计算、不消耗数据源配额\"}"
                     : "{\"state\":\"running\",\"market\":\"CN\",\"hint\":\"已有一轮重建在跑，"
-                        + "用 get_rebuild_progress 查进度，不要重复触发\"}";
+                        + "用 get_job_status(kind=rebuild) 查进度，不要重复触发\"}";
             })
             .build();
     }
 
     /** 周/月线重建进度（只读）。 */
-    private ToolDef rebuildProgressTool() {
-        return ToolDef.builder("get_rebuild_progress")
-            .description("周/月线重建（rebuild_periods）的进度：running/done/total/failed。只读。")
-            .param("market", "string", false, "市场（默认 CN）")
-            .readOnly().timeoutMs(5_000)
-            .executor(args -> {
-                if (periodsRebuild == null) return "周/月线重建服务不可用";
-                return com.jujin.freeway.commons.json.JsonUtils.toJson(
-                    new java.util.LinkedHashMap<>(periodsRebuild.status()));
-            })
-            .build();
+        /** 周/月线重建进度 JSON（原 get_rebuild_progress 的返回体）。 */
+    private String rebuildStatusJson() {
+        if (periodsRebuild == null) return "周/月线重建服务不可用";
+        return com.jujin.freeway.commons.json.JsonUtils.toJson(
+            new java.util.LinkedHashMap<>(periodsRebuild.status()));
     }
+
+
 
     /** 事件同步（按代码；hithink 事件 → 事件表 → 一致性通过才重建因子）。 */
     private ToolDef syncEventsTool() {
@@ -505,31 +534,7 @@ public final class DataRouterAbility implements Ability {
         return out;
     }
 
-    private ToolDef sourceHealthTool() {
-        return ToolDef.builder("get_source_health")
-            .description("查各数据源当前健康度与延迟（成功率/p50/p95/连续失败/限流冷却）。"
-                + "**回答里要说明数据来自哪个源、是否降级**；某个源不可用时优先换源而不是放弃。"
-                + "回答里若引用了降级数据，先用这个工具确认当前各源状态再解释。")
-            .readOnly().timeoutMs(5_000)
-            .executor(args -> {
-                var rows = com.jujin.harness.market.health.SourceHealth.snapshot();
-                if (rows.isEmpty()) return "暂无数据源调用记录（还没有请求过任何源）";
-                var sb = new StringBuilder();
-                for (var r : rows) {
-                    sb.append("- ").append(r.get("source")).append('/').append(r.get("op"))
-                      .append(": 成功率=").append(r.get("successRate"))
-                      .append(" p50=").append(r.get("p50Ms")).append("ms")
-                      .append(" p95=").append(r.get("p95Ms")).append("ms")
-                      .append(" 连续失败=").append(r.get("consecutiveFails"))
-                      .append(" 可用=").append(r.get("available"));
-                    long cd = r.get("cooldownMs") instanceof Number n ? n.longValue() : 0;
-                    if (cd > 0) sb.append(" 冷却剩余=").append(cd / 1000).append('s');
-                    sb.append('\n');
-                }
-                return sb.toString();
-            })
-            .build();
-    }
+    
 
     /** collect.historyYears（缺省 3）——与首启/后台同一口径。 */
     private int historyYears() {
@@ -539,27 +544,6 @@ public final class DataRouterAbility implements Ability {
     }
 
     /** 采集请求（窄语义：仅 K线；ensure_data 的 KLINE 分支同款）。 */
-    private ToolDef requestCollectionTool() {
-        return ToolDef.builder("request_collection")
-            .description("触发一只股票的 K线采集（同步，完成后入库）。一般用 ensure_data 替代"
-                + "（含基本面与复核闭环）。全市场采集不在此列（那是调度器的事）。")
-            .param("code", "6 位股票代码")
-            .timeoutMs(60_000)
-            .executor(args -> {
-                String code = DataUtils.codeArg(args);
-                if (code == null) return "code 参数缺失或非法";
-                if (activity != null) activity.touch();   // 让路信号：后台全量补数暂停
-                if (collector == null) return "采集服务不可用";
-                try {
-                    int bars = collector.collectOne(code);
-                    return "采集完成: " + bars + " 根 K 线入库（" + code + "）";
-                } catch (java.io.IOException busy) {
-                    return "采集繁忙: " + busy.getMessage() + " — 稍后重试";
-                } catch (Exception e) {
-                    return "采集失败: " + e.getMessage();
-                }
-            })
-            .build();
-    }
+    
 
 }

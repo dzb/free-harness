@@ -23,12 +23,24 @@ public final class DiagnosisHistoryAbility implements Ability {
     private final JsonlDiagnosisStore store;
 
     private final com.jujin.harness.diagnosis.experience.ExperienceLoop experience;
+    private final PulseAbility pulse;
+    private final PortfolioSentimentAbility sentiment;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public DiagnosisHistoryAbility(JsonlDiagnosisStore store,
-                                   com.jujin.harness.diagnosis.experience.ExperienceLoop experience) {
+                                   com.jujin.harness.diagnosis.experience.ExperienceLoop experience,
+                                   PulseAbility pulse,
+                                   PortfolioSentimentAbility sentiment) {
         this.experience = experience;
         this.store = store;
+        this.pulse = pulse;
+        this.sentiment = sentiment;
+    }
+
+    /** 兼容构造（单测/旧装配）：不加组合工具。 */
+    public DiagnosisHistoryAbility(JsonlDiagnosisStore store,
+                                   com.jujin.harness.diagnosis.experience.ExperienceLoop experience) {
+        this(store, experience, null, null);
     }
 
     @Override public String id() { return "diagnosis-history"; }
@@ -42,7 +54,10 @@ public final class DiagnosisHistoryAbility implements Ability {
 
     @Override
     public List<ToolDef> tools(Bindings run) {
-        return List.of(ToolDef.builder("get_latest_diagnosis")
+        var out = new java.util.ArrayList<ToolDef>();
+        if (pulse != null) out.addAll(pulse.tools(run));
+        if (sentiment != null) out.addAll(sentiment.tools(run));
+        out.addAll(List.of(ToolDef.builder("get_latest_diagnosis")
             .description("查询最近一次已缓存的诊断结果（可能非当日，须向用户标注日期）。不会发起新诊断；要当日结论请重新诊断。")
             .param("code", "6 位股票代码")
             .readOnly().timeoutMs(5_000)
@@ -99,7 +114,8 @@ public final class DiagnosisHistoryAbility implements Ability {
                 if (norm.isEmpty()) return "非法代码: " + code;
                 return experience.reflectNow(norm);
             })
-            .build());
+            .build()));
+        return List.copyOf(out);
     }
 
     /** 历史诊断走势（文本 JSON）。 */

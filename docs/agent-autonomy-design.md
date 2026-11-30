@@ -157,9 +157,9 @@ SSE 进度事件照旧（`ResearchOrchestrationAbility` 合成事件模式）。
 | `compare_stocks` | compare-stocks | 多股只读对比（`{codes:[2–5], fresh?}`）：诊断结论取最近一次 + 现取行情/估值；缺诊断进 `missing`。**只读**——需要补诊断时返回指引，由模型逐只调 `run_diagnosis`（异步不等待） | chat |
 | `search_news` | market-data | 新闻搜索：返回带 `source/asOf/degraded`（源 eastmoney；**>7 天**判落后；空结果同样标降级） | chat / 诊断内部 |
 | `get_fund_flow` | market-data | 资金流：`source/asOf/degraded`（源 eastmoney；源端通常滞后 1 天，**>2 天**判落后） | chat / 诊断内部 |
-| `search_stock` | quotes | 名称/代码检索：`source=local-index asOf=—`；无命中如实标 `degraded=true（本地股票索引无匹配）` | chat / 诊断内部 |
+| `lookup_stock` | quotes | 名称/代码检索：`source=local-index asOf=—`；无命中如实标 `degraded=true（本地股票索引无匹配）` | chat / 诊断内部 |
 | `aigu_diagnose` | aigu-framework | 艾古框架诊断（`{code, asOf?, preset?=framework\|calibrated\|calibrated-pressure\|theory}`）：结论/基元（P、上方筹码、量比、RSI、52周位置、ATR）/最近 HVN/箱体/波浪/仓位系数/离场信号 + 触发·否决·黄牌·空头镜像·观察项；与策略、BiasHunter 共用同一 `AiguAssessment`。只读 | chat / 诊断 agent 模式 |
-| `get_backfill_progress` | data-router | 补数进度（`{phase?}`）：running/status/sinceDate/各阶段 completed/total/errorCount + `pausedReason`/`pausedUntil`（暂停到期自动续跑）；**不含 doneCodes/errors 明细** | chat |
+| `get_job_status(kind=backfill)` | data-router | 补数进度（`{phase?}`）：running/status/sinceDate/各阶段 completed/total/errorCount + `pausedReason`/`pausedUntil`（暂停到期自动续跑）；**不含 doneCodes/errors 明细** | chat |
 | `get_pulse` | pulse | 个股快照（`{code}`）：一次返回行情（price/changePct/quoteAsOf + `source/asOf/degraded`）与**最近一次**诊断（decision/confidence/position/at）；无诊断时 `lastDiagnosis:null` + hint。**只读，不触发新诊断**；停牌（无成交）时 asOf 回退本地最后交易日 | chat |
 | `get_scheduler_status` | scheduler-status | 调度状态精简视图（不整包回传）：`{running, tasks:[{name,lastStatus,lastRunAt,nextRunAt,running,lastError?}], heartbeat}`；`nextRunAt` 按每日计划表推算（调度器不持久化下次触发） | chat |
 | `get_diagnosis_trend` | diagnosis-history | 历史诊断走势（`{code, limit?=10(≤50)}`）：按时间列出决策/置信度 + `trend`（首次/维持/转向，bullish/bearish/neutral 口径同 `get_sentiment`）+ `changes`（真正换向的点）+ `confidenceDelta`。**只读历史，不触发新诊断**；无历史返回 `{state:"none", hint}` | chat |
@@ -168,7 +168,7 @@ SSE 进度事件照旧（`ResearchOrchestrationAbility` 合成事件模式）。
 | `get_factors` | ops-status | 复权因子口径（只读）：`{factorVersion, factorFrom/To, priceFrom/To, factorGap, factorCount, events}`——解释"为什么价格口径不一致"；无覆盖记录时明确说明 | chat |
 | `get_profile` | ops-status | 投资画像（只读）：风格/风险偏好（中文标签）/期限/资金；**无画像时提示去 `/profile` 设置，不发起 guidance 写流程** | chat |
 | `batch_quotes` | ops-status | 多只报价（2–20 只，只读）：紧凑 `code/name/price/changePct` + 逐只 `source/asOf/degraded`；多于 get_quote 循环调用 | chat |
-| `rebuild_periods`（+`get_rebuild_progress`） | data-router | 深补/修复日线后重建周/月线（`{market?=CN}`）：**异步、纯本地派生，不消耗数据源配额**；single-flight 防重入（已跑返回 `state=running`）；进度 `get_rebuild_progress` 返回 `{running,done,total,failed}`。免审批（本地幂等），触发写审计日志 | chat |
+| `rebuild_periods`（+`get_job_status(kind=rebuild)`） | data-router | 深补/修复日线后重建周/月线（`{market?=CN}`）：**异步、纯本地派生，不消耗数据源配额**；single-flight 防重入（已跑返回 `state=running`）；进度 `get_job_status(kind=rebuild)` 返回 `{running,done,total,failed}`。免审批（本地幂等），触发写审计日志 | chat |
 | `sync_events` | data-router | 公司事件同步（`{code}`，**底层按代码同步，无市场级批量**）：hithink 事件 → 事件表 → 一致性校验通过才按事件重建因子；未配置事件源时**明确报"未配置"**（不把 0 当成功），`synced=0` 时说明可能是无新事件/源端无数据/发散被门控。免审批（幂等），触发写审计日志 | chat |
 | `audit_events` | data-router | 事件质量审计（`{code}`，只读）：事件法生成因子 vs 当前因子表（比值法）的 `comparedDates/maxDiffAbs/bigDiffDates/verdict`；长列表截断为最近 20 条 + `*Total`/`truncated`。用于解释"为什么复权口径不一致" | chat |
 | `batch_analyze`（+`get_batch_status`） | batch-analyze | 自选批量诊断（`{market?=CN, mode?=quick|light|full(默认 light), force?=false}`；quick 走 PM loop≈light 的 1/5 token，full 最贵——**不静默归一，非法值明确报错**）：**异步**，发起即返回 `{state:"running", total, skippedToday, …}`；默认跳过**今日已有正式诊断（任意风格，quick/pm-loop 不算）**（`force=true` 才全量重跑）；`skipScope` 如实标注口径——light/full=`formal`，quick=`quick`（只认今日 pm-loop 条目）；同市场防重入；进度用 `get_batch_status` 查（running/done/total/errors/最近 10 条结果）。免审批理由同 `run_diagnosis`：目标限定用户自选、默认跳过已诊、防重入 | chat |
@@ -261,7 +261,7 @@ save_calibration    提交参数变更建议 → experiments.db 新增 calibrati
 > 折扣项：① 每日 token 总闸未接线（creditRunTokens 需 diagId，心跳暂无）；② 可观测
 > 只有 lastReport（无最近 N 次历史/真实下一节拍计算）；③ StateDigest.contradictions
 > 并入"未竟工作笔记"块；④ 心跳 tick 走独立单线程调度（主调度线程会被分钟级每日任务
-> 占满，POST_MARKET 窗口会被吞——审计修正）；⑤ request_collection 显式 autoAllow
+> 占满，POST_MARKET 窗口会被吞——审计修正）；⑤ ensure_data 显式 autoAllow
 > （否则心跳"补采"行动永远到不了执行层）；⑥ reflect_diagnosis 经 deniedTools 结构化
 > 排除（正式复盘账本不归心跳）。
 >

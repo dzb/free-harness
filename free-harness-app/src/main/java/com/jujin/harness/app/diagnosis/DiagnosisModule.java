@@ -106,15 +106,13 @@ public final class DiagnosisModule implements ModuleEx {
         // PM 编排诊断/analyst 的工具面里没有它（防"自己诊断自己"）。
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(RunDiagnosisAbility.class);
-        // 自选股情绪（get_sentiment）——基于已有诊断的只读统计
-        b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .addDeferred(com.jujin.harness.diagnosis.ability.PortfolioSentimentAbility.class);
-        // 多股对比（compare_stocks）——默认只读，fresh:true 才发起诊断（异步不等待）
-        b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .addDeferred(CompareStocksAbility.class);
-        // 个股快照（get_pulse）——行情 + 最近一次诊断，只读、不触发诊断
-        b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .addDeferred(com.jujin.harness.diagnosis.ability.PulseAbility.class);
+        // 组合型能力：情绪/对比/快照作为组件并入 diagnosis-history 与 diagnosis-run，
+        // 不再各自注册为独立 Ability（能力池仍是"领域边界"，不是工具束）。
+        b.bind(com.jujin.harness.diagnosis.ability.PortfolioSentimentAbility.class)
+            .to(com.jujin.harness.diagnosis.ability.PortfolioSentimentAbility.class);
+        b.bind(CompareStocksAbility.class).to(CompareStocksAbility.class);
+        b.bind(com.jujin.harness.diagnosis.ability.PulseAbility.class)
+            .to(com.jujin.harness.diagnosis.ability.PulseAbility.class);
         // 自选批量分析（batch_analyze 异步 + get_batch_status）——批次台账为容器单例
         b.bind(BatchAnalyzeTracker.class).to(BatchAnalyzeTracker.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)

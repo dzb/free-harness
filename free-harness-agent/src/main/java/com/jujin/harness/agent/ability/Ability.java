@@ -17,7 +17,7 @@ import java.util.Map;
  *
  * <p>Ability 是"本事的边界"而不只是工具束：除 {@link #tools()} 外还声明
  * {@link #whenToUse()}（给 LLM/prompt 的"何时用"一句话）。工具可以随运行绑定
- * 变化（如 MarketDataAbility 的 deepen_data 需要当次诊断的 DataFetchSnapshot），所以
+ * 变化（如 MarketDataAbility 的 refresh_data 需要当次诊断的 DataFetchSnapshot），所以
  * {@link #tools(Bindings)} 收运行绑定而不是无参。
  *
  * <p>实现类经 {@code b.contribute(Ability.class).add(Xxx.class)} 注册进

@@ -97,7 +97,7 @@ public final class AiguDiagnosisAbility implements Ability {
             return code + " 艾古框架诊断 @" + asOf + "（" + preset + " 预设）\n"
                 + "数据不足: 本地日线仅 " + bars.size() + " 根（需要 ≥60）\n"
                 + "source=kline_daily asOf=" + asOf + " bars=" + bars.size()
-                + " degraded=true（先 check_data / 补采）";
+                + " degraded=true（先 data_status / 补采）";
         }
         AiguAssessment a = new AiguFramework(config).evaluate(bars);
         if (a.context() == null || !a.context().valid()) {

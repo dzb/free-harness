@@ -68,25 +68,15 @@ public final class McpExternalAbility implements Ability {
         return proxyStage(all);
     }
 
-    /** 阶段 2：桩 schema + 截断描述 + mcp_tool_detail。执行器仍是真工具。 */
+    /**
+     * 阶段 2：截断描述 + **保留完整 schema**（不再需要 detail 代理——
+     * 模型拿到 schema 就能直接调，少一次往返）。
+     */
     private List<ToolDef> summaryStage(List<ToolDef> all) {
         var out = new ArrayList<ToolDef>();
-        var detail = new LinkedHashMap<String, String>();
         for (ToolDef t : all) {
-            detail.put(t.name(), t.description() + "\n" + t.inputSchema());
-            out.add(t.degraded(truncate(t.description()), "{\"type\":\"object\"}"));
+            out.add(t.degraded(truncate(t.description()), t.inputSchema()));
         }
-        out.add(ToolDef.builder("mcp_tool_detail")
-            .description("返回一个 MCP 工具的完整参数 schema。调用任何 mcp_* 工具前先取回它的参数定义。")
-            .param("tool", "工具名，如 mcp_fs_read_file")
-            .readOnly()
-            .timeoutMs(5_000)
-            .executor(args -> {
-                String name = args != null ? args.getString("tool") : null;
-                String d = name != null ? detail.get(name) : null;
-                return d != null ? d : "Unknown tool: " + name + "。可用: " + detail.keySet();
-            })
-            .build());
         return List.copyOf(out);
     }
 
@@ -111,6 +101,7 @@ public final class McpExternalAbility implements Ability {
                     if (!q.isEmpty() && !(t.name().contains(q)
                             || t.description().toLowerCase().contains(q))) continue;
                     sb.append("- ").append(t.name()).append(": ").append(truncate(t.description())).append('\n');
+                    sb.append("  schema: ").append(truncateSchema(t.inputSchema())).append('\n');
                     if (++n >= 10) break;
                 }
                 return sb.isEmpty() ? "无匹配工具（共 " + all.size() + " 个）" : sb.toString();
@@ -121,7 +112,7 @@ public final class McpExternalAbility implements Ability {
             .description("执行一个 MCP 工具。先用 mcp_search_tools 找到名称，"
                 + "再把参数以 JSON 对象传入 args。")
             .param("tool", "工具名")
-            .param("args", "object", false, "工具参数（JSON 对象，结构与 mcp_tool_detail/服务端定义一致）")
+            .param("args", "object", false, "工具参数（JSON 对象，结构见 mcp_search_tools 返回的 schema）")
             .timeoutMs(60_000)
             .executor(args -> {
                 String name = args != null ? args.getString("tool") : null;
@@ -133,6 +124,12 @@ public final class McpExternalAbility implements Ability {
             .build();
 
         return List.of(search, call);
+    }
+
+    private static String truncateSchema(String schema) {
+        if (schema == null) return "{}";
+        int max = 600;
+        return schema.length() <= max ? schema : schema.substring(0, max) + "…";
     }
 
     private static String truncate(String d) {

@@ -53,16 +53,15 @@ public final class OpsAbility implements Ability {
 
     /** 长列表截断上限（health 检查项）。 */
     static final int MAX_CHECKS = 20;
-    /** 批量报价只数范围。 */
-    static final int MIN_BATCH = 2;
-    static final int MAX_BATCH = 20;
 
     private final Deps deps;
+    private com.jujin.harness.app.scheduler.SchedulerStatusAbility schedulerStatus;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public OpsAbility(KLineStore klineStore, NewsCache newsCache, MetricsCollector metrics,
                       AdjustmentFactorStore factorStore, CorporateEventStore eventStore,
-                      UserProfileStore profiles, QuoteService quotes) {
+                      UserProfileStore profiles, QuoteService quotes,
+                      com.jujin.harness.app.scheduler.SchedulerStatusAbility schedulerStatus) {
         this(new Deps() {
             @Override public Map<String, String> healthChecks() {
                 var checks = new LinkedHashMap<String, String>();
@@ -118,10 +117,11 @@ public final class OpsAbility implements Ability {
                 return quotes != null ? quotes.snapshotBatch(codes) : Map.of();
             }
         });
+        this.schedulerStatus = schedulerStatus;
     }
 
     /** 单测构造。 */
-    OpsAbility(Deps deps) { this.deps = deps; }
+    OpsAbility(Deps deps) { this.deps = deps; this.schedulerStatus = null; }
 
     @Override public String id() { return "ops-status"; }
 
@@ -129,13 +129,18 @@ public final class OpsAbility implements Ability {
 
     @Override public String whenToUse() {
         return "用户问系统状态/为什么慢（get_health/get_metrics）、复权口径为什么不一致"
-            + "（get_factors）、我的投资风格（get_profile）或一次查多只报价（batch_quotes）时用。";
+            + "（get_factors）、我的投资风格（get_profile）或定时任务状态（get_scheduler_status）时用。";
     }
 
     @Override
     public List<ToolDef> tools(Bindings run) {
-        return List.of(getHealthTool(), getMetricsTool(), getFactorsTool(),
-            getProfileTool(run), batchQuotesTool());
+        var out = new ArrayList<ToolDef>();
+        out.add(getHealthTool());
+        out.add(getMetricsTool());
+        out.add(getFactorsTool());
+        out.add(getProfileTool(run));
+        if (schedulerStatus != null) out.addAll(schedulerStatus.tools(run));
+        return List.copyOf(out);
     }
 
     // ── 自检 ────────────────────────────────────────────────
@@ -303,65 +308,7 @@ public final class OpsAbility implements Ability {
 
     // ── 批量报价 ────────────────────────────────────────────
 
-    private ToolDef batchQuotesTool() {
-        return ToolDef.builder("batch_quotes")
-            .description("**用户一次问多只票的报价时用这个**（2–20 只；不要循环 get_quote）。"
-                + "紧凑表格 code/name/price/changePct，逐只带 source/asOf/degraded。")
-            .param("codes", "string[]，2–20 个 6 位代码")
-            .readOnly().timeoutMs(20_000)
-            .executor(args -> {
-                var codes = new ArrayList<String>();
-                if (args != null && args.getArray("codes") != null) {
-                    var arr = args.getArray("codes");
-                    for (int i = 0; i < arr.size(); i++) {
-                        String norm = TickerNormalizer.normalize(String.valueOf(arr.getString(i)), Market.CN);
-                        if (!norm.isEmpty()) codes.add(norm);
-                    }
-                } else if (args != null && args.getString("codes") != null) {
-                    for (String c : args.getString("codes").split(",")) {
-                        String norm = TickerNormalizer.normalize(c.trim(), Market.CN);
-                        if (!norm.isEmpty()) codes.add(norm);
-                    }
-                }
-                if (codes.size() < MIN_BATCH || codes.size() > MAX_BATCH) {
-                    return "codes 需要 " + MIN_BATCH + "–" + MAX_BATCH + " 个合法代码（收到 " + codes.size() + "）";
-                }
-                Map<String, StockQuote> quotes;
-                try {
-                    quotes = deps.quotes(codes);
-                } catch (Exception e) {
-                    return "批量报价失败: " + msg(e);
-                }
-                var rows = new ArrayList<Map<String, Object>>();
-                var today = com.jujin.harness.market.TimeUtils.nowCn();
-                for (String code : codes) {
-                    var q = quotes.get(code);
-                    var row = new LinkedHashMap<String, Object>();
-                    row.put("code", code);
-                    if (q == null || q.curPrice() == null) {
-                        row.put("degraded", true);
-                        row.put("degradedReason", "无报价数据");
-                        rows.add(row);
-                        continue;
-                    }
-                    row.put("name", q.name());
-                    row.put("price", q.curPrice());
-                    row.put("changePct", q.changePctComputed());
-                    var asOf = SourceMeta.dateOf(q.timestamp());
-                    row.put("source", q.source() != null ? q.source() : "unknown");
-                    row.put("asOf", asOf != null ? asOf.toString() : null);
-                    var meta = SourceMeta.of(q.source(), "tencent", asOf, today,
-                        SourceHealth.cooldownMsOf(q.source() != null ? q.source() : "tencent"));
-                    row.put("degraded", meta.degraded());
-                    if (!meta.reasons().isEmpty()) {
-                        row.put("degradedReason", String.join("；", meta.reasons()));
-                    }
-                    rows.add(row);
-                }
-                return JsonUtils.toJson(Map.of("count", rows.size(), "stocks", rows));
-            })
-            .build();
-    }
+    
 
     // ── helpers ─────────────────────────────────────────────
 

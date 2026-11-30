@@ -5,6 +5,13 @@ import com.jujin.harness.market.service.ValuationService;
 
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.market.StockQuote;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.TickerNormalizer;
+import com.jujin.harness.market.health.SourceHealth;
+import com.jujin.harness.market.health.SourceMeta;
+import com.jujin.freeway.commons.json.JsonUtils;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.market.cache.SectorCache;
@@ -30,6 +37,11 @@ public final class QuotesAbility implements Ability {
     private final StockInfoIndex stockIndex;
     private final SectorCache sectorCache;
     private final ValuationService valuation;
+    /** 批量报价取数口（{@link QuoteService} 是 final，抽取数口便于单测注入）。 */
+    interface BatchSource {
+        Map<String, StockQuote> fetch(List<String> codes) throws Exception;
+    }
+    private BatchSource batchSource;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public QuotesAbility(QuoteService quotes, KLineStore klineStore,
@@ -40,6 +52,22 @@ public final class QuotesAbility implements Ability {
         this.stockIndex = stockIndex;
         this.sectorCache = sectorCache;
         this.valuation = valuation;
+        this.batchSource = quotes == null ? null : quotes::snapshotBatch;
+    }
+
+    /** 单测工厂：注入批量报价取数口。 */
+    static QuotesAbility withBatchSource(BatchSource source) {
+        var a = new QuotesAbility(null, null, null, null, null);
+        a.batchSource = source;
+        return a;
+    }
+
+    /** 批量报价只数范围。 */
+    static final int MIN_BATCH = 2;
+    static final int MAX_BATCH = 20;
+
+    private static String msg(Exception e) {
+        return e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
     }
 
     @Override public String id() { return "quotes"; }
@@ -55,36 +83,9 @@ public final class QuotesAbility implements Ability {
     @Override
     public List<ToolDef> tools(Bindings run) {
         var out = new java.util.ArrayList<ToolDef>();
-        out.add(ToolDef.builder("check_data")
-            .description("查询一只股票在本地数据库的数据覆盖情况：K线深度/最新日/因子窗口。"
-                + "get_quote 或 get_indicator 报『无数据』时先用它确认，缺失时走 resolve_data → backfill_data 补齐，"
-                + "不要直接告诉用户「不支持」。")
-            .param("code", "6 位股票代码")
-            .readOnly().timeoutMs(5_000)
-            .executor(args -> {
-                if (klineStore == null) return "K线存储不可用";
-                String c = DataUtils.codeArg(args);
-                if (c == null) return "code 参数缺失或非法";
-                var last = klineStore.latestDate(c, com.jujin.harness.market.Market.CN, KLineStore.Period.DAILY);
-                var earliest = klineStore.earliestDate(c, com.jujin.harness.market.Market.CN, KLineStore.Period.DAILY);
-                long bars = klineStore.count(c, com.jujin.harness.market.Market.CN, KLineStore.Period.DAILY);
-                var sb = new StringBuilder(c).append(" 本地数据覆盖:\n");
-                sb.append("K线日线: ").append(bars).append(" 根");
-                sb.append(earliest.isPresent() ? "（" + earliest.get() + " → " : "（");
-                sb.append(last.isPresent() ? last.get() + "）" : "无）").append('\n');
-                if (bars == 0)
-                    sb.append("→ 本地无 K 线数据。可建议用户触发采集（/api/data/collect?code=").append(c).append("），或用 web_search 搜索近期行情。\n");
-                else {
-                    var lastDate = last.orElse(null);
-                    if (lastDate != null && lastDate.isBefore(com.jujin.harness.market.TimeUtils.nowCn().minusDays(
-                        com.jujin.harness.market.service.DataAvailabilityRouter.KLINE_STALE_DAYS)))
-                        sb.append("→ K线数据滞后（最新 ").append(lastDate).append("），可能需要补采。\n");
-                }
-                return sb.toString();
-            })
-            .build());
-        out.add(ToolDef.builder("search_stock")
-            .description("按名称/拼音/代码前缀搜索 A 股，返回代码与名称。"
+        out.add(batchQuotesTool());
+        out.add(ToolDef.builder("lookup_stock")
+            .description("按名称/拼音/代码前缀查找 A 股（名称→代码，不是内容检索），返回代码与名称。"
                 + "用户只说了股票名字时先用它换代码。")
             .param("query", "名称/拼音/代码片段")
             .readOnly().timeoutMs(5_000)
@@ -270,5 +271,65 @@ public final class QuotesAbility implements Ability {
         var sb = new StringBuilder();
         for (int i = from; i < list.size(); i++) sb.append(list.get(i)).append('\n');
         return sb.toString();
+    }
+
+private ToolDef batchQuotesTool() {
+        return ToolDef.builder("batch_quotes")
+            .description("**用户一次问多只票的报价时用这个**（2–20 只；不要循环 get_quote）。"
+                + "紧凑表格 code/name/price/changePct，逐只带 source/asOf/degraded。")
+            .param("codes", "string[]，2–20 个 6 位代码")
+            .readOnly().timeoutMs(20_000)
+            .executor(args -> {
+                var codes = new ArrayList<String>();
+                if (args != null && args.getArray("codes") != null) {
+                    var arr = args.getArray("codes");
+                    for (int i = 0; i < arr.size(); i++) {
+                        String norm = TickerNormalizer.normalize(String.valueOf(arr.getString(i)), Market.CN);
+                        if (!norm.isEmpty()) codes.add(norm);
+                    }
+                } else if (args != null && args.getString("codes") != null) {
+                    for (String c : args.getString("codes").split(",")) {
+                        String norm = TickerNormalizer.normalize(c.trim(), Market.CN);
+                        if (!norm.isEmpty()) codes.add(norm);
+                    }
+                }
+                if (codes.size() < MIN_BATCH || codes.size() > MAX_BATCH) {
+                    return "codes 需要 " + MIN_BATCH + "–" + MAX_BATCH + " 个合法代码（收到 " + codes.size() + "）";
+                }
+                Map<String, StockQuote> batch;
+                try {
+                    batch = batchSource != null ? batchSource.fetch(codes) : Map.of();
+                } catch (Exception e) {
+                    return "批量报价失败: " + msg(e);
+                }
+                var rows = new ArrayList<Map<String, Object>>();
+                var today = com.jujin.harness.market.TimeUtils.nowCn();
+                for (String code : codes) {
+                    var q = batch.get(code);
+                    var row = new LinkedHashMap<String, Object>();
+                    row.put("code", code);
+                    if (q == null || q.curPrice() == null) {
+                        row.put("degraded", true);
+                        row.put("degradedReason", "无报价数据");
+                        rows.add(row);
+                        continue;
+                    }
+                    row.put("name", q.name());
+                    row.put("price", q.curPrice());
+                    row.put("changePct", q.changePctComputed());
+                    var asOf = SourceMeta.dateOf(q.timestamp());
+                    row.put("source", q.source() != null ? q.source() : "unknown");
+                    row.put("asOf", asOf != null ? asOf.toString() : null);
+                    var meta = SourceMeta.of(q.source(), "tencent", asOf, today,
+                        SourceHealth.cooldownMsOf(q.source() != null ? q.source() : "tencent"));
+                    row.put("degraded", meta.degraded());
+                    if (!meta.reasons().isEmpty()) {
+                        row.put("degradedReason", String.join("；", meta.reasons()));
+                    }
+                    rows.add(row);
+                }
+                return JsonUtils.toJson(Map.of("count", rows.size(), "stocks", rows));
+            })
+            .build();
     }
 }
