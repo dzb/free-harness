@@ -142,7 +142,7 @@ repair(target, what, since):
 - 每码请求预算与并发闸门（因子同步 3 并发）扩展为通用"后台修复闸门"，源风控时
   整体路由到替补源（hithink ↔ 腾讯），不做逐码试错 + 600s 静默长睡。
 
-## 5.5 数据覆盖与缺口（`GET /api/data/coverage` / `market_coverage`）
+## 5.5 数据覆盖与缺口（`GET /api/data/coverage` / `data_status`）
 
 覆盖报告是「我知道什么、缺什么」的只读面，真源 = `CoverageService`（HTTP 端点与
 agent 工具共用同一份实现）。
@@ -159,7 +159,7 @@ agent 工具共用同一份实现）。
   也不假装成功。
 - **体积**：缺口清单只给前 `MAX_GAP_ENTRIES=20` 条 + 总数 `gaps.total`（对齐
   `/api/boot/status` 的精简做法），全市场响应保持在 KB 级。
-- **agent 工具**：`market_coverage`（只读，可选 `code`/`topic`）与 `backfill_data`
+- **agent 工具**：`data_status`（只读，可选 `code`/`topic`）与 `backfill_data`
   （`{code|all, phases, since}`，异步启动深补）。`resolve_data` 的每个 topic 行下补
   「最早 X，缺口 N 段」。`backfill_data` 的 `since` 早于地板
   （`collect.kline.earliest`，默认 2015-01-01）→ **明确报错**，不静默钳制；
@@ -203,7 +203,7 @@ agent 工具共用同一份实现）。
   `FundamentalsClient.fetch`（eastmoney-datacenter）、`MarketDataAbility` 新闻（eastmoney-news）、
   `SearchChain` 每个后端（deepseek/ddg，空结果也记失败）。
 - **对外的两个面**：`GET /api/data/sources`（admin 读，每 (source,op) 一行）与
-  只读工具 `get_source_health`（data-router 能力），后者描述要求 agent
+  只读工具 `data_status`（data-router 能力），后者描述要求 agent
   **回答里说明数据来自哪个源、是否降级**。
 - **asOf 规则（2026-11-20 修）**：行情类 `asOf` 默认取行情时间戳；**成交量为 0 且成交额为 0
   （停牌/无成交）时改用本地 `kline_daily` 该码最后一根交易日**（单码索引查询）——腾讯对停牌股

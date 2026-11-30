@@ -71,12 +71,27 @@ public final class ChatAgent {
     static final int HISTORY_BUDGET_CHARS = 8_000;
     static final int HISTORY_MSG_TRUNCATE = 1_500;
 
-    /** Chat = 第二个显式 Agent：一般对话可动用行情搜索/联网核验/MCP 外部工具/长期记忆。 */
-    static final AgentSpec SPEC = AgentSpec.of("chat", "对话助手",
-        List.of("quotes", "aigu-framework", "portfolio", "portfolio-sentiment", "screen", "diagnosis-history",
-            "diagnosis-run", "compare-stocks", "batch-analyze", "pulse", "scheduler-status",
-            "invalidation", "backtest", "ops-status",
-            "data-router", "market-data", "web-research", "mcp-external", "memory"));
+    /**
+     * Chat = 核心研究面：30 个核心工具 + 联网开关（启用时另有 web_search/web_fetch）+ MCP 元工具。
+     *
+     * <p>长尾能力（回测标定、数据补采/重建、系统自检、艾古专项、反思/记忆列表）不进对话面——
+     * 它们由 UI/TUI 或专门 Agent 承担；能力池里仍完整保留，AgentSpec 只是“本次选择”。
+     */
+    static final AgentSpec SPEC = new AgentSpec("chat", "对话助手",
+        List.of("quotes", "market-data", "web-research", "diagnosis-history", "diagnosis-run",
+            "batch-analyze", "portfolio", "memory", "data-router", "invalidation", "screen",
+            "ops-status", "mcp-external"),
+        java.util.Set.of(
+            // 数据面：只留 data_status/ensure_data，运维长尾不进对话
+            "resolve_data", "backfill_data", "get_job_status",
+            "rebuild_periods", "sync_events", "audit_events",
+            // 行情/研究长尾
+            "refresh_data",
+            // 维护类动作（不占对话面）
+            "reflect_diagnosis", "memory_list", "get_sentiment", "get_scheduler_status",
+            // 系统自检（get_factors 属数据域，get_profile 属账户域）
+            "get_health", "get_metrics", "get_factors", "get_profile"),
+        "", "");
 
     @com.jujin.freeway.ioc.annotation.Inject
     public ChatAgent(
@@ -542,7 +557,7 @@ public final class ChatAgent {
         String code = extractCode(message);
         if (code != null) run.put("code", code);
 
-        // 有 code 时建 DataFetchSnapshot —— deepen_data（按需补数）在对话里解锁
+        // 有 code 时建 DataFetchSnapshot —— refresh_data（按需补数）在对话里解锁
         if (code != null && localDataStore != null) {
             try { run.put("session", localDataStore.newSession(code, Market.CN, null)); }
             catch (Exception e) { LOG.debug("DataFetchSnapshot 建立失败（忽略）: {}", e.getMessage()); }
@@ -925,21 +940,20 @@ public final class ChatAgent {
         sb.append("- 本会话最多 3 轮工具调用：需要的只读查询一次并行发起，拿到结果直接回答。\n");
         sb.append('\n').append(com.jujin.harness.diagnosis.prompt.StyleDirectives.dataImmunity()).append('\n');
         sb.append("\n## 工具选择（优先用专用工具）\n");
-        sb.append("- 多只股票横向对比（\"A 和 B 哪个更值得买\"）→ 先用 `compare_stocks`；"
+        sb.append("- 单只股票\"现在怎么样/上次诊断说什么\" → `get_pulse`（行情+最近诊断一次拿全）；"
+            + "要新结论用 `run_diagnosis`；查历史用 `get_latest_diagnosis`/`get_diagnosis_trend`（不触发新诊断）。\n");
+        sb.append("- 多只股票横向对比（\"A 和 B 哪个更值得买\"）→ 用 `compare_stocks`；"
             + "不要自己拼 get_quote/get_valuation/get_indicator 逐只查。\n");
-        sb.append("- 大盘/自选股情绪（\"情绪如何/偏多还是偏空\"）→ 用 `get_sentiment`；"
-            + "不要用板块热点或新闻搜索代替。\n");
-        sb.append("- 全市场筛选（金叉/连涨/新高/涨幅区间/放量，如\"今天有哪些票突破\""
-            + "\"最近 3 周一直上涨的股票\"）→ 用 `screen_stocks`；它基于本地日线计算、毫秒级，"
-            + "不走实时行情。\n");
-        sb.append("- 补数/采集进度（\"补到哪了\"）→ 用 `get_backfill_progress`；"
-            + "发起补数用 `backfill_data`。\n");
-        sb.append("- 系统状态/为什么慢 → `get_health` / `get_metrics`；"
-            + "多只票一次报价 → `batch_quotes`（不要循环 get_quote）。\n");
-        sb.append("- 重建周/月线 → 用 `rebuild_periods`（纯本地、不耗源配额，进度 `get_rebuild_progress`）；"
-            + "事件数据异常/分红送转缺失 → 先 `audit_events` 检查，再 `sync_events` 同步。\n");
-        sb.append("- 批量分析自选（\"把自选都分析一遍\"）→ 用 `batch_analyze`（异步，立即返回），"
-            + "进度用 `get_batch_status` 查；单只历史走势用 `get_diagnosis_trend`（只读，不触发诊断）。\n");
+        sb.append("- 全市场筛选（金叉/连涨/新高/涨幅区间/放量）→ 用 `screen_stocks`；"
+            + "它基于本地日线计算、毫秒级，不走实时行情。\n");
+        sb.append("- 数据覆盖/缺口/数据源健康 → `data_status`；补齐数据用 `ensure_data`"
+            + "（指标/回测前必用）。\n");
+        sb.append("- 多只票一次报价 → `batch_quotes`（不要循环 get_quote）。\n");
+        sb.append("- 自选/预警 → `list_watchlist`/`watchlist_add`/`watchlist_remove`/"
+            + "`list_alerts`/`alert_add`/`alert_remove`；失效条件复核 → "
+            + "`list_invalidations`/`settle_invalidation`。\n");
+        sb.append("- 批量分析自选（\"把自选都分析一遍\"）→ `batch_analyze`（异步），进度 `get_batch_status`。\n");
+        sb.append("- 过往认知 → `memory_search`；值得长期保留的认知用 `memory_write` 沉淀。\n");
         sb.append("\n## 输出\n直接用中文纯文本回答；不要输出 JSON、字段名或过程说明。"
             + "若网关强制 JSON，只输出 {\"reply\":\"<完整中文回答>\"}。\n");
         // 数据口径段固定放在**最后**：前缀仍逐字节稳定（prompt 缓存不失效）

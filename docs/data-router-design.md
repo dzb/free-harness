@@ -1,14 +1,14 @@
 # DataAvailabilityRouter 自动路由深化设计
 
 > 状态：**R1/R2 已实施，R3 审计修正完成**。膨胀周期第二条线。上游：assessment 五·补6（路由决策表）、
-> agent-autonomy-design（心跳行动菜单依赖 request_collection）。
+> agent-autonomy-design（心跳行动菜单依赖 ensure_data）。
 
 ## 0. 现状与缺口
 
-`DataRouterAbility` 两工具（resolve_data / request_collection），四行路由原则
+`DataRouterAbility` 两工具（resolve_data / ensure_data），四行路由原则
 **只写在 javadoc 注释里**，实现是 resolve_data 里的一段 if。缺口：
 
-1. **建议与行动割裂**：resolve_data 说"需采集"→ agent 再调 request_collection →
+1. **建议与行动割裂**：resolve_data 说"需采集"→ agent 再调 ensure_data →
    再等 → 再 resolve_data 验证。三步工具调用 + 一段空闲等待，一个"数据就绪"意图
    被拆成多轮
 2. **路由视野只有一半**：K线+基本面在决策里；叙事性数据（News/FundFlow/Sector
@@ -50,11 +50,11 @@ public final class DataAvailabilityRouter {
 
 ### 1.2 工具面重排
 
-- **`ensure_data(code, topics?)` 新工具**（autoAllow 同 request_collection——幂等
+- **`ensure_data(code, topics?)` 新工具**（autoAllow 同 ensure_data——幂等
   采集触发）：对每个 topic ensure → 返回 before/after 对比表。**一个"数据就绪"
   意图一次工具调用完成**（深化核心：从建议式到执行式）
 - **`resolve_data` 保留**：改走 `decideAll`（决策只读版）——消双真源
-- `request_collection` 保留（语义窄：只 K线；ensure_data 的 KLINE 分支同款）
+- `ensure_data` 保留（语义窄：只 K线；ensure_data 的 KLINE 分支同款）
 
 ### 1.3 消费方
 

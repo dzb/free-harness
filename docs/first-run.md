@@ -198,7 +198,7 @@
 - **暂停后自动续跑**（2026-11-21 重做）：单个监督线程循环等待 `pausedUntil`，**幂等且可重入**
   （resume 期间再次暂停不会被丢）；续跑异常打 ERROR 并 60s 重试；进程重启后若磁盘进度
   `paused` 且 `pausedUntil` 已过，启动时自动续跑一次（`pausedUntil` 随 progress.json 落盘）。
-  `get_backfill_progress` 暴露 `pausedReason` / `pausedUntil`
+  `get_job_status(kind=backfill)` 暴露 `pausedReason` / `pausedUntil`
 - **源健康恢复窗口**（2026-11-21）：`SourceHealth.available()` = 连续失败 ≥3 **且** 距最后一次失败
   < 5 分钟才不可用——超窗自动可重探（旧实现一旦置 false 永久不可用，深补只剩腾讯 → 停在 52%）；
   每源保留最近 3 条错误文本，`/api/data/sources` 暴露 `lastErrors`

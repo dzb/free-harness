@@ -92,7 +92,7 @@ public final class IntentClassifier {
         }
 
         // 3. 行情/自选/新闻/搜索问法先于诊股 —— 这些问法比"出现股票名"更具体，
-        //    统一归 CHAT（chat agent 工具循环里 LLM 自主 search_stock→get_quote/
+        //    统一归 CHAT（chat agent 工具循环里 LLM 自主 lookup_stock→get_quote/
         //    watchlist_add/web 检索）。它们存在的意义是把请求挡在诊断流之外。
         if (isGetQuoteIntent(normalized)) {
             return new Classification(Intent.CHAT, 0.85, entities);
@@ -106,7 +106,7 @@ public final class IntentClassifier {
 
         // 4. 诊股意图 —— 只认明确信号：裸 6 位代码 或 诊股动词。
         //    agent 时代：仅股票名命中不再强推诊断流（名称歧义/工具类请求交给
-        //    chat 工具循环——LLM 自主 search_stock → get_quote 或向用户澄清）。
+        //    chat 工具循环——LLM 自主 lookup_stock → get_quote 或向用户澄清）。
         //    实测教训："用 mcp 工具 echo TUI测试" 曾因 TickerResolver 命中 "TUI"
         //    被误路由进诊断流。
         boolean nameResolved = Boolean.TRUE.equals(entities.get("nameResolved"));

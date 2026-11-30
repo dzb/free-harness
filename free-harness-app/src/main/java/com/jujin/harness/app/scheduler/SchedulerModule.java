@@ -290,9 +290,8 @@ public final class SchedulerModule implements ModuleEx {
             }
         });
 
-        // 调度状态工具（get_scheduler_status）——与 /api/scheduler/status 同源（SchedulerState）
-        b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .addDeferred(SchedulerStatusAbility.class);
+        // 调度状态工具（get_scheduler_status）并入 ops-status 能力面（组合而非独立 Ability）
+        b.bind(SchedulerStatusAbility.class).to(SchedulerStatusAbility.class);
 
         // Status route — handler 类（构造注入 SchedulerState；lambda 读不到容器）
         b.contribute(Route.class).add(

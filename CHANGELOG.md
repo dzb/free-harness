@@ -1752,6 +1752,18 @@ runtime 描述端点）全通。
   `HARNESS_PUBLIC_DATA_DIR` / `harness.public.data.dir` 删除，其职责由 `HARNESS_DATA_DIR`
   吸收（一个 env 定位整棵数据树）。脚本侧 `harness_layout.py` 同步。
 
+### 工具面
+
+- 数据就绪/进度工具归并：`check_data`/`market_coverage`/`get_source_health` → `data_status`；
+  `get_backfill_progress`/`get_rebuild_progress` → `get_job_status(kind)`；下线 `request_collection`。
+- 工具重命名：`search_stock` → `lookup_stock`（名称→代码，区别于内容检索）、`deepen_data` → `refresh_data`。
+- chat 只暴露 30 个核心工具（+1 联网开关；MCP 元工具另计）：回测标定、数据补采/重建、
+  系统自检、艾古专项、反思/记忆列表等长尾能力保留在能力池，经 `deniedTools` 从对话面移除。
+- 能力合并：`pulse`/`portfolio-sentiment` 并入 `diagnosis-history`，`compare-stocks` 并入
+  `diagnosis-run`，`scheduler-status` 并入 `ops-status`（组合，不再各自注册）。
+- `check_data` 删除（覆盖信息统一走 `data_status`）；`batch_quotes` 归位到 `quotes`；
+  MCP `mcp_tool_detail` 并入 `mcp_search_tools` 返回的 schema。
+
 ### 诊断
 
 

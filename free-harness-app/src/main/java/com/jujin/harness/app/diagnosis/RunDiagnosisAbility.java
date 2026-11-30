@@ -45,18 +45,20 @@ public final class RunDiagnosisAbility implements Ability {
     private final DiagnosisRunService runs;
     private final StockInfoIndex index;
     private final DiagnosisEventFeed events;
+    private final CompareStocksAbility compare;
 
     @Inject
     public RunDiagnosisAbility(DiagnosisRunService runs, StockInfoIndex index,
-                               DiagnosisEventFeed events) {
+                               DiagnosisEventFeed events, CompareStocksAbility compare) {
         this.runs = runs;
         this.index = index;
         this.events = events;
+        this.compare = compare;
     }
 
     /** 兼容构造（无事件流——单测/旧装配）。 */
     public RunDiagnosisAbility(DiagnosisRunService runs, StockInfoIndex index) {
-        this(runs, index, new DiagnosisEventFeed());
+        this(runs, index, new DiagnosisEventFeed(), null);
     }
 
     @Override public String id() { return "diagnosis-run"; }
@@ -70,12 +72,14 @@ public final class RunDiagnosisAbility implements Ability {
 
     /** 诊断是重操作但由用户显式要求发起，幂等性由在途守卫保证 → 免审批。 */
     @Override public boolean autoAllow(String toolName, boolean readOnly) {
-        return readOnly || "run_diagnosis".equals(toolName);
+        return readOnly || "run_diagnosis".equals(toolName) || "compare_stocks".equals(toolName);
     }
 
     @Override
     public List<ToolDef> tools(Bindings run) {
-        return List.of(ToolDef.builder("run_diagnosis")
+        var out = new java.util.ArrayList<ToolDef>();
+        if (compare != null) out.addAll(compare.tools(run));
+        out.add(ToolDef.builder("run_diagnosis")
             .description("**用户说「诊断/分析/看看某只股票」时使用**（发起新诊断，不是读缓存）。"
                 + "只给名称也可以（如「茅台」会自动解析成代码）。"
                 + "**发起后立即返回 running**（诊断要 2–5 分钟），完成后用 get_latest_diagnosis 查结果；"
@@ -148,6 +152,7 @@ public final class RunDiagnosisAbility implements Ability {
                 return runningPayload(code, name, depth, null);
             })
             .build());
+        return List.copyOf(out);
     }
 
     /** 代码/名称解析结果（error 非空 = 解析失败文案）。 */

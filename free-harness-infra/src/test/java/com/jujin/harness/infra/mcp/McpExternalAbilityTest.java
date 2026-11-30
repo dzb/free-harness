@@ -43,21 +43,14 @@ class McpExternalAbilityTest {
     // ── 阶段 2：25-100 桩 schema + detail 代理 ───────────────
 
     @Test
-    void stage2StubSchemasWithDetailProxy() throws Exception {
+    void stage2TruncatedDescriptionKeepsFullSchema() {
         var a = abilityWith(nTools(25), "allow");
         var tools = a.tools(Ability.Bindings.NONE);
-        assertEquals(26, tools.size(), "25 桩 + 1 detail");
+        assertEquals(25, tools.size(), "截断描述，不再有 detail 代理");
         var stub = tools.get(0);
-        assertEquals("{\"type\":\"object\"}", stub.inputSchema(), "阶段 2 桩 schema");
+        assertTrue(stub.inputSchema().contains("additionalProperties"), "阶段 2 保留完整 schema");
         assertTrue(stub.description().length() <= 121, "描述截断");
-
-        var detail = tools.stream().filter(t -> t.name().equals("mcp_tool_detail"))
-            .findFirst().orElseThrow();
-        String full = detail.execute(JsonUtils.parseObject("{\"tool\":\"mcp_s_tool_7\"}"));
-        assertTrue(full.contains("mcp_s_tool_7"));
-        assertTrue(full.contains("additionalProperties"), "detail 返回完整 schema");
-        assertTrue(detail.execute(JsonUtils.parseObject("{\"tool\":\"nope\"}"))
-            .startsWith("Unknown tool"));
+        assertFalse(tools.stream().anyMatch(t -> t.name().equals("mcp_tool_detail")));
     }
 
     // ── 阶段 3：>100 两代理 ─────────────────────────────────

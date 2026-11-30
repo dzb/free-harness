@@ -25,12 +25,12 @@ class ToolGuidanceTest {
     }
 
     @Test
-    void promptNamesTheFourDedicatedTools() throws Exception {
+    void promptNamesTheDedicatedTools() throws Exception {
         String p = prompt();
         assertTrue(p.contains("compare_stocks"), "多股对比必须点名 compare_stocks");
-        assertTrue(p.contains("get_sentiment"), "情绪必须点名 get_sentiment");
+        assertTrue(p.contains("get_pulse"), "个股快照必须点名 get_pulse");
         assertTrue(p.contains("screen_stocks"), "全市场筛选必须点名 screen_stocks");
-        assertTrue(p.contains("get_backfill_progress"), "补数进度必须点名 get_backfill_progress");
+        assertTrue(p.contains("data_status"), "数据状态必须点名 data_status");
     }
 
     @Test
@@ -57,6 +57,6 @@ class ToolGuidanceTest {
     void promptForbidsHandRollingAtomicTools() throws Exception {
         String p = prompt();
         assertTrue(p.contains("不要自己拼 get_quote"), "必须明确劝阻逐只拼原子工具");
-        assertTrue(p.contains("不要用板块热点"), "情绪不要用板块热点代替");
+        assertTrue(p.contains("data_status"), "数据覆盖/健康必须点名 data_status");
     }
 }

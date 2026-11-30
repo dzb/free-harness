@@ -57,14 +57,14 @@ class BackfillDataToolTest {
 
     @Test
     void coverageToolReportsUnavailableWithoutService() throws Exception {
-        String out = run("market_coverage", Map.of("code", "600519"));
+        String out = run("data_status", Map.of("code", "600519"));
         assertTrue(out.contains("不可用"), out);
     }
 
     @Test
     void toolsAdvertiseBothNewEntries() {
         var names = ability().tools(null).stream().map(d -> d.name()).toList();
-        assertTrue(names.contains("market_coverage"));
+        assertTrue(names.contains("data_status"));
         assertTrue(names.contains("backfill_data"));
         assertTrue(names.contains("resolve_data"), "原有工具不能被挤掉");
     }

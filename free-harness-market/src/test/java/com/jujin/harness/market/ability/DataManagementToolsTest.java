@@ -46,7 +46,7 @@ class DataManagementToolsTest {
             .execute(JsonUtils.parseObject("{}")));
         assertEquals("started", m.getString("state"));
         assertEquals("CN", m.getString("market"));
-        assertTrue(m.getString("hint").contains("get_rebuild_progress"));
+        assertTrue(m.getString("hint").contains("get_job_status"));
         assertTrue(m.getString("hint").contains("不消耗数据源配额"));
     }
 
@@ -74,8 +74,8 @@ class DataManagementToolsTest {
         status.put("done", 1200);
         status.put("failed", 3);
         var a = withPeriods(true, status);
-        var m = JsonUtils.parseObject(tool(a, "get_rebuild_progress")
-            .execute(JsonUtils.parseObject("{}")));
+        var m = JsonUtils.parseObject(tool(a, "get_job_status")
+            .execute(JsonUtils.parseObject("{\"kind\":\"rebuild\"}")));
         assertEquals(true, m.getBoolean("running"));
         assertEquals(5533, m.getInt("total").intValue());
         assertEquals(1200, m.getInt("done").intValue());

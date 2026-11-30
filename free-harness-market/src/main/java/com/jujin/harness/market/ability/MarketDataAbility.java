@@ -146,10 +146,9 @@ public final class MarketDataAbility implements Ability {
             })
             .build());
         if (session != null) {
-            out.add(ToolDef.builder("deepen_data")
-                .description("Re-fetch data for a topic with stricter freshness. Use when an "
-                    + "analyst report appears stale or when critical claims need the most current "
-                    + "data. Topics: FINANCIALS, NEWS, SENTIMENT, FUND_FLOW, SIGNALS.")
+            out.add(ToolDef.builder("refresh_data")
+                .description("按更严格的新鲜度重新拉取某一类数据（FINANCIALS/NEWS/SENTIMENT/FUND_FLOW/SIGNALS），"
+                    + "仅在分析师报告明显过时或关键结论需要最新数据时使用。")
                 .param("topic", "Data topic to deepen: FINANCIALS|NEWS|SENTIMENT|FUND_FLOW|SIGNALS")
                 .readOnly()
                 .executor(args -> runDeepenData(args.getString("topic"), session))
