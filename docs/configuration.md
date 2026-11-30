@@ -123,6 +123,7 @@ cd free-harness-app && jeno run
 | 配置项 | 作用 | 默认 |
 |---|---|---|
 | `HITHINK_FINANCE_API_KEY` | 同花顺金融数据服务 Key(缺省则 hithink 源禁用,诊断自动回退东财) | 空 |
+| `SLACK_WEBHOOK_URL` | Slack Incoming Webhook（可选，与企微双通道；未配置跳过） | 空 |
 | `NOTIFY_WEBHOOK_URL` | 企业微信机器人通知 URL | 空 |
 | `hithink.apiKey` | 同上,config.json 内嵌写法 | 空 |
 | `ratelimit.hithinkMinIntervalMs` | hithink 最小请求间隔(官方配额对突发敏感,默认偏保守) | `2000` |

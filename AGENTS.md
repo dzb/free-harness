@@ -25,6 +25,7 @@ LLM_MAX_CONCURRENCY              # 进程级并发闸门 (4)
 DIAGNOSIS_DEBATE_ROUNDS          # bull/bear 辩论轮数 0-4 (0 = 跳过辩论)
 DIAGNOSIS_TIMEOUT_MINUTES        # 整跑预算 (25)
 NOTIFY_WEBHOOK_URL               # 企业微信通知（WebhookClient）
+SLACK_WEBHOOK_URL                # Slack Incoming Webhook（可选；与企微双通道，未配置跳过）
 HITHINK_FINANCE_API_KEY          # 同花顺官方源（2s 限流）
 MCP_APPROVAL                     # MCP 外部工具审批语义 (ask|allow)
 
