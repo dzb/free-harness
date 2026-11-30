@@ -48,6 +48,8 @@ cd free-harness-app && jeno run
 | `chat.session.persist` | 对话会话是否落盘 `sessions/` | `true` |
 | `HEARTBEAT_INTERVAL_MINUTES` | 心跳盘中节拍间隔（分钟），`@Symbol` 注入 | `30` |
 | `backtest.job.keep` | 回测 job 内存保留条数 | 代码默认 |
+| `TOOL_DEGRADED_ALERT_PCT` | 每日 22:00 工具健康巡检：单工具降级率告警阈值（%），且样本数需 ≥ `TOOL_DEGRADED_ALERT_MIN_CALLS` | `10` |
+| `TOOL_DEGRADED_ALERT_MIN_CALLS` | 触发降级告警的最小显式调用数（legacy 不计） | `20` |
 | `collect.backfill.intervalMs` | 深补每请求间隔（窗口循环 + 探针共用），钳 500–10000 | `2000` |
 | `collect.backfill.chunkSize` | 深补每片代码数（片间休息） | `1000` |
 | `collect.backfill.chunkRestMs` | 片间休息（分段可取消） | `300000` |
