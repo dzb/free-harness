@@ -47,6 +47,25 @@
   `attribution` 一节；文本视图提示残差异常（账本与净值不一致时可信度需复核）。
 - 单测：组合已实现账本、归因恒等式/残差告警、空归因。
 
+### 新增：估值建模与事件研究
+
+- `dcf_valuation`（fundamentals）：显式假设的 DCF 计算器——基期 FCF、明确期增速、
+  WACC、永续增速、净负债、股本 → 每股价值/股权价值/现价上行空间，附
+  WACC×永续增速敏感性表；只计算，不替用户判断假设合理性。
+- `event_study`（fundamentals）：公告/财报事件的市场反应——事件日按首个交易日对齐，
+  计算窗口内 AAR 与 CAAR（个股日收益 − 基准日收益），窗口数据不足的事件跳过并计数；
+  只用本地日线（个股 K 线 + 指数 K 线），不触网。
+- 单测：DCF 基准值与非法折现率、事件研究异常收益/累计口径。
+
+### 新增：研究报告导出（Markdown）
+
+- `export_research_report`（brief）：把简报/复盘/分析正文落成 Markdown 报告，
+  返回 `/api/reports/{id}` 下载地址；属本地低风险写，免二次确认。
+- `ReportStore`：`$HARNESS_DATA_DIR/outputs/reports/{id}.md`（id 固定时间戳格式，
+  路由层拒绝路径穿越与非时间戳文件名；正文上限 20 万字符）。
+- 路由：`GET /api/reports`（最近 50 份）与 `GET /api/reports/{name}`（`text/markdown`）。
+- 单测：落盘/列表/路径穿越拒绝/空正文拒绝、导出工具与审批放行。
+
 ## 0.1.8 — 2026-11-28
 
 ### 新增：calibrated-pressure 诊断预设（2026-11-26）
