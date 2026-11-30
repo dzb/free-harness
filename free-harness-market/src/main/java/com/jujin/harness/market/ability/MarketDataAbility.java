@@ -17,6 +17,7 @@ import com.jujin.harness.market.model.DataRequest;
 import com.jujin.harness.market.store.DataFetchSnapshot;
 import com.jujin.harness.market.store.CachedDataReader;
 import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.agent.tool.ToolReply;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -177,7 +178,10 @@ public final class MarketDataAbility implements Ability {
                         java.util.List.of("无新闻结果（源端为空或查询无命中）"))
                     : com.jujin.harness.market.health.SourceMeta.ofNews("eastmoney", newest, today,
                         com.jujin.harness.market.health.SourceHealth.cooldownMsOf("eastmoney"));
-                return body + "\n" + meta.line();
+                String text = body + "\n" + meta.line();
+                return meta.degraded()
+                    ? ToolReply.degraded(text, String.join("；", meta.reasons()))
+                    : ToolReply.ok(text);
             })
             .build());
         // 始终注册：普通对话问「茅台最近资金流怎么样」时也要能用（code 可显式给，
@@ -205,11 +209,15 @@ public final class MarketDataAbility implements Ability {
                 var nb = fundFlow.fetchNorthboundNet();
                 // 措辞避开「不可用」：AgentRunner.classifyOutcome 会把含这三字的成功结果记成失败
                 if (ff == null) {
-                    return "资金流向：源端暂无该码数据（" + target + "，可能停牌或未被源收录）\n"
-                        + fundFlowMetaLine(null);
+                    return ToolReply.degraded("资金流向：源端暂无该码数据（" + target
+                        + "，可能停牌或未被源收录）\n" + fundFlowMetaLine(null), "无资金流数据");
                 }
                 String body = FundFlowClient.format(ff, nb);
-                return body + "\n" + fundFlowMetaLine(ff);
+                var meta = fundFlowMeta(ff);
+                String text = body + "\n" + meta.line();
+                return meta.degraded()
+                    ? ToolReply.degraded(text, String.join("；", meta.reasons()))
+                    : ToolReply.ok(text);
             })
             .build());
         out.add(ToolDef.builder("get_factors")
@@ -233,15 +241,16 @@ public final class MarketDataAbility implements Ability {
             .readOnly().timeoutMs(25_000)
             .executor(args -> {
                 String c = com.jujin.harness.market.DataUtils.codeArg(args);
-                if (c == null) return "code 参数缺失或非法";
-                if (signalSource == null) return "信号源未接入";
+                if (c == null) return ToolReply.error("code 参数缺失或非法");
+                if (signalSource == null) return ToolReply.error("信号源未接入");
                 int days = 10;
                 Integer raw = args != null ? args.getInt("days") : null;
                 if (raw != null) days = Math.max(5, Math.min(30, raw));
                 try {
-                    return signalSource.dragonTiger(c, days);
+                    return ToolReply.ok(signalSource.dragonTiger(c, days));
                 } catch (Exception e) {
-                    return "龙虎榜取数失败: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+                    return ToolReply.error("龙虎榜取数失败: "
+                        + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
                 }
             })
             .build());
@@ -260,16 +269,21 @@ public final class MarketDataAbility implements Ability {
     /**
      * 资金流三件套（纯函数，可测）：source / asOf（数据日）/ 是否滞后（>2 天）或空结果。
      */
-    static String fundFlowMetaLine(FundFlowClient.FundFlowData ff) {
+    static com.jujin.harness.market.health.SourceMeta.Meta fundFlowMeta(
+            FundFlowClient.FundFlowData ff) {
         var today = com.jujin.harness.market.TimeUtils.nowCn();
         if (ff == null) {
             return new com.jujin.harness.market.health.SourceMeta.Meta("eastmoney", null, true,
-                java.util.List.of("无资金流数据")).line();
+                java.util.List.of("无资金流数据"));
         }
         var asOf = com.jujin.harness.market.health.SourceMeta.dateOf(ff.date());
         String served = ff.source() != null && !ff.source().isBlank() ? ff.source() : "eastmoney";
         return com.jujin.harness.market.health.SourceMeta.ofFundFlow(served, asOf, today,
-            com.jujin.harness.market.health.SourceHealth.cooldownMsOf("eastmoney")).line();
+            com.jujin.harness.market.health.SourceHealth.cooldownMsOf("eastmoney"));
+    }
+
+    static String fundFlowMetaLine(FundFlowClient.FundFlowData ff) {
+        return fundFlowMeta(ff).line();
     }
 
     /** 原 ResearchManager.runDeepenData — 按需以 DAILY 新鲜度补拉某类数据。 */

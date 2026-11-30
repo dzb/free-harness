@@ -1757,6 +1757,9 @@ runtime 描述端点）全通。
 - 新增边界层 `ToolReply(text, ok, degraded, legacy, meta)`：工具可返回显式状态，旧字符串自动 legacy 包装；
   LLM 仍只看文本，执行账本与 `/api/tools/invoke` 增加 `ok/degraded/meta`。
 - `AgentRunner` 分类改为「非 legacy 用显式状态、legacy 回落文本启发式」，degraded 计为成功。
+- 四个数据工具接入显式状态：`get_quote`（无源/无报价→error，源降级→degraded）、
+  `search_news`（空/滞后→degraded）、`get_fund_flow`（无数据/源滞后→degraded）、
+  `get_signals`（异常→error）。
 
 - 数据就绪/进度工具归并：`check_data`/`market_coverage`/`get_source_health` → `data_status`；
   `get_backfill_progress`/`get_rebuild_progress` → `get_job_status(kind)`；下线 `request_collection`。

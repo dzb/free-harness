@@ -18,6 +18,7 @@ import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.market.cache.SectorCache;
 import com.jujin.harness.market.indicator.IndicatorService;
 import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.agent.tool.ToolReply;
 import com.jujin.harness.market.DataUtils;
 import java.time.LocalDate;
 import java.util.List;
@@ -136,11 +137,11 @@ public final class QuotesAbility implements Ability {
             .param("code", "6 位股票代码（先用 search_stock 查询）")
             .readOnly().timeoutMs(15_000)
             .executor(args -> {
-                if (quotes == null) return "行情服务不可用";
+                if (quotes == null) return ToolReply.error("行情服务不可用");
                 String code = DataUtils.codeArg(args);
-                if (code == null) return "code 参数缺失或非法";
+                if (code == null) return ToolReply.error("code 参数缺失或非法");
                 StockQuote q = quotes.snapshot(code);
-                if (q == null || q.curPrice() == null) return "无报价数据: " + code;
+                if (q == null || q.curPrice() == null) return ToolReply.error("无报价数据: " + code);
                 var sb = new StringBuilder();
                 sb.append(code);
                 if (q.name() != null) sb.append(' ').append(q.name());
@@ -162,7 +163,10 @@ public final class QuotesAbility implements Ability {
                     com.jujin.harness.market.health.SourceHealth.cooldownMsOf(
                         q.source() != null ? q.source() : "tencent"));
                 sb.append('\n').append(meta.line());
-                return sb.toString();
+                String text = sb.toString();
+                return meta.degraded()
+                    ? ToolReply.degraded(text, String.join("；", meta.reasons()))
+                    : ToolReply.ok(text);
             })
             .build());
         out.add(ToolDef.builder("get_valuation")
