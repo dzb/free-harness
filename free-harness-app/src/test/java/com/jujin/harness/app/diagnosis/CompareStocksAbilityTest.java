@@ -8,7 +8,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** compare_stocks：参数校验、缺诊断进 missing、readOnly 语义。 */
+/** compare_diagnoses：参数校验、缺诊断进 missing、readOnly 语义。 */
 class CompareStocksAbilityTest {
 
     private static CompareStocksAbility ability() {
@@ -17,7 +17,7 @@ class CompareStocksAbilityTest {
 
     private static String run(String json) throws Exception {
         var def = ability().tools(null).stream()
-            .filter(d -> d.name().equals("compare_stocks")).findFirst().orElseThrow();
+            .filter(d -> d.name().equals("compare_diagnoses")).findFirst().orElseThrow();
         return def.execute(JsonUtils.parseObject(json));
     }
 
@@ -44,7 +44,7 @@ class CompareStocksAbilityTest {
 
     @Test
     void freshPointsToRunDiagnosisInsteadOfBlocking() {
-        // ToolDef.readOnly 是静态的 → compare_stocks 永不写库；fresh 只给"去调 run_diagnosis"的指引
+        // ToolDef.readOnly 是静态的 → compare_diagnoses 永不写库；fresh 只给"去调 run_diagnosis"的指引
         String out = CompareStocksAbility.render(
             List.of(Map.of("code", "600519")), List.of("600519"), List.of("600519"), true);
         assertTrue(out.contains("\"running\":[\"600519\"]"));
@@ -56,14 +56,14 @@ class CompareStocksAbilityTest {
     @Test
     void toolIsReadOnlyAndAlwaysApproved() {
         var ability = ability();
-        assertTrue(ability.autoAllow("compare_stocks", true), "只读对比免审批");
+        assertTrue(ability.autoAllow("compare_diagnoses", true), "只读对比免审批");
     }
 
     @Test
     void toolDefIsMarkedReadOnly() {
         var def = ability().tools(null).stream()
-            .filter(d -> d.name().equals("compare_stocks")).findFirst().orElseThrow();
-        assertTrue(def.readOnly(), "compare_stocks 必须声明只读（fresh 只返回指引）");
+            .filter(d -> d.name().equals("compare_diagnoses")).findFirst().orElseThrow();
+        assertTrue(def.readOnly(), "compare_diagnoses 必须声明只读（fresh 只返回指引）");
     }
 
     @Test

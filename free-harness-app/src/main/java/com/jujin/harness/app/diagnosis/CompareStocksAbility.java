@@ -19,7 +19,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 多股对比（{@code compare_stocks}）。
+ * 多股对比（{@code compare_diagnoses}）。
  *
  * <p><b>刻意不复用 {@code /api/compare}</b>：那条路径对每只都跑完整诊断（≈3 分钟 × N）。
  * 工具默认**只读对比**——诊断结论取 {@link JsonlDiagnosisStore} 的最近一次记录，
@@ -63,9 +63,9 @@ public final class CompareStocksAbility implements Ability {
 
     @Override
     public List<ToolDef> tools(Bindings run) {
-        return List.of(ToolDef.builder("compare_stocks")
+        return List.of(ToolDef.builder("compare_diagnoses")
             .description("**用户问「A 和 B 哪个更值得买 / 对比一下」时用这个**；"
-                + "不要自己拼 get_quote/get_valuation/get_indicator 逐只查。"
+                + "不要自己拼 get_quote/get_valuation_history/get_indicator 逐只查。"
                 + "多股对比（2–5 只）。默认**只读**：诊断结论取最近一次已有诊断，"
                 + "行情/估值现取，秒级返回。没有历史诊断的股票会进 missing（可用 run_diagnosis 补）。"
                 + "fresh=true 会逐只**发起**诊断（只发起不等待，很慢），需要审批。")
@@ -193,7 +193,7 @@ public final class CompareStocksAbility implements Ability {
         }
         if (!missing.isEmpty()) {
             sb.append(",\"hint\":\"").append(fresh
-                ? "compare_stocks 只读、不发起诊断——请对上面 running 里的股票逐只调用 run_diagnosis"
+                ? "compare_diagnoses 只读、不发起诊断——请对上面 running 里的股票逐只调用 run_diagnosis"
                     + "（异步约 2–5 分钟，不阻塞），完成后用 get_latest_diagnosis 查"
                 : "有 " + missing.size() + " 只没有历史诊断，可用 run_diagnosis 补")
               .append('"');

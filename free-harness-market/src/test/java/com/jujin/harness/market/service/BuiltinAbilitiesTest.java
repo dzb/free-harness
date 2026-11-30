@@ -19,7 +19,7 @@ class BuiltinAbilitiesTest {
     void quotesFaceShape() {
         var a = new QuotesAbility(null, null, null, null, null);
         var tools = a.tools(Ability.Bindings.NONE);
-        assertEquals(List.of("batch_quotes", "lookup_stock", "get_quote", "get_valuation", "get_indicator", "get_sector_hot", "get_sector_members"),
+        assertEquals(List.of("batch_quotes", "lookup_stock", "get_quote", "get_valuation_history", "get_indicator", "get_sector_hot", "get_sector_members"),
             tools.stream().map(ToolDef::name).toList());
         assertTrue(tools.stream().allMatch(ToolDef::readOnly), "行情面必须全只读");
     }

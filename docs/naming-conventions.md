@@ -67,7 +67,7 @@
 改名只动**标识符**，不动**字符串契约**。以下值在任何 rename 中保持不变：
 
 - 角色 id：`analyst_technical`、`manager`、`observer`、`catalyst`、`assumptions`、`plan`、`trader`、`pm` 等（RoleCatalog 真源）。
-- 工具名：`ask_analyst`、`get_quote`、`get_valuation`、`data_status`、`web_search`、`memory_search`、`mcp_*`。
+- 工具名：`ask_analyst`、`get_quote`、`get_valuation_history`、`data_status`、`web_search`、`memory_search`、`mcp_*`。
 - FlowContext 键**值**：`DiagnosisKeys.*` 的字符串值、`_fingerprint`、`investStyle`、`orchestration`、`failedNodes`、`degraded`。
 - DB 表/列：`kline_daily`、`factor_daily`、`fin_data`、`data_coverage`、`backtest_runs`、`calibration_proposals`、`portfolio_holdings`、`portfolio_trades`。
 - 文件布局：`diagnosis/history/*.jsonl`、`diagnosis/index/*.jsonl`、`sessions/sess_*.json`、`accounts/{id}.db`。

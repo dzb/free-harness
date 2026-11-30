@@ -27,7 +27,7 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * 估值历史与分位 — {@code get_valuation} 工具的数据引擎。
+ * 估值历史与分位 — {@code get_valuation_history} 工具的数据引擎。
  *
  * <p>2026-11-16 接线断裂修复：云南白药 quick 诊断中 PM 明确要求
  * "PE 近5年25%分位、股息率≥4%"，但全工程没有任何工具能给出这两类证据，

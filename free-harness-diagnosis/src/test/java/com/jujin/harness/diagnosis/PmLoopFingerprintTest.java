@@ -25,7 +25,7 @@ class PmLoopFingerprintTest {
         // preamble 静态段：身份句 + 取证纪律/取价规则
         assertTrue(fp.contains("投资决策负责人"), "身份句须覆盖");
         assertTrue(fp.contains("你可以在本轮自主决定做什么"), "自主性段须覆盖");
-        assertTrue(fp.contains("get_quote 与 get_valuation 取证"), "取价规则须覆盖");
+        assertTrue(fp.contains("get_quote 与 get_valuation_history 取证"), "取价规则须覆盖");
         assertTrue(fp.contains("不要用新闻搜索找价格"), "反新闻取价须覆盖");
         // 数据免疫段
         assertTrue(fp.contains("外部数据边界"), "dataImmunity 段须覆盖（若文案演进同步这里）");
