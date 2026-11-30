@@ -100,7 +100,7 @@ public final class MarketDataAbility implements Ability {
         };
     }
 
-    /** 兼容构造（无因子取数口：get_factors 报无覆盖；单测/旧装配）。 */
+    /** 兼容构造（无因子取数口：audit_price_factors 报无覆盖；单测/旧装配）。 */
     public MarketDataAbility(NewsClient newsClient, FundFlowClient fundFlowClient,
                              CachedDataReader store) {
         this(newsClient, fundFlowClient, store, null, null, null, null);
@@ -220,7 +220,7 @@ public final class MarketDataAbility implements Ability {
                     : ToolReply.ok(text);
             })
             .build());
-        out.add(ToolDef.builder("get_factors")
+        out.add(ToolDef.builder("audit_price_factors")
             .description("**解释「为什么价格口径不一致 / 复权因子对不对」时用**（只读）："
                 + "该码复权因子版本、覆盖区间、因子起点是否晚于行情起点（=缺口）、事件数与因子行数。")
             .param("code", "6 位股票代码")

@@ -101,7 +101,7 @@ public final class QuotesAbility implements Ability {
     @Override public String title() { return "实时行情与指标"; }
 
     @Override public String whenToUse() {
-        return "查实时报价（价格/PE/PB/涨跌幅）、估值分位与股息率（get_valuation）、"
+        return "查实时报价（价格/PE/PB/涨跌幅）、估值分位与股息率（get_valuation_history）、"
             + "技术指标（ma/macd/rsi/kdj/boll）、热门板块、按名称找股票代码。"
             + "涉及\"现在多少钱\"\"贵不贵\"\"金叉了吗\"\"哪个板块热\"时用。";
     }
@@ -169,7 +169,7 @@ public final class QuotesAbility implements Ability {
                     : ToolReply.ok(text);
             })
             .build());
-        out.add(ToolDef.builder("get_valuation")
+        out.add(ToolDef.builder("get_valuation_history")
             .description("获取估值证据：PE(TTM)与PB的当前值、近5年分位与区间，近12个月股息率。"
                 + "价值/逆向风格判断安全边际、需要\"估值贵不贵\"证据时用本工具——"
                 + "不要用新闻搜索或行情猜价格。分位基于本地财报×前复权价，已校正送转摊薄。")

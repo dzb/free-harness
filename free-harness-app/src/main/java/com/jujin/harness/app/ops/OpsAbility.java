@@ -32,9 +32,9 @@ import java.util.Optional;
  *
  * <p>与 HTTP 端点的差异（有意）：
  * <ul>
- *   <li>{@code get_health} 不做 {@code /api/health/all} 里的**实时新闻请求**（那会阻塞
- *       工具 10s+），改为本地缓存新鲜度 + 数据源健康台账；</li>
- *   <li>{@code get_metrics} 端点当前只有 adapters 的 count/avg/min/max（无 p50/p95），
+ *   <li>{@code get_system_status} 的 health 部分不做 {@code /api/health/all} 里的
+ *       **实时新闻请求**（那会阻塞工具 10s+），改为本地缓存新鲜度 + 数据源健康台账；</li>
+ *   <li>metrics 端点当前只有 adapters 的 count/avg/min/max（无 p50/p95），
  *       工具按"慢接口 top3（按 avgMs）"给，并如实标注缺 p50/p95；</li>
  *   <li>{@code get_profile} 与 {@code /api/profile} 同源（UserProfileStore），无画像时
  *       明确提示去 {@code /profile} 设置，**不触发 guidance 写流程**。</li>
@@ -99,75 +99,77 @@ public final class OpsAbility implements Ability {
     @Override public String title() { return "系统自检与画像"; }
 
     @Override public String whenToUse() {
-        return "用户问系统状态/为什么慢（get_health/get_metrics）"
+        return "用户问系统状态/为什么慢（get_system_status）"
             + "或定时任务状态（get_scheduler_status）时用。";
     }
 
     @Override
     public List<ToolDef> tools(Bindings run) {
         var out = new ArrayList<ToolDef>();
-        out.add(getHealthTool());
-        out.add(getMetricsTool());
+        out.add(systemStatusTool());
         if (schedulerStatus != null) out.addAll(schedulerStatus.tools(run));
         return List.copyOf(out);
     }
 
     // ── 自检 ────────────────────────────────────────────────
 
-    private ToolDef getHealthTool() {
-        return ToolDef.builder("get_health")
-            .description("**用户问「系统状态怎么样 / 有没有问题」时用**（只读）：整体 up/degraded/down，"
-                + "以及各检查项状态（服务/本地K线/新闻缓存/数据源可用数）。检查项超过 "
-                + MAX_CHECKS + " 条会截断并给总数。")
+    /**
+     * 系统状态（合并原 get_health + get_metrics）：一次调用返回健康检查与精简指标。
+     * 两者都是"系统怎么样"的只读视图，分开调用只会让模型多查一次。
+     */
+    private ToolDef systemStatusTool() {
+        return ToolDef.builder("get_system_status")
+            .description("**用户问「系统状态怎么样 / 有没有问题 / 为什么慢」时用**（只读）："
+                + "health 给整体 up/degraded/down 与检查项（服务/本地K线/新闻缓存/数据源可用数，"
+                + "超过 " + MAX_CHECKS + " 条截断）；metrics 给运行时长、诊断成功/错误率、"
+                + "缓存命中率、最慢接口 top3（当前无 p50/p95，如实标注）、LLM token。")
             .readOnly().timeoutMs(10_000)
             .executor(args -> {
-                Map<String, String> checks;
-                try {
-                    checks = deps.healthChecks();
-                } catch (Exception e) {
-                    return "{\"overall\":\"down\",\"checks\":[],\"error\":\""
-                        + esc("健康检查失败: " + msg(e)) + "\"}";
-                }
                 var out = new LinkedHashMap<String, Object>();
-                var list = new ArrayList<Map<String, Object>>();
-                boolean anyBad = false;
-                boolean coreDown = false;
-                int i = 0;
-                for (var e : checks.entrySet()) {
-                    if (i++ >= MAX_CHECKS) break;
-                    boolean ok = "ok".equals(e.getValue());
-                    if (!ok) anyBad = true;
-                    if ("kline_store".equals(e.getKey()) && !ok) coreDown = true;
-                    var item = new LinkedHashMap<String, Object>();
-                    item.put("name", e.getKey());
-                    item.put("status", e.getValue());
-                    list.add(item);
-                }
-                out.put("overall", coreDown ? "down" : (anyBad ? "degraded" : "up"));
-                out.put("checks", list);
-                if (checks.size() > MAX_CHECKS) out.put("checksTotal", checks.size());
+                out.put("health", healthReport());
+                out.put("metrics", metricsReport());
                 return JsonUtils.toJson(out);
             })
             .build();
     }
 
-    /** metrics 精简：uptime / 诊断成功率（错误率）/ 缓存命中 / 最慢接口 top3 / LLM。 */
-    private ToolDef getMetricsTool() {
-        return ToolDef.builder("get_metrics")
-            .description("**用户问「为什么慢 / 系统负载如何」时用**（只读，精简 KB 级）："
-                + "运行时长、诊断成功/错误率、缓存命中率、最慢接口 top3（按平均耗时；"
-                + "当前指标无 p50/p95，如实标注）、LLM token。不含请求明细。")
-            .readOnly().timeoutMs(10_000)
-            .executor(args -> {
-                Map<String, Object> raw;
-                try {
-                    raw = deps.metricsReport();
-                } catch (Exception e) {
-                    return "{\"error\":\"" + esc("指标读取失败: " + msg(e)) + "\"}";
-                }
-                return JsonUtils.toJson(compactMetrics(raw));
-            })
-            .build();
+    private Map<String, Object> healthReport() {
+        var out = new LinkedHashMap<String, Object>();
+        Map<String, String> checks;
+        try {
+            checks = deps.healthChecks();
+        } catch (Exception e) {
+            out.put("overall", "down");
+            out.put("checks", List.of());
+            out.put("error", "健康检查失败: " + msg(e));
+            return out;
+        }
+        var list = new ArrayList<Map<String, Object>>();
+        boolean anyBad = false;
+        boolean coreDown = false;
+        int i = 0;
+        for (var e : checks.entrySet()) {
+            if (i++ >= MAX_CHECKS) break;
+            boolean ok = "ok".equals(e.getValue());
+            if (!ok) anyBad = true;
+            if ("kline_store".equals(e.getKey()) && !ok) coreDown = true;
+            var item = new LinkedHashMap<String, Object>();
+            item.put("name", e.getKey());
+            item.put("status", e.getValue());
+            list.add(item);
+        }
+        out.put("overall", coreDown ? "down" : (anyBad ? "degraded" : "up"));
+        out.put("checks", list);
+        if (checks.size() > MAX_CHECKS) out.put("checksTotal", checks.size());
+        return out;
+    }
+
+    private Map<String, Object> metricsReport() {
+        try {
+            return compactMetrics(deps.metricsReport());
+        } catch (Exception e) {
+            return Map.of("error", "指标读取失败: " + msg(e));
+        }
     }
 
     /** 纯函数：原始 report → 精简视图（可测）。 */

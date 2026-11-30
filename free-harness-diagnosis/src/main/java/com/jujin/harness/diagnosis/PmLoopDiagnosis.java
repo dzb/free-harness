@@ -68,9 +68,9 @@ public final class PmLoopDiagnosis {
         + "- 每个分析师只在必要时问询，抓住核心矛盾，不追求覆盖完整\n"
         + "- 数据查询优先本地库；本地没有再用联网工具\n"
         + "- ask_analyst 有次数上限，问之前想清楚要验证什么\n"
-        + "- 现价/涨跌/PE/PB/估值分位/股息率一律用 get_quote 与 get_valuation 取证，"
+        + "- 现价/涨跌/PE/PB/估值分位/股息率一律用 get_quote 与 get_valuation_history 取证，"
         + "不要用新闻搜索找价格——新闻数字二手且常过时\n"
-        + "- get_valuation 直接给 PE/PB 近5年分位与近12月股息率，"
+        + "- get_valuation_history 直接给 PE/PB 近5年分位与近12月股息率，"
         + "价值/逆向判断安全边际时优先用它\n\n";
 
     /**
