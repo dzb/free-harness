@@ -157,7 +157,7 @@ public final class AccountDbManager {
         if (n > 0) LOG.info("账号库全部关闭（{} 个）", n);
     }
 
-    /** 账号域五表（无 account_id 列——文件即隔离）。account_info = 账户元数据（原 registry.db accounts 行）。 */
+    /** 账号域六表（无 account_id 列——文件即隔离）。account_info = 账户元数据（原 registry.db accounts 行）。 */
     private void ensureAccountTables(Database d) {
         d.execute("""
             CREATE TABLE IF NOT EXISTS account_info (
@@ -196,6 +196,17 @@ public final class AccountDbManager {
               shares     INTEGER NOT NULL,
               fee        TEXT NOT NULL,
               reason     TEXT NOT NULL DEFAULT '',
+              created_at TEXT NOT NULL
+            )""");
+        // 价格预警归账户域（原全局 alerts.json）——与自选同库，便于工具面合并与多账户隔离；
+        // 独立表而非自选列：诊断闭环会为"不在自选里的代码"建失效条件预警。
+        d.execute("""
+            CREATE TABLE IF NOT EXISTS account_alerts (
+              code       TEXT PRIMARY KEY,
+              name       TEXT NOT NULL,
+              target     TEXT NOT NULL,
+              direction  TEXT NOT NULL,
+              triggered  INTEGER NOT NULL DEFAULT 0,
               created_at TEXT NOT NULL
             )""");
         d.execute("""
