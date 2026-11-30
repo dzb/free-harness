@@ -51,6 +51,7 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 │   └── search.db                      #   FTS5 派生索引（可重建，DiagnosisSearchIndex）
 ├── thesis/{CODE}.jsonl                # 投资论点账本（append-only 修订，ResearchAbility）
 ├── notes/notes.jsonl                  # 研究笔记（append-only，ResearchNoteStore）
+├── schedules/research-tasks.json      # 自定义研究任务（只读白名单；执行器未接入）
 ├── outputs/                           # 生成物（可重算；每日 04:00 cleanup）
 │   ├── reports/{id}.md                #   研究导出报告（export_research_report；/api/reports；不参与 30 天清理）
 │   ├── score-cache/{sid}_{ver}_{date}.jsonl

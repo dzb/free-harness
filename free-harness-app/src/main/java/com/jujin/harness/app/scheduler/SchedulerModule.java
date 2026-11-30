@@ -303,6 +303,19 @@ public final class SchedulerModule implements ModuleEx {
         b.contribute(Route.class).add(
             Route.post("/api/scheduler/trigger/{name}", TriggerHandler.class)
         );
+
+        // 自定义研究任务（叠加层）——只读白名单 + 存储/CRUD。
+        // 执行器尚未接入：任务保存后不会自动触发（GET 返回 executor=not_wired）。
+        b.bind(ResearchScheduleStore.class).to(ResearchScheduleStore.class);
+        var routes = b.contribute(Route.class);
+        routes.add(Route.get("/api/scheduler/research-tasks",
+            ResearchScheduleHandlers.ListTasks.class));
+        routes.add(Route.post("/api/scheduler/research-tasks",
+            ResearchScheduleHandlers.CreateTask.class));
+        routes.add(Route.patch("/api/scheduler/research-tasks/{id}",
+            ResearchScheduleHandlers.UpdateTask.class));
+        routes.add(Route.delete("/api/scheduler/research-tasks/{id}",
+            ResearchScheduleHandlers.DeleteTask.class));
     }
 
     /**
