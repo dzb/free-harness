@@ -3,6 +3,7 @@ package com.jujin.harness.market.ability;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.store.CorporateEventStore;
 import com.jujin.harness.market.store.FinDataEntity;
 import com.jujin.harness.market.store.IndexKLineStore;
@@ -73,6 +74,55 @@ class FundamentalsAbilityTest {
         String out = tool(a, "compare_financials")
             .execute(JsonUtils.parseObject("{\"codes\":\"600519\"}"));
         assertTrue(out.contains("需要 2–5 只股票"));
+    }
+
+    @Test
+    void dcfProducesValueAndSensitivity() throws Exception {
+        var a = FundamentalsAbility.withSources(null, null, null, null, null);
+        String out = tool(a, "dcf_valuation").execute(JsonUtils.parseObject(
+            "{\"fcf\":10,\"growth\":10,\"discount\":10,\"terminalGrowth\":3,"
+                + "\"years\":5,\"netDebt\":0,\"shares\":1,\"price\":150}"));
+        assertTrue(out.contains("197."), () -> "基准假设下每股价值约 197: " + out);
+        assertTrue(out.contains("上行空间"), out);
+        assertTrue(out.contains("WACC \\ 永续"), out);
+        assertTrue(out.contains("敏感性"), out);
+
+        String bad = tool(a, "dcf_valuation").execute(JsonUtils.parseObject(
+            "{\"fcf\":10,\"growth\":10,\"discount\":3,\"terminalGrowth\":3,\"shares\":1}"));
+        assertTrue(bad.contains("折现率必须高于永续增速"), bad);
+    }
+
+    @Test
+    void eventStudyComputesAbnormalReturns() throws Exception {
+        var d0 = LocalDate.parse("2026-01-05");
+        // 个股每日 +2%，基准每日 +1% → 每日异常 +1%
+        List<KLineBar> stock = List.of(
+            bar(d0, 100), bar(d0.plusDays(1), 102), bar(d0.plusDays(2), 104.04),
+            bar(d0.plusDays(3), 106.1208), bar(d0.plusDays(4), 108.243216));
+        List<KLineBar> bench = List.of(
+            bar(d0, 100), bar(d0.plusDays(1), 101), bar(d0.plusDays(2), 102.01),
+            bar(d0.plusDays(3), 103.0301), bar(d0.plusDays(4), 104.060401));
+        var a = FundamentalsAbility.withBars(null, null,
+            (code, from, to) -> bench, (code, from, to) -> stock);
+        String out = tool(a, "event_study").execute(JsonUtils.parseObject(
+            "{\"code\":\"600519\",\"events\":[\"2026-01-07\"],\"preDays\":1,\"postDays\":1,"
+                + "\"benchmark\":\"SH000300\"}"));
+        assertTrue(out.contains("| +1 | 1.00% | 3.00% |"), out);
+        assertTrue(out.contains("| -1 | 1.00% | 1.00% |"), out);
+        assertTrue(out.contains("平均事件窗口 CAR: 3.00%"), out);
+        assertTrue(out.contains("events=1/1"), out);
+    }
+
+    private static KLineBar bar(LocalDate date, double close) {
+        var c = BigDecimal.valueOf(close);
+        return new KLineBar() {
+            @Override public LocalDate date() { return date; }
+            @Override public BigDecimal open() { return c; }
+            @Override public BigDecimal high() { return c; }
+            @Override public BigDecimal low() { return c; }
+            @Override public BigDecimal close() { return c; }
+            @Override public long volume() { return 0; }
+        };
     }
 
     @Test
