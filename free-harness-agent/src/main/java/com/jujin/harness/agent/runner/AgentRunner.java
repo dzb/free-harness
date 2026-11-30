@@ -108,29 +108,45 @@ public final class AgentRunner {
      */
     public record Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk,
                           java.util.function.Consumer<ToolUse> toolObserver,
-                          java.util.function.Consumer<String> deltaObserver, String source) {
+                          java.util.function.Consumer<String> deltaObserver, String source,
+                          boolean toolDirectory) {
         public Options {
             if (source == null || source.isBlank()) source = "unknown";
         }
 
         public Options(String systemPreamble, String outputInstruction) {
-            this(systemPreamble, outputInstruction, false, null, null, "unknown");
+            this(systemPreamble, outputInstruction, false, null, null, "unknown", false);
         }
 
         public Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk) {
-            this(systemPreamble, outputInstruction, suspendOnAsk, null, null, "unknown");
+            this(systemPreamble, outputInstruction, suspendOnAsk, null, null, "unknown", false);
         }
 
         public Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk,
                        java.util.function.Consumer<ToolUse> toolObserver) {
-            this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, null, "unknown");
+            this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, null, "unknown", false);
         }
 
         /** 兼容旧 5 参调用（source 缺省 unknown）。 */
         public Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk,
                        java.util.function.Consumer<ToolUse> toolObserver,
                        java.util.function.Consumer<String> deltaObserver) {
-            this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, deltaObserver, "unknown");
+            this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, deltaObserver,
+                "unknown", false);
+        }
+
+        /** 兼容旧 6 参调用（长尾目录缺省关闭）。 */
+        public Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk,
+                       java.util.function.Consumer<ToolUse> toolObserver,
+                       java.util.function.Consumer<String> deltaObserver, String source) {
+            this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, deltaObserver,
+                source, false);
+        }
+
+        /** 打开长尾工具目录（tool_search/tool_invoke）——研究型对话用。 */
+        public Options withToolDirectory() {
+            return toolDirectory ? this : new Options(systemPreamble, outputInstruction,
+                suspendOnAsk, toolObserver, deltaObserver, source, true);
         }
     }
 
@@ -175,6 +191,19 @@ public final class AgentRunner {
     public static final int COMPACTION_KEEP_RECENT = 8;
     private static final String NOTES_TOOL = "update_notes";
 
+    /**
+     * 长尾工具目录（研究型对话的能力补全）：chat 的 AgentSpec 只选核心能力面，
+     * 其余工具仍在能力池里——搜索按需发现、调用按需执行，避免为每个长尾工具
+     * 扩大常驻工具面。
+     *
+     * <p>安全边界：tool_invoke 只执行审批策略允许自动放行的工具（只读 + owner 覆写）；
+     * 需要审批的写工具不会被它绕过，而是返回提示走正常审批/专用界面。
+     */
+    static final String TOOL_SEARCH = "tool_search";
+    static final String TOOL_INVOKE = "tool_invoke";
+    private static final java.util.Set<String> DIRECTORY_SELF =
+        java.util.Set.of(TOOL_SEARCH, TOOL_INVOKE, NOTES_TOOL);
+
     private final TurnChat llm;
     private final ToolRuntime toolRuntime;
     private final AbilityRegistry abilities;
@@ -214,7 +243,9 @@ public final class AgentRunner {
                          List<Map<String, Object>> history, Options opts)
         throws IOException, InterruptedException {
         var face = abilities.resolve(spec, bindings);
+        var directoryFace = directoryFace(spec, bindings, opts);
         var tools = withNotesTool(face);
+        if (directoryFace != null) tools.addAll(directoryTools());
         var messages = new ArrayList<Map<String, Object>>();
         messages.add(Map.of("role", "system", "content", systemPrompt(spec, face, opts)));
         if (history != null) {
@@ -223,7 +254,8 @@ public final class AgentRunner {
             }
         }
         messages.add(Map.of("role", "user", "content", userMessage));
-        return drive(spec, face, tools, messages, "", new ArrayList<>(), new ArrayList<>(), false, opts);
+        return drive(spec, face, directoryFace, tools, messages, "",
+            new ArrayList<>(), new ArrayList<>(), false, opts);
     }
 
     /**
@@ -236,8 +268,10 @@ public final class AgentRunner {
                             List<String> toolsUsed, List<ToolUse> toolTrace, boolean gaveUp)
         throws IOException, InterruptedException {
         var face = abilities.resolve(spec, bindings);
+        var directoryFace = directoryFace(spec, bindings, opts);
         var tools = withNotesTool(face);
-        return drive(spec, face, tools, new ArrayList<>(messages), scratchpad,
+        if (directoryFace != null) tools.addAll(directoryTools());
+        return drive(spec, face, directoryFace, tools, new ArrayList<>(messages), scratchpad,
             new ArrayList<>(toolsUsed), new ArrayList<>(toolTrace), gaveUp, opts);
     }
 
@@ -389,7 +423,8 @@ public final class AgentRunner {
      * <p>挂起（{@link Suspended}）**不计**：它只是暂停等待审批，{@link #resume} 会继续
      * 同一次逻辑 run——计入会重复计数。IO/中断异常与 {@code ERROR} 结果都计入（含失败）。
      */
-    private RunReport drive(AgentSpec spec, AbilityRegistry.ToolFace face, List<ToolDef> tools,
+    private RunReport drive(AgentSpec spec, AbilityRegistry.ToolFace face,
+                            AbilityRegistry.ToolFace directoryFace, List<ToolDef> tools,
                             List<Map<String, Object>> messages, String scratchpad0,
                             List<String> toolsUsed, List<ToolUse> toolTrace0, boolean gaveUp0,
                             Options opts)
@@ -397,7 +432,7 @@ public final class AgentRunner {
         boolean suspended = false;
         RunReport report = null;
         try {
-            report = driveOnce(spec, face, tools, messages, scratchpad0, toolsUsed,
+            report = driveOnce(spec, face, directoryFace, tools, messages, scratchpad0, toolsUsed,
                 toolTrace0, gaveUp0, opts);
             return report;
         } catch (Suspended e) {
@@ -415,7 +450,8 @@ public final class AgentRunner {
         }
     }
 
-    private RunReport driveOnce(AgentSpec spec, AbilityRegistry.ToolFace face, List<ToolDef> tools,
+    private RunReport driveOnce(AgentSpec spec, AbilityRegistry.ToolFace face,
+                                AbilityRegistry.ToolFace directoryFace, List<ToolDef> tools,
                                 List<Map<String, Object>> messages, String scratchpad0,
                                 List<String> toolsUsed, List<ToolUse> toolTrace0, boolean gaveUp0,
                                 Options opts)
@@ -483,6 +519,43 @@ public final class AgentRunner {
                             turnsSinceNotes = 0;
                         }
                         messages.add(toolMsg(tc.id(), "saved"));
+                        continue;
+                    }
+                    if (directoryFace != null
+                        && (TOOL_SEARCH.equals(tc.name()) || TOOL_INVOKE.equals(tc.name()))) {
+                        long dirStart = System.currentTimeMillis();
+                        String dirOut;
+                        ToolReply dirReply;
+                        String recordedName;
+                        if (TOOL_SEARCH.equals(tc.name())) {
+                            dirOut = searchDirectory(directoryFace, face, tc.args());
+                            dirReply = ToolReply.ok(dirOut);
+                            recordedName = TOOL_SEARCH;
+                        } else {
+                            String target = tc.args() != null ? tc.args().getString("tool") : null;
+                            JsonObject innerArgs = tc.args() != null
+                                ? tc.args().getObject("args") : null;
+                            // 兼容模型把 args 序列化成字符串（网关/模型差异）
+                            if (innerArgs == null && tc.args() != null
+                                && tc.args().get("args") instanceof String s && !s.isBlank()) {
+                                try { innerArgs = JsonUtils.parseObject(s); } catch (Exception ignored) { }
+                            }
+                            var inv = invokeDirectory(directoryFace, target, innerArgs);
+                            dirOut = inv.output();
+                            dirReply = inv.reply();
+                            recordedName = inv.toolName();
+                        }
+                        long dirElapsed = System.currentTimeMillis() - dirStart;
+                        toolsUsed.add(recordedName);
+                        var dirUse = new ToolUse(recordedName,
+                            Texts.truncate(String.valueOf(tc.args()), 120),
+                            Texts.truncate(dirOut, 200), dirElapsed,
+                            classifyOutcome(dirReply, dirOut, dirElapsed, budget));
+                        toolTrace.add(dirUse);
+                        if (opts != null && opts.toolObserver() != null) {
+                            try { opts.toolObserver().accept(dirUse); } catch (Exception ignored) { }
+                        }
+                        messages.add(toolMsg(tc.id(), dirOut));
                         continue;
                     }
                     ToolRuntime.DispatchResult dr;
@@ -610,6 +683,11 @@ public final class AgentRunner {
             rules.append("- ").append(NOTES_TOOL).append(" 仅在预期超过 8 轮的长任务中用于固化结论"
                 + "（笔记不被压缩、工具结果会被压缩）；短任务不要调用——它会占掉一轮。\n");
         }
+        if (opts != null && opts.toolDirectory()) {
+            rules.append("- 工具面外的长尾能力（回测、数据补采、运维、专项分析）先用 ")
+                .append(TOOL_SEARCH).append(" 按关键词检索；确认后用 ").append(TOOL_INVOKE)
+                .append(" 执行。它只执行只读工具，写操作仍走正常审批。\n");
+        }
         String preamble = opts != null ? opts.systemPreamble() : null;
         String output = opts != null ? opts.outputInstruction() : null;
         return com.jujin.harness.agent.prompt.PromptSections.assemble(
@@ -728,6 +806,142 @@ public final class AgentRunner {
         var tools = new ArrayList<>(face.tools());
         if (budget.maxTurns() >= 8) tools.add(notesTool());
         return tools;
+    }
+
+    // ── 长尾工具目录（tool_search / tool_invoke）──────────────
+
+    /**
+     * 全能力池工具面（含 chat 未选择的 Ability 与被 deniedTools 收窄的工具）。
+     * 构建失败不致命：目录降级为不可用，主对话面继续工作。
+     */
+    private AbilityRegistry.ToolFace directoryFace(AgentSpec spec, Ability.Bindings bindings,
+                                                   Options opts) {
+        if (opts == null || !opts.toolDirectory()) return null;
+        try {
+            var ids = abilities.all().stream().map(Ability::id).toList();
+            return abilities.resolve(
+                AgentSpec.of(spec.id() + "-directory", spec.title(), ids), bindings);
+        } catch (RuntimeException e) {
+            LOG.warn("Long-tail tool directory unavailable: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    private List<ToolDef> directoryTools() {
+        var search = ToolDef.builder(TOOL_SEARCH)
+            .description("搜索能力池里没有直接出现在工具面的长尾工具（回测、数据补采、运维、"
+                + "艾古专项、记忆/画像等）。返回名称、说明和参数；确认后用 tool_invoke 调用。"
+                + "只读研究优先；写工具通常需要显式审批，不能经 tool_invoke 绕过。")
+            .param("query", "关键词（工具名/用途，中英文均可）")
+            .param("limit", "integer", false, "返回条数（默认 5，上限 10）")
+            .readOnly().timeoutMs(5_000)
+            .executor(args -> "tool_search 由 runner 直接处理")
+            .build();
+        var invoke = ToolDef.builder(TOOL_INVOKE)
+            .description("调用 tool_search 找到的长尾工具（或工具面外的只读工具）。"
+                + "args 传该工具的参数对象。仅执行审批策略允许自动放行的工具；"
+                + "需要用户确认的写操作会被拒绝并提示走正常流程。")
+            .param("tool", "工具名（来自 tool_search）")
+            .param("args", "object", false, "工具参数对象")
+            .readOnly().timeoutMs(300_000)
+            .executor(args -> "tool_invoke 由 runner 直接处理")
+            .build();
+        return List.of(search, invoke);
+    }
+
+    private record DirectoryInvoke(String toolName, String output, ToolReply reply) {}
+
+    /** 在能力池里按名称/说明/能力"何时用"检索；长尾工具优先。 */
+    private String searchDirectory(AbilityRegistry.ToolFace directory, AbilityRegistry.ToolFace visible,
+                                   JsonObject args) {
+        String q = args != null && args.getString("query") != null
+            ? args.getString("query").strip().toLowerCase() : "";
+        int limit = 5;
+        Integer raw = args != null ? args.getInt("limit") : null;
+        if (raw != null) limit = Math.max(1, Math.min(10, raw));
+
+        record Hit(int score, boolean direct, ToolDef def, String owner) {}
+        var hits = new ArrayList<Hit>();
+        for (var def : directory.tools()) {
+            if (DIRECTORY_SELF.contains(def.name())) continue;
+            var owner = directory.ownerOf(def.name());
+            String ownerText = owner != null
+                ? (owner.id() + " " + owner.title() + " " + owner.whenToUse()).toLowerCase() : "";
+            String name = def.name().toLowerCase();
+            String desc = def.description() != null ? def.description().toLowerCase() : "";
+            boolean direct = visible.tool(def.name()) != null;
+            int score = 0;
+            if (!q.isEmpty()) {
+                if (name.equals(q)) score += 100;
+                else if (name.contains(q)) score += 30;
+                if (desc.contains(q)) score += 10;
+                if (ownerText.contains(q)) score += 4;
+            } else {
+                score = direct ? 0 : 1;   // 空查询：优先列长尾
+            }
+            if (score > 0) hits.add(new Hit(score, direct, def, owner != null ? owner.id() : ""));
+        }
+        hits.sort(java.util.Comparator
+            .comparingInt(Hit::score).reversed()
+            .thenComparing(h -> h.direct)            // 同分时长尾在前
+            .thenComparing(h -> h.def.name()));
+        var list = new ArrayList<Map<String, Object>>();
+        for (var h : hits) {
+            if (list.size() >= limit) break;
+            var m = new java.util.LinkedHashMap<String, Object>();
+            m.put("name", h.def.name());
+            m.put("ability", h.owner);
+            m.put("direct", h.direct);
+            m.put("description", Texts.truncate(h.def.description(), 220));
+            m.put("params", paramNames(h.def));
+            list.add(m);
+        }
+        if (list.isEmpty()) return "未找到匹配工具（query=" + q + "）";
+        return "匹配 " + hits.size() + " 个，返回前 " + list.size() + " 个；direct=false 的需用 "
+            + TOOL_INVOKE + " 调用。\n" + JsonUtils.toJson(Map.of("tools", list));
+    }
+
+    private static List<String> paramNames(ToolDef def) {
+        Object props = def.inputSchemaMap().get("properties");
+        if (!(props instanceof Map<?, ?> pm)) return List.of();
+        var out = new ArrayList<String>();
+        for (Object k : pm.keySet()) out.add(String.valueOf(k));
+        return out;
+    }
+
+    /** 调用长尾工具 — 审批策略仍是单一真源：不允许自动放行的工具不在此路径执行。 */
+    private DirectoryInvoke invokeDirectory(AbilityRegistry.ToolFace directory, String target,
+                                            JsonObject toolArgs) {
+        if (target == null || target.isBlank()) {
+            String msg = "tool 参数缺失（先用 " + TOOL_SEARCH + " 查工具名）";
+            return new DirectoryInvoke(TOOL_INVOKE, msg, ToolReply.error(msg));
+        }
+        String name = target.strip();
+        var def = directory.tool(name);
+        if (def == null) {
+            String msg = "未知工具: " + name + "（先用 " + TOOL_SEARCH + " 确认名称）";
+            return new DirectoryInvoke(TOOL_INVOKE, msg, ToolReply.error(msg));
+        }
+        var owner = directory.ownerOf(name);
+        boolean autoAllowed = owner != null && owner.autoAllow(name, def.readOnly());
+        if (!autoAllowed) {
+            String msg = "工具 " + name + " 需要显式审批（readOnly=" + def.readOnly()
+                + "），不能经 " + TOOL_INVOKE + " 执行。请在对应界面/专用 Agent 中操作；"
+                + "只读工具可直接调用。";
+            return new DirectoryInvoke(TOOL_INVOKE, msg, ToolReply.error(msg));
+        }
+        try {
+            // 内层固定 suspendOnAsk=false：待审批工具会在上面被拒绝，这里只可能是
+            // 用户规则层的 DENY/ASK —— 以文本返回，避免把挂起语义套在 tool_invoke 上。
+            var dr = toolRuntime.dispatchWithVerdict(directory, name, toolArgs, false);
+            String out = "[" + name + "] " + dr.output();
+            return new DirectoryInvoke(name, out, dr.reply());
+        } catch (ToolRuntime.AbortedException e) {
+            throw e;   // 守卫 HARD 是红线，照常终止整轮
+        } catch (RuntimeException e) {
+            String msg = "调用 " + name + " 失败: " + e.getMessage();
+            return new DirectoryInvoke(name, msg, ToolReply.error(msg));
+        }
     }
 
     // ── 消息装配 ────────────────────────────────────────────

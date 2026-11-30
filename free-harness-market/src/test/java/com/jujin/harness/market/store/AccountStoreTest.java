@@ -94,6 +94,32 @@ class AccountStoreTest {
     }
 
     @Test
+    void watchlistContextSurvivesReplace() {
+        var a = store.createAccount("语境户", "value", null);
+        store.watchlistAddWithContext(a.id(), Set.of("600519"),
+            "高端白酒提价预期", "跌破 1500 复核");
+        var item = store.watchlistItems(a.id()).get(0);
+        assertEquals("高端白酒提价预期", item.note());
+        assertEquals("跌破 1500 复核", item.trigger());
+
+        // 整表保存（UI 路径）保留仍在新集合里的代码的语境
+        store.watchlistReplace(a.id(), Set.of("600519", "300750"));
+        var kept = store.watchlistItems(a.id()).stream()
+            .filter(i -> i.code().equals("600519")).findFirst().orElseThrow();
+        assertEquals("高端白酒提价预期", kept.note());
+        assertEquals("跌破 1500 复核", kept.trigger());
+
+        // 单股更新 + 清空
+        assertTrue(store.watchlistSetContext(a.id(), "600519", "", "站上 1800 复核"));
+        var updated = store.watchlistItems(a.id()).stream()
+            .filter(i -> i.code().equals("600519")).findFirst().orElseThrow();
+        assertEquals("", updated.note());
+        assertEquals("站上 1800 复核", updated.trigger());
+        assertFalse(store.watchlistSetContext(a.id(), "000001", "x", "y"),
+            "不在自选的代码返回 false，不暗中插入");
+    }
+
+    @Test
     void universeIsolatedFromAccountWatchlist() {
         store.universeAdd(Set.of("688017"));
         assertTrue(store.universe().contains("688017"));

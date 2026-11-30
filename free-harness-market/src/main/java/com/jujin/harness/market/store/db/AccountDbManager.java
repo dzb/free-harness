@@ -172,6 +172,9 @@ public final class AccountDbManager {
               code       TEXT PRIMARY KEY,
               added_at   TEXT NOT NULL
             )""");
+        // 自选语境（2026-11：不只记代码，还记为什么关注、什么条件触发复核）
+        ensureColumn(d, "account_watchlist", "note", "");
+        ensureColumn(d, "account_watchlist", "trigger_condition", "");
         d.execute("""
             CREATE TABLE IF NOT EXISTS portfolio_holdings (
               id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -200,6 +203,20 @@ public final class AccountDbManager {
               key   TEXT PRIMARY KEY,
               value TEXT NOT NULL
             )""");
+    }
+
+    /** 幂等加列 — 老账号库已存在同名表时不会走 CREATE 的新定义。 */
+    private void ensureColumn(Database d, String table, String column, String defaultValue) {
+        try {
+            for (var r : d.query("PRAGMA table_info(" + table + ")").list(com.jujin.freeway.db.Row.class)) {
+                if (column.equals(r.asString("name"))) return;
+            }
+            d.execute("ALTER TABLE " + table + " ADD COLUMN " + column
+                + " TEXT NOT NULL DEFAULT '" + defaultValue.replace("'", "''") + "'");
+        } catch (Exception e) {
+            LOG.warn("AccountDbManager: 无法为 {}.{} 加列（继续使用旧结构）: {}",
+                table, column, e.getMessage());
+        }
     }
 
     /** id 安全校验 — 文件名直接拼 id，路径穿越字符必须在此拒绝。 */

@@ -76,6 +76,18 @@ class AbilityRegistryDiagnosticTest {
             // 二次 get：验证单例固化 vs 惰性解析差异
             var again = c.get(AbilityRegistry.class).all().stream().map(a -> a.id()).sorted().toList();
             System.out.println(">>> second get ids = " + again);
+            // chat 核心工具面实际数量（文档/CHANGELOG 的硬编码数字以此为准）
+            var face = registry.resolve(com.jujin.harness.app.chat.ChatAgent.SPEC,
+                Ability.Bindings.of(java.util.Map.of("market",
+                    com.jujin.harness.market.Market.CN, "account", "default",
+                    "userId", "face-test")));
+            System.out.println(">>> chat face size = " + face.tools().size()
+                + " names = " + face.tools().stream().map(t -> t.name()).sorted().toList());
+            // 文档（AGENTS.md / ChatAgent 注释）写死的核心工具数以此为准：
+            // 含默认开启的 web_search/web_fetch；runner 注入的 tool_search/tool_invoke 不计入。
+            assertEquals(50, face.tools().size(),
+                "chat 核心工具面数量变化了——同步 AGENTS.md 与 ChatAgent 注释: "
+                    + face.tools().stream().map(t -> t.name()).sorted().toList());
         } catch (Exception e) {
             throw new RuntimeException(e);
         }

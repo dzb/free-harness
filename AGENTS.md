@@ -144,16 +144,16 @@ live 集（真实行情源 / LLM / 子进程）由 `HARNESS_LIVE=1 jeno test` �
 | 概念 | 落点 |
 |---|---|
 | **Harness**（怎么跑 + 持有能力池，×1） | freeway 容器+既有装配；能力池=`agent.ability.AbilityRegistry`，守卫调度=`agent.tool.ToolRuntime`（PermissionEngine 裁决 + ToolLoopGuard 循环守卫，唯一工具出口） |
-| **Ability**（领域本事 + 何时用，×N） | 工具型 `agent.ability.Ability`（tools()，进 LLM 工具面）+ **分析型 `agent.ability.AnalysisAbility`**（analyze()，可被定向追问）。工具池 19 组（70 个静态工具）：quotes/market-data/data-router/portfolio/invalidation/screen/aigu-framework/diagnosis-run/batch-analyze/diagnosis-history/orchestration/backtest/memory/web-research/mcp-external/ops-status、profile、fundamentals（pulse/情绪/多股对比/调度状态已作为组件并入 diagnosis-history、diagnosis-run、ops-status；get_factors 归位 market-data，get_profile 独立成 profile；fundamentals 提供财报/一致预期/公告/事件/指数读取；get_signals 归市场数据；research 提供 thesis 账本与催化剂日历；portfolio 增 portfolio_risk）；分析池：7 个角色分析师（`AnalystAnalysisAdapter`）。chat 只选核心 12 组、经 `deniedTools` 收窄到 43 个核心工具（联网开关走 `/api/settings/web`）（长尾能力保留在池里，由 UI/TUI 或专门 Agent 使用）；research-manager 选 orchestration+market-data+web-research+mcp-external（DAG 管线态）/另加 quotes+aigu-framework（agent 自由循环态） |
+| **Ability**（领域本事 + 何时用，×N） | 工具型 `agent.ability.Ability`（tools()，进 LLM 工具面）+ **分析型 `agent.ability.AnalysisAbility`**（analyze()，可被定向追问）。工具池 19 组（74 个静态工具）：quotes/market-data/data-router/portfolio/invalidation/screen/aigu-framework/diagnosis-run/batch-analyze/diagnosis-history/orchestration/backtest/memory/web-research/mcp-external/ops-status、profile、fundamentals（pulse/情绪/多股对比/调度状态已作为组件并入 diagnosis-history、diagnosis-run、ops-status；get_factors 归位 market-data，get_profile 独立成 profile；fundamentals 提供财报/同业财务对比/一致预期/公告/事件/指数读取；get_signals 归市场数据；research 提供 thesis 账本、研究笔记与催化剂日历；brief 提供自选/诊断/thesis/笔记汇总简报；portfolio 增 portfolio_risk 与自选语境）；分析池：7 个角色分析师（`AnalystAnalysisAdapter`）。chat 选 16 组、经 `deniedTools` 收窄到 50 个核心工具（联网开关走 `/api/settings/web`）；工具面外的长尾能力由 runner 注入的 `tool_search`/`tool_invoke` 按需可达（只读自动放行，写仍走审批），其余由 UI/TUI 或专门 Agent 使用；research-manager 选 orchestration+market-data+web-research+mcp-external（DAG 管线态）/另加 quotes+aigu-framework（agent 自由循环态） |
 | **Tool**（对模型露出的动作，×M） | `agent.tool.ToolDef` 唯一形状；`LlmClient.chatWithTools` 收 `List<ToolDef>` |
 
 **工具命名约定（轮次 7 成文）**：全部蛇形（`ToolDef.validateName` 强制 `[a-z][a-z0-9_]{1,63}`）。
-动词前缀对表：`get_` 单对象读 / `list_` 集合读 / `search_` 检索 / `check_` 校验 / `ask_` 问询角色 /
+动词前缀对表：`get_` 单对象读 / `list_` 集合读 / `search_` 检索 / `compare_` 多对象横向对比 / `check_` 校验 / `ask_` 问询角色 /
 `deepen_`·`ensure_`·`resolve_` 数据面专属 / `add_`·`remove_`·`record_`·`settle_`·`submit_` 写操作 /
 `memory_`·`web_`·`mcp_` 域前缀优先。MCP 上游工具名经 camelCase→snake 转换后加 `mcp_{server}_` 前缀。
 | **Agent**（= 选择结果，非容器，M:N） | `agent.ability.AgentSpec`（abilityIds + deniedTools + TaskContract）。实例：`chat`（ChatAgent）、`research-manager`（ResearchManager 经 `registry.resolve(spec, Bindings)` 取工具面）。词表外注：`*Manager`（ResearchManager=管线节点、AccountDbManager=文件连接器）不入 Ability/Tool 词表；"memory" 三义已划界（MemoryStore=长期沉淀 / ChatSessionStore=对话原始流 / DiagnosisMemory=per-ticker 复盘） |
 
-新能力接入：实现 `Ability`（id/title/whenToUse/tools）→ DataModule contribute → 需要它的 AgentSpec 加 id（漏选无报警——能力池只对重复 id 与未知 id fail-fast）。工具调用一律走 `ToolRuntime.dispatch`，不要自己 if/else 分发。
+新能力接入：实现 `Ability`（id/title/whenToUse/tools）→ DataModule contribute → 需要它的 AgentSpec 加 id（漏选无报警——能力池只对重复 id 与未知 id fail-fast）。工具调用一律走 `ToolRuntime.dispatch`，不要自己 if/else 分发。两个例外是 runner 的内置工具 `update_notes` 与长尾目录 `tool_search`/`tool_invoke`——它们由 `AgentRunner` 直接处理（`tool_invoke` 的内层调用仍经 `ToolRuntime.dispatch`，审批策略不被绕过）。
 
 ## Package Map
 
@@ -290,7 +290,8 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 - **Tool 返回契约:** 成功返回中文纯文本或 JSON（JSON 首字符 `{`/`[`，字段名英文）；失败返回一句中文原因，
   不伪造数据；成功但降级的结果**不得包含「不可用」三字**（`AgentRunner` 会判成失败），用「降级/未配置/走兜底」；
   列表/检索类结果必须有硬上限并在文案里给总数。当前上限：screen 20 / news 20 / 公告 30 / 财报 12 季 /
-  一致预期 20 / 公司事件 50 / 板块成分 100 / thesis 列表 100 / 催化剂日历 50 / 数据源健康 30 行。
+  同业财务对比 2–5 只 / 一致预期 20 / 公司事件 50 / 板块成分 100 / thesis 列表 100 / 研究笔记 50 /
+  催化剂日历 50 / 研究简报 20 只自选+20 条笔记 / 数据源健康 30 行。
   **边界层**：工具可返回 `ToolReply(text, ok, degraded, legacy, meta)`；旧工具字符串自动 legacy 包装。
   LLM 只消费 `text`；执行账本、`/api/tools/invoke` 与分类消费 `ok/degraded/meta`——非 legacy 用显式状态，
   legacy 回落文本启发式（degraded 视为成功）。已接入显式状态：get_quote / search_news / get_fund_flow / get_signals。
