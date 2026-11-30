@@ -479,7 +479,7 @@ public final class CoverageService {
     private static final Pattern DATE_FIELD =
         Pattern.compile("\"(?:date|tradeDate|reportDate)\"\\s*:\\s*\"(\\d{4}-\\d{2}-\\d{2})");
 
-    /** 单码摘要（agent 工具 resolve_data 补「最早日 + 缺口」用）。 */
+    /** 单码摘要（agent 工具 data_status 补「最早日 + 缺口」用）。 */
     public Map<String, Object> describe(String code) {
         try {
             var r = report("CN", code);

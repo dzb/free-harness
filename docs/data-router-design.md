@@ -2,6 +2,8 @@
 
 > 状态：**R1/R2 已实施，R3 审计修正完成**。膨胀周期第二条线。上游：assessment 五·补6（路由决策表）、
 > agent-autonomy-design（心跳行动菜单依赖 ensure_data）。
+> 2026-11-30 更新：`resolve_data` 已并入 `data_status`（传 `code` 时附 `decideAll` 路由建议），
+> 工具面不再有重复入口；下文保留当时的分析与设计过程。
 
 ## 0. 现状与缺口
 
@@ -53,7 +55,8 @@ public final class DataAvailabilityRouter {
 - **`ensure_data(code, topics?)` 新工具**（autoAllow 同 ensure_data——幂等
   采集触发）：对每个 topic ensure → 返回 before/after 对比表。**一个"数据就绪"
   意图一次工具调用完成**（深化核心：从建议式到执行式）
-- **`resolve_data` 保留**：改走 `decideAll`（决策只读版）——消双真源
+- **`data_status` 承接**：`resolve_data` 已并入（传 `code` 附 `decideAll` 路由建议）——
+  一个入口同时回答"覆盖/缺口/源健康"与"缺了往哪走"，不再保留重复工具
 - `ensure_data` 保留（语义窄：只 K线；ensure_data 的 KLINE 分支同款）
 
 ### 1.3 消费方

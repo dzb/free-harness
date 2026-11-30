@@ -82,7 +82,7 @@ public final class IntentClassifier {
             return new Classification(Intent.STOCK_RECOMMENDATION, 0.85, entities);
         }
 
-        // 2.5 数据/回测相关问法 → CHAT（工具循环的 resolve_data/submit_backtest 处理）
+        // 2.5 数据/回测相关问法 → CHAT（工具循环的 data_status/ensure_data/submit_backtest 处理）
         //     "600036 本地有什么数据""够不够做回测""K线覆盖"——比诊股更具体
         if (normalized.contains("回测") || normalized.contains("backtest")
                 || normalized.contains("数据覆盖") || normalized.contains("数据就绪")

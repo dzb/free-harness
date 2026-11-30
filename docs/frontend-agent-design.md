@@ -5,7 +5,7 @@
 > 落地注（U1 + 组件升级）：① 用户补充需求"按钮和 tools 挂上"采纳为**动作域统一**——
 > `POST /api/tools/invoke`（用户点击=授权 preAllow，DENY 规则仍先查；parsedJson 双通道
 > 返回）；渲染域保留 REST（"看"不是"做"）；② 首个试点：AppHeader 采集按钮 →
-> ensure_data 工具投影 + resolve_data 就绪徽标；③ naive-ui 2.45.3 的 Flex.mjs 与
+> ensure_data 工具投影 + data_status 就绪徽标；③ naive-ui 2.45.3 的 Flex.mjs 与
 > vite 8 rolldown 有 PARSE_ERROR 回归（bisect 定位），钉 2.45.2。定位：TUI 已是 agent-first 参照规格；
 > 前端 agent 化**不是重写**，是把"传统仪表盘"改造成"agent 的 rich client"——
 > 判据：用户表达意图的方式从"找按钮"变成"说话"，按钮退化为高级模式。

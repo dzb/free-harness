@@ -38,7 +38,7 @@ import org.slf4j.LoggerFactory;
  * 会让同一配置两次跑出不同结果。
  *
  * <p>与 DAG 路径共享的能力：{@code ask_analyst}（定向追问 7 个分析师）、
- * {@code resolve_data}（本地数据目录）、{@code web_*}（联网核验）、
+ * {@code data_status}（本地数据目录）、{@code web_*}（联网核验）、
  * {@code memory_search}（过往认知）。
  */
 public final class PmLoopDiagnosis {

@@ -54,10 +54,13 @@ public final class DataIntent {
     static final List<String> HINT_LINES = List.of(
         "## 数据维护（本轮用户意图）",
         "用户在请求**数据维护**，不是诊股请求：",
-        "1. 先用 `resolve_data` 看这只股票（或全市场）的数据覆盖与缺口（最早日/缺口段）；",
-        "2. 再用 `backfill_data` 补：`{code, phases, since}`，全市场用 `{all:true, since}`；",
-        "3. 不要做诊断/估值/分析师问询，也不要先跑 get_quote 之类的行情工具。",
-        "4. 报告结果时说清「补到了哪一天、补了多少、有没有源端无数据的段」。");
+        "1. 先用 `data_status` 看这只股票（或全市场）的数据覆盖、缺口与数据源健康"
+            + "（传 code 会附路由建议）；",
+        "2. 单股缺失/陈旧用 `ensure_data` 补齐（`{code, topics}`，会采集并复核）；",
+        "3. 深度/全市场回补不在对话工具面内——如实说明需在数据管理界面执行，"
+            + "不要假装已补，也不要改用诊断/估值绕路；",
+        "4. 不要做诊断/估值/分析师问询，也不要先跑 get_quote 之类的行情工具；",
+        "5. 报告结果时说清「本地到哪一天、补了什么、有没有源端无数据的段」。");
 
     /** 拼成一段可直接塞进 system prompt 的文本；未命中返回 null。 */
     public static String systemHint(String message) {

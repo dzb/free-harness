@@ -114,7 +114,7 @@ class IntentClassifierTest {
     @Test
     void dataAndBacktestQuestionsGoToChat() {
         // 路由原则：数据覆盖/回测相关问法由 chat 工具循环处理
-        // （resolve_data + submit_backtest），不劫持进诊断流
+        // （data_status/ensure_data + submit_backtest），不劫持进诊断流
         var c = classifier.classify("600036 本地有什么数据？够不够做回测？");
         assertEquals(IntentClassifier.Intent.CHAT, c.intent(),
             "数据覆盖/回测问法不得被代码劫持进诊断流");
