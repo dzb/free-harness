@@ -52,6 +52,7 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 ├── thesis/{CODE}.jsonl                # 投资论点账本（append-only 修订，ResearchAbility）
 ├── notes/notes.jsonl                  # 研究笔记（append-only，ResearchNoteStore）
 ├── outputs/                           # 生成物（可重算；每日 04:00 cleanup）
+│   ├── reports/{id}.md                #   研究导出报告（export_research_report；/api/reports；不参与 30 天清理）
 │   ├── score-cache/{sid}_{ver}_{date}.jsonl
 │   ├── backtest/result_<ts>.json      #   回测结果（>30 天清理）
 │   ├── backtest/calibration/{id}/matrix.json  # 标定矩阵（WeightCalibrationService）

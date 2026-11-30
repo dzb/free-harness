@@ -60,6 +60,23 @@ class BriefAbilityTest {
     }
 
     @Test
+    void exportWritesReportAndReturnsUrl(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+        throws Exception {
+        var a = BriefAbility.withReports(
+            account -> List.of(), codes -> Map.of(), (c, l) -> List.of(),
+            l -> List.of(), l -> List.of(), new ReportStore(dir.resolve("reports")));
+        var export = a.tools(Ability.Bindings.NONE).stream()
+            .filter(t -> t.name().equals("export_research_report")).findFirst().orElseThrow();
+        String out = export.execute(com.jujin.freeway.commons.json.JsonUtils.parseObject(
+            "{\"title\":\"白酒复盘\",\"markdown\":\"结论：继续持有\",\"code\":\"600519\"}"));
+        assertTrue(out.contains("/api/reports/"), out);
+        assertTrue(out.contains("白酒复盘"), out);
+        assertTrue(a.autoAllow("export_research_report", false),
+            "本地文件导出属低风险写，免二次确认");
+        assertFalse(a.autoAllow("unknown_write", false));
+    }
+
+    @Test
     void explicitCodesOverrideWatchlist() throws Exception {
         var a = BriefAbility.withSources(
             account -> List.of(new AccountStore.WatchItem("600519", "", "", "")),

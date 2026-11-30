@@ -104,6 +104,8 @@ public final class DiagnosisModule implements ModuleEx {
             .to(com.jujin.harness.diagnosis.store.ThesisStore.class);
         b.bind(com.jujin.harness.diagnosis.store.ResearchNoteStore.class)
             .to(com.jujin.harness.diagnosis.store.ResearchNoteStore.class);
+        b.bind(com.jujin.harness.app.research.ReportStore.class)
+            .to(com.jujin.harness.app.research.ReportStore.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.diagnosis.ability.ResearchAbility.class);
         // 研究简报（自选语境 + 诊断 + thesis + 笔记的每日汇总）
@@ -252,6 +254,10 @@ public final class DiagnosisModule implements ModuleEx {
         // 模块拆分时漏了注册 → 请求落到 SPA fallback 拿到 index.html，历史页静默空。
         r.add(Route.get("/api/analysis/{code}/history", DiagnosisHandlers.GetDiagnosisHistory.class));
         r.add(Route.get("/api/analysis/{code}/report", ReportHandlers.Report.class));
+
+        // 研究导出（Markdown 报告下载；id 固定时间戳格式，路由层拒路径穿越）
+        r.add(Route.get("/api/reports", com.jujin.harness.app.research.ReportHandlers.ListReports.class));
+        r.add(Route.get("/api/reports/{name}", com.jujin.harness.app.research.ReportHandlers.GetReport.class));
 
         // Batch diagnosis / Compare
         r.add(Route.get("/api/analysis/batch/{market}", BatchDiagnosisHandlers.BatchDiagnose.class));
