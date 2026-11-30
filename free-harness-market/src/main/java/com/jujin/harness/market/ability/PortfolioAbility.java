@@ -5,9 +5,20 @@ import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.market.store.AccountStore;
 import com.jujin.harness.market.service.AlertService;
 import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.market.KLineBar;
+import com.jujin.harness.market.TimeUtils;
+import com.jujin.harness.market.store.KLineStore;
+import com.jujin.harness.market.service.StockInfoEnricher;
+
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * 组合能力 — 持仓/成交/现金/自选/预警。
@@ -25,12 +36,54 @@ public final class PortfolioAbility implements Ability {
     private final AlertService alerts;
     private final com.jujin.harness.market.service.StockInfoIndex stockIndex;
 
+    /** 组合风险取数口（单测注入；不联网）。 */
+    interface RiskSource {
+        List<AccountStore.Lot> holdings(String account);
+        BigDecimal cash(String account);
+        List<KLineBar> bars(String code, LocalDate from, LocalDate to);
+        String industry(String code);
+    }
+    private RiskSource riskSource;
+
     @com.jujin.freeway.ioc.annotation.Inject
     public PortfolioAbility(AccountStore accounts, AlertService alerts,
-                            com.jujin.harness.market.service.StockInfoIndex stockIndex) {
+                            com.jujin.harness.market.service.StockInfoIndex stockIndex,
+                            KLineStore klineStore, StockInfoEnricher enricher) {
         this.accounts = accounts;
         this.alerts = alerts;
         this.stockIndex = stockIndex;
+        this.riskSource = accounts == null ? null : new RiskSource() {
+            @Override public List<AccountStore.Lot> holdings(String account) {
+                return accounts.holdings(account);
+            }
+            @Override public BigDecimal cash(String account) { return accounts.cashOf(account); }
+            @Override public List<KLineBar> bars(String code, LocalDate from, LocalDate to) {
+                return klineStore != null ? klineStore.query(code, from, to) : List.of();
+            }
+            @Override public String industry(String code) {
+                if (enricher == null) return null;
+                var c = enricher.peekCache(code);
+                return c != null ? c.industry() : null;
+            }
+        };
+    }
+
+    /** 兼容构造（无风险取数口；单测/旧装配）。 */
+    public PortfolioAbility(AccountStore accounts, AlertService alerts,
+                            com.jujin.harness.market.service.StockInfoIndex stockIndex) {
+        this(accounts, alerts, stockIndex, null, null);
+    }
+
+    /** 单测工厂：注入风险取数口。 */
+    static PortfolioAbility withRiskSource(RiskSource source) {
+        return new PortfolioAbility(source);
+    }
+
+    private PortfolioAbility(RiskSource source) {
+        this.accounts = null;
+        this.alerts = null;
+        this.stockIndex = null;
+        this.riskSource = source;
     }
 
     @Override public String id() { return "portfolio"; }
@@ -183,7 +236,160 @@ public final class PortfolioAbility implements Ability {
                 return "预警已移除: " + norm;
             })
             .build());
+        out.add(portfolioRiskTool());
         return List.copyOf(out);
+    }
+
+    private ToolDef portfolioRiskTool() {
+        return ToolDef.builder("portfolio_risk")
+            .description("**评估当前组合风险时用**（只读）：持仓权重、盈亏、集中度（top1/top3/HHI）、"
+                + "行业暴露、近 60 日年化波动与最大回撤。基于本地日线与持仓，不联网、不下单。")
+            .param("account", "string", false, "账户（默认 default）")
+            .readOnly().timeoutMs(20_000)
+            .executor(args -> {
+                if (riskSource == null) return "风险取数口未接入";
+                String acct = args != null && args.getString("account") != null
+                    ? args.getString("account").strip() : AccountStore.DEFAULT_ID;
+                return riskReport(acct);
+            })
+            .build();
+    }
+
+    /** 组合风险计算（纯本地；单测可直接调）。 */
+    String riskReport(String account) {
+        var lots = riskSource.holdings(account);
+        var cash = riskSource.cash(account);
+        var today = TimeUtils.nowCn();
+        var from = today.minusDays(150);
+        var positions = new ArrayList<Map<String, Object>>();
+        double invested = 0;
+        var returns = new LinkedHashMap<String, Map<String, Double>>();
+        var industries = new LinkedHashMap<String, Double>();
+        for (var lot : lots) {
+            var bars = riskSource.bars(lot.code(), from, today);
+            Double close = null;
+            if (bars != null && !bars.isEmpty()) {
+                close = bars.get(bars.size() - 1).close() != null
+                    ? bars.get(bars.size() - 1).close().doubleValue() : null;
+                var byDate = new LinkedHashMap<String, Double>();
+                Double prev = null;
+                for (var b : bars) {
+                    double c = b.close() != null ? b.close().doubleValue() : 0;
+                    if (prev != null && prev != 0) byDate.put(b.date().toString(), c / prev - 1);
+                    prev = c;
+                }
+                returns.put(lot.code(), byDate);
+            }
+            double mv = close != null ? close * lot.shares() : 0;
+            invested += mv;
+            var p = new LinkedHashMap<String, Object>();
+            p.put("code", lot.code());
+            p.put("name", lot.name());
+            p.put("shares", lot.shares());
+            p.put("costBasis", lot.costBasis());
+            p.put("price", close);
+            p.put("marketValue", round(mv));
+            if (close != null && lot.costBasis() != null && lot.costBasis().signum() != 0) {
+                p.put("pnlPct", round((close - lot.costBasis().doubleValue())
+                    / lot.costBasis().doubleValue() * 100));
+            }
+            String industry = riskSource.industry(lot.code());
+            if (industry == null || industry.isBlank()) industry = "未分类";
+            p.put("industry", industry);
+            positions.add(p);
+            industries.merge(industry, mv, Double::sum);
+        }
+        double cashValue = cash != null ? cash.doubleValue() : 0;
+        double total = invested + cashValue;
+
+        var weights = new ArrayList<Double>();
+        for (var p : positions) {
+            double mv = ((Number) p.get("marketValue")).doubleValue();
+            double w = invested > 0 ? mv / invested * 100 : 0;
+            p.put("weightPct", round(w));
+            weights.add(w);
+        }
+        weights.sort(Double::compareTo);
+        double top1 = weights.isEmpty() ? 0 : weights.get(weights.size() - 1);
+        double top3 = 0;
+        for (int i = weights.size() - 1; i >= Math.max(0, weights.size() - 3); i--) top3 += weights.get(i);
+        double hhi = 0;
+        for (double w : weights) hhi += (w / 100) * (w / 100);
+
+        var industryPct = new LinkedHashMap<String, Object>();
+        double investedTotal = invested;
+        industries.forEach((k, v) -> industryPct.put(k,
+            round(investedTotal > 0 ? v / investedTotal * 100 : 0)));
+
+        var daily = weightedDailyReturns(returns, positions);
+        var out = new LinkedHashMap<String, Object>();
+        out.put("account", account);
+        out.put("asOf", today.toString());
+        out.put("totalValue", round(total));
+        out.put("investedValue", round(invested));
+        out.put("cashValue", round(cashValue));
+        out.put("cashPct", round(total > 0 ? cashValue / total * 100 : 0));
+        out.put("positions", positions);
+        out.put("concentration", Map.of(
+            "top1Pct", round(top1), "top3Pct", round(top3), "hhi", round(hhi)));
+        out.put("industryExposure", industryPct);
+        out.put("volatility60dPct", round(annualizedVol(daily)));
+        out.put("maxDrawdown60dPct", round(maxDrawdown(daily)));
+        return com.jujin.freeway.commons.json.JsonUtils.toJson(out);
+    }
+
+    private static Map<String, Double> weightedDailyReturns(
+            Map<String, Map<String, Double>> returns, List<Map<String, Object>> positions) {
+        var weights = new LinkedHashMap<String, Double>();
+        for (var p : positions) {
+            weights.put(String.valueOf(p.get("code")),
+                ((Number) p.get("weightPct")).doubleValue() / 100.0);
+        }
+        var dates = new HashSet<String>();
+        returns.values().forEach(m -> dates.addAll(m.keySet()));
+        var sorted = new ArrayList<>(dates);
+        sorted.sort(String::compareTo);
+        int keep = Math.max(0, sorted.size() - 60);
+        var out = new LinkedHashMap<String, Double>();
+        for (int i = keep; i < sorted.size(); i++) {
+            String d = sorted.get(i);
+            double sum = 0;
+            double wsum = 0;
+            for (var e : returns.entrySet()) {
+                Double r = e.getValue().get(d);
+                Double w = weights.get(e.getKey());
+                if (r == null || w == null) continue;
+                sum += r * w;
+                wsum += w;
+            }
+            if (wsum > 0) out.put(d, sum / wsum);
+        }
+        return out;
+    }
+
+    private static double annualizedVol(Map<String, Double> daily) {
+        if (daily.size() < 2) return 0;
+        var vals = daily.values();
+        double mean = vals.stream().mapToDouble(Double::doubleValue).average().orElse(0);
+        double var = vals.stream().mapToDouble(v -> (v - mean) * (v - mean)).sum()
+            / (daily.size() - 1);
+        return Math.sqrt(var) * Math.sqrt(252) * 100;
+    }
+
+    private static double maxDrawdown(Map<String, Double> daily) {
+        double cum = 1;
+        double peak = 1;
+        double maxDd = 0;
+        for (double r : daily.values()) {
+            cum *= (1 + r);
+            peak = Math.max(peak, cum);
+            maxDd = Math.min(maxDd, cum / peak - 1);
+        }
+        return Math.abs(maxDd) * 100;
+    }
+
+    private static double round(double v) {
+        return BigDecimal.valueOf(v).setScale(2, RoundingMode.HALF_UP).doubleValue();
     }
 
     /** 股票名（查得到就带名字，查不到返回 null）。 */
