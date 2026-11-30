@@ -297,6 +297,8 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
   `ToolRuntime` 每次调用打一行 `[tool-call] <tool> status=ok|degraded|failed|legacy elapsed=<ms>ms`，
   降级另打 `[tool-degraded] <tool> (<ms>): <原因>`（WARN）。降级率统计：
   `python3 scripts/tool_degraded_rate.py [--hours 24] [--dir <logs>]`（表格输出，legacy 单列不计率）。
+- **通知唯一出口 = `WebhookClient`**（企微 + Slack 双通道）：market/diagnosis 只发布 `NotificationEvent`，
+  由 `EventStreamModule` 统一格式化发送；降级巡检直接调 `WebhookClient`。结构门禁第 7 项禁止绕过直连。
 - **No secrets in code.** All API keys and URLs via env vars or `~/.free-harness/config.json`.
 - **分支与 PR：合并即删（2026-11-24 固化）** — 一个 PR 一个分支；合并后本地 `git branch -d`，
   远端分支由仓库的「Automatically delete head branches」自动清理（已开启）。worker 用完的

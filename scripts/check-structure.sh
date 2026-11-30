@@ -129,6 +129,19 @@ if [ -n "$internal_bad" ]; then
   printf '%s\n' "$internal_bad"
 else ok "internal 依赖仅限登记例外（AppConfigLoader）"; fi
 
+say "== 7. 通知发送收口（WebhookClient 唯一出口）=="
+# 企微/Slack 的域名与 payload 只允许出现在 WebhookClient 内；market/diagnosis 只发布
+# NotificationEvent，由 EventStreamModule 统一发送。防止有人绕过 WebhookClient 直连。
+notify_bad=$(grep -rnE "qyapi\.weixin|\"msgtype\"|hooks\.slack\.com" \
+    --include="*.java" --include="*.sh" --include="*.py" \
+    free-harness-*/src/main scripts 2>/dev/null \
+    | grep -v "WebhookClient.java" \
+    | grep -v "check-structure.sh" || true)
+if [ -n "$notify_bad" ]; then
+  bad "存在绕过 WebhookClient 的通知直连:"
+  printf '%s\n' "$notify_bad"
+else ok "通知发送唯一出口 = WebhookClient"; fi
+
 say ""
 if [ "$fail" -gt 0 ]; then
   say "结构检查失败：$fail 项"
