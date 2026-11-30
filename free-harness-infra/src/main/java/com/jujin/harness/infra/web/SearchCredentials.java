@@ -26,11 +26,24 @@ public final class SearchCredentials {
     public static final String DEFAULT_BASE = "https://api.deepseek.com";
     public static final String DEFAULT_BACKENDS = "deepseek,ddg";
 
+    /**
+     * 权威站点默认表（可在 config.json / 设置端点覆盖）。
+     *
+     * <p>口径：政府与监管（gov.cn 覆盖全部部委）、指定披露平台、交易所、登记结算与指数公司。
+     * 只收官方/指定披露渠道，不收财经媒体——媒体可作线索，不作证据。
+     */
+    public static final String DEFAULT_AUTHORITATIVE_DOMAINS =
+        "gov.cn,csrc.gov.cn,cninfo.com.cn,sse.com.cn,szse.cn,bse.cn,neeq.com.cn,"
+            + "chinaclear.cn,csindex.com.cn,cnindex.com.cn";
+
     private volatile String apiKey;
     private volatile String baseUrl;
     private volatile String backends;
     /** 三态：null = 从没显式设过（跟随是否有搜索 key）；true/false = 用户/配置显式定过。 */
     private volatile Boolean explicitEnabled;
+    /** 权威站点白名单（后缀匹配；www. 已归一）。 */
+    private volatile List<String> authoritativeDomains = normalizeDomains(DEFAULT_AUTHORITATIVE_DOMAINS);
+
     /** 变更计数：WebToolsService 据此判断要不要重建后端链。 */
     private volatile long version;
 
@@ -40,7 +53,8 @@ public final class SearchCredentials {
         @Symbol("${SEARCH_API_BASE:" + DEFAULT_BASE + "}") String baseUrl,
         @Symbol("${WEB_SEARCH_BACKENDS:" + DEFAULT_BACKENDS + "}") String backends,
         // 空默认值 = 从未设置过（三态）；显式 true/false 才锁定开关
-        @Symbol("${WEB_TOOLS_ENABLED:}") String enabled
+        @Symbol("${WEB_TOOLS_ENABLED:}") String enabled,
+        @Symbol("${WEB_AUTHORITATIVE_DOMAINS:" + DEFAULT_AUTHORITATIVE_DOMAINS + "}") String domains
     ) {
         this.apiKey = normalize(apiKey);
         // 老用户升级上来 config.json 里可能已经是脏值（终端括起粘贴残留）→ 内存清洗 + 告警，
@@ -51,6 +65,12 @@ public final class SearchCredentials {
         this.baseUrl = normalizeBase(baseUrl);
         this.backends = normalizeBackends(backends);
         this.explicitEnabled = parseTriState(enabled);
+        this.authoritativeDomains = normalizeDomains(domains);
+    }
+
+    /** 兼容构造：权威站点走默认表（单测/旧装配）。 */
+    public SearchCredentials(String apiKey, String baseUrl, String backends, String enabled) {
+        this(apiKey, baseUrl, backends, enabled, DEFAULT_AUTHORITATIVE_DOMAINS);
     }
 
     // 测试直接 new 上面的 @Inject 构造器即可（@Symbol 注解只在容器里解释，直呼就是普通参数）。
@@ -83,6 +103,62 @@ public final class SearchCredentials {
         return null;
     }
     public long version() { return version; }
+
+    /** 权威站点白名单（只读视图）。 */
+    public List<String> authoritativeDomains() { return authoritativeDomains; }
+
+    /** 是否命中权威站点白名单（host 等于或为白名单域名的子域）。 */
+    public boolean isAuthoritative(String url) {
+        String host = hostOf(url);
+        if (host == null) return false;
+        for (String d : authoritativeDomains) {
+            if (host.equals(d) || host.endsWith("." + d)) return true;
+        }
+        return false;
+    }
+
+    /** 热更新白名单（逗号分隔；空值恢复默认表）。非法项丢弃，最多 50 条。 */
+    public synchronized void updateAuthoritativeDomains(String csv) {
+        var next = normalizeDomains(csv == null || csv.isBlank() ? DEFAULT_AUTHORITATIVE_DOMAINS : csv);
+        if (!next.equals(this.authoritativeDomains)) {
+            this.authoritativeDomains = next;
+            this.version++;
+        }
+    }
+
+    /** 归一：去 scheme/path、去前导 www.、小写、去重、校验（至少一个点）。 */
+    public static List<String> normalizeDomains(String csv) {
+        var out = new ArrayList<String>();
+        if (csv == null) return out;
+        for (String raw : csv.split(",")) {
+            String d = raw.strip().toLowerCase();
+            if (d.isEmpty()) continue;
+            int scheme = d.indexOf("://");
+            if (scheme >= 0) d = d.substring(scheme + 3);
+            int slash = d.indexOf('/');
+            if (slash >= 0) d = d.substring(0, slash);
+            int colon = d.indexOf(':');
+            if (colon >= 0) d = d.substring(0, colon);
+            if (d.startsWith("www.")) d = d.substring(4);
+            if (d.isEmpty() || !d.contains(".") || d.contains(" ")) continue;
+            if (!out.contains(d)) out.add(d);
+            if (out.size() >= 50) break;
+        }
+        return List.copyOf(out);
+    }
+
+    /** URL → 小写 host（去 www.）；无法解析返回 null。 */
+    static String hostOf(String url) {
+        if (url == null || url.isBlank()) return null;
+        try {
+            String host = java.net.URI.create(url.strip()).getHost();
+            if (host == null || host.isBlank()) return null;
+            host = host.toLowerCase();
+            return host.startsWith("www.") ? host.substring(4) : host;
+        } catch (Exception e) {
+            return null;
+        }
+    }
 
     /** 搜索后端是否有可用凭据（没配 key → deepseek 链直接跳过）。 */
     public boolean configured() {

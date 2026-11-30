@@ -57,6 +57,9 @@ public final class BootModule implements ModuleEx {
         routes.add(Route.get("/api/setup", SetupApiHandlers.Status.class));
         routes.add(Route.get("/api/setup/models", SetupApiHandlers.Models.class));
         routes.add(Route.post("/api/setup/search", SetupApiHandlers.Search.class));
+        // 设置页承接面：GET 读、POST 写（与 /api/setup/search 同一实现与鉴权）
+        routes.add(Route.get("/api/settings/web", SetupApiHandlers.WebStatus.class));
+        routes.add(Route.post("/api/settings/web", SetupApiHandlers.Search.class));
         routes.add(Route.post("/api/setup/test", SetupApiHandlers.Test.class));
         routes.add(Route.get("/api/setup/web-probe", SetupApiHandlers.WebProbe.class));
         routes.add(Route.get("/api/setup/llm", LlmStatus.class));

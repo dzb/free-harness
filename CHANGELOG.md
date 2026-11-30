@@ -1761,6 +1761,9 @@ runtime 描述端点）全通。
   系统自检、艾古专项、反思/记忆列表等长尾能力保留在能力池，经 `deniedTools` 从对话面移除。
 - 能力合并：`pulse`/`portfolio-sentiment` 并入 `diagnosis-history`，`compare-stocks` 并入
   `diagnosis-run`，`scheduler-status` 并入 `ops-status`（组合，不再各自注册）。
+- 联网设置改由设置端点承接：新增 `GET/POST /api/settings/web`（开关/后端链/权威站点白名单），
+  `set_web_tools` 从工具面移除；新增 `WEB_AUTHORITATIVE_DOMAINS`（默认收录部委、交易所、
+  巨潮、中登、中证/国证指数等官方渠道），搜索结果按白名单标注 `[权威站点]`。
 - `check_data` 删除（覆盖信息统一走 `data_status`）；`batch_quotes` 归位到 `quotes`；
   MCP `mcp_tool_detail` 并入 `mcp_search_tools` 返回的 schema。
 

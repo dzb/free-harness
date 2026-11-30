@@ -17,7 +17,7 @@ import java.util.Map;
  *       缺省 {@code deepseek,ddg}；Unavailable 的后端运行时自动跳过</li>
  *   <li>{@code SEARCH_API_BASE} — DeepSeek search/fetch 端点（缺省官方，与 LLM_BASE_URL 解耦）</li>
  *   <li>{@code SEARCH_API_KEY} — 独立凭据，<b>不回退</b> {@code LLM_API_KEY}（没配 → deepseek 跳过，只剩 ddg）</li>
- *   <li>{@code WEB_TOOLS_ENABLED} — 总开关（缺省 <b>false</b>；可在对话里用 set_web_tools 切换）</li>
+ *   <li>{@code WEB_TOOLS_ENABLED} — 总开关（缺省 <b>false</b>；经设置端点 {@code /api/settings/web} 或 config.json 切换）</li>
  * </ul></p>
  */
 public final class WebToolsService {
@@ -169,9 +169,10 @@ public final class WebToolsService {
         if (count > 20) count = 20;
 
         SearchChain.ChainResult r = chain().run(query, count);
-        if (!r.results().isEmpty()) return formatResults(r.backend(), r.results(), false);
+        if (!r.results().isEmpty()) return formatResults(r.backend(), r.results(), false, credentials.authoritativeDomains());
         if (r.offTopicFallback() != null) {
-            return formatResults(r.offTopicFallback().backend(), r.offTopicFallback().results(), true)
+            return formatResults(r.offTopicFallback().backend(), r.offTopicFallback().results(), true,
+                    credentials.authoritativeDomains())
                 + "\n\n请调整查询词重试或改用其他数据源。";
         }
         var errs = new StringBuilder();
@@ -200,6 +201,11 @@ public final class WebToolsService {
 
     static String formatResults(String backend, List<SearchBackend.SearchResult> results,
                                 boolean lowConfidence) {
+        return formatResults(backend, results, lowConfidence, List.of());
+    }
+
+    static String formatResults(String backend, List<SearchBackend.SearchResult> results,
+                                boolean lowConfidence, List<String> authoritativeDomains) {
         var sb = new StringBuilder();
         if (lowConfidence) sb.append("⚠ 低置信兜底（结果与查询相关性存疑）\n");
         sb.append("来源: ").append(backend).append('\n');
@@ -214,10 +220,22 @@ public final class WebToolsService {
                   .append(r.date() != null ? r.date() : "").append('）');
             }
             if (r.authority() != null && r.authority() >= 3) sb.append(" [极权威]");
+            if (isAuthoritative(r.url(), authoritativeDomains)) sb.append(" [权威站点]");
             if (r.rerankScore() != null && r.rerankScore() >= 1.5) sb.append(" [优质]");
             sb.append('\n');
         }
         return sb.toString();
+    }
+
+    /** host 等于白名单域名或为其子域（白名单已归一，去 www.）。 */
+    static boolean isAuthoritative(String url, List<String> domains) {
+        if (url == null || domains == null || domains.isEmpty()) return false;
+        String host = SearchCredentials.hostOf(url);
+        if (host == null) return false;
+        for (String d : domains) {
+            if (host.equals(d) || host.endsWith("." + d)) return true;
+        }
+        return false;
     }
 
     private static String str(JsonObject o, String key) {
