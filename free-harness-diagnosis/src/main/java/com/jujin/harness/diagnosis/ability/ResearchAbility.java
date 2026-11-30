@@ -81,8 +81,7 @@ public final class ResearchAbility implements Ability {
     public List<ToolDef> tools(Bindings run) {
         var out = new ArrayList<ToolDef>();
         out.add(saveTool());
-        out.add(getTool());
-        out.add(listTool());
+        out.add(queryTool());
         out.add(closeTool());
         out.add(calendarTool());
         out.add(noteSaveTool());
@@ -132,34 +131,32 @@ public final class ResearchAbility implements Ability {
             .build();
     }
 
-    private ToolDef getTool() {
-        return ToolDef.builder("thesis_get")
-            .description("读取一只股票的最新 thesis（含修订号、状态、催化剂与失效条件）。")
-            .param("code", "6 位股票代码")
-            .readOnly().timeoutMs(5_000)
-            .executor(args -> {
-                String code = com.jujin.harness.market.DataUtils.codeArg(args);
-                if (code == null) return "code 参数缺失或非法";
-                if (theses == null) return "thesis 存储未接入";
-                var m = theses.latest(code);
-                return m.map(JsonUtils::toJson)
-                    .orElse("无该股 thesis（可用 thesis_save 建立）: " + code);
-            })
-            .build();
-    }
-
-    private ToolDef listTool() {
-        return ToolDef.builder("thesis_list")
-            .description("列出全部 thesis 的最新版本（可按状态过滤）。")
-            .param("status", "string", false, "active|invalidated|closed（省略=全部）")
-            .param("limit", "integer", false, "条数（默认 20，上限 100）")
+    /**
+     * thesis 查询 — 给 code 读单只最新修订，不给 code 列全部（可按状态过滤）。
+     * 原来 get/list 两个工具对模型是同一意图的两种参数形态，合并减少一次选择。
+     */
+    private ToolDef queryTool() {
+        return ToolDef.builder("thesis_query")
+            .description("查询 thesis（只读）：给 code 返回该股最新修订（含修订号、状态、"
+                + "催化剂与失效条件）；不给 code 则列全部最新版本（可按状态过滤）。")
+            .param("code", "string", false, "6 位股票代码（省略=列表）")
+            .param("status", "string", false, "active|invalidated|closed（仅列表模式）")
+            .param("limit", "integer", false, "列表条数（默认 20，上限 100）")
             .readOnly().timeoutMs(5_000)
             .executor(args -> {
                 if (theses == null) return "thesis 存储未接入";
+                String rawCode = args != null ? args.getString("code") : null;
+                if (rawCode != null && !rawCode.isBlank()) {
+                    String code = com.jujin.harness.market.DataUtils.codeArg(args);
+                    if (code == null) return "非法股票代码: " + rawCode;
+                    var m = theses.latest(code);
+                    return m.map(JsonUtils::toJson)
+                        .orElse("无该股 thesis（可用 thesis_save 建立）: " + code);
+                }
                 String status = args != null ? args.getString("status") : null;
                 int limit = 20;
-                Integer raw = args != null ? args.getInt("limit") : null;
-                if (raw != null) limit = Math.max(1, Math.min(100, raw));
+                Integer rawLimit = args != null ? args.getInt("limit") : null;
+                if (rawLimit != null) limit = Math.max(1, Math.min(100, rawLimit));
                 var all = theses.latestAll(200);
                 var out = new ArrayList<Map<String, Object>>();
                 for (var m : all) {

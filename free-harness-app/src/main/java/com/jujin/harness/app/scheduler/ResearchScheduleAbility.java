@@ -42,14 +42,12 @@ public final class ResearchScheduleAbility implements Ability {
     @Override
     public boolean autoAllow(String toolName, boolean readOnly) {
         // 暂停/改名是本地可逆状态；创建、试跑、删除会改变未来行为或销毁配置，走审批
-        return readOnly || "set_research_task_enabled".equals(toolName)
-            || "rename_research_task".equals(toolName);
+        return readOnly || "update_research_task".equals(toolName);
     }
 
     @Override
     public List<ToolDef> tools(Bindings run) {
-        return List.of(listTool(), createTool(), renameTool(), setEnabledTool(),
-            runTool(), deleteTool());
+        return List.of(listTool(), createTool(), updateTool(), runTool(), deleteTool());
     }
 
     private ToolDef listTool() {
@@ -136,20 +134,26 @@ public final class ResearchScheduleAbility implements Ability {
             .build();
     }
 
-    private ToolDef setEnabledTool() {
-        return ToolDef.builder("set_research_task_enabled")
-            .description("暂停或恢复一个定时研究任务（写；本地可逆）。enabled=false 暂停，true 恢复。")
+    private ToolDef updateTool() {
+        return ToolDef.builder("update_research_task")
+            .description("更新定时研究任务的可逆配置（写；本地可逆）：改名（name）和/或"
+                + "暂停恢复（enabled）。至少给一个；不改时间、参数与运行记录。")
             .param("id", "任务 id（来自 list_research_tasks）")
-            .param("enabled", "boolean", true, "true=启用，false=暂停")
+            .param("name", "string", false, "新名称（≤60 字，不能与其它任务重名）")
+            .param("enabled", "boolean", false, "true=启用，false=暂停")
             .timeoutMs(10_000)
             .executor(args -> {
                 String id = args != null ? args.getString("id") : null;
+                String name = args != null ? args.getString("name") : null;
                 Boolean enabled = args != null ? args.getBoolean("enabled") : null;
                 if (id == null || id.isBlank()) return "id 参数缺失";
-                if (enabled == null) return "enabled 参数缺失（true/false）";
+                if ((name == null || name.isBlank()) && enabled == null)
+                    return "name 与 enabled 至少提供一个";
+                var body = new LinkedHashMap<String, Object>();
+                if (name != null && !name.isBlank()) body.put("name", name);
+                if (enabled != null) body.put("enabled", enabled);
                 try {
-                    var updated = store.update(id, JsonUtils.parseObject(
-                        "{\"enabled\":" + enabled + "}"));
+                    var updated = store.update(id, JsonUtils.parseObject(JsonUtils.toJson(body)));
                     return JsonUtils.toJson(updated);
                 } catch (IllegalArgumentException e) {
                     return "更新失败: " + e.getMessage();
@@ -189,30 +193,6 @@ public final class ResearchScheduleAbility implements Ability {
                     return "试跑失败: " + e.getMessage();
                 } finally {
                     runner.end(id);
-                }
-            })
-            .build();
-    }
-
-    private ToolDef renameTool() {
-        return ToolDef.builder("rename_research_task")
-            .description("给定时研究任务改名（写；本地可逆，名称必须唯一）。"
-                + "只改名称，不改时间/参数/启用状态。")
-            .param("id", "任务 id（来自 list_research_tasks）")
-            .param("name", "新名称（≤60 字，不能与其它任务重名）")
-            .timeoutMs(10_000)
-            .executor(args -> {
-                String id = args != null ? args.getString("id") : null;
-                String name = args != null ? args.getString("name") : null;
-                if (id == null || id.isBlank()) return "id 参数缺失";
-                if (name == null || name.isBlank()) return "name 参数缺失";
-                var body = new LinkedHashMap<String, Object>();
-                body.put("name", name);
-                try {
-                    var updated = store.update(id, JsonUtils.parseObject(JsonUtils.toJson(body)));
-                    return JsonUtils.toJson(updated);
-                } catch (IllegalArgumentException e) {
-                    return "改名失败: " + e.getMessage();
                 }
             })
             .build();

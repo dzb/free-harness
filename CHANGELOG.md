@@ -5,6 +5,16 @@
 
 ## 未发布 — 2026-11-30
 
+### 工具审视 P1：合并 get/list 视图
+
+- `thesis_get` + `thesis_list` → `thesis_query(code?, status?, limit?)`：给 code 读单只，
+  省略则列全部（按状态过滤）。
+- `list_backtest_jobs` 并入 `get_backtest_job(id?)`：省略 id 列出最近任务，给 id 查详情。
+- `memory_list` 并入 `memory_search(query?, type?, limit?)`：无 query 按类型列出。
+- `rename_research_task` + `set_research_task_enabled` → `update_research_task(id, name?, enabled?)`：
+  改名与暂停/恢复共用一个可逆配置更新入口，仍然免二次确认。
+- chat 核心工具面 59 → 57；能力池减少 4 个重复视图。
+
 ### 工具审视 P0：一致性修复 + data_status 合并
 
 - `resolve_data` 并入 `data_status`：传 `code` 时附每类数据的路由建议
@@ -86,10 +96,10 @@
 - 结果固定出口：Markdown 报告（`/api/reports/{id}`）+ Webhook（未配置通道则跳过）；
   失败同样推送并落 `lastStatus/lastError`，不静默。
 - Agent 工具层（`ResearchScheduleAbility`，chat 选中）：
-  `list_research_tasks` / `create_research_task` / `rename_research_task` /
-  `set_research_task_enabled` / `run_research_task` / `delete_research_task`。
-  列表只读自动放行；暂停/恢复与改名本地可逆、免二次确认；创建、试跑、删除
-  会改变未来行为或销毁配置，走正常审批。执行中的任务拒绝删除。
+  `list_research_tasks` / `create_research_task` / `update_research_task` /
+  `run_research_task` / `delete_research_task`。
+  列表只读自动放行；改名与暂停/恢复（`update_research_task`）本地可逆、免二次确认；
+  创建、试跑、删除会改变未来行为或销毁配置，走正常审批。执行中的任务拒绝删除。
 - 手动试跑与定时执行共用单飞锁，试跑只写 `lastManualRunAt`、**不写 lastRunAt**，
   不占用当天定时执行机会。
 - 单测：归一化/持久化、部分更新、非法输入拒绝、重名/上限、白名单只读、
