@@ -99,6 +99,7 @@ public final class SetupApiHandlers {
         out.put("search", searchMap);
         var webMap = new LinkedHashMap<String, Object>();
         webMap.put("enabled", search != null && search.enabled());
+        webMap.put("authoritativeDomains", search != null ? search.authoritativeDomains() : List.of());
         webMap.put("source", search != null ? search.enabledSource() : "auto-key");
         out.put("webTools", webMap);
         return out;
@@ -180,6 +181,51 @@ public final class SetupApiHandlers {
     }
 
     /** POST /api/setup/search — 搜索凭据/后端链/联网开关；空串或 clear=true 清除。 */
+    /** 接受数组或逗号串；缺省返回 null（保持现值）。 */
+    static String domainsArg(JsonObject body) {
+        if (body == null) return null;
+        var arr = body.getArray("authoritativeDomains");
+        if (arr != null) {
+            var sb = new StringBuilder();
+            for (int i = 0; i < arr.size(); i++) {
+                String v = arr.getString(i);
+                if (v == null || v.isBlank()) continue;
+                if (sb.length() > 0) sb.append(',');
+                sb.append(v);
+            }
+            return sb.toString();
+        }
+        String csv = body.getString("authoritativeDomains");
+        return csv != null && !csv.isBlank() ? csv : null;
+    }
+
+    /**
+     * GET /api/settings/web — 联网研究设置（设置页承接面）。
+     * 返回开关、来源、后端链与权威站点白名单；写入走 POST /api/settings/web。
+     */
+    public static final class WebStatus implements RouteHandler {
+        private final SearchCredentials search;
+        private final AdminAuth admin;
+
+        public WebStatus(@Inject SearchCredentials search, @Inject AdminAuth admin) {
+            this.search = search;
+            this.admin = admin;
+        }
+
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!admin.require(ctx)) return;
+            var m = new LinkedHashMap<String, Object>();
+            m.put("enabled", search.enabled());
+            m.put("source", search.enabledSource());
+            m.put("configured", search.configured());
+            m.put("backends", search.backendList());
+            m.put("authoritativeDomains", search.authoritativeDomains());
+            m.put("defaultAuthoritativeDomains",
+                List.of(SearchCredentials.DEFAULT_AUTHORITATIVE_DOMAINS.split(",")));
+            ctx.sendJson(200, m);
+        }
+    }
+
     public static final class Search implements RouteHandler {
         private final SearchCredentials search;
         private final AdminAuth admin;
@@ -198,13 +244,15 @@ public final class SetupApiHandlers {
                 String backends = body != null ? body.getString("backends") : null;
                 Boolean enabled = body != null ? body.getBoolean("enabled") : null;
                 boolean clear = body != null && Boolean.TRUE.equals(body.getBoolean("clear"));
+                String domainsCsv = domainsArg(body);
                 if (baseUrl != null && !baseUrl.isBlank()
                     && !baseUrl.startsWith("http://") && !baseUrl.startsWith("https://")) {
                     ctx.sendJson(400, Map.of("error", "baseUrl 必须以 http:// 或 https:// 开头"));
                     return;
                 }
                 search.update(apiKey, baseUrl, backends, enabled, clear);
-                persist(apiKey, baseUrl, backends, enabled, clear);
+                if (domainsCsv != null) search.updateAuthoritativeDomains(domainsCsv);
+                persist(apiKey, baseUrl, backends, enabled, clear, domainsCsv);
                 LOG.info("[setup] search credentials updated (configured={}, enabled={}, backends={})",
                     search.configured(), search.enabled(), search.backends());
                 ctx.sendJson(200, buildStatus(null, search, null));
@@ -215,7 +263,7 @@ public final class SetupApiHandlers {
 
         /** 合并写回 config.json（保留其它键，原子写 0600）。 */
         private void persist(String apiKey, String baseUrl, String backends, Boolean enabled,
-                             boolean clear) throws Exception {
+                             boolean clear, String domainsCsv) throws Exception {
             Path file = DataLayout.configJson();
             Map<String, Object> root = null;
             try {
@@ -246,6 +294,9 @@ public final class SetupApiHandlers {
             }
             if (backends != null && !backends.isBlank()) {
                 root.put("WEB_SEARCH_BACKENDS", SearchCredentials.normalizeBackends(backends));
+            }
+            if (domainsCsv != null && !domainsCsv.isBlank()) {
+                root.put("WEB_AUTHORITATIVE_DOMAINS", String.join(",", SearchCredentials.normalizeDomains(domainsCsv)));
             }
             // 三态落盘：显式 enabled 优先；否则「配了 key = 开 / 清空 = 关」（与内存判定同一口径）
             Boolean effective = enabled;

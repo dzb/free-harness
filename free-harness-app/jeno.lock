@@ -117,7 +117,7 @@ id = "free-harness-infra"
 version = "0.1.8"
 source = "local:../vendor"
 url = "file:///Users/dzb/Projects/free-harness/vendor/free-harness-infra/0.1.8/free-harness-infra-0.1.8.jar"
-sha256 = "885141991aba0ae7f734310c8aff65b9fa07dd19f3ae11eec85d4982b7fdd153"
+sha256 = "882d548a4cb173aa329f188c8f468faed05654f70946e7d4c17dc2e2e9a14a09"
 meta-sha256 = "948a2913667801ab5920676319cef2b849f703df624dad89e0ed99cd47b4f537"
 depth = 1
 [[artifacts]]

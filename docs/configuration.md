@@ -70,6 +70,7 @@ cd free-harness-app && jeno run
 | `DIAGNOSIS_MODE`（仅 `-D`/环境变量生效——裸 sysprop 读取，不经 config.json/application.*） | 诊股模式：`light`/`full`（固定 DAG）/ `agent`（自由循环 opt-in——manager 节点切 TaskContract 驱动 + maxTurns=8；DAG 骨架仍跑） | `light` |
 | `WEB_TOOLS_ENABLED` | web_search/web_fetch 工具总开关。**三态**：显式 `true`/`false` 优先（尊重已有实例的显式意图，如显式 `false` 不会被配 key 覆盖）；**从没设过** → 跟随是否有 `SEARCH_API_KEY`：有 key = 开、无 key = 关。`GET /api/setup` 的 `webTools.source` 回 `explicit`（显式）/ `auto-key`（跟随 key） | 未设置（跟随 key） |
 | `WEB_SEARCH_BACKENDS` | 搜索后端链（逗号序）：`deepseek`,`ddg`，凭据缺失自动跳过 | `deepseek,ddg` |
+| `WEB_AUTHORITATIVE_DOMAINS` | 权威站点白名单（逗号分隔；后缀匹配，命中标注 `[权威站点]`） | 部委/交易所/巨潮/中登/指数公司（见代码默认表） |
 | `SEARCH_API_BASE` | DeepSeek search/fetch 端点（与 LLM_BASE_URL 解耦——网关可能不代理） | `https://api.deepseek.com` |
 | `SEARCH_API_KEY` | search/fetch 专用 key。**不回退** `LLM_API_KEY`（搜索端点与 LLM 网关不是同一个服务，拿网关 key 打必然 401）；没配 → deepseek 后端跳过，只剩 ddg | 空 |
 | `MCP_ENABLED` | MCP 外部工具总开关 | `true` |

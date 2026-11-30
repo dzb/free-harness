@@ -200,4 +200,28 @@ class SearchCredentialsTest {
         assertTrue(svc.enabled());
         assertEquals(2, svc.tools().size(), "开启后依然两件套");
     }
+
+    // ── 权威站点白名单 ───────────────────────────────────────
+
+    @org.junit.jupiter.api.Test
+    void authoritativeDomainsMatchHostAndSubdomains() {
+        var c = new SearchCredentials("", null, null, "");
+        org.junit.jupiter.api.Assertions.assertTrue(c.isAuthoritative("https://www.csrc.gov.cn/csrc/"));
+        org.junit.jupiter.api.Assertions.assertTrue(c.isAuthoritative("https://static.cninfo.com.cn/finalpage/x.pdf"));
+        org.junit.jupiter.api.Assertions.assertTrue(c.isAuthoritative("https://www.stats.gov.cn/sj/"));
+        org.junit.jupiter.api.Assertions.assertFalse(c.isAuthoritative("https://finance.sina.com.cn/"));
+        org.junit.jupiter.api.Assertions.assertFalse(c.isAuthoritative("https://evilgov.cn/x"));
+        org.junit.jupiter.api.Assertions.assertFalse(c.isAuthoritative(null));
+    }
+
+    @org.junit.jupiter.api.Test
+    void authoritativeDomainsConfigurableAndNormalized() {
+        var c = new SearchCredentials("", null, null, "", "HTTPS://www.CSRC.gov.cn/path, foo.com,foo.com ,bad");
+        var d = c.authoritativeDomains();
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of("csrc.gov.cn", "foo.com"), d);
+        org.junit.jupiter.api.Assertions.assertTrue(c.isAuthoritative("https://csrc.gov.cn/z"));
+        c.updateAuthoritativeDomains("example.com");
+        org.junit.jupiter.api.Assertions.assertTrue(c.isAuthoritative("https://sub.example.com/x"));
+        org.junit.jupiter.api.Assertions.assertFalse(c.isAuthoritative("https://csrc.gov.cn/"));
+    }
 }
