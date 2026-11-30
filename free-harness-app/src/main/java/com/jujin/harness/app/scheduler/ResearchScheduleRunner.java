@@ -52,6 +52,9 @@ public final class ResearchScheduleRunner {
     private final ReportStore reports;
     private final WebhookClient webhook;
 
+    /** 进程内在跑的任务 id — 定时执行与手动试跑共用同一把单飞锁。 */
+    private final java.util.Set<String> active = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     @com.jujin.freeway.ioc.annotation.Inject
     public ResearchScheduleRunner(ResearchScheduleStore store, AbilityRegistry abilities,
                                   ToolRuntime toolRuntime, ReportStore reports,
@@ -61,6 +64,15 @@ public final class ResearchScheduleRunner {
         this.toolRuntime = toolRuntime;
         this.reports = reports;
         this.webhook = webhook;
+    }
+
+    /** 单飞锁：同一任务同一时刻只允许一个执行（定时/手动共享）。 */
+    public boolean begin(String id) {
+        return id != null && active.add(id);
+    }
+
+    public void end(String id) {
+        if (id != null) active.remove(id);
     }
 
     /** 到点且今天未跑的任务（按 store 顺序）。 */

@@ -100,9 +100,6 @@ public final class SchedulerModule implements ModuleEx {
             private java.util.concurrent.ExecutorService workExec;
             /** 自定义研究任务执行器：独立单线程，不与固定维护任务抢队列。 */
             private java.util.concurrent.ExecutorService researchExec;
-            /** 进程内在跑的自定义任务 id（防同一任务被 tick 重复提交）。 */
-            private final java.util.Set<String> researchRunning =
-                java.util.concurrent.ConcurrentHashMap.newKeySet();
             private java.util.concurrent.ScheduledExecutorService heartbeatExec;
             /** 首启让路日志只打一次（每 30s tick 不刷屏）。 */
             private volatile boolean firstRunPendingLogged;
@@ -296,8 +293,13 @@ public final class SchedulerModule implements ModuleEx {
                     for (var task : runner.dueTasks(
                             com.jujin.harness.market.TimeUtils.nowCnDateTime())) {
                         String id = String.valueOf(task.get("id"));
-                        if (!researchRunning.add(id)) continue;
-                        store.markRunning(id);
+                        if (!runner.begin(id)) continue;   // 正在手动试跑或上一轮未结束
+                        try {
+                            store.markRunning(id);
+                        } catch (RuntimeException e) {
+                            runner.end(id);
+                            continue;
+                        }
                         try {
                             researchExec.execute(() -> {
                                 try {
@@ -314,11 +316,11 @@ public final class SchedulerModule implements ModuleEx {
                                     LOG.error("[scheduler] research task {} failed: {}",
                                         id, DataUtils.errorMessage(t));
                                 } finally {
-                                    researchRunning.remove(id);
+                                    runner.end(id);
                                 }
                             });
                         } catch (java.util.concurrent.RejectedExecutionException e) {
-                            researchRunning.remove(id);
+                            runner.end(id);
                             store.markFinished(id, "failed", "scheduler shutting down",
                                 null, null, 0);
                         }
@@ -371,6 +373,8 @@ public final class SchedulerModule implements ModuleEx {
         // 执行器尚未接入：任务保存后不会自动触发（GET 返回 executor=not_wired）。
         b.bind(ResearchScheduleStore.class).to(ResearchScheduleStore.class);
         b.bind(ResearchScheduleRunner.class).to(ResearchScheduleRunner.class);
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
+            .addDeferred(ResearchScheduleAbility.class);
         var routes = b.contribute(Route.class);
         routes.add(Route.get("/api/scheduler/research-tasks",
             ResearchScheduleHandlers.ListTasks.class));
