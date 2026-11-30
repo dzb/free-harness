@@ -50,6 +50,24 @@ class ConsensusAndAnnouncementsCacheTest {
     }
 
     @Test
+    void announcementRecordsKeepPublishDateAndPdf(@TempDir Path dir) {
+        var cache = new AnnouncementsCache(dir);
+        try {
+            var anns = List.of(new Announcement("a1", "600519", "贵州茅台",
+                "投资者关系活动记录表", "投资者关系活动", LocalDate.of(2026, 8, 5),
+                "https://cninfo.example/ir1"));
+            cache.append("600519", anns, D1.plusDays(1));
+            var records = cache.queryRecords("600519", D1.plusDays(2));
+            assertEquals(1, records.size());
+            assertEquals(LocalDate.of(2026, 8, 5), records.get(0).publishDate());
+            assertEquals("投资者关系活动记录表", records.get(0).title());
+            assertEquals("https://cninfo.example/ir1", records.get(0).pdf());
+        } finally {
+            cache.close();
+        }
+    }
+
+    @Test
     void announcementsDedupOnRepeatBackfill(@TempDir Path dir) {
         var cache = new AnnouncementsCache(dir);
         try {

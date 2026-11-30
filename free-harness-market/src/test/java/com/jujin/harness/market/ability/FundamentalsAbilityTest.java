@@ -143,6 +143,32 @@ class FundamentalsAbilityTest {
     }
 
     @Test
+    void irCategoryFiltersAndKeepsPdfLink() throws Exception {
+        var ir = new com.jujin.harness.market.cache.AnnouncementsCache.Record(
+            LocalDate.of(2026, 8, 20), "投资者关系活动记录表", "投资者关系活动",
+            "https://cninfo.example/ir");
+        var report = new com.jujin.harness.market.cache.AnnouncementsCache.Record(
+            LocalDate.of(2026, 8, 25), "2026年半年度报告", "定期报告",
+            "https://cninfo.example/ar");
+        var a = FundamentalsAbility.withSources(null, null,
+            new FundamentalsAbility.AnnouncementSource() {
+                @Override public List<String> recent(String code, LocalDate asOf) { return List.of(); }
+                @Override public Optional<LocalDate> latest(String code) {
+                    return Optional.of(LocalDate.of(2026, 8, 25));
+                }
+                @Override public List<com.jujin.harness.market.cache.AnnouncementsCache.Record>
+                        records(String code, LocalDate asOf) {
+                    return List.of(report, ir);
+                }
+            }, null, null);
+        String out = tool(a, "search_announcements").execute(JsonUtils.parseObject(
+            "{\"code\":\"600519\",\"category\":\"ir\"}"));
+        assertTrue(out.contains("投资者关系活动记录表"), out);
+        assertFalse(out.contains("半年度报告"), out);
+        assertTrue(out.contains("https://cninfo.example/ir"), "纪要要带 PDF 原文链接");
+    }
+
+    @Test
     void corporateEventsMapFields() throws Exception {
         var ev = new CorporateEventStore.CorporateEvent(LocalDate.parse("2025-06-26"),
             new BigDecimal("28.02"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, "hithink-dump");
