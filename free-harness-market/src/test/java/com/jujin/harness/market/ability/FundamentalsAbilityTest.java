@@ -94,6 +94,25 @@ class FundamentalsAbilityTest {
     }
 
     @Test
+    void corporateEventsAreCappedAndNewestFirst() throws Exception {
+        var list = new java.util.ArrayList<CorporateEventStore.CorporateEvent>();
+        for (int i = 0; i < 60; i++) {
+            list.add(new CorporateEventStore.CorporateEvent(
+                LocalDate.of(2015, 1, 1).plusDays(i),
+                BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, "manual"));
+        }
+        var a = FundamentalsAbility.withSources(null, null, null, code -> list, null);
+        var m = JsonUtils.parseObject(tool(a, "get_corporate_events")
+            .execute(JsonUtils.parseObject("{\"code\":\"600519\"}")));
+        assertEquals(50, m.getInt("count").intValue(), "默认上限 50");
+        var first = m.getArray("events").getObject(0);
+        assertEquals("2015-03-01", first.getString("exDate"), "按除权日倒序取最新");
+        var small = JsonUtils.parseObject(tool(a, "get_corporate_events")
+            .execute(JsonUtils.parseObject("{\"code\":\"600519\",\"limit\":5}")));
+        assertEquals(5, small.getInt("count").intValue());
+    }
+
+    @Test
     void missingDataSaysSoWithoutFabrication() throws Exception {
         var a = FundamentalsAbility.withSources(code -> List.of(), null, null, null, null);
         assertTrue(tool(a, "get_financials").execute(JsonUtils.parseObject("{\"code\":\"600519\"}"))

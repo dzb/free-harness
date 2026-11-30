@@ -286,6 +286,10 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 - **Stock identity:** `StockIdentity(code, name, market)` → `StockInfo` (Exchange, Board, area, industry, conceptTags)。`StockInfoIndex`（~6000 CN 股票，5 段式搜索）+ `StockInfoEnricher`（缓存/持久层；concepts 由东财 `ConceptBlocksAdapter` 提供）。`TickerNormalizer` 6 位 A 股归一，`TickerResolver` 中文名/简称→代码。
 - **Investor profiles:** 4 profiles (momentum/value/garp/quant). `InvestStyleProfile` hard-caps max position.
 - **LLM clients:** `FastLlmClient` (analysts + debate/risk + trader, 16K), `DeepLlmClient` (plan/catalyst/observer/neutral, 16K), `ThinkingLlmClient` (PM final, 32K + reasoning)。重试集中在 `HttpLlmClient`（429/408/5xx 指数退避 + Retry-After + 空/解析失败重试，单次调用最多 3 发；analyst 节点不各自重试；失败文案"暂不可用"）。Unparseable/truncated LLM output fails loudly; collect/plan/trader/pm failure aborts the run (never persisted/cached)。
+- **Tool 返回契约:** 成功返回中文纯文本或 JSON（JSON 首字符 `{`/`[`，字段名英文）；失败返回一句中文原因，
+  不伪造数据；成功但降级的结果**不得包含「不可用」三字**（`AgentRunner` 会判成失败），用「降级/未配置/走兜底」；
+  列表/检索类结果必须有硬上限并在文案里给总数。当前上限：screen 20 / news 20 / 公告 30 / 财报 12 季 /
+  一致预期 20 / 公司事件 50 / 板块成分 100 / thesis 列表 100 / 催化剂日历 50 / 数据源健康 30 行。
 - **No secrets in code.** All API keys and URLs via env vars or `~/.free-harness/config.json`.
 - **分支与 PR：合并即删（2026-11-24 固化）** — 一个 PR 一个分支；合并后本地 `git branch -d`，
   远端分支由仓库的「Automatically delete head branches」自动清理（已开启）。worker 用完的
