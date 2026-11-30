@@ -23,7 +23,7 @@ import java.util.Set;
 /**
  * 组合能力 — 持仓/成交/现金/自选/预警。
  *
- * <p>审批（autoAllow 覆写）：读全部放行；自选增删与预警增删是<b>用户本人会话里的
+ * <p>审批（autoAllow 覆写）：读全部放行；自选（含价格预警）增删是<b>用户本人会话里的
  * 低风险写操作</b>，显式放行；持仓成交（record_trade）故意不做成工具——真金白银
  * 的动作必须走显式审批/专用界面，绝不在对话里静默发生。
  *
@@ -95,11 +95,11 @@ public final class PortfolioAbility implements Ability {
             + "涉及\"我的持仓\"\"加个自选\"\"到价提醒\"时用。买入卖出不能在对话里执行。";
     }
 
-    /** 读放行；自选/预警写显式放行（低风险、用户本人意图）；成交不在工具面。 */
+    /** 读放行；自选（含价格预警）写显式放行（低风险、用户本人意图）；成交不在工具面。 */
     @Override
     public boolean autoAllow(String toolName, boolean readOnly) {
         if (readOnly) return true;
-        return toolName.startsWith("watchlist_") || toolName.startsWith("alert_");
+        return toolName.startsWith("watchlist_");
     }
 
     @Override
@@ -138,12 +138,16 @@ public final class PortfolioAbility implements Ability {
             })
             .build());
         out.add(ToolDef.builder("list_watchlist")
-            .description("列出当前自选股（代码+名称，以及关注理由与触发条件）。")
+            .description("列出当前自选股（代码+名称、关注理由、触发条件、价格预警与是否已触发）。")
             .readOnly().timeoutMs(5_000)
             .executor(args -> {
                 if (accounts == null) return "账户存储不可用";
                 var items = accounts.watchlistItems(acct);
                 if (items.isEmpty()) return "自选为空";
+                var alertByCode = new java.util.HashMap<String, AlertService.Alert>();
+                if (alerts != null) {
+                    for (var a : alerts.list(acct)) alertByCode.put(a.code(), a);
+                }
                 var sb = new StringBuilder("自选（").append(items.size()).append(" 只）:\n");
                 for (var item : items) {
                     var id = stockName(item.code());
@@ -153,16 +157,26 @@ public final class PortfolioAbility implements Ability {
                     sb.append('\n');
                     if (!item.trigger().isBlank())
                         sb.append("  触发: ").append(item.trigger()).append('\n');
+                    var alert = alertByCode.get(item.code());
+                    if (alert != null) {
+                        sb.append("  预警: ").append("above".equals(alert.direction()) ? "升破 " : "跌破 ")
+                          .append(alert.targetPrice().toPlainString());
+                        if (alert.triggered()) sb.append("（已触发）");
+                        sb.append('\n');
+                    }
                 }
                 return sb.toString();
             })
             .build());
         out.add(ToolDef.builder("watchlist_add")
-            .description("把股票加入自选。可一次多只，逗号分隔。可选写关注理由与触发条件"
-                + "（用户提到「放进自选，因为它…」时一并记下）。仅当用户本轮明确要求时调用。")
+            .description("把股票加入自选。可一次多只，逗号分隔。可选写关注理由、触发条件与价格预警"
+                + "（用户提到「放进自选，因为它…」「到 X 价提醒我」时一并记下）。"
+                + "仅当用户本轮明确要求时调用。")
             .param("codes", "6 位代码，逗号分隔（如 600519,000858）")
             .param("note", "string", false, "关注理由（为什么加入）")
             .param("trigger", "string", false, "触发条件（什么情况需要复核/行动）")
+            .param("alertTarget", "string", false, "价格预警目标价（数字；给了就建预警）")
+            .param("alertDirection", "string", false, "above(升破)|below(跌破，默认)")
             .timeoutMs(5_000)
             .executor(args -> {
                 String raw = args != null ? args.getString("codes") : null;
@@ -175,15 +189,33 @@ public final class PortfolioAbility implements Ability {
                     accounts.watchlistAddWithContext(acct, codes, note, trigger);
                 else
                     accounts.watchlistAdd(acct, codes);
+                String target = args != null ? args.getString("alertTarget") : null;
+                if (target != null && !target.isBlank()) {
+                    BigDecimal price;
+                    try {
+                        price = new BigDecimal(target.strip());
+                    } catch (NumberFormatException e) {
+                        return "已加入自选，但预警目标价非法: " + target;
+                    }
+                    String dir = args.getString("alertDirection");
+                    if (dir == null || dir.isBlank()) dir = "below";
+                    if (!"above".equals(dir) && !"below".equals(dir))
+                        return "已加入自选，但 alertDirection 只能是 above|below";
+                    if (alerts != null)
+                        for (String c : codes)
+                            alerts.add(acct, c, stockName(c) != null ? stockName(c) : c, price, dir);
+                }
                 return "已加入自选: " + String.join(", ", codes);
             })
             .build());
         out.add(ToolDef.builder("watchlist_set_context")
-            .description("更新一只自选股的关注理由/触发条件（至少给一个；省略=保留原值，"
-                + "空字符串=清空）。不改变自选名单。")
+            .description("更新一只自选股的关注理由/触发条件/价格预警（至少给一个；省略=保留原值，"
+                + "空字符串=清空）。预警传空 alertTarget 即移除。不改变自选名单。")
             .param("code", "6 位股票代码")
             .param("note", "string", false, "关注理由")
             .param("trigger", "string", false, "触发条件（可观测/可执行，如「跌破 20 日线」）")
+            .param("alertTarget", "string", false, "价格预警目标价（数字；空字符串=移除预警）")
+            .param("alertDirection", "string", false, "above(升破)|below(跌破，默认)")
             .timeoutMs(5_000)
             .executor(args -> {
                 if (accounts == null) return "账户存储不可用";
@@ -191,11 +223,30 @@ public final class PortfolioAbility implements Ability {
                 if (one.isEmpty()) return "code 缺失或非法";
                 String note = args != null ? args.getString("note") : null;
                 String trigger = args != null ? args.getString("trigger") : null;
-                if (note == null && trigger == null)
-                    return "note 与 trigger 至少提供一个（空字符串表示清空）";
+                String target = args != null ? args.getString("alertTarget") : null;
+                if (note == null && trigger == null && target == null)
+                    return "note / trigger / alertTarget 至少提供一个（空字符串表示清空）";
                 String c = one.iterator().next();
                 if (!accounts.watchlistSetContext(acct, c, note, trigger))
                     return "该代码不在自选里: " + c + "（先用 watchlist_add 加入）";
+                if (target != null) {
+                    if (target.isBlank()) {
+                        if (alerts != null) alerts.remove(acct, c);
+                    } else {
+                        BigDecimal price;
+                        try {
+                            price = new BigDecimal(target.strip());
+                        } catch (NumberFormatException e) {
+                            return "已更新语境，但预警目标价非法: " + target;
+                        }
+                        String dir = args.getString("alertDirection");
+                        if (dir == null || dir.isBlank()) dir = "below";
+                        if (!"above".equals(dir) && !"below".equals(dir))
+                            return "已更新语境，但 alertDirection 只能是 above|below";
+                        if (alerts != null)
+                            alerts.add(acct, c, stockName(c) != null ? stockName(c) : c, price, dir);
+                    }
+                }
                 return "已更新 " + c + " 的自选语境";
             })
             .build());
@@ -209,63 +260,8 @@ public final class PortfolioAbility implements Ability {
                 if (codes.isEmpty()) return "codes 缺失或均非法";
                 if (accounts == null) return "账户存储不可用";
                 accounts.watchlistRemove(acct, codes);
+                if (alerts != null) for (String c : codes) alerts.remove(acct, c);
                 return "已移出自选: " + String.join(", ", codes);
-            })
-            .build());
-        out.add(ToolDef.builder("list_alerts")
-            .description("列出当前全部价格预警。")
-            .readOnly().timeoutMs(5_000)
-            .executor(args -> {
-                if (alerts == null) return "预警服务不可用";
-                var list = alerts.list();
-                if (list.isEmpty()) return "无预警";
-                var sb = new StringBuilder("预警（").append(list.size()).append(" 条）:\n");
-                for (var a : list)
-                    sb.append("- ").append(a.code()).append(' ').append(a.name())
-                      .append(" 目标 ").append(a.targetPrice().toPlainString())
-                      .append(" 方向 ").append(a.direction()).append('\n');
-                return sb.toString();
-            })
-            .build());
-        out.add(ToolDef.builder("alert_add")
-            .description("设置价格预警：股价到达目标价时提醒。direction: above(升破)|below(跌破)。")
-            .param("code", "6 位股票代码")
-            .param("target_price", "目标价")
-            .param("direction", "above|below")
-            .timeoutMs(5_000)
-            .executor(args -> {
-                if (alerts == null) return "预警服务不可用";
-                String code = args != null ? args.getString("code") : null;
-                String price = args != null ? args.getString("target_price") : null;
-                String dir = args != null ? args.getString("direction") : null;
-                if (code == null || price == null || dir == null) return "参数缺失";
-                String norm = TickerNormalizer.normalize(
-                    code.trim(), com.jujin.harness.market.Market.CN);
-                if (norm.isEmpty()) return "非法代码: " + code;
-                try {
-                    BigDecimal target = new BigDecimal(price.trim());
-                    alerts.add(norm, stockName(norm) != null ? stockName(norm) : norm,
-                        target, dir.strip().toLowerCase());
-                    return "预警已设置: " + norm + " " + ("above".equalsIgnoreCase(dir) ? "升破" : "跌破")
-                        + " " + target.toPlainString();
-                } catch (NumberFormatException e) {
-                    return "非法价格: " + price;
-                }
-            })
-            .build());
-        out.add(ToolDef.builder("alert_remove")
-            .description("移除该股票的**全部**价格预警（按 code 全删，不是删单条）。仅当用户明确要求时调用；不可撤销。")
-            .param("code", "6 位股票代码")
-            .timeoutMs(5_000)
-            .executor(args -> {
-                if (alerts == null) return "预警服务不可用";
-                String code = args != null ? args.getString("code") : null;
-                if (code == null) return "code 缺失";
-                String norm = TickerNormalizer.normalize(
-                    code.trim(), com.jujin.harness.market.Market.CN);
-                if (norm.isEmpty()) return "非法代码: " + code;
-                alerts.remove(norm);
-                return "预警已移除: " + norm;
             })
             .build());
         out.add(portfolioRiskTool());

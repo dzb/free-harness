@@ -41,7 +41,7 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 ├── sessions/                          # 对话会话（sess_*.json + {userId}.session + sess_*.meta.json 归属 + sess_*.digested 水位线 + hitl-pending.json 审批单）
 │   └── attachments/{userId}/          #   chat 附件（chat 附件支持；内容不进会话历史）
 ├── profiles/{userId}.json             # 用户画像
-├── alerts.json                        # 预警（根目录单例，AtomicWrite）
+├── alerts.json.bak-migrated           # 旧版全局预警（已迁移到账户库 account_alerts，保留备份）
 ├── tui_history                        # TUI 命令历史
 ├── diagnosis/                         # 诊断域（JSONL 真源 + FTS 派生）
 │   ├── history/{M}_{CODE}.jsonl       #   诊断历史（per-stock，append-only）
@@ -240,13 +240,14 @@ curl -s http://127.0.0.1:$(cat $XDG_RUNTIME_DIR/free-harness/http.port)/api/boot
 
 ## accounts/{id}.db Schema（每账号 SQLite WAL）
 
-五表，无 account_id 列（文件即隔离），成交 = trade + holdings + cash 单文件事务：
+六表，无 account_id 列（文件即隔离），成交 = trade + holdings + cash 单文件事务：
 
 | 表 | 内容 |
 |---|---|
 | `account_info` | 账户元数据（id/name/invest_style/initial_cash/created_at） |
 | `account_state` | KV（`cash` 可变余额） |
 | `account_watchlist` | 账户自选（与 universe 语义分离）；`note`/`trigger_condition` 存关注理由与触发条件 |
+| `account_alerts` | 价格预警（与自选同库；独立表以容纳诊断闭环为非自选代码建的预警） |
 | `portfolio_holdings` | 持仓分批（FIFO 按 id；成交时全量重写） |
 | `portfolio_trades` | 成交流水（append-only） |
 

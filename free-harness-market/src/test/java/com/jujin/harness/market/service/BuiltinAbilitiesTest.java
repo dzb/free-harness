@@ -53,8 +53,7 @@ class BuiltinAbilitiesTest {
         assertTrue(a.autoAllow("list_watchlist", true));
         assertTrue(a.autoAllow("watchlist_add", false), "自选写：低风险显式放行");
         assertTrue(a.autoAllow("watchlist_remove", false), "自选写：低风险显式放行");
-        assertTrue(a.autoAllow("alert_add", false), "预警写：低风险显式放行");
-        assertTrue(a.autoAllow("alert_remove", false), "预警写：低风险显式放行");
+        assertTrue(a.autoAllow("watchlist_set_context", false), "语境/预警写：低风险显式放行");
         assertFalse(a.autoAllow("record_trade", false), "成交动作绝不在对话里放行");
         assertFalse(a.autoAllow("unknown_tool", false));
     }
@@ -64,8 +63,7 @@ class BuiltinAbilitiesTest {
         var a = new PortfolioAbility(null, null, null);
         var names = a.tools(Ability.Bindings.NONE).stream().map(ToolDef::name).toList();
         assertEquals(List.of("get_portfolio", "list_watchlist", "watchlist_add",
-            "watchlist_set_context", "watchlist_remove", "list_alerts", "alert_add",
-            "alert_remove", "portfolio_risk"), names);
+            "watchlist_set_context", "watchlist_remove", "portfolio_risk"), names);
         assertFalse(names.contains("record_trade"), "成交不能出现在对话工具面");
     }
 

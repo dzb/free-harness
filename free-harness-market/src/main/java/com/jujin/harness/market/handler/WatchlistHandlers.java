@@ -60,7 +60,10 @@ public final class WatchlistHandlers {
     public static final class AlertsList implements RouteHandler {
         private final AlertService alerts;
         public AlertsList(@Inject AlertService alerts) { this.alerts = alerts; }
-        @Override public void handle(HttpExchange ctx) throws Exception { ctx.sendJson(200, alerts.list()); }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
+            ctx.sendJson(200, alerts.list(account));
+        }
     }
 
     public static final class AlertsAdd implements RouteHandler {
@@ -73,8 +76,9 @@ public final class WatchlistHandlers {
             if (code == null || target == null) {
                 ctx.sendJson(400, Map.of("error", "code and target required")); return;
             }
-            alerts.add(code, code, new BigDecimal(target), dir != null ? dir : "above");
-            ctx.sendJson(200, Map.of("added", code, "target", target));
+            String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
+            alerts.add(account, code, code, new BigDecimal(target), dir != null ? dir : "above");
+            ctx.sendJson(200, Map.of("added", code, "target", target, "account", account));
         }
     }
 
@@ -89,8 +93,9 @@ public final class WatchlistHandlers {
                 ctx.sendJson(400, Map.of("error", "code required"));
                 return;
             }
-            alerts.remove(code);
-            ctx.sendJson(200, Map.of("removed", code));
+            String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
+            alerts.remove(account, code);
+            ctx.sendJson(200, Map.of("removed", code, "account", account));
         }
     }
 }
