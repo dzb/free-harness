@@ -214,7 +214,7 @@ agent 工具共用同一份实现）。
 - **工具返回三件套**：`SourceMeta.of(serving, preferred, asOf, now, cooldown)` 纯函数判定
   `source/asOf/degraded(+reason)`；降级原因四类——换源（非首选）、数据落后、
   本地库/缓存兜底、源限流冷却。已接入 `get_quote` / `get_indicator` / `screen_stocks` /
-  `compare_stocks`（其余工具随后续任务补齐）；`screen_stocks` 的 local 兜底会带
+  `compare_diagnoses`（其余工具随后续任务补齐）；`screen_stocks` 的 local 兜底会带
   `degradedReason:"实时快照为空，使用本地最近收盘（日期）"`。
 
 ## 5.7 数据源规范化（SourceSpec + BarNormalizer）

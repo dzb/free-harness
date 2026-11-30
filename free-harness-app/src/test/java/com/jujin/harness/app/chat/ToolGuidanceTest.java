@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * 工具选择引导：chat 系统提示必须点名四个专用工具，避免模型自己拼一堆原子工具
- * （真机实测：茅台 vs 美的 被拆成 8 次 get_quote/get_valuation/get_indicator）。
+ * （真机实测：茅台 vs 美的 被拆成 8 次 get_quote/get_valuation_history/get_indicator）。
  */
 class ToolGuidanceTest {
 
@@ -27,7 +27,7 @@ class ToolGuidanceTest {
     @Test
     void promptNamesTheDedicatedTools() throws Exception {
         String p = prompt();
-        assertTrue(p.contains("compare_stocks"), "多股对比必须点名 compare_stocks");
+        assertTrue(p.contains("compare_diagnoses"), "多股对比必须点名 compare_diagnoses");
         assertTrue(p.contains("get_pulse"), "个股快照必须点名 get_pulse");
         assertTrue(p.contains("screen_stocks"), "全市场筛选必须点名 screen_stocks");
         assertTrue(p.contains("data_status"), "数据状态必须点名 data_status");

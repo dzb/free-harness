@@ -154,7 +154,7 @@ SSE 进度事件照旧（`ResearchOrchestrationAbility` 合成事件模式）。
 | `ask_analyst` | orchestration | 诊断内部向 7 位分析师追问 | 诊断内部 |
 | `screen_stocks` | screen | 全市场筛选（`{criteria?=maGoldenCross, market?=CN, limit?=10(≤20)}`）。**全市场快照，单次 2–5 秒**；结果进程内缓存 60s；只返回命中前 limit 只。**`source`**：`live`（实时快照）/ `local`（实时为空时回退本地 `kline_daily` 最近 30 个交易日自算 MA 金叉，缓存 30s，文本注明「基于本地最近收盘（YYYY-MM-DD）」） | chat |
 | `get_sentiment` | portfolio-sentiment | 自选股情绪（`{market?=CN, account?=default}`）：偏多/偏空/中性 + `missingDiag`（未诊断只数）。**基于已有诊断，不触发新诊断** | chat |
-| `compare_stocks` | compare-stocks | 多股只读对比（`{codes:[2–5], fresh?}`）：诊断结论取最近一次 + 现取行情/估值；缺诊断进 `missing`。**只读**——需要补诊断时返回指引，由模型逐只调 `run_diagnosis`（异步不等待） | chat |
+| `compare_diagnoses` | compare-stocks | 多股只读对比（`{codes:[2–5], fresh?}`）：诊断结论取最近一次 + 现取行情/估值；缺诊断进 `missing`。**只读**——需要补诊断时返回指引，由模型逐只调 `run_diagnosis`（异步不等待） | chat |
 | `search_news` | market-data | 新闻搜索：返回带 `source/asOf/degraded`（源 eastmoney；**>7 天**判落后；空结果同样标降级） | chat / 诊断内部 |
 | `get_fund_flow` | market-data | 资金流：`source/asOf/degraded`（源 eastmoney；源端通常滞后 1 天，**>2 天**判落后） | chat / 诊断内部 |
 | `lookup_stock` | quotes | 名称/代码检索：`source=local-index asOf=—`；无命中如实标 `degraded=true（本地股票索引无匹配）` | chat / 诊断内部 |
@@ -163,9 +163,8 @@ SSE 进度事件照旧（`ResearchOrchestrationAbility` 合成事件模式）。
 | `get_pulse` | pulse | 个股快照（`{code}`）：一次返回行情（price/changePct/quoteAsOf + `source/asOf/degraded`）与**最近一次**诊断（decision/confidence/position/at）；无诊断时 `lastDiagnosis:null` + hint。**只读，不触发新诊断**；停牌（无成交）时 asOf 回退本地最后交易日 | chat |
 | `get_scheduler_status` | scheduler-status | 调度状态精简视图（不整包回传）：`{running, tasks:[{name,lastStatus,lastRunAt,nextRunAt,running,lastError?}], heartbeat}`；`nextRunAt` 按每日计划表推算（调度器不持久化下次触发） | chat |
 | `get_diagnosis_trend` | diagnosis-history | 历史诊断走势（`{code, limit?=10(≤50)}`）：按时间列出决策/置信度 + `trend`（首次/维持/转向，bullish/bearish/neutral 口径同 `get_sentiment`）+ `changes`（真正换向的点）+ `confidenceDelta`。**只读历史，不触发新诊断**；无历史返回 `{state:"none", hint}` | chat |
-| `get_health` | ops-status | 系统状态（只读）：`{overall: up\|degraded\|down, checks:[{name,status}]}`，检查项截断 20 条 + `checksTotal`。本地检查（服务/本地K线/新闻缓存/数据源可用数）——**不做 /api/health/all 里的实时新闻请求**（会阻塞 10s+） | chat |
-| `get_metrics` | ops-status | 精简指标（只读，KB 级）：uptime、诊断成功率/错误率（无样本时 errorRate=null）、缓存命中率、最慢接口 top3（按 avgMs；当前指标无 p50/p95，如实标注）、LLM token；不含请求明细 | chat |
-| `get_factors` | ops-status | 复权因子口径（只读）：`{factorVersion, factorFrom/To, priceFrom/To, factorGap, factorCount, events}`——解释"为什么价格口径不一致"；无覆盖记录时明确说明 | chat |
+| `get_system_status` | ops-status | 系统状态 + 精简指标（只读）：health 给 overall/检查项（截断 20 + checksTotal，不做实时新闻请求）；metrics 给 uptime、诊断成功率/错误率、缓存命中率、最慢接口 top3、LLM token | 长尾（tool_search） |
+| `audit_price_factors` | market-data | 复权因子口径（只读）：`{factorVersion, factorFrom/To, priceFrom/To, factorGap, factorCount, events}`——解释"为什么价格口径不一致"；无覆盖记录时明确说明 | chat |
 | `get_profile` | ops-status | 投资画像（只读）：风格/风险偏好（中文标签）/期限/资金；**无画像时提示去 `/profile` 设置，不发起 guidance 写流程** | chat |
 | `batch_quotes` | ops-status | 多只报价（2–20 只，只读）：紧凑 `code/name/price/changePct` + 逐只 `source/asOf/degraded`；多于 get_quote 循环调用 | chat |
 | `rebuild_periods`（+`get_job_status(kind=rebuild)`） | data-router | 深补/修复日线后重建周/月线（`{market?=CN}`）：**异步、纯本地派生，不消耗数据源配额**；single-flight 防重入（已跑返回 `state=running`）；进度 `get_job_status(kind=rebuild)` 返回 `{running,done,total,failed}`。免审批（本地幂等），触发写审计日志 | chat |

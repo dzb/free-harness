@@ -54,8 +54,8 @@ class OpsAbilityTest {
             @Override public Map<String, Object> metricsReport() { return Map.of(); }
             @Override public Map<String, StockQuote> quotes(List<String> c) { return Map.of(); }
         });
-        var m = JsonUtils.parseObject(tool(a, "get_health", Ability.Bindings.NONE)
-            .execute(JsonUtils.parseObject("{}")));
+        var m = JsonUtils.parseObject(tool(a, "get_system_status", Ability.Bindings.NONE)
+            .execute(JsonUtils.parseObject("{}"))).getObject("health");
         assertEquals("up", m.getString("overall"));
         assertEquals(OpsAbility.maxChecks(), m.getArray("checks").size());
         assertEquals(25, m.getInt("checksTotal").intValue());
@@ -64,13 +64,13 @@ class OpsAbilityTest {
     @Test
     void healthOverallDegradedAndDown() throws Exception {
         var degraded = with(depsWithHealth(Map.of("server", "ok", "news_cache", "empty")));
-        var m1 = JsonUtils.parseObject(tool(degraded, "get_health", Ability.Bindings.NONE)
-            .execute(JsonUtils.parseObject("{}")));
+        var m1 = JsonUtils.parseObject(tool(degraded, "get_system_status", Ability.Bindings.NONE)
+            .execute(JsonUtils.parseObject("{}"))).getObject("health");
         assertEquals("degraded", m1.getString("overall"));
 
         var down = with(depsWithHealth(Map.of("server", "ok", "kline_store", "empty")));
-        var m2 = JsonUtils.parseObject(tool(down, "get_health", Ability.Bindings.NONE)
-            .execute(JsonUtils.parseObject("{}")));
+        var m2 = JsonUtils.parseObject(tool(down, "get_system_status", Ability.Bindings.NONE)
+            .execute(JsonUtils.parseObject("{}"))).getObject("health");
         assertEquals("down", m2.getString("overall"), "本地K线不可用 → down");
     }
 
@@ -89,8 +89,8 @@ class OpsAbilityTest {
             @Override public Map<String, Object> metricsReport() { return Map.of(); }
             @Override public Map<String, StockQuote> quotes(List<String> c) { return Map.of(); }
         });
-        var m = JsonUtils.parseObject(tool(a, "get_health", Ability.Bindings.NONE)
-            .execute(JsonUtils.parseObject("{}")));
+        var m = JsonUtils.parseObject(tool(a, "get_system_status", Ability.Bindings.NONE)
+            .execute(JsonUtils.parseObject("{}"))).getObject("health");
         assertEquals("down", m.getString("overall"));
         assertTrue(m.getString("error").contains("boom"));
     }
@@ -117,9 +117,9 @@ class OpsAbilityTest {
             @Override public Map<String, Object> metricsReport() { return raw; }
             @Override public Map<String, StockQuote> quotes(List<String> c) { return Map.of(); }
         });
-        var out = tool(a, "get_metrics", Ability.Bindings.NONE)
+        var out = tool(a, "get_system_status", Ability.Bindings.NONE)
             .execute(JsonUtils.parseObject("{}"));
-        var m = JsonUtils.parseObject(out);
+        var m = JsonUtils.parseObject(out).getObject("metrics");
         assertEquals("1h", m.getString("uptime"));
         assertEquals(0.2, ((Number) m.getObject("diagnosis").get("errorRate")).doubleValue(), 1e-9);
         assertEquals(0.9, ((Number) m.get("cacheHitRate")).doubleValue(), 1e-9);
