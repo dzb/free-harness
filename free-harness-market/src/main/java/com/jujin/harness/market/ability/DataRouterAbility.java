@@ -269,7 +269,12 @@ public final class DataRouterAbility implements Ability {
                         sb.append("数据源：暂无调用记录\n");
                     } else {
                         sb.append("数据源健康:\n");
+                        int shown = 0;
                         for (var r : rows) {
+                            if (shown++ >= 30) {
+                                sb.append("…（共 ").append(rows.size()).append(" 个源/操作，仅显示前 30）\n");
+                                break;
+                            }
                             sb.append("- ").append(r.get("source")).append('/').append(r.get("op"))
                               .append(": 成功率=").append(r.get("successRate"))
                               .append(" p50=").append(r.get("p50Ms")).append("ms")

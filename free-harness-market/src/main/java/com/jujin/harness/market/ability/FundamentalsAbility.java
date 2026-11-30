@@ -209,6 +209,7 @@ public final class FundamentalsAbility implements Ability {
             .description("**查除权除息/送转/配股事件时用**（只读）：日期、每股分红、每股送转、配股比例与价格、来源。"
                 + "可用于解释复权因子跳变或构建分红日历。")
             .param("code", "6 位股票代码")
+            .param("limit", "integer", false, "返回条数（默认 50，上限 100；按除权日倒序）")
             .readOnly().timeoutMs(10_000)
             .executor(args -> {
                 String code = DataUtils.codeArg(args);
@@ -216,8 +217,18 @@ public final class FundamentalsAbility implements Ability {
                 if (events == null) return "公司事件存储未接入";
                 var list = events.events(code);
                 if (list == null || list.isEmpty()) return "本地无该码公司事件记录（可 sync_events 同步）";
+                int limit = 50;
+                Integer raw = args != null ? args.getInt("limit") : null;
+                if (raw != null) limit = Math.max(1, Math.min(100, raw));
+                var sorted = new ArrayList<>(list);
+                sorted.sort((a, b) -> {
+                    if (a.exDate() == null) return 1;
+                    if (b.exDate() == null) return -1;
+                    return b.exDate().compareTo(a.exDate());
+                });
                 var rows = new ArrayList<Map<String, Object>>();
-                for (var e : list) {
+                for (var e : sorted) {
+                    if (rows.size() >= limit) break;
                     var m = new LinkedHashMap<String, Object>();
                     m.put("exDate", e.exDate() != null ? e.exDate().toString() : null);
                     m.put("dividendPerShare", num(e.dividendPerShare()));
