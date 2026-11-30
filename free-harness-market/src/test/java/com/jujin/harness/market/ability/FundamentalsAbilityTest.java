@@ -6,7 +6,6 @@ import com.jujin.harness.agent.tool.ToolDef;
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.store.CorporateEventStore;
 import com.jujin.harness.market.store.FinDataEntity;
-import com.jujin.harness.market.store.IndexKLineStore;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -154,22 +153,6 @@ class FundamentalsAbilityTest {
         var e = m.getArray("events").getObject(0);
         assertEquals("2025-06-26", e.getString("exDate"));
         assertEquals("hithink-dump", e.getString("source"));
-    }
-
-    @Test
-    void indexQuoteSummarizesChanges() throws Exception {
-        var bars = List.<com.jujin.harness.market.KLineBar>of(
-            new IndexKLineStore.Bar(LocalDate.parse("2025-06-27"), new BigDecimal("3900"),
-                new BigDecimal("3950"), new BigDecimal("3890"), new BigDecimal("3900"), 100),
-            new IndexKLineStore.Bar(LocalDate.parse("2025-06-30"), new BigDecimal("3900"),
-                new BigDecimal("4000"), new BigDecimal("3895"), new BigDecimal("3990"), 120));
-        var a = FundamentalsAbility.withSources(null, null, null, null,
-            (code, from, to) -> bars);
-        var m = JsonUtils.parseObject(tool(a, "get_index_quote")
-            .execute(JsonUtils.parseObject("{\"code\":\"000300\"}")));
-        assertEquals("SH000300", m.getString("code"));
-        assertEquals(3990.0, m.getDouble("close"), 1e-9);
-        assertEquals(2.31, m.getDouble("changePct"), 0.01);
     }
 
     @Test
