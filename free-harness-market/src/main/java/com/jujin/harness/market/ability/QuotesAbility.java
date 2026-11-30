@@ -8,6 +8,11 @@ import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.market.StockQuote;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.TickerNormalizer;
+import com.jujin.harness.market.IndexCode;
+import com.jujin.harness.market.KLineBar;
+import com.jujin.harness.market.store.IndexKLineStore;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import com.jujin.harness.market.health.SourceHealth;
 import com.jujin.harness.market.health.SourceMeta;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -39,6 +44,10 @@ public final class QuotesAbility implements Ability {
     private final StockInfoIndex stockIndex;
     private final SectorCache sectorCache;
     private final ValuationService valuation;
+    private IndexSource indexSource;
+
+    /** 指数行情取数口（单测注入；生产为 IndexKLineStore::query）。 */
+    interface IndexSource { List<KLineBar> bars(String code, LocalDate from, LocalDate to); }
 
     /** 板块成分取数口（单测注入）。 */
     interface SectorMemberSource {
@@ -56,28 +65,45 @@ public final class QuotesAbility implements Ability {
     public QuotesAbility(QuoteService quotes, KLineStore klineStore,
                          StockInfoIndex stockIndex, SectorCache sectorCache,
                          ValuationService valuation,
-                         SectorMembersService sectorMembersService) {
+                         SectorMembersService sectorMembersService,
+                         IndexKLineStore indexStore) {
         this.quotes = quotes;
         this.klineStore = klineStore;
         this.stockIndex = stockIndex;
         this.sectorCache = sectorCache;
         this.valuation = valuation;
+        this.indexSource = indexStore == null ? null : indexStore::query;
         this.batchSource = quotes == null ? null : quotes::snapshotBatch;
         this.sectorMembers = sectorMembersService == null ? null
             : sectorMembersService::members;
     }
 
-    /** 兼容构造（无板块成分服务；单测/旧装配）。 */
+    /** 兼容构造（无指数存储；单测/旧装配）。 */
+    public QuotesAbility(QuoteService quotes, KLineStore klineStore,
+                         StockInfoIndex stockIndex, SectorCache sectorCache,
+                         ValuationService valuation,
+                         SectorMembersService sectorMembersService) {
+        this(quotes, klineStore, stockIndex, sectorCache, valuation, sectorMembersService, null);
+    }
+
+    /** 兼容构造（无板块成分/指数存储；单测/旧装配）。 */
     public QuotesAbility(QuoteService quotes, KLineStore klineStore,
                          StockInfoIndex stockIndex, SectorCache sectorCache,
                          ValuationService valuation) {
-        this(quotes, klineStore, stockIndex, sectorCache, valuation, null);
+        this(quotes, klineStore, stockIndex, sectorCache, valuation, null, null);
     }
 
     /** 单测工厂：注入板块成分取数口。 */
     static QuotesAbility withSectorMembers(SectorMemberSource source) {
         var a = new QuotesAbility(null, null, null, null, null, null);
         a.sectorMembers = source;
+        return a;
+    }
+
+    /** 单测工厂：注入指数行情取数口。 */
+    static QuotesAbility withIndexSource(IndexSource source) {
+        var a = new QuotesAbility(null, null, null, null, null);
+        a.indexSource = source;
         return a;
     }
 
@@ -293,8 +319,67 @@ public final class QuotesAbility implements Ability {
                 }
             })
             .build());
+        out.add(indexQuoteTool());
         return List.copyOf(out);
     }
+
+    /**
+     * 指数行情 — 从 fundamentals 归位到 quotes：报价/估值是指数化行情域，
+     * 数据源仍是独立 {@link IndexKLineStore}（指数与个股命名空间隔离）。
+     */
+    private ToolDef indexQuoteTool() {
+        return ToolDef.builder("get_index_quote")
+            .description("**查指数行情时用**（只读）：收/开/高/低、当日与近 5/20 日涨跌幅。"
+                + "指数代码可用 000300/000905/000906/000001/399001 或带前缀 SH/SZ。")
+            .param("code", "string", false, "指数代码（默认沪深300 = 000300）")
+            .param("days", "integer", false, "回看交易日（默认 60，上限 250）")
+            .readOnly().timeoutMs(10_000)
+            .executor(args -> {
+                if (indexSource == null) return "指数行情存储未接入";
+                String raw = args != null ? args.getString("code") : null;
+                String code;
+                try {
+                    code = IndexCode.normalize(raw);
+                } catch (Exception e) {
+                    return e.getMessage();
+                }
+                int days = 60;
+                Integer d = args != null ? args.getInt("days") : null;
+                if (d != null) days = Math.max(5, Math.min(250, d));
+                var to = com.jujin.harness.market.TimeUtils.nowCn();
+                var bars = indexSource.bars(code, to.minusDays(days * 2L), to);
+                if (bars == null || bars.isEmpty()) return "本地无该指数行情（先采集指数 K 线）";
+                var last = bars.get(bars.size() - 1);
+                var out = new LinkedHashMap<String, Object>();
+                out.put("code", code);
+                out.put("date", last.date().toString());
+                out.put("close", toDouble(last.close()));
+                out.put("open", toDouble(last.open()));
+                out.put("high", toDouble(last.high()));
+                out.put("low", toDouble(last.low()));
+                out.put("changePct", pctChange(last.close(),
+                    bars.size() > 1 ? bars.get(bars.size() - 2).close() : null));
+                var b5 = indexAt(bars, 5);
+                var b20 = indexAt(bars, 20);
+                out.put("change5dPct", pctChange(last.close(), b5 != null ? b5.close() : null));
+                out.put("change20dPct", pctChange(last.close(), b20 != null ? b20.close() : null));
+                return JsonUtils.toJson(out);
+            })
+            .build();
+    }
+
+    private static KLineBar indexAt(List<KLineBar> bars, int back) {
+        int i = bars.size() - 1 - back;
+        return i >= 0 ? bars.get(i) : null;
+    }
+
+    private static Double pctChange(BigDecimal now, BigDecimal before) {
+        if (now == null || before == null || before.signum() == 0) return null;
+        return now.subtract(before).divide(before, 6, RoundingMode.HALF_UP)
+            .multiply(BigDecimal.valueOf(100)).setScale(2, RoundingMode.HALF_UP).doubleValue();
+    }
+
+    private static Double toDouble(BigDecimal v) { return v != null ? v.doubleValue() : null; }
 
 
     /** compute 返回 Map<String,Object>{name, data:List<row>} — 取尾部 n 行渲染。 */

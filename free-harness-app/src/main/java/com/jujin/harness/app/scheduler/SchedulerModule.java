@@ -355,7 +355,7 @@ public final class SchedulerModule implements ModuleEx {
             }
         });
 
-        // 调度状态工具（get_scheduler_status）并入 ops-status 能力面（组合而非独立 Ability）
+        // 调度状态快照并入 ops-status 的 get_system_status（组合而非独立工具）
         b.bind(SchedulerStatusAbility.class).to(SchedulerStatusAbility.class);
         b.bind(com.jujin.harness.app.ops.ToolDegradationMonitor.class)
             .to(com.jujin.harness.app.ops.ToolDegradationMonitor.class);

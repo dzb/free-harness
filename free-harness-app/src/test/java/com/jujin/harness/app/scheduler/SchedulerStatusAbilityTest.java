@@ -9,7 +9,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** get_scheduler_status：精简形状（tasks + heartbeat）/ 错误提取 / 下次计划时间。 */
+/** 调度快照（get_system_status 的 scheduler 段）：精简形状（tasks + heartbeat）/ 错误提取 / 下次计划时间。 */
 class SchedulerStatusAbilityTest {
 
     private static Map<String, String> status() {

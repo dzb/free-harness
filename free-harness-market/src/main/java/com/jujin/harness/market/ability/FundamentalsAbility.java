@@ -133,7 +133,6 @@ public final class FundamentalsAbility implements Ability {
         out.add(getConsensusTool());
         out.add(searchAnnouncementsTool());
         out.add(getCorporateEventsTool());
-        out.add(getIndexQuoteTool());
         out.add(dcfTool());
         out.add(eventStudyTool());
         return List.copyOf(out);
@@ -619,57 +618,6 @@ public final class FundamentalsAbility implements Ability {
                 return JsonUtils.toJson(Map.of("code", code, "count", rows.size(), "events", rows));
             })
             .build();
-    }
-
-    private ToolDef getIndexQuoteTool() {
-        return ToolDef.builder("get_index_quote")
-            .description("**查指数行情时用**（只读）：收/开/高/低、当日与近 5/20 日涨跌幅。"
-                + "指数代码可用 000300/000905/000906/000001/399001 或带前缀 SH/SZ。")
-            .param("code", "string", false, "指数代码（默认沪深300 = 000300）")
-            .param("days", "integer", false, "回看交易日（默认 60，上限 250）")
-            .readOnly().timeoutMs(10_000)
-            .executor(args -> {
-                if (index == null) return "指数行情存储未接入";
-                String raw = args != null ? args.getString("code") : null;
-                String code;
-                try {
-                    code = IndexCode.normalize(raw);
-                } catch (Exception e) {
-                    return e.getMessage();
-                }
-                int days = 60;
-                Integer d = args != null ? args.getInt("days") : null;
-                if (d != null) days = Math.max(5, Math.min(250, d));
-                var to = TimeUtils.nowCn();
-                var bars = index.bars(code, to.minusDays(days * 2L), to);
-                if (bars == null || bars.isEmpty()) return "本地无该指数行情（先采集指数 K 线）";
-                var last = bars.get(bars.size() - 1);
-                var out = new LinkedHashMap<String, Object>();
-                out.put("code", code);
-                out.put("date", last.date().toString());
-                out.put("close", num(last.close()));
-                out.put("open", num(last.open()));
-                out.put("high", num(last.high()));
-                out.put("low", num(last.low()));
-                out.put("changePct", pct(last.close(), bars.size() > 1 ? bars.get(bars.size() - 2).close() : null));
-                var b5 = at(bars, 5);
-                var b20 = at(bars, 20);
-                out.put("change5dPct", pct(last.close(), b5 != null ? b5.close() : null));
-                out.put("change20dPct", pct(last.close(), b20 != null ? b20.close() : null));
-                return JsonUtils.toJson(out);
-            })
-            .build();
-    }
-
-    private static KLineBar at(List<KLineBar> bars, int back) {
-        int i = bars.size() - 1 - back;
-        return i >= 0 ? bars.get(i) : null;
-    }
-
-    private static Double pct(BigDecimal now, BigDecimal before) {
-        if (now == null || before == null || before.signum() == 0) return null;
-        return now.subtract(before).divide(before, 6, RoundingMode.HALF_UP)
-            .multiply(BigDecimal.valueOf(100)).setScale(2, RoundingMode.HALF_UP).doubleValue();
     }
 
     private static Double num(BigDecimal v) { return v != null ? v.doubleValue() : null; }

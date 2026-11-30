@@ -92,7 +92,7 @@ public final class ChatAgent {
             // 行情/研究长尾
             "refresh_data",
             // 维护类动作（不占对话面）
-            "reflect_diagnosis", "get_sentiment", "get_scheduler_status",
+            "reflect_diagnosis", "get_sentiment",
             // 系统自检（audit_price_factors 属数据域，get_profile 属账户域）
             "get_system_status", "audit_price_factors", "get_profile"),
         "", "");

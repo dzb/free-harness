@@ -1,9 +1,6 @@
 package com.jujin.harness.app.scheduler;
 
-import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.harness.agent.ability.Ability;
-import com.jujin.harness.agent.tool.ToolDef;
 import com.jujin.harness.market.TimeUtils;
 
 import java.time.Instant;
@@ -17,14 +14,14 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
- * 调度状态（{@code get_scheduler_status}）— 只读，复用 {@link SchedulerState}。
+ * 调度状态快照 — 只读，复用 {@link SchedulerState}；由 {@code get_system_status} 汇总。
  *
  * <p>{@code SchedulerState.statusSnapshot()} 是「任务名 → 展示态字符串」的扁平表；
  * 这里**精简成结构化形状**（不把整包塞回给模型）：每个任务的最近状态/上次执行/下次计划，
  * 心跳单列。下次执行时间按 {@link #SCHEDULE}（SchedulerModule 的每日计划）推算——
  * 调度器本身不持久化"下次几点"，避免工具编造精度。
  */
-public final class SchedulerStatusAbility implements Ability {
+public final class SchedulerStatusAbility {
 
     /** 每日计划表 — 单一真源在 {@link SchedulerPlan}（tick 与状态工具不再各维护一份）。 */
     static final Map<String, LocalTime> SCHEDULE = SchedulerPlan.dailyMap();
@@ -56,27 +53,8 @@ public final class SchedulerStatusAbility implements Ability {
         this.runningOf = runningOf;
     }
 
-    @Override public String id() { return "scheduler-status"; }
-
-    @Override public String title() { return "调度状态"; }
-
-    @Override public String whenToUse() {
-        return "用户问「定时任务跑到哪了 / 数据采集什么时候跑 / 调度正常吗」时读调度状态；只读。";
-    }
-
-    @Override
-    public List<ToolDef> tools(Bindings run) {
-        return List.of(ToolDef.builder("get_scheduler_status")
-            .description("查看定时任务状态（**只读**）：每个任务最近一次状态/上次执行时间/下次计划时间"
-                + "（下次时间按每日计划表推算；dueNow=true 表示今天已过点、正在补跑），以及心跳。"
-                + "不要用日志或猜。")
-            .readOnly().timeoutMs(5_000)
-            .executor(args -> JsonUtils.toJson(snapshot()))
-            .build());
-    }
-
     /** 结构化快照（纯逻辑，单测可直接调）。 */
-    Map<String, Object> snapshot() {
+    public Map<String, Object> snapshot() {
         Map<String, String> status = statusOf != null ? statusOf.get() : Map.of();
         if (status == null) status = Map.of();
         LocalTime now = LocalTime.now(TimeUtils.CN_ZONE);

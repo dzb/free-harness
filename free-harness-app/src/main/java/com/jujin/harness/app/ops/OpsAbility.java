@@ -99,15 +99,13 @@ public final class OpsAbility implements Ability {
     @Override public String title() { return "系统自检与画像"; }
 
     @Override public String whenToUse() {
-        return "用户问系统状态/为什么慢（get_system_status）"
-            + "或定时任务状态（get_scheduler_status）时用。";
+        return "用户问系统状态/为什么慢/定时任务跑到哪了（get_system_status）时用。";
     }
 
     @Override
     public List<ToolDef> tools(Bindings run) {
         var out = new ArrayList<ToolDef>();
         out.add(systemStatusTool());
-        if (schedulerStatus != null) out.addAll(schedulerStatus.tools(run));
         return List.copyOf(out);
     }
 
@@ -122,12 +120,14 @@ public final class OpsAbility implements Ability {
             .description("**用户问「系统状态怎么样 / 有没有问题 / 为什么慢」时用**（只读）："
                 + "health 给整体 up/degraded/down 与检查项（服务/本地K线/新闻缓存/数据源可用数，"
                 + "超过 " + MAX_CHECKS + " 条截断）；metrics 给运行时长、诊断成功/错误率、"
-                + "缓存命中率、最慢接口 top3（当前无 p50/p95，如实标注）、LLM token。")
+                + "缓存命中率、最慢接口 top3（当前无 p50/p95，如实标注）、LLM token；"
+                + "scheduler 给各定时任务最近状态/上次执行/下次计划与心跳。")
             .readOnly().timeoutMs(10_000)
             .executor(args -> {
                 var out = new LinkedHashMap<String, Object>();
                 out.put("health", healthReport());
                 out.put("metrics", metricsReport());
+                if (schedulerStatus != null) out.put("scheduler", schedulerStatus.snapshot());
                 return JsonUtils.toJson(out);
             })
             .build();
