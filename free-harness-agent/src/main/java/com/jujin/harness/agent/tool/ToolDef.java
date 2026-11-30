@@ -18,7 +18,7 @@ import java.util.Map;
 /*
  * 动词前缀词表（轮次 7 治理成文）——新工具命名对表：
  *   get_      单对象读（按 id/code 取一个）        get_quote / get_valuation
- *   list_     集合读                              list_watchlist / list_backtest_jobs
+ *   list_     集合读                              list_watchlist / list_invalidations
  *   search_   模糊/全文检索                       search_news / lookup_stock / search_documents
  *   ask_      对话式问询某角色                    ask_analyst
  *   deepen_/ensure_/resolve_  数据面专属（补数/就绪/归一）  refresh_data / ensure_data / data_status

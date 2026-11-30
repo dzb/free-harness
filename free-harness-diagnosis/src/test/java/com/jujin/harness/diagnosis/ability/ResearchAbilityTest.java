@@ -30,9 +30,9 @@ class ResearchAbilityTest {
             "{\"code\":\"600519\",\"title\":\"高端白酒修复\",\"assumptions\":[\"需求回暖\"],"
                 + "\"evidence\":[\"批价企稳\"],\"invalidation\":\"批价跌破 2000\"}"));
         assertTrue(saved.contains("高端白酒修复"));
-        var got = tool(a, "thesis_get").execute(JsonUtils.parseObject("{\"code\":\"600519\"}"));
+        var got = tool(a, "thesis_query").execute(JsonUtils.parseObject("{\"code\":\"600519\"}"));
         assertTrue(got.contains("高端白酒修复"));
-        var list = JsonUtils.parseObject(tool(a, "thesis_list")
+        var list = JsonUtils.parseObject(tool(a, "thesis_query")
             .execute(JsonUtils.parseObject("{}")));
         assertEquals(1, list.getInt("count").intValue());
     }

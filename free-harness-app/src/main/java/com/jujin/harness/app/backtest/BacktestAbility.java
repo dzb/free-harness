@@ -86,23 +86,19 @@ public final class BacktestAbility implements Ability {
             })
             .build());
         out.add(ToolDef.builder("get_backtest_job")
-            .description("查询回测 job 的状态与结果指标（completed 时含收益/回撤/夏普/交易数）。异步任务：completed/failed 之前不要连续轮询，两次查询至少间隔 30 秒。")
-            .param("id", "job id（submit_backtest 返回）")
+            .description("查询回测 job（只读）：给 id 返回状态与结果指标（completed 时含收益/回撤/"
+                + "夏普/交易数）；省略 id 则列出最近提交的 job（新→旧，含状态）。异步任务："
+                + "completed/failed 之前不要连续轮询，两次查询至少间隔 30 秒。")
+            .param("id", "string", false, "job id（省略=列出最近任务）")
             .readOnly().timeoutMs(5_000)
             .executor(args -> {
                 if (jobs == null) return "回测服务不可用";
                 String id = args != null ? args.getString("id") : null;
-                if (id == null || id.isBlank()) return "id 参数缺失";
-                var job = jobs.get(id.strip());
-                if (job.isEmpty()) return "job 不存在: " + id;
-                return job.get().toJson().toString();
-            })
-            .build());
-        out.add(ToolDef.builder("list_backtest_jobs")
-            .description("列出最近提交的回测 job（新→旧，含状态）。")
-            .readOnly().timeoutMs(5_000)
-            .executor(args -> {
-                if (jobs == null) return "回测服务不可用";
+                if (id != null && !id.isBlank()) {
+                    var job = jobs.get(id.strip());
+                    if (job.isEmpty()) return "job 不存在: " + id;
+                    return job.get().toJson().toString();
+                }
                 var list = jobs.list();
                 if (list.isEmpty()) return "暂无回测 job";
                 var sb = new StringBuilder();
