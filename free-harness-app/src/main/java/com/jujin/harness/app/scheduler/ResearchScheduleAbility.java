@@ -41,12 +41,15 @@ public final class ResearchScheduleAbility implements Ability {
 
     @Override
     public boolean autoAllow(String toolName, boolean readOnly) {
-        return readOnly || "set_research_task_enabled".equals(toolName);
+        // 暂停/改名是本地可逆状态；创建、试跑、删除会改变未来行为或销毁配置，走审批
+        return readOnly || "set_research_task_enabled".equals(toolName)
+            || "rename_research_task".equals(toolName);
     }
 
     @Override
     public List<ToolDef> tools(Bindings run) {
-        return List.of(listTool(), createTool(), setEnabledTool(), runTool());
+        return List.of(listTool(), createTool(), renameTool(), setEnabledTool(),
+            runTool(), deleteTool());
     }
 
     private ToolDef listTool() {
@@ -186,6 +189,51 @@ public final class ResearchScheduleAbility implements Ability {
                     return "试跑失败: " + e.getMessage();
                 } finally {
                     runner.end(id);
+                }
+            })
+            .build();
+    }
+
+    private ToolDef renameTool() {
+        return ToolDef.builder("rename_research_task")
+            .description("给定时研究任务改名（写；本地可逆，名称必须唯一）。"
+                + "只改名称，不改时间/参数/启用状态。")
+            .param("id", "任务 id（来自 list_research_tasks）")
+            .param("name", "新名称（≤60 字，不能与其它任务重名）")
+            .timeoutMs(10_000)
+            .executor(args -> {
+                String id = args != null ? args.getString("id") : null;
+                String name = args != null ? args.getString("name") : null;
+                if (id == null || id.isBlank()) return "id 参数缺失";
+                if (name == null || name.isBlank()) return "name 参数缺失";
+                var body = new LinkedHashMap<String, Object>();
+                body.put("name", name);
+                try {
+                    var updated = store.update(id, JsonUtils.parseObject(JsonUtils.toJson(body)));
+                    return JsonUtils.toJson(updated);
+                } catch (IllegalArgumentException e) {
+                    return "改名失败: " + e.getMessage();
+                }
+            })
+            .build();
+    }
+
+    private ToolDef deleteTool() {
+        return ToolDef.builder("delete_research_task")
+            .description("删除一个定时研究任务（写；删除后不可恢复，需用户明确要求）。"
+                + "正在执行中的任务会拒绝删除。")
+            .param("id", "任务 id（来自 list_research_tasks）")
+            .timeoutMs(10_000)
+            .executor(args -> {
+                String id = args != null ? args.getString("id") : null;
+                if (id == null || id.isBlank()) return "id 参数缺失";
+                if (runner.isActive(id))
+                    return "该任务正在执行中，请等执行结束或先暂停后再删除";
+                try {
+                    if (!store.delete(id)) return "任务不存在: " + id;
+                    return JsonUtils.toJson(Map.of("deleted", id));
+                } catch (Exception e) {
+                    return "删除失败: " + e.getMessage();
                 }
             })
             .build();
