@@ -11,12 +11,12 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** get_factors 并入 market-data 后的行为（原 OpsAbilityTest 用例迁此）。 */
+/** audit_price_factors 并入 market-data 后的行为（原 OpsAbilityTest 用例迁此）。 */
 class MarketDataFactorsTest {
 
     private static ToolDef tool(MarketDataAbility a) {
         return a.tools(Ability.Bindings.NONE).stream()
-            .filter(t -> t.name().equals("get_factors")).findFirst().orElseThrow();
+            .filter(t -> t.name().equals("audit_price_factors")).findFirst().orElseThrow();
     }
 
     @Test

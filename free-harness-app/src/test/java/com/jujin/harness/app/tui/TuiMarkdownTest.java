@@ -25,8 +25,8 @@ class TuiMarkdownTest {
 
     @Test
     void codeSpanRendersCyanAndIsProtectedFromBold() {
-        String out = TuiMain.md("调用 `get_valuation` 与 **结论**");
-        assertTrue(out.contains("\u001b[38;5;81mget_valuation\u001b[22m"), out);
+        String out = TuiMain.md("调用 `get_valuation_history` 与 **结论**");
+        assertTrue(out.contains("\u001b[38;5;81mget_valuation_history\u001b[22m"), out);
         assertTrue(out.contains("\u001b[1m结论\u001b[22m"), out);
         assertFalse(out.contains("`"), out);
     }

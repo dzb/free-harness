@@ -366,11 +366,11 @@ public final class TuiMain {
                 attachFile(parts[1], terminal);
             }
             case "/val" -> {
-                if (parts.length < 2) { hint(terminal, "/val <代码|名称|简称> — 估值分位/股息率（get_valuation）"); break; }
+                if (parts.length < 2) { hint(terminal, "/val <代码|名称|简称> — 估值分位/股息率（get_valuation_history）"); break; }
                 String[] stock = resolveStock(parts[1], terminal);
                 if (stock == null) break;
                 var resp = postJson("/api/tools/invoke",
-                    Map.of("tool", "get_valuation", "args", Map.of("code", stock[0])));
+                    Map.of("tool", "get_valuation_history", "args", Map.of("code", stock[0])));
                 header(terminal, "估值证据 " + stock[1] + "(" + stock[0] + ")");
                 println(terminal, "  " + str(resp, "result").replace("\n", "\n  "));
             }

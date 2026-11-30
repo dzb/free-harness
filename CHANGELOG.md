@@ -5,6 +5,17 @@
 
 ## 未发布 — 2026-11-30
 
+### 工具审视 P2：运维视图合并与命名清理
+
+- `get_health` + `get_metrics` → `get_system_status`：一次返回 `{health, metrics}`，
+  仍是精简只读视图；两个工具本来回答同一个"系统怎么样"。
+- 命名清理（仅重命名，行为不变）：
+  - `get_factors` → `audit_price_factors`（明确是复权因子口径审计，不是因子模型）
+  - `get_valuation` → `get_valuation_history`（与 `dcf_valuation` 区分）
+  - `compare_stocks` → `compare_diagnoses`（与 `compare_financials` 区分）
+- 同步更新 chat 提示词、TUI `/val` 命令、工具描述、文档与测试；chat 核心工具面
+  仍为 54（运维工具在长尾，不计入对话面），能力池减少 1 个重复工具。
+
 ### 工具审视 P1：自选与价格预警合并
 
 - 价格预警从全局 `alerts.json` 迁入账户库 `account_alerts`（每账户隔离）；

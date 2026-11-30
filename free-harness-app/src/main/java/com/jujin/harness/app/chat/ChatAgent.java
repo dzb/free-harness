@@ -93,8 +93,8 @@ public final class ChatAgent {
             "refresh_data",
             // 维护类动作（不占对话面）
             "reflect_diagnosis", "get_sentiment", "get_scheduler_status",
-            // 系统自检（get_factors 属数据域，get_profile 属账户域）
-            "get_health", "get_metrics", "get_factors", "get_profile"),
+            // 系统自检（audit_price_factors 属数据域，get_profile 属账户域）
+            "get_system_status", "audit_price_factors", "get_profile"),
         "", "");
 
     @com.jujin.freeway.ioc.annotation.Inject
@@ -947,8 +947,8 @@ public final class ChatAgent {
         sb.append("\n## 工具选择（优先用专用工具）\n");
         sb.append("- 单只股票\"现在怎么样/上次诊断说什么\" → `get_pulse`（行情+最近诊断一次拿全）；"
             + "要新结论用 `run_diagnosis`；查历史用 `get_latest_diagnosis`/`get_diagnosis_trend`（不触发新诊断）。\n");
-        sb.append("- 多只股票横向对比（\"A 和 B 哪个更值得买\"）→ 用 `compare_stocks`；"
-            + "不要自己拼 get_quote/get_valuation/get_indicator 逐只查。\n");
+        sb.append("- 多只股票横向对比（\"A 和 B 哪个更值得买\"）→ 用 `compare_diagnoses`；"
+            + "不要自己拼 get_quote/get_valuation_history/get_indicator 逐只查。\n");
         sb.append("- 全市场筛选（金叉/连涨/新高/涨幅区间/放量）→ 用 `screen_stocks`；"
             + "它基于本地日线计算、毫秒级，不走实时行情。\n");
         sb.append("- 数据覆盖/缺口/数据源健康 → `data_status`；补齐数据用 `ensure_data`"

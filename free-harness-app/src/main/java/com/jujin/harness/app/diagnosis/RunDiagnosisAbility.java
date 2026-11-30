@@ -72,7 +72,7 @@ public final class RunDiagnosisAbility implements Ability {
 
     /** 诊断是重操作但由用户显式要求发起，幂等性由在途守卫保证 → 免审批。 */
     @Override public boolean autoAllow(String toolName, boolean readOnly) {
-        return readOnly || "run_diagnosis".equals(toolName) || "compare_stocks".equals(toolName);
+        return readOnly || "run_diagnosis".equals(toolName) || "compare_diagnoses".equals(toolName);
     }
 
     @Override

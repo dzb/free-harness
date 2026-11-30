@@ -28,7 +28,7 @@ public final class OpsModule implements ModuleEx {
 
     @Override
     public void bind(Binder b) {
-        // 运维观测/画像/批量报价（get_health/get_metrics/get_factors/get_profile/batch_quotes）
+        // 运维观测/画像/批量报价（get_system_status/audit_price_factors/get_profile/batch_quotes）
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(OpsAbility.class);
         // A16：管理端点鉴权（HARNESS_ADMIN_TOKEN；只对非 loopback 来源生效）
