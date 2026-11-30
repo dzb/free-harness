@@ -127,6 +127,33 @@ class AccountStoreTest {
     }
 
     @Test
+    void alertsArePerAccountAndResetOnUpdate() {
+        var a = store.createAccount("预警户", "value", null);
+        store.alertSet(a.id(), "600519", "贵州茅台", new BigDecimal("1500"), "below");
+        var first = store.alerts(a.id()).stream()
+            .filter(x -> x.code().equals("600519")).findFirst().orElseThrow();
+        assertEquals(0, new BigDecimal("1500").compareTo(first.target()));
+        assertEquals("below", first.direction());
+        assertFalse(first.triggered());
+
+        store.alertMarkTriggered(a.id(), "600519");
+        assertTrue(store.alerts(a.id()).stream()
+            .filter(x -> x.code().equals("600519")).findFirst().orElseThrow().triggered());
+
+        // 更新目标价重置 triggered；账户隔离
+        store.alertSet(a.id(), "600519", "贵州茅台", new BigDecimal("1600"), "above");
+        var updated = store.alerts(a.id()).stream()
+            .filter(x -> x.code().equals("600519")).findFirst().orElseThrow();
+        assertEquals(0, new BigDecimal("1600").compareTo(updated.target()));
+        assertEquals("above", updated.direction());
+        assertFalse(updated.triggered());
+        assertTrue(store.alerts(AccountStore.DEFAULT_ID).isEmpty(), "预警不得串账户");
+
+        store.alertRemove(a.id(), "600519");
+        assertTrue(store.alerts(a.id()).isEmpty());
+    }
+
+    @Test
     void universeIsolatedFromAccountWatchlist() {
         store.universeAdd(Set.of("688017"));
         assertTrue(store.universe().contains("688017"));

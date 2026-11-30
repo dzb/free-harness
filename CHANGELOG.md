@@ -5,6 +5,18 @@
 
 ## 未发布 — 2026-11-30
 
+### 工具审视 P1：自选与价格预警合并
+
+- 价格预警从全局 `alerts.json` 迁入账户库 `account_alerts`（每账户隔离）；
+  首次启动自动迁移并改名 `alerts.json.bak-migrated`，保留旧 `triggered` 状态。
+- 工具面合并：删除 `list_alerts`/`alert_add`/`alert_remove`；`watchlist_add` 增加
+  `alertTarget`/`alertDirection`，`watchlist_set_context` 可设置/清空预警，
+  `list_watchlist` 展示预警与是否已触发，`watchlist_remove` 同时移除预警。
+- REST `/api/portfolio/alerts` 保留，支持 `account` 参数，后端改读账户库。
+- chat 核心工具面 57 → 54。
+- 单测：账户级预警 CRUD/触发状态/隔离、旧 JSON 迁移、触发一次不重复、
+  工具面只剩 `watchlist_*` 且审批语义不变。
+
 ### 工具审视 P1：合并 get/list 视图
 
 - `thesis_get` + `thesis_list` → `thesis_query(code?, status?, limit?)`：给 code 读单只，

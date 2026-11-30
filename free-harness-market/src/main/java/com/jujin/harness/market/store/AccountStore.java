@@ -101,7 +101,7 @@ public final class AccountStore {
     // ═════════════════════════════════════════════════════════════
 
     private void ensureTables() {
-        // 公共域（universe 采集域）在 marketDb；账号域五表在 accounts/{id}.db（打开时建）
+        // 公共域（universe 采集域）在 marketDb；账号域六表在 accounts/{id}.db（打开时建）
         marketDb.execute("""
             CREATE TABLE IF NOT EXISTS universe (
               code     TEXT PRIMARY KEY,
@@ -432,6 +432,54 @@ public final class AccountStore {
                 if (!keep.contains(c)) adb.execute("DELETE FROM account_watchlist WHERE code = ?", c);
             watchlistAddTx(adb, keep);
         });
+    }
+
+    // ═════════════════════════════════════════════════════════════
+    // 价格预警（账户域）
+    // ═════════════════════════════════════════════════════════════
+
+    /** 价格预警 — 与自选同库；独立表以容纳"不在自选里的代码"（诊断闭环自动建单）。 */
+    public record AlertItem(String code, String name, BigDecimal target,
+                            String direction, boolean triggered, String createdAt) {}
+
+    public List<AlertItem> alerts(String accountId) {
+        var out = new ArrayList<AlertItem>();
+        for (Row r : adb(accountId).query(
+                "SELECT code, name, target, direction, triggered, created_at"
+                    + " FROM account_alerts ORDER BY created_at, code").list(Row.class)) {
+            BigDecimal target = null;
+            try { target = new BigDecimal(r.asString("target")); } catch (Exception ignored) { }
+            if (target == null) continue;
+            out.add(new AlertItem(r.asString("code"), nz(r.asString("name")), target,
+                nz(r.asString("direction")), r.asLong("triggered") != 0,
+                nz(r.asString("created_at"))));
+        }
+        return out;
+    }
+
+    /** 新增/更新预警（同码覆盖，重置 triggered 状态）。 */
+    public void alertSet(String accountId, String code, String name,
+                         BigDecimal target, String direction) {
+        if (code == null || code.isBlank() || target == null) return;
+        String dir = direction == null || direction.isBlank() ? "below" : direction.strip();
+        adb(accountId).execute("""
+            INSERT INTO account_alerts(code, name, target, direction, triggered, created_at)
+            VALUES(?,?,?,?,0,?)
+            ON CONFLICT(code) DO UPDATE SET name=excluded.name, target=excluded.target,
+              direction=excluded.direction, triggered=0""",
+            code.strip(), name == null || name.isBlank() ? code.strip() : name.strip(),
+            target.toPlainString(), dir, Instant.now().toString());
+    }
+
+    public void alertRemove(String accountId, String code) {
+        if (code == null || code.isBlank()) return;
+        adb(accountId).execute("DELETE FROM account_alerts WHERE code = ?", code.strip());
+    }
+
+    public void alertMarkTriggered(String accountId, String code) {
+        if (code == null || code.isBlank()) return;
+        adb(accountId).execute("UPDATE account_alerts SET triggered = 1 WHERE code = ?",
+            code.strip());
     }
 
     // ═════════════════════════════════════════════════════════════
