@@ -72,7 +72,7 @@ public final class ChatAgent {
     static final int HISTORY_MSG_TRUNCATE = 1_500;
 
     /**
-     * Chat = 核心研究面：57 个核心工具（含默认开启的 web_search/web_fetch；开关走
+     * Chat = 核心研究面：54 个核心工具（含默认开启的 web_search/web_fetch；开关走
      * /api/settings/web）+ MCP 元工具。
      *
      * <p>长尾能力（回测标定、数据补采/重建、系统自检、艾古专项、反思/记忆列表）不常驻
@@ -954,9 +954,9 @@ public final class ChatAgent {
         sb.append("- 数据覆盖/缺口/数据源健康 → `data_status`；补齐数据用 `ensure_data`"
             + "（指标/回测前必用）。\n");
         sb.append("- 多只票一次报价 → `batch_quotes`（不要循环 get_quote）。\n");
-        sb.append("- 自选/预警 → `list_watchlist`/`watchlist_add`/`watchlist_remove`/"
-            + "`list_alerts`/`alert_add`/`alert_remove`；失效条件复核 → "
-            + "`list_invalidations`/`settle_invalidation`。\n");
+        sb.append("- 自选/预警 → `list_watchlist`（含预警状态）/`watchlist_add`（可带 "
+            + "note/trigger/alertTarget）/`watchlist_set_context`/`watchlist_remove`；"
+            + "失效条件复核 → `list_invalidations`/`settle_invalidation`。\n");
         sb.append("- 批量分析自选（\"把自选都分析一遍\"）→ `batch_analyze`（异步），进度 `get_batch_status`。\n");
         sb.append("- 过往认知 → `memory_search`；值得长期保留的认知用 `memory_write` 沉淀。\n");
         sb.append("\n## 输出\n直接用中文纯文本回答；不要输出 JSON、字段名或过程说明。"
