@@ -1764,6 +1764,8 @@ runtime 描述端点）全通。
   降级另打 `[tool-degraded]`（WARN）。
 - 新增 `scripts/tool_degraded_rate.py`：统计最近 N 小时各工具降级率/失败率（表格输出，
   支持轮转 gz，legacy 单列不计率）。
+- 调度新增每日 22:00 `tool_health` 任务：读最近 24h 日志统计降级率，超阈值
+  （`TOOL_DEGRADED_ALERT_PCT`，样本 ≥ `TOOL_DEGRADED_ALERT_MIN_CALLS`）时 WARN + Webhook 告警。
 
 - 数据就绪/进度工具归并：`check_data`/`market_coverage`/`get_source_health` → `data_status`；
   `get_backfill_progress`/`get_rebuild_progress` → `get_job_status(kind)`；下线 `request_collection`。

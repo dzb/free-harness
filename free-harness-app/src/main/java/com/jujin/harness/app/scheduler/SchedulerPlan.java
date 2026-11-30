@@ -40,7 +40,8 @@ public final class SchedulerPlan {
         new DailyTask("pre_market", LocalTime.of(9, 0)),
         new DailyTask("data_collect", LocalTime.of(15, 30)),
         new DailyTask("auto_diag", LocalTime.of(17, 0)),
-        new DailyTask("batch_score", LocalTime.of(20, 30)));
+        new DailyTask("batch_score", LocalTime.of(20, 30)),
+        new DailyTask("tool_health", LocalTime.of(22, 0)));
 
     /** name → 目标时刻（供结构化状态工具复用，避免计划表两处维护）。 */
     public static Map<String, LocalTime> dailyMap() {
