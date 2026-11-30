@@ -86,8 +86,8 @@ public final class ChatAgent {
             "data-router", "invalidation", "screen",
             "ops-status", "mcp-external"),
         java.util.Set.of(
-            // 数据面：只留 data_status/ensure_data，运维长尾不进对话
-            "resolve_data", "backfill_data", "get_job_status",
+            // 数据面：只留 data_status/ensure_data；深补/任务进度属运维长尾
+            "backfill_data", "get_job_status",
             "rebuild_periods", "sync_events", "audit_events",
             // 行情/研究长尾
             "refresh_data",
@@ -561,7 +561,8 @@ public final class ChatAgent {
         String code = extractCode(message);
         if (code != null) run.put("code", code);
 
-        // 有 code 时建 DataFetchSnapshot —— refresh_data（按需补数）在对话里解锁
+        // 有 code 时建 DataFetchSnapshot 供工具面内数据读取复用；
+        // refresh_data 属运维长尾（不在对话面，tool_invoke 也不会执行需审批的写操作）
         if (code != null && localDataStore != null) {
             try { run.put("session", localDataStore.newSession(code, Market.CN, null)); }
             catch (Exception e) { LOG.debug("DataFetchSnapshot 建立失败（忽略）: {}", e.getMessage()); }
@@ -581,7 +582,7 @@ public final class ChatAgent {
             String userId = chatMemory.userIdOf(sessionId);
             String account = SessionConsolidator.accountOf(userId);
             run.put("account", account);
-            run.put("userId", userId);   // 画像工具（get_profile）按用户读；与 /api/profile 同源
+            run.put("userId", userId);   // 账户域绑定（画像以记忆快照注入；get_profile 属长尾工具）
             // 记忆上下文（前缀稳定纪律，cindy 三层装配 context 层）：会话首注入时
             // 快照（只含账户级策展索引），此后整个会话复用——system 前缀不再随轮漂移；
             // query 相关召回走 memory_search 工具按需取（工具面内）。
