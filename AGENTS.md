@@ -233,7 +233,7 @@ free-harness-app/src/main/java/com/jujin/harness/
 │                 SessionConsolidator（记忆线 M2：会话收尾巩固 L1 提炼/L2 升格——memory-design.md）
 │                 + handler/ChatHandlers（对话路由）
 ├── app/profile/  ProfileGuidanceAgent, StyleMatcher, StyleBasedStockPicker, UserProfileStore
-├── app/scheduler/ SchedulerModule（8 个每日任务 + 心跳 5 分钟 tick + 自定义研究任务存储/API，执行器未接入）+ SchedulerAdmin
+├── app/scheduler/ SchedulerModule（8 个每日任务 + 心跳 5 分钟 tick + 自定义研究任务：只读 brief，固定预算/结果出口）+ SchedulerAdmin
 ├── app/tui/      TuiMain（JLine 3 终端客户端）
 ```
 

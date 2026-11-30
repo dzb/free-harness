@@ -57,17 +57,24 @@
   只用本地日线（个股 K 线 + 指数 K 线），不触网。
 - 单测：DCF 基准值与非法折现率、事件研究异常收益/累计口径。
 
-### 新增：自定义研究任务（存储 + API；执行器未接入）
+### 新增：自定义研究任务（存储 + API + 执行器）
 
 - 独立叠加层 `ResearchScheduleStore`：存 `$HARNESS_DATA_DIR/schedules/research-tasks.json`
-  （AtomicWrite），不修改固定 `SchedulerPlan`，也不获得任何工具执行权限。
+  （AtomicWrite），不修改固定 `SchedulerPlan`；执行面固定只选 `brief` 能力。
 - 只读任务白名单：当前仅 `brief`（研究简报）；参数按类型校验归一化
   （`codes` ≤20 只 6 位、`days` 1–60、`noteLimit` 0–20）。
 - 约束：最多 20 条、名称唯一、`time=HH:mm`、`weekdays=1–7`（默认工作日）；
   每条任务只存结构化参数，不存工具名或自由 prompt。
-- API：`GET/POST /api/scheduler/research-tasks`、`PATCH/DELETE .../{id}`；
-  GET 返回 `executor=not_wired`——**本批只做存储与管理，任务不会自动触发**。
-- 单测：归一化/持久化、部分更新、非法输入拒绝、重名/上限、白名单只读。
+- API：`GET/POST /api/scheduler/research-tasks`、`PATCH/DELETE .../{id}`。
+- 执行器 `ResearchScheduleRunner`：30s tick 内按 CN 墙钟判断"到点 + 星期匹配 +
+  今天未跑"，独立单线程执行；提交前落 `lastRunAt`（防重启重跑），进程内
+  `researchRunning` 防重入，重启把遗留 `running` 标为 `interrupted`。
+- 固定预算：固定工具面（仅 `get_research_brief`）+ 工具 30s 超时 + 正文 5 万字符上限，
+  不调用 LLM。
+- 结果固定出口：Markdown 报告（`/api/reports/{id}`）+ Webhook（未配置通道则跳过）；
+  失败同样推送并落 `lastStatus/lastError`，不静默。
+- 单测：归一化/持久化、部分更新、非法输入拒绝、重名/上限、白名单只读、
+  到点判定（星期/时刻/当日去重）、成功产物与失败可见。
 
 ### 新增：研究报告导出（Markdown）
 
