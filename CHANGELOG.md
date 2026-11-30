@@ -5,6 +5,21 @@
 
 ## 未发布 — 2026-11-30
 
+### 新增：宏观核心序列（CPI/PPI/PMI/GDP/M2）
+
+- 新增 `macro` 能力 / `get_macro`：东方财富核心宏观序列，市场级数据，不按股票、
+  不进 per-code 的 `ensure_data` 路由。
+- 序列：`cpi`（同比+环比）、`ppi`（同比）、`pmi`（制造业）、`pmi_nonmanufacturing`、
+  `gdp`（累计同比，季度）、`m2`（余额+同比+环比，亿元）。
+- 字段映射显式固定（CPI `NATIONAL_SAME`、PPI `BASE_SAME`、PMI `MAKE_INDEX`、
+  GDP `SUM_SAME`、M2 `BASIC_CURRENCY*`），避免按中文列名模糊匹配；
+  `REPORT_DATE` 月初归一到 `yyyy-MM`，GDP 归一到 `yyyy-Qn`。
+- 存储 `macro_series`（PK series+period）+ `macro_fetch`（24h 缓存标记，空结果也写）；
+  接口失败时回退本地并标 `degraded`。
+- 单测：五类序列字段映射、季度/月度归一、序列查询与全量最新、24h 缓存、失败回退、
+  未知序列拒绝。
+- chat 核心工具面 55 → 56。
+
 ### 新增：巨潮投资者关系纪要与东财研报元数据
 
 - `search_announcements` 增加 `category=ir` 与 `days`：从巨潮披露缓存中筛出
