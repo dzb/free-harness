@@ -47,7 +47,9 @@ jobs:
         run: ./build.sh --skip-tests
 
       - name: Live test suite (HARNESS_LIVE=1)
-        run: jeno test
+        run: |
+          jeno init --ws
+          jeno test
 
       - name: Upload surefire reports
         if: always()
