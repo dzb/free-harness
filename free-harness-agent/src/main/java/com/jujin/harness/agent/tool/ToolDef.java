@@ -42,7 +42,8 @@ public final class ToolDef {
     /** 工具执行器：入参为 LLM tool_call 的 arguments JSON 对象，返回文本（进 LLM 上下文）。 */
     @FunctionalInterface
     public interface Executor {
-        String execute(JsonObject args) throws Exception;
+        /** 返回 String（旧工具）或 {@link ToolReply}（带状态的新工具）。 */
+        Object execute(JsonObject args) throws Exception;
     }
 
     private ToolDef(Builder b) {
@@ -115,8 +116,17 @@ public final class ToolDef {
     /** 执行预算（毫秒）；0 = 不限。 */
     public long timeoutMs() { return timeoutMs; }
 
+    /** 带状态执行：String → legacy 包装；ToolReply 原样；其他 → JSON/toString。 */
+    public ToolReply executeReply(JsonObject args) throws Exception {
+        Object r = executor.execute(args != null ? args : JsonUtils.parseObject("{}"));
+        if (r instanceof ToolReply reply) return reply;
+        if (r == null) return ToolReply.legacy("");
+        if (r instanceof String s) return ToolReply.legacy(s);
+        return ToolReply.legacy(com.jujin.freeway.commons.json.JsonUtils.toJson(r));
+    }
+
     public String execute(JsonObject args) throws Exception {
-        return executor.execute(args != null ? args : JsonUtils.parseObject("{}"));
+        return executeReply(args).text();
     }
 
     /**
