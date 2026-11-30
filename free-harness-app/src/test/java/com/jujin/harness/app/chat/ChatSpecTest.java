@@ -21,4 +21,14 @@ class ChatSpecTest {
         assertTrue(ChatAgent.SPEC.abilityIds().contains("diagnosis-history"),
             "读缓存能力不能被挤掉");
     }
+
+    @Test
+    void chatToolFaceIncludesResearchLoop() {
+        assertTrue(ChatAgent.SPEC.abilityIds().contains("research"),
+            "研究闭环（thesis/笔记/催化剂）必须在对话面: " + ChatAgent.SPEC.abilityIds());
+        assertTrue(ChatAgent.SPEC.abilityIds().contains("brief"),
+            "研究简报必须在对话面");
+        assertFalse(ChatAgent.SPEC.denies("thesis_save"));
+        assertFalse(ChatAgent.SPEC.denies("get_research_brief"));
+    }
 }

@@ -9,6 +9,7 @@ import com.jujin.harness.market.Market;
 import com.jujin.harness.market.TradingCalendar;
 import com.jujin.freeway.ioc.event.EventBus;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import org.slf4j.Logger;
@@ -87,7 +88,48 @@ public final class BacktestEngine {
         BacktestLog.end(sid, metrics.totalReturn(), metrics.sharpe(),
             metrics.maxDrawdown(), metrics.totalTrades());
 
-        return new BacktestResult(config, sid, records, metrics);
+        return new BacktestResult(config, sid, records, metrics,
+            computeAttribution(config, records, portfolio));
+    }
+
+    /**
+     * 收益归因 — 已实现（卖出）× 未实现（期末持仓）× 费用。
+     *
+     * <p>与净值对账：{@code netPnl = 已实现 + 未实现 - 费用}。期初净值取
+     * {@code config.initialCapital()}；warmup 只影响指标基线，不影响真实资金盈亏。
+     */
+    private com.jujin.harness.backtest.report.BacktestAttribution computeAttribution(
+            BacktestConfig config, List<DailyRecord> records, BacktestPortfolio portfolio) {
+        if (records.isEmpty()) return com.jujin.harness.backtest.report.BacktestAttribution.EMPTY;
+        var realized = portfolio.realizedPnlByCode();
+        var unrealized = new java.util.LinkedHashMap<String, Double>();
+        var names = new java.util.LinkedHashMap<String, String>();
+        for (var p : portfolio.positions()) {
+            unrealized.merge(p.code(), p.pnl(), Double::sum);
+            if (p.name() != null && !p.name().isBlank()) names.put(p.code(), p.name());
+        }
+        var codes = new java.util.LinkedHashSet<String>();
+        codes.addAll(realized.keySet());
+        codes.addAll(unrealized.keySet());
+
+        double realizedTotal = 0, unrealizedTotal = 0;
+        var entries = new ArrayList<com.jujin.harness.backtest.report.BacktestAttribution.Entry>();
+        double netPnl = records.get(records.size() - 1).nav() - config.initialCapital();
+        for (String code : codes) {
+            double r = realized.getOrDefault(code, 0.0);
+            double u = unrealized.getOrDefault(code, 0.0);
+            realizedTotal += r;
+            unrealizedTotal += u;
+            entries.add(new com.jujin.harness.backtest.report.BacktestAttribution.Entry(
+                code, names.getOrDefault(code, ""), r, u, r + u,
+                netPnl != 0 ? (r + u) / netPnl : 0));
+        }
+        entries.sort(java.util.Comparator.comparingDouble(
+            (com.jujin.harness.backtest.report.BacktestAttribution.Entry e) -> -Math.abs(e.total())));
+        double fees = records.stream().mapToDouble(DailyRecord::fees).sum();
+        double unexplained = netPnl - (realizedTotal + unrealizedTotal - fees);
+        return new com.jujin.harness.backtest.report.BacktestAttribution(
+            List.copyOf(entries), realizedTotal, unrealizedTotal, fees, netPnl, unexplained);
     }
 
     // ═══════════════════════════════════════════════════════════════

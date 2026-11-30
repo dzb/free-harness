@@ -47,6 +47,35 @@ class FundamentalsAbilityTest {
     }
 
     @Test
+    void compareFinancialsAlertsOnMismatchedPeriods() throws Exception {
+        var a = FundamentalsAbility.withSources(
+            code -> "600519".equals(code)
+                ? List.of(row("2025-06-30", "50000000000", "25000000000"))
+                : List.of(new FinDataEntity(code, LocalDate.parse("2025-03-31"),
+                    LocalDate.parse("2025-04-28"), new BigDecimal("20000000000"),
+                    new BigDecimal("8000000000"), new BigDecimal("12.0"),
+                    new BigDecimal("0.8"), BigDecimal.ONE, new BigDecimal("45.0"),
+                    new BigDecimal("40.0"), new BigDecimal("18.0"), new BigDecimal("2.5"),
+                    new BigDecimal("8.0"), new BigDecimal("9.0"), new BigDecimal("2.2"),
+                    null, null)),
+            null, null, null, null);
+        String out = tool(a, "compare_financials")
+            .execute(JsonUtils.parseObject("{\"codes\":\"600519,000858\"}"));
+        assertTrue(out.contains("报告期不一致"), () -> "跨期必须告警: " + out);
+        assertTrue(out.contains("600519") && out.contains("000858"));
+        assertTrue(out.contains("500.00"), () -> "营收应换算成亿元: " + out);
+    }
+
+    @Test
+    void compareFinancialsRejectsWrongCodeCount() throws Exception {
+        var a = FundamentalsAbility.withSources(code -> List.of(row("2025-06-30", "1", "1")),
+            null, null, null, null);
+        String out = tool(a, "compare_financials")
+            .execute(JsonUtils.parseObject("{\"codes\":\"600519\"}"));
+        assertTrue(out.contains("需要 2–5 只股票"));
+    }
+
+    @Test
     void announcementsFilterByKeyword() throws Exception {
         var a = FundamentalsAbility.withSources(null,
             null,

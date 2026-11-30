@@ -99,11 +99,16 @@ public final class DiagnosisModule implements ModuleEx {
             new com.jujin.harness.diagnosis.DiagnosisClosureService(
                 c.get(com.jujin.harness.market.store.InvalidationLedger.class),
                 c.get(com.jujin.harness.market.service.AlertService.class)));
-        // 研究闭环（thesis + 催化剂日历）
+        // 研究闭环（thesis + 催化剂日历 + 研究笔记）
         b.bind(com.jujin.harness.diagnosis.store.ThesisStore.class)
             .to(com.jujin.harness.diagnosis.store.ThesisStore.class);
+        b.bind(com.jujin.harness.diagnosis.store.ResearchNoteStore.class)
+            .to(com.jujin.harness.diagnosis.store.ResearchNoteStore.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.diagnosis.ability.ResearchAbility.class);
+        // 研究简报（自选语境 + 诊断 + thesis + 笔记的每日汇总）
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
+            .addDeferred(com.jujin.harness.app.research.BriefAbility.class);
         // 诊断历史能力（驻 analyst——依赖 JsonlDiagnosisStore，data 不依赖 analyst）
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.diagnosis.ability.DiagnosisHistoryAbility.class);

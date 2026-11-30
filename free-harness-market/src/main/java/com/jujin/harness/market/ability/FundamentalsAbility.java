@@ -107,6 +107,7 @@ public final class FundamentalsAbility implements Ability {
     public List<ToolDef> tools(Bindings run) {
         var out = new ArrayList<ToolDef>();
         out.add(getFinancialsTool());
+        out.add(compareFinancialsTool());
         out.add(getConsensusTool());
         out.add(searchAnnouncementsTool());
         out.add(getCorporateEventsTool());
@@ -152,6 +153,117 @@ public final class FundamentalsAbility implements Ability {
                 return JsonUtils.toJson(Map.of("code", code, "count", list.size(), "quarters", list));
             })
             .build();
+    }
+
+    /**
+     * 同业财务矩阵 — 2–5 只股票的最新财报并排对比。
+     *
+     * <p>只呈现事实（营收/利润/同比/利润率/ROE/负债率/现金流），不做排序结论：
+     * 报告期不一致时明确告警（Q1 与年报混排没有可比性），由模型决定怎么解读。
+     */
+    private ToolDef compareFinancialsTool() {
+        return ToolDef.builder("compare_financials")
+            .description("**横向比较 2–5 只股票的最新财报时用**（只读）：营收/净利/同比/毛利率/"
+                + "净利率/ROE/负债率/每股经营现金流，并排成矩阵。数据来自本地 fin_data；"
+                + "报告期不一致会标注（跨期比较不可直接下结论）。")
+            .param("codes", "2–5 个 6 位代码，逗号分隔（如 600519,000858）")
+            .param("quarters", "integer", false, "每只保留的季度数（默认 4，上限 8；矩阵取最新一期）")
+            .readOnly().timeoutMs(10_000)
+            .executor(args -> {
+                if (fundamentals == null) return "财报存储未接入";
+                String raw = args != null ? args.getString("codes") : null;
+                if (raw == null || raw.isBlank()) return "codes 参数缺失（2–5 个代码，逗号分隔）";
+                var codes = new ArrayList<String>();
+                for (String part : raw.split(",")) {
+                    String c = part.trim();
+                    if (c.isEmpty()) continue;
+                    if (!codes.contains(c)) codes.add(c);
+                }
+                if (codes.size() < 2 || codes.size() > 5)
+                    return "需要 2–5 只股票（收到 " + codes.size() + " 只）";
+                int n = 4;
+                Integer q = args != null ? args.getInt("quarters") : null;
+                if (q != null) n = Math.max(1, Math.min(8, q));
+
+                var latest = new LinkedHashMap<String, FinDataEntity>();
+                var history = new LinkedHashMap<String, List<FinDataEntity>>();
+                var missing = new ArrayList<String>();
+                for (String code : codes) {
+                    var rows = fundamentals.rows(code);
+                    if (rows == null || rows.isEmpty()) { missing.add(code); continue; }
+                    int from = Math.max(0, rows.size() - n);
+                    var tail = new ArrayList<>(rows.subList(from, rows.size()));
+                    history.put(code, tail);
+                    latest.put(code, tail.get(tail.size() - 1));
+                }
+                if (latest.isEmpty())
+                    return "本地无这些代码的财报数据（可先 ensure_data 补齐 fundamentals）: "
+                        + String.join(", ", missing);
+
+                var dates = latest.values().stream()
+                    .map(FinDataEntity::reportDate).filter(java.util.Objects::nonNull)
+                    .map(LocalDate::toString).distinct().toList();
+                var sb = new StringBuilder("## 同业财务对比（最新一期）\n");
+                if (dates.size() == 1) {
+                    sb.append("报告期: ").append(dates.get(0)).append('\n');
+                } else {
+                    sb.append("⚠️ 报告期不一致: ").append(String.join(" / ", dates))
+                      .append("——跨期数字不可直接比较，先确认口径。\n");
+                }
+                if (!missing.isEmpty())
+                    sb.append("无本地数据: ").append(String.join(", ", missing)).append('\n');
+                sb.append('\n');
+
+                var shown = codes.stream().filter(latest::containsKey).toList();
+                sb.append("| 指标 | ").append(String.join(" | ", shown)).append(" |\n");
+                sb.append("|---|").append("---|".repeat(shown.size())).append("\n");
+                row(sb, "报告期", shown, latest, r -> str(r.reportDate()));
+                row(sb, "营收(亿)", shown, latest, r -> yi(r.revenue()));
+                row(sb, "净利(亿)", shown, latest, r -> yi(r.netProfit()));
+                row(sb, "营收同比", shown, latest, r -> pct(r.revenueYoy()));
+                row(sb, "净利同比", shown, latest, r -> pct(r.profitYoy()));
+                row(sb, "毛利率", shown, latest, r -> pct(r.grossMargin()));
+                row(sb, "净利率", shown, latest, r -> pct(r.netMargin()));
+                row(sb, "ROE", shown, latest, r -> pct(r.roe()));
+                row(sb, "负债率", shown, latest, r -> pct(r.debtRatio()));
+                row(sb, "每股经营现金流", shown, latest, r -> str(r.opCfPs()));
+
+                // 近 N 期营收同比趋势（一行一只，便于看加速/减速）
+                sb.append("\n### 近 ").append(n).append(" 期营收同比\n");
+                for (String code : shown) {
+                    var tail = history.get(code);
+                    var pts = new ArrayList<String>();
+                    for (var r : tail) {
+                        pts.add((r.reportDate() != null ? r.reportDate() : "?") + " " + pct(r.revenueYoy()));
+                    }
+                    sb.append("- ").append(code).append(": ").append(String.join(" → ", pts)).append('\n');
+                }
+                return sb.toString();
+            })
+            .build();
+    }
+
+    private static void row(StringBuilder sb, String label, List<String> codes,
+                            Map<String, FinDataEntity> latest,
+                            java.util.function.Function<FinDataEntity, String> f) {
+        sb.append("| ").append(label).append(" |");
+        for (String c : codes) sb.append(' ').append(f.apply(latest.get(c))).append(" |");
+        sb.append('\n');
+    }
+
+    private static String str(Object v) {
+        return v != null ? String.valueOf(v) : "—";
+    }
+
+    /** 元 → 亿元（保留两位）。 */
+    private static String yi(BigDecimal v) {
+        if (v == null) return "—";
+        return v.divide(BigDecimal.valueOf(100_000_000), 2, RoundingMode.HALF_UP).toPlainString();
+    }
+
+    /** 百分比列：源数据已是百分数（如 12.3 表示 12.3%）。 */
+    private static String pct(BigDecimal v) {
+        return v == null ? "—" : v.stripTrailingZeros().toPlainString() + "%";
     }
 
     private ToolDef getConsensusTool() {

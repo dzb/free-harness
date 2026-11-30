@@ -72,14 +72,17 @@ public final class ChatAgent {
     static final int HISTORY_MSG_TRUNCATE = 1_500;
 
     /**
-     * Chat = 核心研究面：43 个核心工具（联网启用时另有 web_search/web_fetch；开关走 /api/settings/web）+ MCP 元工具。
+     * Chat = 核心研究面：50 个核心工具（含默认开启的 web_search/web_fetch；开关走
+     * /api/settings/web）+ MCP 元工具。
      *
-     * <p>长尾能力（回测标定、数据补采/重建、系统自检、艾古专项、反思/记忆列表）不进对话面——
-     * 它们由 UI/TUI 或专门 Agent 承担；能力池里仍完整保留，AgentSpec 只是“本次选择”。
+     * <p>长尾能力（回测标定、数据补采/重建、系统自检、艾古专项、反思/记忆列表）不常驻
+     * 工具面；研究型对话可用 runner 注入的 {@code tool_search}/{@code tool_invoke}
+     * 按需检索并执行只读长尾工具（写操作仍需正常审批）。其余由 UI/TUI 或专门 Agent 承担；
+     * 能力池里仍完整保留，AgentSpec 只是“本次选择”。
      */
-    static final AgentSpec SPEC = new AgentSpec("chat", "对话助手",
+    public static final AgentSpec SPEC = new AgentSpec("chat", "对话助手",
         List.of("quotes", "market-data", "fundamentals", "web-research", "diagnosis-history", "diagnosis-run",
-            "batch-analyze", "portfolio", "memory", "data-router", "invalidation", "screen",
+            "batch-analyze", "portfolio", "research", "brief", "memory", "data-router", "invalidation", "screen",
             "ops-status", "mcp-external"),
         java.util.Set.of(
             // 数据面：只留 data_status/ensure_data，运维长尾不进对话
@@ -636,7 +639,7 @@ public final class ChatAgent {
                 listener == null ? null : delta -> {
                     try { listener.onDelta(delta); } catch (Exception ignored) { }
                 },
-                "chat");
+                "chat").withToolDirectory();
             var history = chatHistory(sessionId);
             com.jujin.harness.agent.runner.AgentRunner.RunReport report;
             try {
@@ -877,7 +880,7 @@ public final class ChatAgent {
                         : "## 长期记忆（自动注入，可直接引用）\n" + memCtx2));
             var report = chatRunner().resume(SPEC, Ability.Bindings.of(pend.run()),
                 new com.jujin.harness.agent.runner.AgentRunner.Options(preamble2, null, true,
-                    null, null, "chat"),
+                    null, null, "chat").withToolDirectory(),
                 messages, e.scratchpad, carried, e.toolTrace, e.gaveUp);
             String prefix = allow ? "\ud83d\udcdd 已按你的批准执行 " + pend.toolName() + "。\n\n" : "";
             return chatReply(report, prefix, pend.sessionId());

@@ -29,11 +29,19 @@ public final class ResearchAbility implements Ability {
 
     private final ThesisStore theses;
     private final EventSource events;
+    private final com.jujin.harness.diagnosis.store.ResearchNoteStore notes;
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public ResearchAbility(ThesisStore theses, CorporateEventStore eventStore) {
+    public ResearchAbility(ThesisStore theses, CorporateEventStore eventStore,
+                           com.jujin.harness.diagnosis.store.ResearchNoteStore notes) {
         this.theses = theses;
+        this.notes = notes;
         this.events = eventStore == null ? null : code -> eventStore.events(code, Market.CN);
+    }
+
+    /** 兼容旧装配（笔记功能不可用，其余不受影响）。 */
+    public ResearchAbility(ThesisStore theses, CorporateEventStore eventStore) {
+        this(theses, eventStore, null);
     }
 
     /** 单测工厂。 */
@@ -41,9 +49,23 @@ public final class ResearchAbility implements Ability {
         return new ResearchAbility(theses, events);
     }
 
+    /** 单测工厂（笔记）。 */
+    static ResearchAbility withNotes(ThesisStore theses,
+                                     com.jujin.harness.diagnosis.store.ResearchNoteStore notes) {
+        return new ResearchAbility(theses, (EventSource) null, notes);
+    }
+
     private ResearchAbility(ThesisStore theses, EventSource events) {
         this.theses = theses;
         this.events = events;
+        this.notes = null;
+    }
+
+    private ResearchAbility(ThesisStore theses, EventSource events,
+                            com.jujin.harness.diagnosis.store.ResearchNoteStore notes) {
+        this.theses = theses;
+        this.events = events;
+        this.notes = notes;
     }
 
     @Override public String id() { return "research"; }
@@ -63,6 +85,8 @@ public final class ResearchAbility implements Ability {
         out.add(listTool());
         out.add(closeTool());
         out.add(calendarTool());
+        out.add(noteSaveTool());
+        out.add(noteListTool());
         return List.copyOf(out);
     }
 
@@ -233,6 +257,66 @@ public final class ResearchAbility implements Ability {
                     (Map<String, Object> m) -> String.valueOf(m.get("date"))));
                 var capped = entries.size() <= 50 ? entries : entries.subList(0, 50);
                 return JsonUtils.toJson(Map.of("days", days, "count", capped.size(), "entries", capped));
+            })
+            .build();
+    }
+
+    private ToolDef noteSaveTool() {
+        return ToolDef.builder("research_note_save")
+            .description("记一条研究笔记（自由文本，append-only）：当天看到的事实、判断、待验证问题。"
+                + "可挂股票代码/标题/标签；与结构化 thesis 互补——thesis 记论点，笔记记过程。")
+            .param("text", "笔记正文（必填）")
+            .param("code", "string", false, "6 位股票代码（可选）")
+            .param("title", "string", false, "短标题（可选）")
+            .param("tags", "array", false, "标签数组（可选）")
+            .timeoutMs(5_000)
+            .executor(args -> {
+                if (notes == null) return "研究笔记存储未接入";
+                String text = args != null ? args.getString("text") : null;
+                if (text == null || text.isBlank()) return "text 参数缺失";
+                String code = args != null ? args.getString("code") : null;
+                String normCode = null;
+                if (code != null && !code.isBlank()) {
+                    normCode = com.jujin.harness.market.DataUtils.codeArg(args);
+                    if (normCode == null) return "非法股票代码: " + code;
+                }
+                var tags = new ArrayList<String>();
+                var arr = args != null ? args.getArray("tags") : null;
+                if (arr != null) {
+                    for (int i = 0; i < arr.size(); i++) {
+                        String t = arr.getString(i);
+                        if (t != null && !t.isBlank()) tags.add(t.strip());
+                    }
+                }
+                try {
+                    return JsonUtils.toJson(notes.append(normCode,
+                        args != null ? args.getString("title") : null, text, tags));
+                } catch (Exception e) {
+                    return "笔记保存失败: " + e.getMessage();
+                }
+            })
+            .build();
+    }
+
+    private ToolDef noteListTool() {
+        return ToolDef.builder("research_note_list")
+            .description("读取最近的研究笔记（新→旧），可按股票过滤。用于复盘「当时怎么想的」。")
+            .param("code", "string", false, "6 位股票代码（省略=全部）")
+            .param("limit", "integer", false, "条数（默认 10，上限 50）")
+            .readOnly().timeoutMs(5_000)
+            .executor(args -> {
+                if (notes == null) return "研究笔记存储未接入";
+                int limit = 10;
+                Integer raw = args != null ? args.getInt("limit") : null;
+                if (raw != null) limit = Math.max(1, Math.min(50, raw));
+                String code = null;
+                String rawCode = args != null ? args.getString("code") : null;
+                if (rawCode != null && !rawCode.isBlank()) {
+                    code = com.jujin.harness.market.DataUtils.codeArg(args);
+                    if (code == null) return "非法股票代码: " + rawCode;
+                }
+                var list = notes.recent(limit, code);
+                return JsonUtils.toJson(Map.of("count", list.size(), "notes", list));
             })
             .build();
     }
