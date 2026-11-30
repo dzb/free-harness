@@ -59,7 +59,7 @@ class ResearchScheduleAbilityTest {
         String listed = tool(a, "list_research_tasks").execute(JsonUtils.parseObject("{}"));
         assertTrue(listed.contains("盘前简报") && listed.contains(id), listed);
 
-        String paused = tool(a, "set_research_task_enabled").execute(JsonUtils.parseObject(
+        String paused = tool(a, "update_research_task").execute(JsonUtils.parseObject(
             "{\"id\":\"" + id + "\",\"enabled\":false}"));
         assertTrue(paused.contains("\"enabled\":false"), paused);
 
@@ -96,9 +96,8 @@ class ResearchScheduleAbilityTest {
     void approvalBoundaries(@TempDir Path dir) {
         var a = ability(dir, new ResearchScheduleRunner[1]);
         assertTrue(a.autoAllow("list_research_tasks", true));
-        assertTrue(a.autoAllow("set_research_task_enabled", false), "暂停/恢复可逆，免二次确认");
-        assertTrue(a.autoAllow("rename_research_task", false), "改名本地可逆，免二次确认");
-        assertFalse(a.autoAllow("create_research_task", false), "创建改变未来行为，走审批");
+        assertTrue(a.autoAllow("update_research_task", false), "暂停/改名本地可逆，免二次确认");
+                assertFalse(a.autoAllow("create_research_task", false), "创建改变未来行为，走审批");
         assertFalse(a.autoAllow("run_research_task", false), "试跑会产生报告/通知，走审批");
         assertFalse(a.autoAllow("delete_research_task", false), "删除不可恢复，走审批");
     }
@@ -111,7 +110,7 @@ class ResearchScheduleAbilityTest {
             JsonUtils.parseObject("{\"name\":\"旧名字\",\"time\":\"08:00\"}")).split("\n")[0]);
         String id = created.getString("id");
 
-        String renamed = tool(a, "rename_research_task").execute(JsonUtils.parseObject(
+        String renamed = tool(a, "update_research_task").execute(JsonUtils.parseObject(
             "{\"id\":\"" + id + "\",\"name\":\"新名字\"}"));
         assertTrue(renamed.contains("\"name\":\"新名字\""), renamed);
         String listed = tool(a, "list_research_tasks").execute(JsonUtils.parseObject("{}"));
@@ -122,9 +121,9 @@ class ResearchScheduleAbilityTest {
         var second = JsonUtils.parseObject(tool(a, "create_research_task").execute(
             JsonUtils.parseObject("{\"name\":\"另一个\",\"time\":\"09:00\"}")).split("\n")[0]);
         String secondId = second.getString("id");
-        String dup = tool(a, "rename_research_task").execute(JsonUtils.parseObject(
+        String dup = tool(a, "update_research_task").execute(JsonUtils.parseObject(
             "{\"id\":\"" + secondId + "\",\"name\":\"新名字\"}"));
-        assertTrue(dup.contains("改名失败") && dup.contains("已存在"), dup);
+        assertTrue(dup.contains("更新失败") && dup.contains("已存在"), dup);
 
         // 执行中拒绝删除；结束后可删
         assertTrue(runner[0].begin(id));
