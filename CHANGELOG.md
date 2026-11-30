@@ -74,9 +74,10 @@
 - 结果固定出口：Markdown 报告（`/api/reports/{id}`）+ Webhook（未配置通道则跳过）；
   失败同样推送并落 `lastStatus/lastError`，不静默。
 - Agent 工具层（`ResearchScheduleAbility`，chat 选中）：
-  `list_research_tasks` / `create_research_task` / `set_research_task_enabled` /
-  `run_research_task`。列表只读自动放行；暂停/恢复本地可逆、免二次确认；
-  创建与试跑会改变未来行为并产生报告/通知，走正常审批。
+  `list_research_tasks` / `create_research_task` / `rename_research_task` /
+  `set_research_task_enabled` / `run_research_task` / `delete_research_task`。
+  列表只读自动放行；暂停/恢复与改名本地可逆、免二次确认；创建、试跑、删除
+  会改变未来行为或销毁配置，走正常审批。执行中的任务拒绝删除。
 - 手动试跑与定时执行共用单飞锁，试跑只写 `lastManualRunAt`、**不写 lastRunAt**，
   不占用当天定时执行机会。
 - 单测：归一化/持久化、部分更新、非法输入拒绝、重名/上限、白名单只读、

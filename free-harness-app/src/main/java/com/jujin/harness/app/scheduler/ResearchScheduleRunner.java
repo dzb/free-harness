@@ -75,6 +75,11 @@ public final class ResearchScheduleRunner {
         if (id != null) active.remove(id);
     }
 
+    /** 是否正在执行（删除前检查；不改变锁状态）。 */
+    public boolean isActive(String id) {
+        return id != null && active.contains(id);
+    }
+
     /** 到点且今天未跑的任务（按 store 顺序）。 */
     public List<Map<String, Object>> dueTasks(LocalDateTime nowCn) {
         var out = new ArrayList<Map<String, Object>>();
