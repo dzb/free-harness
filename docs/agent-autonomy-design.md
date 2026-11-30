@@ -175,7 +175,7 @@ SSE 进度事件照旧（`ResearchOrchestrationAbility` 合成事件模式）。
 > `thesis_*`/`get_catalyst_calendar`/`research_note_save|list`（research）、
 > `get_research_brief`/`export_research_report`（brief）、`watchlist_set_context`
 > （portfolio）、`search_research_reports`（research-reports，东财研报元数据+PDF 链接，
-> 不落全文）；`search_announcements(category=ir, days=…)` 覆盖巨潮投资者关系纪要/调研/
+> 不落全文）、`get_macro`（macro，CPI/PPI/PMI/GDP/M2 市场级序列）；`search_announcements(category=ir, days=…)` 覆盖巨潮投资者关系纪要/调研/
 > 业绩说明会。工具面外的长尾能力经 runner 注入的 `tool_search`/`tool_invoke` 按需可达
 > （只读自动放行，写操作仍走正常审批）。
 >
