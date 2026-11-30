@@ -185,6 +185,16 @@ public final class ToolRuntime {
             LOG.debug("Tool {} failed: {}", toolName, e.getMessage());
         }
 
+        // 显式状态日志：降级/失败单独打点，便于按工具名 grep 排查数据源与参数问题
+        long elapsed = System.currentTimeMillis() - t0;
+        if (reply.degraded()) {
+            Object reason = reply.meta().get("degradedReason");
+            LOG.warn("[tool-degraded] {} ({}ms): {}", toolName, elapsed,
+                reason != null ? reason : preview(reply.text()));
+        } else if (!reply.ok() && !reply.legacy()) {
+            LOG.info("[tool-failed] {} ({}ms): {}", toolName, elapsed, preview(reply.text()));
+        }
+
         var verdict = guard.get().onResult(new ToolLoopGuard.Call(
             toolName, String.valueOf(argsMap), reply.text(),
             System.currentTimeMillis(), !def.readOnly(), errorCategory));
@@ -197,6 +207,13 @@ public final class ToolRuntime {
             LOG.info("ToolLoopGuard suspected: {}", verdict.reason());
         }
         return new DispatchResult(reply.text(), verdict, reply);
+    }
+
+    /** 日志预览：单行、截断 160 字符（不打印完整结果，避免日志刷屏）。 */
+    private static String preview(String text) {
+        if (text == null) return "";
+        String s = text.replace('\n', ' ').strip();
+        return s.length() <= 160 ? s : s.substring(0, 160) + "…";
     }
 
     private DispatchResult raw(String output) {
