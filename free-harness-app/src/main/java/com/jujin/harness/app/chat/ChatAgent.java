@@ -72,7 +72,7 @@ public final class ChatAgent {
     static final int HISTORY_MSG_TRUNCATE = 1_500;
 
     /**
-     * Chat = 核心研究面：53 个核心工具（含默认开启的 web_search/web_fetch；开关走
+     * Chat = 核心研究面：57 个核心工具（含默认开启的 web_search/web_fetch；开关走
      * /api/settings/web）+ MCP 元工具。
      *
      * <p>长尾能力（回测标定、数据补采/重建、系统自检、艾古专项、反思/记忆列表）不常驻
@@ -82,7 +82,8 @@ public final class ChatAgent {
      */
     public static final AgentSpec SPEC = new AgentSpec("chat", "对话助手",
         List.of("quotes", "market-data", "fundamentals", "web-research", "diagnosis-history", "diagnosis-run",
-            "batch-analyze", "portfolio", "research", "brief", "memory", "data-router", "invalidation", "screen",
+            "batch-analyze", "portfolio", "research", "brief", "research-schedule", "memory",
+            "data-router", "invalidation", "screen",
             "ops-status", "mcp-external"),
         java.util.Set.of(
             // 数据面：只留 data_status/ensure_data，运维长尾不进对话
