@@ -386,11 +386,21 @@ public final class AccountStore {
         });
     }
 
-    /** 更新一只自选股的语境；返回 false 表示不在自选里。 */
+    /**
+     * 更新一只自选股的语境；返回 false 表示不在自选里。
+     *
+     * <p>{@code null} = 保留原值，空字符串 = 显式清空（只更新触发条件时不会误清关注理由）。
+     */
     public boolean watchlistSetContext(String accountId, String code, String note, String trigger) {
+        var current = watchlistItems(accountId).stream()
+            .filter(i -> i.code().equals(code)).findFirst().orElse(null);
+        if (current == null) return false;
         Database adb = adb(accountId);
         var res = adb.execute("UPDATE account_watchlist SET note = ?, trigger_condition = ?"
-            + " WHERE code = ?", nz(note), nz(trigger), code);
+            + " WHERE code = ?",
+            note != null ? note : current.note(),
+            trigger != null ? trigger : current.trigger(),
+            code);
         return res.rows() > 0;
     }
 

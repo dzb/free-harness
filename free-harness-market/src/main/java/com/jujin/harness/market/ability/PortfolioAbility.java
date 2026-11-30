@@ -179,8 +179,8 @@ public final class PortfolioAbility implements Ability {
             })
             .build());
         out.add(ToolDef.builder("watchlist_set_context")
-            .description("更新一只自选股的关注理由/触发条件（note 或 trigger 至少给一个；"
-                + "传空字符串可清空）。不改变自选名单。")
+            .description("更新一只自选股的关注理由/触发条件（至少给一个；省略=保留原值，"
+                + "空字符串=清空）。不改变自选名单。")
             .param("code", "6 位股票代码")
             .param("note", "string", false, "关注理由")
             .param("trigger", "string", false, "触发条件（可观测/可执行，如「跌破 20 日线」）")
