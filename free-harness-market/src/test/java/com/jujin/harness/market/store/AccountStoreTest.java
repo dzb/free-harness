@@ -109,7 +109,14 @@ class AccountStoreTest {
         assertEquals("高端白酒提价预期", kept.note());
         assertEquals("跌破 1500 复核", kept.trigger());
 
-        // 单股更新 + 清空
+        // 只更新触发条件（note=null）不得清掉关注理由
+        assertTrue(store.watchlistSetContext(a.id(), "600519", null, "站上 1800 复核"));
+        var partial = store.watchlistItems(a.id()).stream()
+            .filter(i -> i.code().equals("600519")).findFirst().orElseThrow();
+        assertEquals("高端白酒提价预期", partial.note());
+        assertEquals("站上 1800 复核", partial.trigger());
+
+        // 单股更新 + 显式清空
         assertTrue(store.watchlistSetContext(a.id(), "600519", "", "站上 1800 复核"));
         var updated = store.watchlistItems(a.id()).stream()
             .filter(i -> i.code().equals("600519")).findFirst().orElseThrow();
