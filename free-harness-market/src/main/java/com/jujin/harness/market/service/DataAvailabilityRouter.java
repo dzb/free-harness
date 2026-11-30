@@ -32,7 +32,7 @@ import org.slf4j.LoggerFactory;
  *
  * <p>{@link #ensure} 是"执行式"路由：STALE/MISSING 且可本地采集 → 触发 → 复核 →
  * 返回 after 决策（采集失败返回失败态决策，不重试——采集器自身有限流/单飞护栏）。
- * resolve_data（只读）与 ensure_data（执行）共用本类——消双真源。
+ * data_status 的 code 分支（只读）与 ensure_data（执行）共用本类——消双真源。
  */
 public final class DataAvailabilityRouter {
 
@@ -87,7 +87,7 @@ public final class DataAvailabilityRouter {
         };
     }
 
-    /** 全 topic 决策（resolve_data 数据源）。
+    /** 全 topic 决策（data_status 传 code 时的数据源）。
      *  新鲜度双口径说明（轮次 2 审计裁决）：本类是<b>路由决策</b>口径（NARRATIVE_STALE_DAYS=1，
      *  叙事类隔天即旧，触发补数）；{@code DataReadinessService} 是<b>就绪判定</b>口径
      *  （NEWS_FRESH_DAYS=7，新闻源质量差，7 天内算覆盖）。二者刻意不同，勿合并。 */
@@ -120,7 +120,7 @@ public final class DataAvailabilityRouter {
                     var polled = pollFundamentals(code, before);
                     if (polled != null) return polled;
                     return withAdvice(before, before, "基本面刷新已触发（异步；可能处于 1h 冷却或批次满被跳过）"
-                        + "——稍后 resolve_data 复核");
+                        + "——稍后 data_status 复核");
                 }
                 // R2：adapter fetch 自写缓存（EastMoneyNews/FundFlow 等按码 append）；
                 // 空返回 = 源无数据（决策维持 + advice 说明）

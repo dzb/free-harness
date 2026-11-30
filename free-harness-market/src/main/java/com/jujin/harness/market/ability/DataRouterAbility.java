@@ -14,7 +14,7 @@ import java.util.Map;
  * 数据路由工具面 — 决策逻辑单一真源在 {@link DataAvailabilityRouter}（data-router-design §1），
  * 本类只是它的 agent 工具壳：
  * <ul>
- *   <li>{@code resolve_data} — 只读决策（decideAll，"我知道什么/缺什么"）</li>
+ *   <li>{@code data_status} — 只读覆盖/源健康；给定 code 时附 decideAll 路由建议</li>
  *   <li>{@code ensure_data} — 执行式路由（STALE/MISSING → 采集 → 复核，一次调用闭环）</li>
  * </ul>
  */
@@ -94,7 +94,7 @@ public final class DataRouterAbility implements Ability {
      */
     @Override public boolean autoAllow(String toolName, boolean readOnly) {
         // 缺省语义（只读放行）必须保留——覆写时仅显式加宽写路径（采集触发幂等安全）；
-        // 漏掉 readOnly 会把 resolve_data 也拦进审批（冒烟 2026-11-13 实测抓出）
+        // 漏掉 readOnly 会把只读的 data_status 也拦进审批（冒烟 2026-11-13 实测抓出）
         // 周/月线重建与事件同步：本地/低频、幂等（single-flight + 幂等 upsert），免审批；
         // 两者都写审计日志（谁在什么时候触发了什么），可追溯。
         return readOnly || "ensure_data".equals(toolName)
@@ -104,15 +104,14 @@ public final class DataRouterAbility implements Ability {
     @Override public String title() { return "数据路由"; }
 
     @Override public String whenToUse() {
-        return "数据就绪路由：ensure_data 一次调用完成「缺什么→采集→复核」闭环（回测/诊断/指标"
-            + "计算前必用）；data_status 只读查看覆盖/缺口与数据源健康；resolve_data 给出路由建议"
-            + "（get_quote/get_indicator 报无数据时的第一步）。";
+        return "数据就绪路由：data_status 只读查看覆盖/缺口/数据源健康，并在给定代码时"
+            + "给出每类数据的路由建议；ensure_data 一次调用完成「缺什么→采集→复核」闭环"
+            + "（回测/诊断/指标计算前必用）；深度/全市场回补走数据管理面，不在对话工具面内。";
     }
 
     @Override
     public List<ToolDef> tools(Bindings run) {
         var out = new ArrayList<ToolDef>();
-        out.add(resolveDataTool());
         out.add(ensureDataTool());
         out.add(dataStatusTool());
         out.add(backfillDataTool());
@@ -121,36 +120,6 @@ public final class DataRouterAbility implements Ability {
         out.add(syncEventsTool());
         out.add(auditEventsTool());
         return List.copyOf(out);
-    }
-
-    /** 只读决策：全 topic 覆盖 + 建议（走 DataAvailabilityRouter.decideAll 单一真源）。 */
-    private ToolDef resolveDataTool() {
-        return ToolDef.builder("resolve_data")
-            .description("**用户问「数据到哪一天 / 有多深 / 有没有缺口 / 最早到什么时候」时先查这个**。"
-                + "数据路由决策——查一只股票本地库的数据覆盖全貌（K线/基本面/新闻/资金流的"
-                + "深度、最早日、缺口段、最新日、状态与建议路径）。只读不触发采集；"
-                + "要「缺了就补」用 ensure_data（单股）或 backfill_data（深度/全市场）。"
-                + "任何「无数据」都先走这里 + backfill_data，不要直接说「不支持」。")
-            .param("code", "6 位股票代码")
-            .readOnly().timeoutMs(5_000)
-            .executor(args -> {
-                String code = DataUtils.codeArg(args);
-                if (code == null) return "code 参数缺失或非法";
-                var sb = new StringBuilder(code).append(" 数据路由:\n");
-                // 最早日 + 缺口段（覆盖口径真源 = CoverageService，与 /api/data/coverage 同源）
-                var described = coverage != null ? coverage.describe(code)
-                    : java.util.Map.<String, Object>of();
-                for (var d : router.decideAll(code)) {
-                    sb.append("- ").append(d.topic()).append(": ").append(d.status())
-                      .append("（").append(d.localCount()).append(" 条")
-                      .append(d.freshest().map(f -> "，最新 " + f).orElse(""))
-                      .append("）→ ").append(d.path())
-                      .append("。").append(d.advice()).append('\n');
-                    appendCoverage(sb, d.topic().name(), described);
-                }
-                return sb.toString();
-            })
-            .build();
     }
 
     /** 执行式路由：STALE/MISSING → 采集 → 复核，一次调用闭环（data-router-design §1.2）。 */
@@ -194,7 +163,7 @@ public final class DataRouterAbility implements Ability {
             .build();
     }
 
-    /** 把「最早日 + 缺口」追加到 resolve_data 的每行下面（topic 名映射到覆盖报告的 key）。 */
+    /** 把「最早日 + 缺口」追加到 data_status 的路由行下面（topic 名映射到覆盖报告的 key）。 */
     private static void appendCoverage(StringBuilder sb, String topic,
                                        java.util.Map<String, Object> described) {
         String key = switch (topic) {
@@ -223,15 +192,21 @@ public final class DataRouterAbility implements Ability {
         /** 数据状态（只读）：覆盖/缺口 + 数据源健康，一次回答「数据全不全、源可用吗」。 */
     private ToolDef dataStatusTool() {
         return ToolDef.builder("data_status")
-            .description("**用户问「数据到哪一天 / 有没有缺口 / 数据源是否正常」时用这个**（只读）："
-                + "全市场或单只股票的日线/基本面/新闻/资金流/公告覆盖（最早/最新/覆盖数/缺口），"
-                + "以及各数据源当前健康度（成功率/p50/p95/连续失败/限流冷却）。"
-                + "要看路由建议用 resolve_data；要补齐缺口用 ensure_data / backfill_data。")
+            .description("**用户问「数据到哪一天 / 有多深 / 有没有缺口 / 数据源是否正常」时用这个**"
+                + "（只读）：全市场或单只股票的日线/基本面/新闻/资金流/公告覆盖（最早/最新/"
+                + "覆盖数/缺口），以及各数据源健康度（成功率/p50/p95/连续失败/限流冷却）。"
+                + "给定 code 时附每类数据的路由建议（状态/建议路径/最早日/缺口段）。"
+                + "补齐单股用 ensure_data；深度/全市场回补不在对话工具面内，不要声称已补。")
             .param("code", "string", false, "6 位股票代码（省略 = 全市场聚合）")
             .param("topic", "string", false, "可选：kline|fundamentals|news|fundflow|announcements（只看一块）")
             .readOnly().timeoutMs(10_000)
             .executor(args -> {
-                String code = args != null ? args.getString("code") : null;
+                String rawCode = args != null ? args.getString("code") : null;
+                String code = null;
+                if (rawCode != null && !rawCode.isBlank()) {
+                    code = DataUtils.codeArg(args);
+                    if (code == null) return "非法股票代码: " + rawCode;
+                }
                 String topic = args != null ? args.getString("topic") : null;
                 var sb = new StringBuilder();
                 if (coverage != null) {
@@ -287,12 +262,40 @@ public final class DataRouterAbility implements Ability {
                         }
                     }
                 }
+                if (code != null && router != null) {
+                    var described = coverage != null ? coverage.describe(code)
+                        : java.util.Map.<String, Object>of();
+                    sb.append("\n路由建议 ").append(code).append(":\n");
+                    boolean any = false;
+                    for (var d : router.decideAll(code)) {
+                        if (!routeMatches(d.topic().name(), topic)) continue;
+                        any = true;
+                        sb.append("- ").append(d.topic()).append(": ").append(d.status())
+                          .append("（").append(d.localCount()).append(" 条")
+                          .append(d.freshest().map(f -> "，最新 " + f).orElse(""))
+                          .append("）→ ").append(d.path())
+                          .append("。").append(d.advice()).append('\n');
+                        appendCoverage(sb, d.topic().name(), described);
+                    }
+                    if (!any) sb.append("（该 topic 无路由建议）\n");
+                }
                 return sb.toString();
             })
             .build();
     }
 
-
+    /** topic 过滤：路由 topic（KLINE/FUNDAMENTALS/NEWS/FUND_FLOW）对齐 tool 参数写法。 */
+    private static boolean routeMatches(String topicName, String filter) {
+        if (filter == null || filter.isBlank()) return true;
+        String f = filter.trim().toLowerCase().replace("_", "");
+        return switch (topicName) {
+            case "KLINE" -> f.equals("kline");
+            case "FUNDAMENTALS" -> f.equals("fundamentals");
+            case "NEWS" -> f.equals("news");
+            case "FUND_FLOW" -> f.equals("fundflow");
+            default -> false;
+        };
+    }
 
     /** 显式深补（走窗口外层 + 水位线引擎；since 早于地板明确拒绝）。 */
     private ToolDef backfillDataTool() {
