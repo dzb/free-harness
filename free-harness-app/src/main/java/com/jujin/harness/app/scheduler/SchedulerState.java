@@ -38,7 +38,7 @@ public final class SchedulerState {
     private final Object stateLock = new Object();
     private volatile Path stateFile;
 
-    /** 该任务当前是否在执行（只读观察——get_scheduler_status 用）。 */
+    /** 该任务当前是否在执行（只读观察——调度快照用）。 */
     public boolean isRunning(String name) {
         return running.containsKey(name);
     }

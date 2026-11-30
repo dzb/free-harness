@@ -9,6 +9,11 @@
 
 - `get_health` + `get_metrics` → `get_system_status`：一次返回 `{health, metrics}`，
   仍是精简只读视图；两个工具本来回答同一个"系统怎么样"。
+- `get_scheduler_status` 并入 `get_system_status` 的 `scheduler` 段：
+  `SchedulerStatusAbility` 改为普通服务（不再实现 Ability/暴露独立工具），
+  调度状态随系统状态一次取回。
+- `get_index_quote` 从 fundamentals 归位 quotes：指数行情属报价域，
+  数据源仍走独立的 `IndexKLineStore`（指数/个股命名空间隔离）。
 - 命名清理（仅重命名，行为不变）：
   - `get_factors` → `audit_price_factors`（明确是复权因子口径审计，不是因子模型）
   - `get_valuation` → `get_valuation_history`（与 `dcf_valuation` 区分）

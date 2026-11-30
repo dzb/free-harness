@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * <p>真实用户的 {@code runtime/scheduler.json} 里 {@code status} 段混进了
  * {@code "lastRunAt":"{\"data_collect\":1794456636230}"} —— 旧版本把根上的
  * {@code lastRunAt} 整段当任务名塞进了 taskStatus。载入时必须自愈，否则
- * /api/scheduler/status 与 get_scheduler_status 会多出一个假任务。
+ * /api/scheduler/status 与 get_system_status 的 scheduler 快照会多出一个假任务。
  */
 class SchedulerStateLoadTest {
 
