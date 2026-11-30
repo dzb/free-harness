@@ -138,33 +138,65 @@ public final class PortfolioAbility implements Ability {
             })
             .build());
         out.add(ToolDef.builder("list_watchlist")
-            .description("列出当前自选股（代码+名称）。")
+            .description("列出当前自选股（代码+名称，以及关注理由与触发条件）。")
             .readOnly().timeoutMs(5_000)
             .executor(args -> {
                 if (accounts == null) return "账户存储不可用";
-                var codes = accounts.watchlist(acct);
-                if (codes.isEmpty()) return "自选为空";
-                var sb = new StringBuilder("自选（").append(codes.size()).append(" 只）:\n");
-                for (String c : codes) {
-                    var id = stockName(c);
-                    sb.append("- ").append(c);
+                var items = accounts.watchlistItems(acct);
+                if (items.isEmpty()) return "自选为空";
+                var sb = new StringBuilder("自选（").append(items.size()).append(" 只）:\n");
+                for (var item : items) {
+                    var id = stockName(item.code());
+                    sb.append("- ").append(item.code());
                     if (id != null) sb.append(' ').append(id);
+                    if (!item.note().isBlank()) sb.append(" — ").append(item.note());
                     sb.append('\n');
+                    if (!item.trigger().isBlank())
+                        sb.append("  触发: ").append(item.trigger()).append('\n');
                 }
                 return sb.toString();
             })
             .build());
         out.add(ToolDef.builder("watchlist_add")
-            .description("把股票加入自选。可一次多只，逗号分隔。仅当用户本轮明确要求时调用；立即生效，无二次确认。")
+            .description("把股票加入自选。可一次多只，逗号分隔。可选写关注理由与触发条件"
+                + "（用户提到「放进自选，因为它…」时一并记下）。仅当用户本轮明确要求时调用。")
             .param("codes", "6 位代码，逗号分隔（如 600519,000858）")
+            .param("note", "string", false, "关注理由（为什么加入）")
+            .param("trigger", "string", false, "触发条件（什么情况需要复核/行动）")
             .timeoutMs(5_000)
             .executor(args -> {
                 String raw = args != null ? args.getString("codes") : null;
                 var codes = normalize(raw);
                 if (codes.isEmpty()) return "codes 缺失或均非法（需 6 位 A 股代码）";
                 if (accounts == null) return "账户存储不可用";
-                accounts.watchlistAdd(acct, codes);
+                String note = args != null ? args.getString("note") : null;
+                String trigger = args != null ? args.getString("trigger") : null;
+                if ((note != null && !note.isBlank()) || (trigger != null && !trigger.isBlank()))
+                    accounts.watchlistAddWithContext(acct, codes, note, trigger);
+                else
+                    accounts.watchlistAdd(acct, codes);
                 return "已加入自选: " + String.join(", ", codes);
+            })
+            .build());
+        out.add(ToolDef.builder("watchlist_set_context")
+            .description("更新一只自选股的关注理由/触发条件（note 或 trigger 至少给一个；"
+                + "传空字符串可清空）。不改变自选名单。")
+            .param("code", "6 位股票代码")
+            .param("note", "string", false, "关注理由")
+            .param("trigger", "string", false, "触发条件（可观测/可执行，如「跌破 20 日线」）")
+            .timeoutMs(5_000)
+            .executor(args -> {
+                if (accounts == null) return "账户存储不可用";
+                var one = normalize(args != null ? args.getString("code") : null);
+                if (one.isEmpty()) return "code 缺失或非法";
+                String note = args != null ? args.getString("note") : null;
+                String trigger = args != null ? args.getString("trigger") : null;
+                if (note == null && trigger == null)
+                    return "note 与 trigger 至少提供一个（空字符串表示清空）";
+                String c = one.iterator().next();
+                if (!accounts.watchlistSetContext(acct, c, note, trigger))
+                    return "该代码不在自选里: " + c + "（先用 watchlist_add 加入）";
+                return "已更新 " + c + " 的自选语境";
             })
             .build());
         out.add(ToolDef.builder("watchlist_remove")

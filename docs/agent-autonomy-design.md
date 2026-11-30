@@ -173,6 +173,11 @@ SSE 进度事件照旧（`ResearchOrchestrationAbility` 合成事件模式）。
 | `audit_events` | data-router | 事件质量审计（`{code}`，只读）：事件法生成因子 vs 当前因子表（比值法）的 `comparedDates/maxDiffAbs/bigDiffDates/verdict`；长列表截断为最近 20 条 + `*Total`/`truncated`。用于解释"为什么复权口径不一致" | chat |
 | `batch_analyze`（+`get_batch_status`） | batch-analyze | 自选批量诊断（`{market?=CN, mode?=quick|light|full(默认 light), force?=false}`；quick 走 PM loop≈light 的 1/5 token，full 最贵——**不静默归一，非法值明确报错**）：**异步**，发起即返回 `{state:"running", total, skippedToday, …}`；默认跳过**今日已有正式诊断（任意风格，quick/pm-loop 不算）**（`force=true` 才全量重跑）；`skipScope` 如实标注口径——light/full=`formal`，quick=`quick`（只认今日 pm-loop 条目）；同市场防重入；进度用 `get_batch_status` 查（running/done/total/errors/最近 10 条结果）。免审批理由同 `run_diagnosis`：目标限定用户自选、默认跳过已诊、防重入 | chat |
 
+> 2026-11-30 增补：`compare_financials`（fundamentals）、`thesis_*`/`get_catalyst_calendar`/
+> `research_note_save|list`（research）、`get_research_brief`（brief）、`watchlist_set_context`
+> （portfolio）。工具面外的长尾能力经 runner 注入的 `tool_search`/`tool_invoke` 按需可达
+> （只读自动放行，写操作仍走正常审批）。
+>
 > 异步语义（2026-11-20 改）：早期版本同步等 180/300s，真机 light 诊断 >180s 会把整轮对话卡死；
 > 现在默认立即返回，`waitSeconds` 仅供需要短等的场景。
 >

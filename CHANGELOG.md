@@ -3,6 +3,50 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## 未发布 — 2026-11-30
+
+### 新增：长尾工具目录（tool_search / tool_invoke）
+
+- `AgentRunner.Options.withToolDirectory()`：研究型会话可开启长尾目录（chat 已开启）。
+  目录按全能力池构建（含未选中的 Ability 与被 `deniedTools` 收窄的工具），
+  `tool_search` 按名称/说明/能力"何时用"检索并标注 `direct`（是否已在常驻工具面）。
+- `tool_invoke` 只执行审批策略允许自动放行的工具（只读 + owner 覆写）；需要审批的写
+  工具被明确拒绝并提示走正常流程——长尾可达不以绕过审批为代价。
+- 执行账本记真实工具名（不是管道名），`toolsUsed`/`ToolUse`/SSE 轨迹与直接调用一致；
+  守卫 HARD 仍照常终止整轮。
+- 单测 `ToolDirectoryTest`：检索命中、间接调用只读工具、拒绝无审批写工具、默认不开启。
+
+### 新增：研究笔记与研究简报
+
+- `ResearchNoteStore`：`$HARNESS_DATA_DIR/notes/notes.jsonl`（append-only，JSONL），
+  支持按股票过滤、损坏行跳过。
+- `research` 能力新增 `research_note_save` / `research_note_list`（笔记记过程，
+  thesis 记论点）。
+- 新增 `brief` 能力 / `get_research_brief`：把自选语境、实时涨跌、最近诊断、
+  开放 thesis、未来 30 天催化、近期笔记合成一页；行情不可用时降级标注、其余照常输出。
+- chat 选中 research + brief，核心工具面 43 → 50（含默认联网工具；目录工具另计）。
+- 单测：笔记账本、能力工具、简报聚合/空自选/指定代码覆盖。
+
+### 新增：自选语境（关注理由 + 触发条件）
+
+- `account_watchlist` 幂等加列 `note` / `trigger_condition`（老账号库自动迁移）。
+- `watchlist_add` 支持 `note`/`trigger`；新增 `watchlist_set_context`（可清空）；
+  `list_watchlist` 展示语境；UI 整表保存（`watchlistReplace`）保留仍在新集合里的语境。
+- 单测：语境写入/读取/更新/整表保存保留/不在自选返回 false。
+
+### 新增：同业财务矩阵
+
+- `compare_financials`（2–5 只）：最新一期营收/净利/同比/毛利率/净利率/ROE/负债率/
+  每股经营现金流并排矩阵 + 近 N 期营收同比序列；报告期不一致明确告警。
+
+### 新增：回测收益归因
+
+- `BacktestPortfolio` 记录按代码的已实现盈亏（完整卖出 + 减仓）；回测结果新增
+  `BacktestAttribution`（个股已实现/未实现/合计 + 费用 + 净盈亏 + 残差对账）。
+- `BacktestResult` 增加 `attribution` 字段与 4 参兼容构造，JSON 输出新增
+  `attribution` 一节；文本视图提示残差异常（账本与净值不一致时可信度需复核）。
+- 单测：组合已实现账本、归因恒等式/残差告警、空归因。
+
 ## 0.1.8 — 2026-11-28
 
 ### 新增：calibrated-pressure 诊断预设（2026-11-26）
