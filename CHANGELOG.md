@@ -5,6 +5,20 @@
 
 ## 未发布 — 2026-11-30
 
+### 新增：巨潮投资者关系纪要与东财研报元数据
+
+- `search_announcements` 增加 `category=ir` 与 `days`：从巨潮披露缓存中筛出
+  “投资者关系活动记录/调研/业绩说明会”，输出发布日期与 PDF 原文链接。
+- 公告缓存补齐 `publishDate` 字段并新增结构化 `queryRecords`；旧缓存行无发布日期时
+  回退抓取日期，文本列表查询保持兼容。
+- 新增 `research-reports` 能力 / `search_research_reports`：东方财富个股研报元数据
+  （标题、机构、分析师、评级/变动、预测 EPS/PE、PDF 链接）。只存元数据不落全文；
+  同代码 24h 缓存，接口失败时回退本地并标注 `degraded`。
+- 新增 `research_reports` 表（PK `info_code`，按代码/日期查询）。
+- chat 核心工具面 54 → 55。
+- 单测：IR 类别过滤/PDF 保留、缓存结构化字段、东财响应解析（含 JSONP 包裹）、
+  研报存储幂等/过滤、24h 缓存与失败回退。
+
 ### 工具审视 P2：运维视图合并与命名清理
 
 - `get_health` + `get_metrics` → `get_system_status`：一次返回 `{health, metrics}`，

@@ -42,6 +42,11 @@ public final class FundamentalsAbility implements Ability {
     interface AnnouncementSource {
         List<String> recent(String code, LocalDate asOf);
         Optional<LocalDate> latest(String code);
+        /** 结构化记录（含发布日期与 PDF）；旧实现可返回空，工具会回退文本列表。 */
+        default List<com.jujin.harness.market.cache.AnnouncementsCache.Record> records(
+                String code, LocalDate asOf) {
+            return List.of();
+        }
     }
     interface EventSource { List<CorporateEventStore.CorporateEvent> events(String code); }
     interface IndexSource { List<KLineBar> bars(String code, LocalDate from, LocalDate to); }
@@ -76,6 +81,10 @@ public final class FundamentalsAbility implements Ability {
             }
             @Override public Optional<LocalDate> latest(String code) {
                 return announcementsCache.latestDate(code);
+            }
+            @Override public List<com.jujin.harness.market.cache.AnnouncementsCache.Record> records(
+                    String code, LocalDate asOf) {
+                return announcementsCache.queryRecords(code, asOf);
             }
         };
         this.events = eventStore == null ? null : code -> eventStore.events(code, Market.CN);
@@ -551,10 +560,13 @@ public final class FundamentalsAbility implements Ability {
 
     private ToolDef searchAnnouncementsTool() {
         return ToolDef.builder("search_announcements")
-            .description("**查公司公告时用**（只读）：检索本地缓存的公告标题/摘要，可按关键词过滤。"
-                + "数据来自巨潮等披露源；为空时说明本地未缓存。")
+            .description("**查公司公告/投资者关系纪要时用**（只读）：检索本地缓存的巨潮披露记录，"
+                + "可按关键词、类别（category=ir 只看投资者关系活动/调研/业绩说明会）与回看天数过滤。"
+                + "结构化结果带发布日期与 PDF 原文链接；为空时说明本地未缓存。")
             .param("code", "6 位股票代码")
-            .param("query", "string", false, "关键词（标题/摘要包含匹配；省略则返回最近公告）")
+            .param("query", "string", false, "关键词（标题/类型包含匹配；省略则返回最近记录）")
+            .param("category", "string", false, "all（默认）| ir（投资者关系活动记录/调研/业绩说明会）")
+            .param("days", "integer", false, "回看天数（默认 0=不限，上限 3650）")
             .param("limit", "integer", false, "返回条数（默认 10，上限 30）")
             .readOnly().timeoutMs(10_000)
             .executor(args -> {
@@ -564,12 +576,51 @@ public final class FundamentalsAbility implements Ability {
                 int limit = 10;
                 Integer raw = args != null ? args.getInt("limit") : null;
                 if (raw != null) limit = Math.max(1, Math.min(30, raw));
+                int days = 0;
+                Integer rawDays = args != null ? args.getInt("days") : null;
+                if (rawDays != null) days = Math.max(0, Math.min(3650, rawDays));
                 String q = args != null ? args.getString("query") : null;
-                var lines = announcements.recent(code, TimeUtils.nowCn());
+                String category = args != null ? args.getString("category") : null;
+                boolean irOnly = "ir".equalsIgnoreCase(category != null ? category.strip() : "");
+                var now = TimeUtils.nowCn();
+                LocalDate cutoff = days > 0 ? now.minusDays(days) : LocalDate.MIN;
+
+                var records = announcements.records(code, now);
+                if (records != null && !records.isEmpty()) {
+                    var hits = new ArrayList<com.jujin.harness.market.cache.AnnouncementsCache.Record>();
+                    for (var r : records) {
+                        if (r.publishDate() != null && r.publishDate().isBefore(cutoff)) continue;
+                        if (irOnly && !isIrRecord(r.title(), r.type())) continue;
+                        if (q != null && !q.isBlank()
+                            && !(r.title() + " " + r.type()).toLowerCase()
+                                .contains(q.strip().toLowerCase())) continue;
+                        hits.add(r);
+                        if (hits.size() >= limit) break;
+                    }
+                    if (hits.isEmpty())
+                        return "公告缓存中无匹配" + (irOnly ? "（category=ir）" : "")
+                            + (q != null && !q.isBlank() ? ": " + q : "");
+                    String asOf = announcements.latest(code).map(LocalDate::toString).orElse("—");
+                    var sb = new StringBuilder();
+                    sb.append(irOnly ? "投资者关系纪要" : "公告")
+                      .append("（截至 ").append(asOf).append("，共 ").append(hits.size()).append(" 条）:");
+                    for (var r : hits) {
+                        sb.append("\n- ").append(r.publishDate() != null ? r.publishDate() : "—")
+                          .append(" [").append(r.type()).append("] ").append(r.title());
+                        if (r.pdf() != null && !r.pdf().isBlank())
+                            sb.append("\n  PDF: ").append(r.pdf());
+                    }
+                    return sb.toString();
+                }
+
+                // 旧缓存行没有结构化字段 → 回退文本列表（不含 PDF/发布日期）
+                if (irOnly) return "本地无该码投资者关系纪要缓存（采集后才会有）";
+                var lines = announcements.recent(code, now);
                 if (lines == null || lines.isEmpty()) return "本地无该码公告缓存（采集后才会有）";
                 var hits = new ArrayList<String>();
                 for (String line : lines) {
-                    if (q == null || q.isBlank() || line.toLowerCase().contains(q.strip().toLowerCase())) {
+                    if (q == null || q.isBlank()
+                        || line.toLowerCase().contains(q.strip().toLowerCase())) {
                         hits.add(line);
                     }
                     if (hits.size() >= limit) break;
@@ -579,6 +630,13 @@ public final class FundamentalsAbility implements Ability {
                 return "公告（截至 " + asOf + "，共 " + hits.size() + " 条）:\n" + String.join("\n", hits);
             })
             .build();
+    }
+
+    /** 投资者关系活动记录/机构调研/业绩说明会 — 巨潮公告标题或类型命中即算。 */
+    private static boolean isIrRecord(String title, String type) {
+        String s = (title != null ? title : "") + " " + (type != null ? type : "");
+        return s.contains("投资者关系活动") || s.contains("调研")
+            || s.contains("业绩说明会");
     }
 
     private ToolDef getCorporateEventsTool() {

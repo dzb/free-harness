@@ -174,7 +174,9 @@ SSE 进度事件照旧（`ResearchOrchestrationAbility` 合成事件模式）。
 > 2026-11-30 增补：`compare_financials`/`dcf_valuation`/`event_study`（fundamentals）、
 > `thesis_*`/`get_catalyst_calendar`/`research_note_save|list`（research）、
 > `get_research_brief`/`export_research_report`（brief）、`watchlist_set_context`
-> （portfolio）。工具面外的长尾能力经 runner 注入的 `tool_search`/`tool_invoke` 按需可达
+> （portfolio）、`search_research_reports`（research-reports，东财研报元数据+PDF 链接，
+> 不落全文）；`search_announcements(category=ir, days=…)` 覆盖巨潮投资者关系纪要/调研/
+> 业绩说明会。工具面外的长尾能力经 runner 注入的 `tool_search`/`tool_invoke` 按需可达
 > （只读自动放行，写操作仍走正常审批）。
 >
 > 异步语义（2026-11-20 改）：早期版本同步等 180/300s，真机 light 诊断 >180s 会把整轮对话卡死；
