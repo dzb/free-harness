@@ -6,6 +6,7 @@ import com.jujin.harness.market.model.DataItem;
 import com.jujin.harness.market.model.DataTopic;
 import com.jujin.harness.market.client.FundFlowClient;
 import com.jujin.harness.market.client.NewsClient;
+import com.jujin.harness.market.client.SignalDataClient;
 import com.jujin.harness.market.store.AdjustmentFactorStore;
 import com.jujin.harness.market.store.CorporateEventStore;
 import com.jujin.harness.market.store.KLineStore;
@@ -44,6 +45,12 @@ public final class MarketDataAbility implements Ability {
     }
     private FactorSource factorSource;
 
+    /** 龙虎榜/异动取数口（live 源；单测注入）。 */
+    interface SignalSource {
+        String dragonTiger(String code, int days) throws Exception;
+    }
+    private SignalSource signalSource;
+
     /** 资金流取数口（生产实现直接委托 {@link FundFlowClient}）。 */
     interface FundFlowSource {
         FundFlowClient.FundFlowData fetch(String code) throws Exception;
@@ -54,7 +61,7 @@ public final class MarketDataAbility implements Ability {
     public MarketDataAbility(NewsClient newsClient, FundFlowClient fundFlowClient,
                              CachedDataReader store,
                              KLineStore klineStore, AdjustmentFactorStore factorStore,
-                             CorporateEventStore eventStore) {
+                             CorporateEventStore eventStore, SignalDataClient signalClient) {
         this.newsClient = newsClient;
         this.fundFlow = new FundFlowSource() {
             @Override public FundFlowClient.FundFlowData fetch(String code) {
@@ -65,6 +72,10 @@ public final class MarketDataAbility implements Ability {
             }
         };
         this.store = store;
+        this.signalSource = signalClient == null ? null : (code, days) -> {
+            var entries = signalClient.fetchDragonTigerBoard(code, days);
+            return SignalDataClient.formatDragonTiger(entries);
+        };
         this.factorSource = code -> {
             var out = new LinkedHashMap<String, Object>();
             out.put("code", code);
@@ -91,13 +102,20 @@ public final class MarketDataAbility implements Ability {
     /** 兼容构造（无因子取数口：get_factors 报无覆盖；单测/旧装配）。 */
     public MarketDataAbility(NewsClient newsClient, FundFlowClient fundFlowClient,
                              CachedDataReader store) {
-        this(newsClient, fundFlowClient, store, null, null, null);
+        this(newsClient, fundFlowClient, store, null, null, null, null);
     }
 
     /** 单测工厂：注入因子摘要取数口。 */
     static MarketDataAbility withFactorSource(FactorSource source) {
         var a = new MarketDataAbility(null, (FundFlowSource) null, null);
         a.factorSource = source;
+        return a;
+    }
+
+    /** 单测工厂：注入龙虎榜取数口。 */
+    static MarketDataAbility withSignalSource(SignalSource source) {
+        var a = new MarketDataAbility(null, (FundFlowSource) null, null);
+        a.signalSource = source;
         return a;
     }
 
@@ -205,6 +223,26 @@ public final class MarketDataAbility implements Ability {
                 var sum = factorSource != null ? factorSource.summary(c) : Optional.<Map<String, Object>>empty();
                 if (sum.isEmpty()) return "该码没有因子覆盖记录: " + c;
                 return com.jujin.freeway.commons.json.JsonUtils.toJson(sum.get());
+            })
+            .build());
+        out.add(ToolDef.builder("get_signals")
+            .description("**查龙虎榜/异动信号时用**（只读，A 股）：最近 N 个交易日的上榜记录与买卖席位。"
+                + "来自东财信号源（实时请求，受限流约束）；为空时如实说明。")
+            .param("code", "6 位股票代码")
+            .param("days", "integer", false, "回看交易日（默认 10，范围 5–30）")
+            .readOnly().timeoutMs(25_000)
+            .executor(args -> {
+                String c = com.jujin.harness.market.DataUtils.codeArg(args);
+                if (c == null) return "code 参数缺失或非法";
+                if (signalSource == null) return "信号源未接入";
+                int days = 10;
+                Integer raw = args != null ? args.getInt("days") : null;
+                if (raw != null) days = Math.max(5, Math.min(30, raw));
+                try {
+                    return signalSource.dragonTiger(c, days);
+                } catch (Exception e) {
+                    return "龙虎榜取数失败: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+                }
             })
             .build());
         if (session != null) {
