@@ -5,6 +5,18 @@
 
 ## 未发布 — 2026-11-30
 
+### 工具审视 P0：一致性修复 + data_status 合并
+
+- `resolve_data` 并入 `data_status`：传 `code` 时附每类数据的路由建议
+  （状态/建议路径/最早日/缺口段），一个入口同时回答"覆盖/缺口/源健康"与"缺了往哪走"；
+  能力池减少 1 个重复工具，`DataRouterAbility` 的 `decideAll` 单一真源不变。
+- 修 chat 提示词与工具面不一致：`DataIntent` 不再指挥模型调用被 `deniedTools`
+  隐藏的 `resolve_data`/`backfill_data`/`get_job_status`，改为 `data_status` +
+  `ensure_data`，并明确"深度/全市场回补不在对话工具面内，不要假装已补"。
+- 同步修正 `ChatAgent` 中 `refresh_data`/`get_profile` 的过期注释。
+- 单测：`DataIntentTest` 改为断言新工具名且不含旧名；`BackfillDataToolTest`
+  断言工具面不再暴露 `resolve_data`。
+
 ### 新增：长尾工具目录（tool_search / tool_invoke）
 
 - `AgentRunner.Options.withToolDirectory()`：研究型会话可开启长尾目录（chat 已开启）。

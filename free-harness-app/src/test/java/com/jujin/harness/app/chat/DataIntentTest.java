@@ -45,8 +45,9 @@ class DataIntentTest {
         assertNull(DataIntent.systemHint("分析下 600519"));
         String hint = DataIntent.systemHint("把 002717 补到 2015 年");
         assertNotNull(hint);
-        assertTrue(hint.contains("resolve_data"));
-        assertTrue(hint.contains("backfill_data"));
+        assertTrue(hint.contains("data_status"));
+        assertTrue(hint.contains("ensure_data"));
+        assertFalse(hint.contains("resolve_data"), "提示词不得指挥模型调用未暴露的工具");
         assertTrue(hint.contains("不是诊股"), "必须明确不要做诊断");
     }
 

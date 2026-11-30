@@ -62,11 +62,12 @@ class BackfillDataToolTest {
     }
 
     @Test
-    void toolsAdvertiseBothNewEntries() {
+    void toolsAdvertiseDataEntries() {
         var names = ability().tools(null).stream().map(d -> d.name()).toList();
         assertTrue(names.contains("data_status"));
+        assertTrue(names.contains("ensure_data"));
         assertTrue(names.contains("backfill_data"));
-        assertTrue(names.contains("resolve_data"), "原有工具不能被挤掉");
+        assertFalse(names.contains("resolve_data"), "路由建议已并入 data_status，不应保留重复入口");
     }
 
     @Test
