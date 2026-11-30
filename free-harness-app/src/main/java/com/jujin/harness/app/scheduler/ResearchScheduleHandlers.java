@@ -35,7 +35,9 @@ public final class ResearchScheduleHandlers {
             body.put("kinds", ResearchScheduleStore.kinds());
             body.put("count", tasks.size());
             body.put("tasks", tasks);
-            body.put("executor", "not_wired");
+            body.put("executor", "wired");
+            body.put("budget", "brief 工具 30s 超时；正文上限 5 万字符；不调用 LLM");
+            body.put("delivery", "报告 /api/reports/{id} + Webhook（未配置则跳过）");
             ctx.sendJson(200, body);
         }
     }

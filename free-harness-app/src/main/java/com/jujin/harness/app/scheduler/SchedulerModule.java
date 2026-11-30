@@ -98,6 +98,11 @@ public final class SchedulerModule implements ModuleEx {
             private ScheduledExecutorService exec;
             /** 任务执行器：单线程顺序跑（补跑按时刻顺序串行，长任务不堵 tick）。 */
             private java.util.concurrent.ExecutorService workExec;
+            /** 自定义研究任务执行器：独立单线程，不与固定维护任务抢队列。 */
+            private java.util.concurrent.ExecutorService researchExec;
+            /** 进程内在跑的自定义任务 id（防同一任务被 tick 重复提交）。 */
+            private final java.util.Set<String> researchRunning =
+                java.util.concurrent.ConcurrentHashMap.newKeySet();
             private java.util.concurrent.ScheduledExecutorService heartbeatExec;
             /** 首启让路日志只打一次（每 30s tick 不刷屏）。 */
             private volatile boolean firstRunPendingLogged;
@@ -118,6 +123,18 @@ public final class SchedulerModule implements ModuleEx {
                     t.setDaemon(true);
                     return t;
                 });
+                researchExec = Executors.newSingleThreadExecutor(r -> {
+                    var t = new Thread(r, "jujin-research-scheduler");
+                    t.setDaemon(true);
+                    return t;
+                });
+                // 上次进程若在研究中崩溃，状态会停在 running → 标记 interrupted（不自动补跑，
+                // 避免重启即重复推送；当天已过点由用户下次手动触发/次日再跑）
+                try {
+                    c.get(ResearchScheduleStore.class).resetStaleRunning();
+                } catch (Exception e) {
+                    LOG.warn("[scheduler] 自定义任务状态复位失败: {}", DataUtils.errorMessage(e));
+                }
 
                 // 墙钟 tick（2026-11-23）：initialDelay=0 → 启动后立刻判断一次，
                 // 「应用在目标时刻之后启动 / 机器休眠醒得晚」都会在 ≤30s 内补跑当天任务。
@@ -208,6 +225,7 @@ public final class SchedulerModule implements ModuleEx {
                 // 任务执行器随容器关闭：中断在跑的每日任务（与旧单线程语义一致），
                 // 且不再接受新排队
                 if (workExec != null) workExec.shutdownNow();
+                if (researchExec != null) researchExec.shutdownNow();
                 // 轮次 3 修复 M2：心跳时钟此前不随 stop 关闭——stop-再启动场景
                 // 双心跳实例互抢 agent_heartbeat 互斥与状态文件
                 if (heartbeatExec != null) heartbeatExec.shutdownNow();
@@ -261,8 +279,53 @@ public final class SchedulerModule implements ModuleEx {
                             state.saveState();
                         }
                     }
+                    submitResearchTasks(c);
                 } catch (Throwable t) {
                     LOG.error("[scheduler] tick failed: {}", DataUtils.errorMessage(t), t);
+                }
+            }
+
+            /**
+             * 自定义研究任务：与固定任务同一次 tick 判定，但走独立执行器。
+             * 只有到点且今天没跑过的任务会被提交；提交前先落 lastRunAt（防重启重跑）。
+             */
+            private void submitResearchTasks(Container c) {
+                try {
+                    var runner = c.get(ResearchScheduleRunner.class);
+                    var store = c.get(ResearchScheduleStore.class);
+                    for (var task : runner.dueTasks(
+                            com.jujin.harness.market.TimeUtils.nowCnDateTime())) {
+                        String id = String.valueOf(task.get("id"));
+                        if (!researchRunning.add(id)) continue;
+                        store.markRunning(id);
+                        try {
+                            researchExec.execute(() -> {
+                                try {
+                                    var outcome = runner.run(task);
+                                    store.markFinished(id,
+                                        String.valueOf(outcome.get("status")),
+                                        (String) outcome.get("error"),
+                                        (String) outcome.get("reportId"),
+                                        (String) outcome.get("reportUrl"),
+                                        ((Number) outcome.get("elapsedMs")).longValue());
+                                } catch (Throwable t) {
+                                    store.markFinished(id, "failed",
+                                        DataUtils.errorMessage(t), null, null, 0);
+                                    LOG.error("[scheduler] research task {} failed: {}",
+                                        id, DataUtils.errorMessage(t));
+                                } finally {
+                                    researchRunning.remove(id);
+                                }
+                            });
+                        } catch (java.util.concurrent.RejectedExecutionException e) {
+                            researchRunning.remove(id);
+                            store.markFinished(id, "failed", "scheduler shutting down",
+                                null, null, 0);
+                        }
+                    }
+                } catch (Throwable t) {
+                    LOG.warn("[scheduler] research tasks tick failed: {}",
+                        DataUtils.errorMessage(t));
                 }
             }
 
@@ -307,6 +370,7 @@ public final class SchedulerModule implements ModuleEx {
         // 自定义研究任务（叠加层）——只读白名单 + 存储/CRUD。
         // 执行器尚未接入：任务保存后不会自动触发（GET 返回 executor=not_wired）。
         b.bind(ResearchScheduleStore.class).to(ResearchScheduleStore.class);
+        b.bind(ResearchScheduleRunner.class).to(ResearchScheduleRunner.class);
         var routes = b.contribute(Route.class);
         routes.add(Route.get("/api/scheduler/research-tasks",
             ResearchScheduleHandlers.ListTasks.class));
