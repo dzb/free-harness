@@ -118,6 +118,21 @@ public final class ResearchScheduleStore {
         write(tasks);
     }
 
+    /**
+     * 手动试跑开始：只记手动执行时间与状态，**不写 lastRunAt**——
+     * 试跑不消耗当天的定时执行机会。定时与手动撞车由执行器的单飞锁拦住。
+     */
+    public synchronized void markManualRunning(String id) {
+        var tasks = read();
+        int idx = indexOf(tasks, id);
+        if (idx < 0) return;
+        var t = tasks.get(idx);
+        t.put("lastManualRunAt", Instant.now().toString());
+        t.put("lastStatus", "running");
+        t.remove("lastError");
+        write(tasks);
+    }
+
     /** 执行结束：状态与产物指针落盘（失败也可见，不静默）。 */
     public synchronized void markFinished(String id, String status, String error,
                                           String reportId, String reportUrl, long elapsedMs) {
