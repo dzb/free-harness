@@ -1765,6 +1765,7 @@ runtime 描述端点）全通。
   `set_web_tools` 从工具面移除；新增 `WEB_AUTHORITATIVE_DOMAINS`（默认收录部委、交易所、
   巨潮、中登、中证/国证指数等官方渠道），搜索结果按白名单标注 `[权威站点]`。
 - `check_data` 删除（覆盖信息统一走 `data_status`）；`batch_quotes` 归位到 `quotes`；
+  `get_factors` 归位到 `market-data`；`get_profile` 独立成 `profile` 能力；
   MCP `mcp_tool_detail` 并入 `mcp_search_tools` 返回的 schema。
 
 ### 诊断

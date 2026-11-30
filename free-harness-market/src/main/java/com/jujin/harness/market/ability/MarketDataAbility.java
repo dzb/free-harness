@@ -6,6 +6,12 @@ import com.jujin.harness.market.model.DataItem;
 import com.jujin.harness.market.model.DataTopic;
 import com.jujin.harness.market.client.FundFlowClient;
 import com.jujin.harness.market.client.NewsClient;
+import com.jujin.harness.market.store.AdjustmentFactorStore;
+import com.jujin.harness.market.store.CorporateEventStore;
+import com.jujin.harness.market.store.KLineStore;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
 import com.jujin.harness.market.model.DataRequest;
 import com.jujin.harness.market.store.DataFetchSnapshot;
 import com.jujin.harness.market.store.CachedDataReader;
@@ -32,6 +38,12 @@ public final class MarketDataAbility implements Ability {
     final FundFlowSource fundFlow;
     private final CachedDataReader store;
 
+    /** 复权因子摘要取数口（单测注入）。 */
+    interface FactorSource {
+        Optional<Map<String, Object>> summary(String code);
+    }
+    private FactorSource factorSource;
+
     /** 资金流取数口（生产实现直接委托 {@link FundFlowClient}）。 */
     interface FundFlowSource {
         FundFlowClient.FundFlowData fetch(String code) throws Exception;
@@ -40,7 +52,9 @@ public final class MarketDataAbility implements Ability {
 
     @com.jujin.freeway.ioc.annotation.Inject
     public MarketDataAbility(NewsClient newsClient, FundFlowClient fundFlowClient,
-                             CachedDataReader store) {
+                             CachedDataReader store,
+                             KLineStore klineStore, AdjustmentFactorStore factorStore,
+                             CorporateEventStore eventStore) {
         this.newsClient = newsClient;
         this.fundFlow = new FundFlowSource() {
             @Override public FundFlowClient.FundFlowData fetch(String code) {
@@ -51,6 +65,40 @@ public final class MarketDataAbility implements Ability {
             }
         };
         this.store = store;
+        this.factorSource = code -> {
+            var out = new LinkedHashMap<String, Object>();
+            out.put("code", code);
+            var cov = klineStore != null
+                ? klineStore.coverageRow(code, Market.CN, KLineStore.Period.DAILY,
+                    KLineStore.ADJUST_NONE)
+                : Optional.<KLineStore.CoverageRow>empty();
+            cov.ifPresent(c -> {
+                out.put("factorVersion", c.factorVersion());
+                out.put("factorFrom", c.factorFirstDate() != null ? c.factorFirstDate().toString() : null);
+                out.put("factorTo", c.factorLastDate() != null ? c.factorLastDate().toString() : null);
+                out.put("priceFrom", c.firstDate() != null ? c.firstDate().toString() : null);
+                out.put("priceTo", c.lastDate() != null ? c.lastDate().toString() : null);
+                boolean gap = c.factorFirstDate() != null && c.firstDate() != null
+                    && c.factorFirstDate().isAfter(c.firstDate());
+                out.put("factorGap", gap);
+            });
+            out.put("factorCount", factorStore != null ? factorStore.count(code, Market.CN) : 0);
+            out.put("events", eventStore != null ? eventStore.events(code, Market.CN).size() : 0);
+            return Optional.of(out);
+        };
+    }
+
+    /** 兼容构造（无因子取数口：get_factors 报无覆盖；单测/旧装配）。 */
+    public MarketDataAbility(NewsClient newsClient, FundFlowClient fundFlowClient,
+                             CachedDataReader store) {
+        this(newsClient, fundFlowClient, store, null, null, null);
+    }
+
+    /** 单测工厂：注入因子摘要取数口。 */
+    static MarketDataAbility withFactorSource(FactorSource source) {
+        var a = new MarketDataAbility(null, (FundFlowSource) null, null);
+        a.factorSource = source;
+        return a;
     }
 
     /** 单测用：注入假取数口（news/store 缺席即可，本类只在对应工具被调时才用到它们）。 */
@@ -63,6 +111,7 @@ public final class MarketDataAbility implements Ability {
         this.newsClient = newsClient;
         this.fundFlow = source;
         this.store = store;
+        this.factorSource = null;
     }
 
     @Override public String id() { return "market-data"; }
@@ -82,8 +131,9 @@ public final class MarketDataAbility implements Ability {
 
         var out = new java.util.ArrayList<ToolDef>();
         out.add(ToolDef.builder("search_news")
-            .description("Search financial news for specific topics.")
-            .param("query", "Search query")
+            .description("检索财经新闻（按关键词）：核验事件与因果链；返回标题/来源/日期/摘要，"
+                + "并带 source/asOf/degraded 口径。")
+            .param("query", "检索关键词（公司名/事件/主题）")
             .readOnly()
             .executor(args -> {
                 var articles = newsClient.search(args.getString("query"),
@@ -115,8 +165,7 @@ public final class MarketDataAbility implements Ability {
         // 始终注册：普通对话问「茅台最近资金流怎么样」时也要能用（code 可显式给，
         // 缺省取本轮绑定的代码——与 get_quote 的行为一致）。
         out.add(ToolDef.builder("get_fund_flow")
-            .description("Get structured capital flow data (A-shares only). "
-                + "返回带 source/asOf/degraded/degradedReason。")
+            .description("获取 A 股结构化资金流（主力/北向等）；返回带 source/asOf/degraded/degradedReason。")
             .param("code", "string", false, "6 位股票代码（缺省用本轮对话绑定的股票）")
             .readOnly()
             .executor(args -> {
@@ -145,11 +194,24 @@ public final class MarketDataAbility implements Ability {
                 return body + "\n" + fundFlowMetaLine(ff);
             })
             .build());
+        out.add(ToolDef.builder("get_factors")
+            .description("**解释「为什么价格口径不一致 / 复权因子对不对」时用**（只读）："
+                + "该码复权因子版本、覆盖区间、因子起点是否晚于行情起点（=缺口）、事件数与因子行数。")
+            .param("code", "6 位股票代码")
+            .readOnly().timeoutMs(10_000)
+            .executor(args -> {
+                String c = com.jujin.harness.market.DataUtils.codeArg(args);
+                if (c == null) return "code 参数缺失或非法";
+                var sum = factorSource != null ? factorSource.summary(c) : Optional.<Map<String, Object>>empty();
+                if (sum.isEmpty()) return "该码没有因子覆盖记录: " + c;
+                return com.jujin.freeway.commons.json.JsonUtils.toJson(sum.get());
+            })
+            .build());
         if (session != null) {
             out.add(ToolDef.builder("refresh_data")
                 .description("按更严格的新鲜度重新拉取某一类数据（FINANCIALS/NEWS/SENTIMENT/FUND_FLOW/SIGNALS），"
                     + "仅在分析师报告明显过时或关键结论需要最新数据时使用。")
-                .param("topic", "Data topic to deepen: FINANCIALS|NEWS|SENTIMENT|FUND_FLOW|SIGNALS")
+                .param("topic", "要刷新的话题：FINANCIALS|NEWS|SENTIMENT|FUND_FLOW|SIGNALS")
                 .readOnly()
                 .executor(args -> runDeepenData(args.getString("topic"), session))
                 .build());

@@ -46,8 +46,6 @@ public final class OpsAbility implements Ability {
     interface Deps {
         Map<String, String> healthChecks();
         Map<String, Object> metricsReport();
-        Optional<Map<String, Object>> factorSummary(String code);
-        Optional<Map<String, Object>> profile(String userId);
         Map<String, StockQuote> quotes(List<String> codes) throws Exception;
     }
 
@@ -82,36 +80,9 @@ public final class OpsAbility implements Ability {
                 return metrics != null ? metrics.report() : Map.of();
             }
 
-            @Override public Optional<Map<String, Object>> factorSummary(String code) {
-                var out = new LinkedHashMap<String, Object>();
-                out.put("code", code);
-                var cov = klineStore != null
-                    ? klineStore.coverageRow(code, Market.CN, KLineStore.Period.DAILY,
-                        KLineStore.ADJUST_NONE)
-                    : Optional.<KLineStore.CoverageRow>empty();
-                cov.ifPresent(c -> {
-                    out.put("factorVersion", c.factorVersion());
-                    out.put("factorFrom", c.factorFirstDate() != null
-                        ? c.factorFirstDate().toString() : null);
-                    out.put("factorTo", c.factorLastDate() != null
-                        ? c.factorLastDate().toString() : null);
-                    out.put("priceFrom", c.firstDate() != null ? c.firstDate().toString() : null);
-                    out.put("priceTo", c.lastDate() != null ? c.lastDate().toString() : null);
-                    boolean gap = c.factorFirstDate() != null && c.firstDate() != null
-                        && c.factorFirstDate().isAfter(c.firstDate());
-                    out.put("factorGap", gap);
-                });
-                out.put("factorCount", factorStore != null
-                    ? factorStore.count(code, Market.CN) : 0);
-                out.put("events", eventStore != null
-                    ? eventStore.events(code, Market.CN).size() : 0);
-                return Optional.of(out);
-            }
+            
 
-            @Override public Optional<Map<String, Object>> profile(String userId) {
-                if (profiles == null) return Optional.empty();
-                return profiles.load(userId).map(OpsAbility::profileMap);
-            }
+            
 
             @Override public Map<String, StockQuote> quotes(List<String> codes) throws Exception {
                 return quotes != null ? quotes.snapshotBatch(codes) : Map.of();
@@ -128,8 +99,8 @@ public final class OpsAbility implements Ability {
     @Override public String title() { return "系统自检与画像"; }
 
     @Override public String whenToUse() {
-        return "用户问系统状态/为什么慢（get_health/get_metrics）、复权口径为什么不一致"
-            + "（get_factors）、我的投资风格（get_profile）或定时任务状态（get_scheduler_status）时用。";
+        return "用户问系统状态/为什么慢（get_health/get_metrics）"
+            + "或定时任务状态（get_scheduler_status）时用。";
     }
 
     @Override
@@ -137,8 +108,6 @@ public final class OpsAbility implements Ability {
         var out = new ArrayList<ToolDef>();
         out.add(getHealthTool());
         out.add(getMetricsTool());
-        out.add(getFactorsTool());
-        out.add(getProfileTool(run));
         if (schedulerStatus != null) out.addAll(schedulerStatus.tools(run));
         return List.copyOf(out);
     }
@@ -257,54 +226,14 @@ public final class OpsAbility implements Ability {
 
     // ── 因子口径 ────────────────────────────────────────────
 
-    private ToolDef getFactorsTool() {
-        return ToolDef.builder("get_factors")
-            .description("**解释「为什么价格口径不一致 / 复权因子对不对」时用**（只读）："
-                + "该码复权因子版本、覆盖区间、因子起点是否晚于行情起点（=缺口）、事件数与因子行数。")
-            .param("code", "6 位股票代码")
-            .readOnly().timeoutMs(10_000)
-            .executor(args -> {
-                String code = com.jujin.harness.market.DataUtils.codeArg(args);
-                if (code == null) return "code 参数缺失或非法";
-                var sum = deps.factorSummary(code);
-                if (sum.isEmpty()) return "该码没有因子覆盖记录: " + code;
-                return JsonUtils.toJson(sum.get());
-            })
-            .build();
-    }
+    
 
     // ── 画像 ────────────────────────────────────────────────
 
-    private ToolDef getProfileTool(Bindings run) {
-        return ToolDef.builder("get_profile")
-            .description("**用户问「我的投资风格/风险偏好/持仓周期」时用**（只读）：返回画像；"
-                + "没有画像时明确说「未设置，建议到 /profile 设置」——**不要**自己发起画像引导写流程。")
-            .readOnly().timeoutMs(5_000)
-            .executor(args -> {
-                String userId = run != null ? run.get("userId", String.class) : null;
-                if (userId == null || userId.isBlank()) userId = "default";
-                var p = deps.profile(userId);
-                if (p.isEmpty()) {
-                    return "{\"state\":\"none\",\"hint\":\"尚未设置投资画像，建议到 /profile 设置"
-                        + "（设置后才能得到个性化推荐）；我不会在这里发起画像引导流程\"}";
-                }
-                return JsonUtils.toJson(p.get());
-            })
-            .build();
-    }
+    
 
     /** 画像 → 精简字段（枚举给中文标签）。 */
-    static Map<String, Object> profileMap(InvestorProfile p) {
-        var m = new LinkedHashMap<String, Object>();
-        m.put("style", p.style() != null ? p.style().name() : null);
-        m.put("riskTolerance", p.riskTolerance() != null
-            ? p.riskTolerance().label() : null);
-        m.put("horizon", p.horizon() != null ? p.horizon().label() : null);
-        m.put("totalCapitalWan", p.totalCapital());
-        m.put("maxSinglePositionWan", p.maxSinglePosition());
-        m.put("updatedAt", p.updatedAt() != null ? p.updatedAt().toString() : null);
-        return m;
-    }
+    
 
     // ── 批量报价 ────────────────────────────────────────────
 

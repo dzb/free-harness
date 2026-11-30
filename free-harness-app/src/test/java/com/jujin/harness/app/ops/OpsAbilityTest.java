@@ -39,8 +39,6 @@ class OpsAbilityTest {
         return with(new OpsAbility.Deps() {
             @Override public Map<String, String> healthChecks() { return Map.of("server", "ok"); }
             @Override public Map<String, Object> metricsReport() { return Map.of(); }
-            @Override public Optional<Map<String, Object>> factorSummary(String code) { return Optional.empty(); }
-            @Override public Optional<Map<String, Object>> profile(String userId) { return Optional.empty(); }
             @Override public Map<String, StockQuote> quotes(List<String> codes) { return Map.of(); }
         });
     }
@@ -54,8 +52,6 @@ class OpsAbilityTest {
         var a = with(new OpsAbility.Deps() {
             @Override public Map<String, String> healthChecks() { return checks; }
             @Override public Map<String, Object> metricsReport() { return Map.of(); }
-            @Override public Optional<Map<String, Object>> factorSummary(String c) { return Optional.empty(); }
-            @Override public Optional<Map<String, Object>> profile(String u) { return Optional.empty(); }
             @Override public Map<String, StockQuote> quotes(List<String> c) { return Map.of(); }
         });
         var m = JsonUtils.parseObject(tool(a, "get_health", Ability.Bindings.NONE)
@@ -82,8 +78,6 @@ class OpsAbilityTest {
         return new OpsAbility.Deps() {
             @Override public Map<String, String> healthChecks() { return checks; }
             @Override public Map<String, Object> metricsReport() { return Map.of(); }
-            @Override public Optional<Map<String, Object>> factorSummary(String c) { return Optional.empty(); }
-            @Override public Optional<Map<String, Object>> profile(String u) { return Optional.empty(); }
             @Override public Map<String, StockQuote> quotes(List<String> c) { return Map.of(); }
         };
     }
@@ -93,8 +87,6 @@ class OpsAbilityTest {
         var a = with(new OpsAbility.Deps() {
             @Override public Map<String, String> healthChecks() { throw new IllegalStateException("boom"); }
             @Override public Map<String, Object> metricsReport() { return Map.of(); }
-            @Override public Optional<Map<String, Object>> factorSummary(String c) { return Optional.empty(); }
-            @Override public Optional<Map<String, Object>> profile(String u) { return Optional.empty(); }
             @Override public Map<String, StockQuote> quotes(List<String> c) { return Map.of(); }
         });
         var m = JsonUtils.parseObject(tool(a, "get_health", Ability.Bindings.NONE)
@@ -123,8 +115,6 @@ class OpsAbilityTest {
         var a = with(new OpsAbility.Deps() {
             @Override public Map<String, String> healthChecks() { return Map.of(); }
             @Override public Map<String, Object> metricsReport() { return raw; }
-            @Override public Optional<Map<String, Object>> factorSummary(String c) { return Optional.empty(); }
-            @Override public Optional<Map<String, Object>> profile(String u) { return Optional.empty(); }
             @Override public Map<String, StockQuote> quotes(List<String> c) { return Map.of(); }
         });
         var out = tool(a, "get_metrics", Ability.Bindings.NONE)
@@ -143,69 +133,4 @@ class OpsAbilityTest {
         assertTrue(out.length() < 2048, "精简后应在 2KB 内: " + out.length());
         assertFalse(out.contains("totalHits"), "大字段不得带出");
     }
-
-    // ── get_factors ─────────────────────────────────────────
-
-    @Test
-    void factorsReportAndMissing() throws Exception {
-        var summary = new LinkedHashMap<String, Object>();
-        summary.put("code", "600519");
-        summary.put("factorVersion", 3);
-        summary.put("factorGap", true);
-        var a = with(new OpsAbility.Deps() {
-            @Override public Map<String, String> healthChecks() { return Map.of(); }
-            @Override public Map<String, Object> metricsReport() { return Map.of(); }
-            @Override public Optional<Map<String, Object>> factorSummary(String c) {
-                return "600519".equals(c) ? Optional.of(summary) : Optional.empty();
-            }
-            @Override public Optional<Map<String, Object>> profile(String u) { return Optional.empty(); }
-            @Override public Map<String, StockQuote> quotes(List<String> c) { return Map.of(); }
-        });
-        var m = JsonUtils.parseObject(tool(a, "get_factors", Ability.Bindings.NONE)
-            .execute(JsonUtils.parseObject("{\"code\":\"600519\"}")));
-        assertEquals(3, m.getInt("factorVersion").intValue());
-        assertEquals(true, m.getBoolean("factorGap"));
-
-        String miss = tool(a, "get_factors", Ability.Bindings.NONE)
-            .execute(JsonUtils.parseObject("{\"code\":\"000001\"}"));
-        assertTrue(miss.contains("没有因子覆盖记录"), miss);
-    }
-
-    // ── get_profile ─────────────────────────────────────────
-
-    @Test
-    void profileAbsentSaysSetItUpWithoutGuidance() throws Exception {
-        var a = emptyDeps();
-        var m = JsonUtils.parseObject(tool(a, "get_profile", Ability.Bindings.of("userId", "u1"))
-            .execute(JsonUtils.parseObject("{}")));
-        assertEquals("none", m.getString("state"));
-        assertTrue(m.getString("hint").contains("/profile"));
-        assertFalse(m.getString("hint").contains("guidance"), "不得自己发起画像引导写流程");
-    }
-
-    @Test
-    void profilePresentReturnsCompactFields() throws Exception {
-        var now = LocalDateTime.of(2026, 11, 20, 9, 0);
-        var p = new InvestorProfile("u1",
-            InvestorProfile.RiskTolerance.BALANCED,
-            InvestorProfile.InvestmentHorizon.LONG_TERM,
-            InvestorProfile.InvestmentStyle.VALUE,
-            new BigDecimal("100"), new BigDecimal("20"), now, now);
-        var a = with(new OpsAbility.Deps() {
-            @Override public Map<String, String> healthChecks() { return Map.of(); }
-            @Override public Map<String, Object> metricsReport() { return Map.of(); }
-            @Override public Optional<Map<String, Object>> factorSummary(String c) { return Optional.empty(); }
-            @Override public Optional<Map<String, Object>> profile(String u) {
-                return Optional.of(OpsAbility.profileMap(p));
-            }
-            @Override public Map<String, StockQuote> quotes(List<String> c) { return Map.of(); }
-        });
-        var m = JsonUtils.parseObject(tool(a, "get_profile", Ability.Bindings.of("userId", "u1"))
-            .execute(JsonUtils.parseObject("{}")));
-        assertEquals("VALUE", m.getString("style"));
-        assertEquals("稳健型", m.getString("riskTolerance"));
-        assertEquals("长期", m.getString("horizon"));
-        assertEquals(0, new BigDecimal("100").compareTo(m.getBigDecimal("totalCapitalWan")));
-    }
-
 }
