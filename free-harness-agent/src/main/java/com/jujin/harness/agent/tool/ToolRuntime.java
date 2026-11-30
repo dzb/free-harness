@@ -44,7 +44,7 @@ public final class ToolRuntime {
      * {@code output} 为未装饰的原始结果（SUSPECTED 警告注入是 legacy dispatch 的行为，
      * 不在此处）。
      */
-    public record DispatchResult(String output, ToolLoopGuard.Verdict verdict) {}
+    public record DispatchResult(String output, ToolLoopGuard.Verdict verdict, ToolReply reply) {}
 
     /** 审批挂起 — 调用方声明 suspendOnAsk 时抛出（chat 有会话可恢复；诊断循环不可挂起走文本）。 */
     public static final class PendingApprovalException extends RuntimeException {
@@ -108,13 +108,24 @@ public final class ToolRuntime {
      */
     public String dispatch(ToolFace face, String toolName, JsonObject args,
                            boolean suspendOnAsk, PermissionEngine.Decision preDecision) {
+        return dispatchReply(face, toolName, args, suspendOnAsk, preDecision).text();
+    }
+
+    /** 带状态分发 — 工具实现可返回 {@link ToolReply}；旧工具字符串自动 legacy 包装。 */
+    public ToolReply dispatchReply(ToolFace face, String toolName, JsonObject args) {
+        return dispatchReply(face, toolName, args, false, null);
+    }
+
+    public ToolReply dispatchReply(ToolFace face, String toolName, JsonObject args,
+                                   boolean suspendOnAsk, PermissionEngine.Decision preDecision) {
         var raw = dispatchCore(face, toolName, args, suspendOnAsk, preDecision);
         // legacy 行为保持：SUSPECTED 把静态警告注入结果让 LLM 自纠（复核层接线前缺省）
         if (raw.verdict().kind() == ToolLoopGuard.Kind.SUSPECTED) {
-            return raw.output() + "\n\n⚠️ [循环守卫] " + raw.verdict().reason()
+            String decorated = raw.reply().text() + "\n\n⚠️ [循环守卫] " + raw.verdict().reason()
                 + " — 若你在重复相同调用，请停止重试并改换策略或直接给出结论。";
+            return raw.reply().withText(decorated);
         }
-        return raw.output();
+        return raw.reply();
     }
 
     /** 分发核心 — 产出未装饰结果 + 守卫判定；HARD 抛 {@link AbortedException}（红线不变）。 */
@@ -164,18 +175,18 @@ public final class ToolRuntime {
 
         // 3) 执行（带预算）+ 守卫记结果
         long t0 = System.currentTimeMillis();
-        String result;
+        ToolReply reply;
         String errorCategory = null;
         try {
-            result = executeWithBudget(def, args);
+            reply = executeWithBudget(def, args);
         } catch (Exception e) {
-            result = "Error: " + e.getMessage();
+            reply = ToolReply.error("Error: " + e.getMessage());
             errorCategory = "other";   // 认不出的类别不参与契约熔断（Guard 约定）
             LOG.debug("Tool {} failed: {}", toolName, e.getMessage());
         }
 
         var verdict = guard.get().onResult(new ToolLoopGuard.Call(
-            toolName, String.valueOf(argsMap), result,
+            toolName, String.valueOf(argsMap), reply.text(),
             System.currentTimeMillis(), !def.readOnly(), errorCategory));
         if (verdict.kind() == ToolLoopGuard.Kind.HARD) {
             aborted.set(Boolean.TRUE);
@@ -185,23 +196,23 @@ public final class ToolRuntime {
         if (verdict.kind() == ToolLoopGuard.Kind.SUSPECTED) {
             LOG.info("ToolLoopGuard suspected: {}", verdict.reason());
         }
-        return new DispatchResult(result, verdict);
+        return new DispatchResult(reply.text(), verdict, reply);
     }
 
     private DispatchResult raw(String output) {
-        return new DispatchResult(output, ToolLoopGuard.Verdict.OK);
+        return new DispatchResult(output, ToolLoopGuard.Verdict.OK, ToolReply.legacy(output));
     }
 
     /** 工具输出降级阈值 — 超过则截断进上下文（不再提供 _detail 分段取回：无读取方）。 */
     static final int RESULT_TRUNCATE_CHARS = 20_000;
 
     /** 预算内执行 — 超时放弃等待并返回错误文本（虚拟线程继续跑完但结果被弃）。 */
-    private String executeWithBudget(ToolDef def, JsonObject args) throws Exception {
+    private ToolReply executeWithBudget(ToolDef def, JsonObject args) throws Exception {
         long budget = def.timeoutMs() > 0 ? def.timeoutMs() : DEFAULT_TIMEOUT_MS;
-        var ref = new AtomicReference<String>();
+        var ref = new AtomicReference<ToolReply>();
         var worker = Thread.ofVirtual().name("tool-" + def.name()).start(() -> {
-            try { ref.set(def.execute(args)); }
-            catch (Exception e) { ref.set("Error: " + e.getMessage()); }
+            try { ref.set(def.executeReply(args)); }
+            catch (Exception e) { ref.set(ToolReply.error("Error: " + e.getMessage())); }
         });
         worker.join(budget);
         if (worker.isAlive()) {
@@ -210,16 +221,16 @@ public final class ToolRuntime {
                 LOG.error("Tool {} exceeded budget and {} workers already abandoned — circuit-break",
                     def.name(), ABANDONED_MAX);
                 worker.interrupt();
-                return "Error: 工具执行超时且被弃 worker 数达上限（慢源熔断）— 请检查数据源健康";
+                return ToolReply.error("Error: 工具执行超时且被弃 worker 数达上限（慢源熔断）— 请检查数据源健康");
             }
             ABANDONED.add(worker);
             LOG.warn("Tool {} exceeded budget {}ms — abandoning worker ({} in flight)",
                 def.name(), budget, abandonedCount.get());
-            return "工具执行超时（" + budget + "ms）— 请改用其他数据源或稍后重试";
+            return ToolReply.error("工具执行超时（" + budget + "ms）— 请改用其他数据源或稍后重试");
         }
         if (!ABANDONED.isEmpty() && ABANDONED.contains(worker)) ABANDONED.remove(worker);
-        String r = ref.get();
-        if (r == null) return "Error: 工具无返回";
+        ToolReply r = ref.get();
+        if (r == null) return ToolReply.error("Error: 工具无返回");
         return degradeLargeResult(def.name(), r);
     }
 
@@ -229,13 +240,15 @@ public final class ToolRuntime {
      * <p>此前文案还承诺可用 {@code {"tool":"X","_detail":seq,"offset":M}} 分段取回，但读取端
      * 从未接线、无任何调用方——已随之删除，也不再向模型承诺不存在的取回通道。
      */
-    private String degradeLargeResult(String toolName, String result) {
-        if (result.length() <= RESULT_TRUNCATE_CHARS) return result;
+    private ToolReply degradeLargeResult(String toolName, ToolReply reply) {
+        String result = reply.text();
+        if (result.length() <= RESULT_TRUNCATE_CHARS) return reply;
         String preview = result.substring(0, RESULT_TRUNCATE_CHARS);
         LOG.info("Tool {} result {} chars → truncated at {}", toolName, result.length(),
             RESULT_TRUNCATE_CHARS);
-        return preview + "\n\n⚠️ [结果降级] 全文共 " + result.length()
+        String text = preview + "\n\n⚠️ [结果降级] 全文共 " + result.length()
             + " 字符，已截断为前 " + RESULT_TRUNCATE_CHARS + " 字符。";
+        return reply.withText(text);
     }
 
     /** 待审批出口：可挂起调用方抛异常走恢复流；其余返回待审批文本（原语义）。 */

@@ -8,6 +8,7 @@ import com.jujin.harness.agent.util.Texts;
 import com.jujin.harness.agent.ability.AgentSpec;
 import com.jujin.harness.agent.tool.ToolDef;
 import com.jujin.harness.agent.tool.ToolLoopGuard;
+import com.jujin.harness.agent.tool.ToolReply;
 import com.jujin.harness.agent.tool.ToolRuntime;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -508,7 +509,7 @@ public final class AgentRunner {
                     var use = new ToolUse(tc.name(),
                         Texts.truncate(String.valueOf(tc.args()), 120),
                         Texts.truncate(dr.output(), 200), System.currentTimeMillis() - toolCallStart,
-                        classifyOutcome(dr.output(), System.currentTimeMillis() - toolCallStart, budget));
+                        classifyOutcome(dr.reply(), dr.output(), System.currentTimeMillis() - toolCallStart, budget));
                     toolTrace.add(use);
                     if (opts != null && opts.toolObserver() != null) {
                         try { opts.toolObserver().accept(use); } catch (Exception ignored) { }
@@ -632,6 +633,22 @@ public final class AgentRunner {
      * 错误文本前缀与 ToolRuntime 各 executor 的约定一致（"Error:"/"参数缺失"/
      * "不可用"/"缺少"/"未知"/"无数据"/"无匹配"）。
      */
+    /**
+     * 带状态的分类：新工具（非 legacy）用 ToolReply 的 ok/degraded 判定；
+     * 旧工具（legacy）回落到文本启发式。degraded 视为成功（数据降级≠失败）。
+     */
+    static ToolUse.Status classifyOutcome(ToolReply reply, String output, long elapsedMs,
+                                          RunBudget budget) {
+        if (reply != null && !reply.legacy()) {
+            String t = reply.text();
+            if (t == null || t.isBlank()) return ToolUse.Status.EMPTY;
+            if (t.startsWith("工具执行超时（")) return ToolUse.Status.TIMEOUT;
+            if (!reply.ok()) return ToolUse.Status.FAILED;
+            return ToolUse.Status.OK;
+        }
+        return classifyOutcome(output, elapsedMs, budget);
+    }
+
     static ToolUse.Status classifyOutcome(String output, long elapsedMs, RunBudget budget) {
         if (output == null || output.isBlank()) return ToolUse.Status.EMPTY;
         if (output.startsWith("工具执行超时（")) return ToolUse.Status.TIMEOUT;

@@ -7,6 +7,7 @@ import com.jujin.harness.agent.ability.AbilityRegistry;
 import com.jujin.harness.agent.ability.AgentSpec;
 import com.jujin.harness.agent.tool.PermissionEngine;
 import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.agent.tool.ToolReply;
 import com.jujin.harness.agent.tool.ToolRuntime;
 import org.junit.jupiter.api.Test;
 
@@ -565,5 +566,20 @@ class AgentRunnerTest {
         assertTrue(finalCall.messages().stream().anyMatch(m ->
                 AgentRunner.FINAL_TURN_INSTRUCTION.equals(String.valueOf(m.get("content")))),
             () -> "注入的必须是常量原文（不能另写一段相近的话）: " + finalCall.messages());
+    }
+
+    @Test
+    void replyAwareClassificationUsesExplicitStatus() {
+        assertEquals(AgentRunner.ToolUse.Status.FAILED,
+            AgentRunner.classifyOutcome(ToolReply.error("bad"), "bad", 0, null));
+        assertEquals(AgentRunner.ToolUse.Status.OK,
+            AgentRunner.classifyOutcome(ToolReply.degraded("fallback", "源降级"), "fallback", 0, null),
+            "degraded 视为成功");
+        assertEquals(AgentRunner.ToolUse.Status.TIMEOUT,
+            AgentRunner.classifyOutcome(ToolReply.error("工具执行超时（100ms）"),
+                "工具执行超时（100ms）", 0, null));
+        assertEquals(AgentRunner.ToolUse.Status.FAILED,
+            AgentRunner.classifyOutcome(ToolReply.legacy("数据不可用"), "数据不可用", 0, null),
+            "legacy 回落文本启发式");
     }
 }

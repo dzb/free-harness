@@ -290,6 +290,9 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
   不伪造数据；成功但降级的结果**不得包含「不可用」三字**（`AgentRunner` 会判成失败），用「降级/未配置/走兜底」；
   列表/检索类结果必须有硬上限并在文案里给总数。当前上限：screen 20 / news 20 / 公告 30 / 财报 12 季 /
   一致预期 20 / 公司事件 50 / 板块成分 100 / thesis 列表 100 / 催化剂日历 50 / 数据源健康 30 行。
+  **边界层**：工具可返回 `ToolReply(text, ok, degraded, legacy, meta)`；旧工具字符串自动 legacy 包装。
+  LLM 只消费 `text`；执行账本、`/api/tools/invoke` 与分类消费 `ok/degraded/meta`——非 legacy 用显式状态，
+  legacy 回落文本启发式（degraded 视为成功）。
 - **No secrets in code.** All API keys and URLs via env vars or `~/.free-harness/config.json`.
 - **分支与 PR：合并即删（2026-11-24 固化）** — 一个 PR 一个分支；合并后本地 `git branch -d`，
   远端分支由仓库的「Automatically delete head branches」自动清理（已开启）。worker 用完的

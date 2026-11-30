@@ -106,8 +106,13 @@ public final class ToolHandlers {
                     try { parsed = com.jujin.freeway.commons.json.JsonUtils.parseObject(result.strip()); }
                     catch (Exception ignored) { }
                 }
+                var reply = dr.reply();
                 ctx.sendJson(200, Map.of("tool", tool, "ability", owner.id(),
-                    "result", result != null ? result : "", "elapsedMs", System.currentTimeMillis() - t0,
+                    "result", result != null ? result : "",
+                    "ok", reply != null && reply.ok(),
+                    "degraded", reply != null && reply.degraded(),
+                    "meta", reply != null ? reply.meta() : Map.of(),
+                    "elapsedMs", System.currentTimeMillis() - t0,
                     "parsedJson", parsed != null ? parsed : Map.of()));
             } catch (com.jujin.harness.agent.tool.ToolRuntime.AbortedException e) {
                 ctx.sendJson(409, Map.of("tool", tool, "error", "守卫中止: " + e.getMessage()));
