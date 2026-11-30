@@ -64,7 +64,7 @@ class BuiltinAbilitiesTest {
         var a = new PortfolioAbility(null, null, null);
         var names = a.tools(Ability.Bindings.NONE).stream().map(ToolDef::name).toList();
         assertEquals(List.of("get_portfolio", "list_watchlist", "watchlist_add",
-            "watchlist_remove", "list_alerts", "alert_add", "alert_remove"), names);
+            "watchlist_remove", "list_alerts", "alert_add", "alert_remove", "portfolio_risk"), names);
         assertFalse(names.contains("record_trade"), "成交不能出现在对话工具面");
     }
 

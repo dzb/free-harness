@@ -1777,6 +1777,15 @@ runtime 描述端点）全通。
   另有 `get_signals`（龙虎榜/异动，market-data，实时源）。
 - chat 核心面 30 → 37 个工具。
 
+### 研究闭环
+
+- 新增 `research` 能力：`thesis_save`/`thesis_get`/`thesis_list`/`thesis_close`（结构化论点账本，
+  append-only 修订，存 `$HARNESS_DATA_DIR/thesis/{CODE}.jsonl`）与 `get_catalyst_calendar`
+  （thesis 催化剂 + 公司事件合并时间线）。
+- `portfolio` 增补 `portfolio_risk`（只读）：持仓权重、盈亏、集中度（top1/top3/HHI）、
+  行业暴露、近 60 日年化波动与最大回撤，全部本地计算。
+- chat 核心面 37 → 43 个工具。
+
 ### 诊断
 
 

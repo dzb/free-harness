@@ -109,7 +109,7 @@ id = "free-harness-diagnosis"
 version = "0.1.8"
 source = "local:../vendor"
 url = "file:///Users/dzb/Projects/free-harness/vendor/free-harness-diagnosis/0.1.8/free-harness-diagnosis-0.1.8.jar"
-sha256 = "7211d6f7ddd3fce133078bf90861d2e310681698d817ecd1ddfd9a3e44cf05d4"
+sha256 = "f8328f7cbffb5220400092da8b91ad22462d4b9484839b9144ab77284393b123"
 meta-sha256 = "8e6cd3f7b2dfd4a967f8da30be208feae9add33f05d7d1bc33b76c87ae809d4e"
 depth = 1
 [[artifacts]]
@@ -133,7 +133,7 @@ id = "free-harness-market"
 version = "0.1.8"
 source = "local:../vendor"
 url = "file:///Users/dzb/Projects/free-harness/vendor/free-harness-market/0.1.8/free-harness-market-0.1.8.jar"
-sha256 = "c6ece4f791a1a7fabfacd8ceb2bde32bca1666a8577285e6fbaec5146e2fe4fb"
+sha256 = "ea418e32f9c40d4f2ccf8da480f9a2f00b0e449ae0181b26386559f27a480731"
 meta-sha256 = "5909c26b132049b8249dac1bb496edca96429c9661c862b7298c7c4e987deb30"
 depth = 1
 [[artifacts]]
