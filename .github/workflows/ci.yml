@@ -40,6 +40,9 @@ jobs:
           distribution: temurin
           java-version: '25'
 
+      - name: Install minisign (jeno release signature)
+        run: sudo apt-get update && sudo apt-get install -y minisign
+
       - name: Install jeno 0.3.5
         run: |
           curl -fsSL https://github.com/dzb/jeno-cargo/releases/download/v0.3.5/install.sh | bash
