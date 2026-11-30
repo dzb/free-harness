@@ -9,9 +9,8 @@ import java.util.List;
  *
  * <p>工具语义：
  * <ul>
- *   <li>{@code memory_search} — 全文搜索记忆（TTL 过滤，CJK 双路）</li>
+ *   <li>{@code memory_search} — 全文搜索记忆（TTL 过滤，CJK 双路）；无 query 时按类型列出</li>
  *   <li>{@code memory_write} — 写入记忆（类型分类 + key 复用 + importance）</li>
- *   <li>{@code memory_list} — 按类型列出（策展索引视角）</li>
  * </ul>
  *
  * <p>写入是安全的（不改资金/持仓），显式放行。key 语义化防碎片化
@@ -46,19 +45,38 @@ public final class MemoryAbility implements Ability {
         String account = run != null && run.get("account") instanceof String a && !a.isBlank()
             ? a : null;
         out.add(ToolDef.builder("memory_search")
-            .description("搜索长期记忆（过往诊断的认知/纠错/模式）。回答\"之前学到了什么\"类问题必用。")
-            .param("query", "关键词（全文匹配）")
+            .description("查长期记忆（只读）：给 query 做全文检索（过往诊断的认知/纠错/模式，"
+                + "回答\"之前学到了什么\"必用）；不给 query 则按 type 列出策展索引（新→旧）。")
+            .param("query", "string", false, "关键词（省略=按类型列表）")
+            .param("type", "string", false, "列表模式的类型：user|feedback|stock|pattern|digest（默认 user）")
+            .param("limit", "integer", false, "条数（检索默认 10 上限 20；列表默认 15 上限 50）")
             .readOnly().timeoutMs(5_000)
             .executor(args -> {
+                if (store == null) return "记忆服务不可用";
                 String q = args != null ? args.getString("query") : null;
-                if (q == null || q.isBlank()) return "query 参数缺失";
-                var ranked = store.searchRanked(q, account, 10);
+                Integer rawLimit = args != null ? args.getInt("limit") : null;
+                if (q == null || q.isBlank()) {
+                    String type = args != null ? args.getString("type") : null;
+                    if (type == null || type.isBlank()) type = "user";
+                    int limit = rawLimit == null ? 15 : Math.max(1, Math.min(50, rawLimit));
+                    var list = store.list(type, account, limit);
+                    if (list.isEmpty()) return "类型 " + type + " 暂无记忆";
+                    var sb = new StringBuilder();
+                    for (var m : list) {
+                        sb.append("- ").append(m.key()).append(": ").append(m.title())
+                          .append(" [Imp").append(m.importance()).append("]\n");
+                    }
+                    return sb.toString();
+                }
+                int limit = rawLimit == null ? 10 : Math.max(1, Math.min(20, rawLimit));
+                var ranked = store.searchRanked(q, account, limit);
                 if (ranked.isEmpty()) return "无匹配记忆";
                 var sb = new StringBuilder();
                 for (var hit : ranked) {
                     var m = hit.rec();
-                    sb.append("- [").append(m.type()).append("/Imp").append(m.importance()).append("/score ").append(String.format("%.2f", hit.score()))
-                      .append("] ").append(m.key()).append("\\n  ")
+                    sb.append("- [").append(m.type()).append("/Imp").append(m.importance())
+                      .append("/score ").append(String.format("%.2f", hit.score()))
+                      .append("] ").append(m.key()).append("\n  ")
                       .append(m.content() != null && m.content().length() > 200
                           ? m.content().substring(0, 200) + "…" : m.content()).append('\n');
                 }
@@ -96,23 +114,6 @@ public final class MemoryAbility implements Ability {
                 String styleTag = args.getString("style_tag");
                 store.write(account, type, key.strip(), title, content, imp, styleTag);
                 return "记忆已写入: [" + type + "/Imp" + imp + "] " + key.strip();
-            })
-            .build());
-        out.add(ToolDef.builder("memory_list")
-            .description("按类型列出长期记忆（策展索引视角，新→旧）。")
-            .param("type", "user|feedback|stock|pattern|digest")
-            .readOnly().timeoutMs(5_000)
-            .executor(args -> {
-                if (store == null) return "记忆服务不可用";
-                String type = args != null ? args.getString("type") : "user";
-                var list = store.list(type, account, 15);   // principal 在 SQL 内过滤（审计 P1：先过滤后 LIMIT）
-                if (list.isEmpty()) return "类型 " + type + " 暂无记忆";
-                var sb = new StringBuilder();
-                for (var m : list) {
-                    sb.append("- ").append(m.key()).append(": ").append(m.title())
-                      .append(" [Imp").append(m.importance()).append("]\\n");
-                }
-                return sb.toString();
             })
             .build());
         return List.copyOf(out);
