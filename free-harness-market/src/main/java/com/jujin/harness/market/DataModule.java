@@ -136,6 +136,8 @@ public final class DataModule implements ModuleEx {
         b.bind(com.jujin.harness.market.collector.UserActivitySignal.class)
             .to(com.jujin.harness.market.collector.UserActivitySignal.class);
         b.bind(com.jujin.harness.market.store.CorporateEventStore.class).to(com.jujin.harness.market.store.CorporateEventStore.class);
+        b.bind(com.jujin.harness.market.store.ResearchReportStore.class)
+            .to(com.jujin.harness.market.store.ResearchReportStore.class);
         b.bind(com.jujin.harness.market.collector.CorporateEventSyncService.class).to(com.jujin.harness.market.collector.CorporateEventSyncService.class);
         b.bind(com.jujin.harness.market.collector.PeriodsRebuildService.class).to(com.jujin.harness.market.collector.PeriodsRebuildService.class);
         b.bind(IndexKLineStore.class).to(IndexKLineStore.class);
@@ -178,6 +180,9 @@ public final class DataModule implements ModuleEx {
             .addDeferred(com.jujin.harness.market.ability.AiguDiagnosisAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.market.ability.FundamentalsAbility.class);
+        // 卖方研报元数据（东财；只存元数据 + PDF 链接，不落全文）
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
+            .addDeferred(com.jujin.harness.market.ability.ResearchReportAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.market.ability.PortfolioAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
@@ -213,6 +218,8 @@ public final class DataModule implements ModuleEx {
         b.bind(SinaQuoteClient.class).to(SinaQuoteClient.class);
         b.bind(TencentKLineClient.class).to(TencentKLineClient.class);
         b.bind(FundamentalsClient.class).to(FundamentalsClient.class);
+        b.bind(com.jujin.harness.market.client.EastmoneyResearchReportClient.class)
+            .to(com.jujin.harness.market.client.EastmoneyResearchReportClient.class);
         b.bind(QuoteService.class).to(QuoteService.class);
         b.bind(ValuationService.class).to(ValuationService.class);
         b.bind(BaiduKLineClient.class).to(BaiduKLineClient.class);
