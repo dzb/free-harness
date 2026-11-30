@@ -185,14 +185,15 @@ public final class ToolRuntime {
             LOG.debug("Tool {} failed: {}", toolName, e.getMessage());
         }
 
-        // 显式状态日志：降级/失败单独打点，便于按工具名 grep 排查数据源与参数问题
+        // 每次调用一行 [tool-call]（脚本按状态统计降级率）；降级另打 WARN 供告警
         long elapsed = System.currentTimeMillis() - t0;
+        String status = reply.legacy() ? "legacy"
+            : !reply.ok() ? "failed" : reply.degraded() ? "degraded" : "ok";
+        LOG.info("[tool-call] {} status={} elapsed={}ms", toolName, status, elapsed);
         if (reply.degraded()) {
             Object reason = reply.meta().get("degradedReason");
             LOG.warn("[tool-degraded] {} ({}ms): {}", toolName, elapsed,
                 reason != null ? reason : preview(reply.text()));
-        } else if (!reply.ok() && !reply.legacy()) {
-            LOG.info("[tool-failed] {} ({}ms): {}", toolName, elapsed, preview(reply.text()));
         }
 
         var verdict = guard.get().onResult(new ToolLoopGuard.Call(

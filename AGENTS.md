@@ -293,8 +293,9 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
   **边界层**：工具可返回 `ToolReply(text, ok, degraded, legacy, meta)`；旧工具字符串自动 legacy 包装。
   LLM 只消费 `text`；执行账本、`/api/tools/invoke` 与分类消费 `ok/degraded/meta`——非 legacy 用显式状态，
   legacy 回落文本启发式（degraded 视为成功）。已接入显式状态：get_quote / search_news / get_fund_flow / get_signals。
-  `ToolRuntime` 对显式状态单独打点：`[tool-degraded] <tool> (<ms>): <原因>`（WARN）与
-  `[tool-failed] <tool> (<ms>): <文本预览>`（INFO），按工具名 grep 即可排查。
+  `ToolRuntime` 每次调用打一行 `[tool-call] <tool> status=ok|degraded|failed|legacy elapsed=<ms>ms`，
+  降级另打 `[tool-degraded] <tool> (<ms>): <原因>`（WARN）。降级率统计：
+  `python3 scripts/tool_degraded_rate.py [--hours 24] [--dir <logs>]`（表格输出，legacy 单列不计率）。
 - **No secrets in code.** All API keys and URLs via env vars or `~/.free-harness/config.json`.
 - **分支与 PR：合并即删（2026-11-24 固化）** — 一个 PR 一个分支；合并后本地 `git branch -d`，
   远端分支由仓库的「Automatically delete head branches」自动清理（已开启）。worker 用完的

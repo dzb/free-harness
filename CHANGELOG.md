@@ -1760,8 +1760,10 @@ runtime 描述端点）全通。
 - 四个数据工具接入显式状态：`get_quote`（无源/无报价→error，源降级→degraded）、
   `search_news`（空/滞后→degraded）、`get_fund_flow`（无数据/源滞后→degraded）、
   `get_signals`（异常→error）。
-- `ToolRuntime` 增加状态日志：降级 `[tool-degraded]`（WARN）、失败 `[tool-failed]`（INFO），
-  带工具名/耗时/原因或结果预览，便于按工具 grep 排查。
+- `ToolRuntime` 增加状态日志：每次调用一行 `[tool-call] status=ok|degraded|failed|legacy`，
+  降级另打 `[tool-degraded]`（WARN）。
+- 新增 `scripts/tool_degraded_rate.py`：统计最近 N 小时各工具降级率/失败率（表格输出，
+  支持轮转 gz，legacy 单列不计率）。
 
 - 数据就绪/进度工具归并：`check_data`/`market_coverage`/`get_source_health` → `data_status`；
   `get_backfill_progress`/`get_rebuild_progress` → `get_job_status(kind)`；下线 `request_collection`。
