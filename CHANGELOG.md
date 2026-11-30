@@ -57,6 +57,18 @@
   只用本地日线（个股 K 线 + 指数 K 线），不触网。
 - 单测：DCF 基准值与非法折现率、事件研究异常收益/累计口径。
 
+### 新增：自定义研究任务（存储 + API；执行器未接入）
+
+- 独立叠加层 `ResearchScheduleStore`：存 `$HARNESS_DATA_DIR/schedules/research-tasks.json`
+  （AtomicWrite），不修改固定 `SchedulerPlan`，也不获得任何工具执行权限。
+- 只读任务白名单：当前仅 `brief`（研究简报）；参数按类型校验归一化
+  （`codes` ≤20 只 6 位、`days` 1–60、`noteLimit` 0–20）。
+- 约束：最多 20 条、名称唯一、`time=HH:mm`、`weekdays=1–7`（默认工作日）；
+  每条任务只存结构化参数，不存工具名或自由 prompt。
+- API：`GET/POST /api/scheduler/research-tasks`、`PATCH/DELETE .../{id}`；
+  GET 返回 `executor=not_wired`——**本批只做存储与管理，任务不会自动触发**。
+- 单测：归一化/持久化、部分更新、非法输入拒绝、重名/上限、白名单只读。
+
 ### 新增：研究报告导出（Markdown）
 
 - `export_research_report`（brief）：把简报/复盘/分析正文落成 Markdown 报告，
