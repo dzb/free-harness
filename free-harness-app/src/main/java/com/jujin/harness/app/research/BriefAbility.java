@@ -39,32 +39,55 @@ public final class BriefAbility implements Ability {
     private final DiagnosisSource diagnoses;
     private final ThesisSource theses;
     private final NoteSource notes;
+    private final ReportStore reports;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public BriefAbility(AccountStore accounts, QuoteService quoteService,
                         JsonlDiagnosisStore diagnosisStore, ThesisStore thesisStore,
-                        ResearchNoteStore noteStore) {
+                        ResearchNoteStore noteStore, ReportStore reportStore) {
         this.watch = accounts == null ? null : accounts::watchlistItems;
         this.quotes = quoteService == null ? null : quoteService::snapshotBatch;
         this.diagnoses = diagnosisStore == null ? null : diagnosisStore::query;
         this.theses = thesisStore == null ? null : thesisStore::latestAll;
         this.notes = noteStore == null ? null : (limit -> noteStore.recent(limit, null));
+        this.reports = reportStore;
+    }
+
+    /** 兼容旧装配（无报告导出）。 */
+    public BriefAbility(AccountStore accounts, QuoteService quoteService,
+                        JsonlDiagnosisStore diagnosisStore, ThesisStore thesisStore,
+                        ResearchNoteStore noteStore) {
+        this(accounts, quoteService, diagnosisStore, thesisStore, noteStore, null);
     }
 
     /** 单测工厂。 */
     static BriefAbility withSources(WatchSource watch, QuoteSource quotes,
                                     DiagnosisSource diagnoses, ThesisSource theses,
                                     NoteSource notes) {
-        return new BriefAbility(watch, quotes, diagnoses, theses, notes);
+        return new BriefAbility(watch, quotes, diagnoses, theses, notes, null);
+    }
+
+    /** 单测工厂（带报告导出）。 */
+    static BriefAbility withReports(WatchSource watch, QuoteSource quotes,
+                                    DiagnosisSource diagnoses, ThesisSource theses,
+                                    NoteSource notes, ReportStore reports) {
+        return new BriefAbility(watch, quotes, diagnoses, theses, notes, reports);
     }
 
     private BriefAbility(WatchSource watch, QuoteSource quotes, DiagnosisSource diagnoses,
-                         ThesisSource theses, NoteSource notes) {
+                         ThesisSource theses, NoteSource notes, ReportStore reports) {
         this.watch = watch;
         this.quotes = quotes;
         this.diagnoses = diagnoses;
         this.theses = theses;
         this.notes = notes;
+        this.reports = reports;
+    }
+
+    /** 导出报告只写用户数据目录，属低风险本地写——与自选/预警同类，免二次确认。 */
+    @Override
+    public boolean autoAllow(String toolName, boolean readOnly) {
+        return readOnly || "export_research_report".equals(toolName);
     }
 
     @Override public String id() { return "brief"; }
@@ -78,7 +101,35 @@ public final class BriefAbility implements Ability {
 
     @Override
     public List<ToolDef> tools(Bindings run) {
-        return List.of(briefTool(run));
+        return List.of(briefTool(run), exportTool());
+    }
+
+    private ToolDef exportTool() {
+        return ToolDef.builder("export_research_report")
+            .description("把研究结论导出成 Markdown 报告（落用户数据目录 outputs/reports/，"
+                + "返回下载地址 /api/reports/{id}）。适合把简报、thesis 复盘或一段分析定稿留存/分享；"
+                + "只支持 Markdown，不做 PDF 渲染。")
+            .param("title", "报告标题")
+            .param("markdown", "报告正文（Markdown）")
+            .param("code", "string", false, "关联股票代码（可选，仅用于文件名）")
+            .timeoutMs(10_000)
+            .executor(args -> {
+                if (reports == null) return "报告存储未接入";
+                String title = args != null ? args.getString("title") : null;
+                String markdown = args != null ? args.getString("markdown") : null;
+                if (title == null || title.isBlank()) return "title 参数缺失";
+                if (markdown == null || markdown.isBlank()) return "markdown 参数缺失";
+                String code = args.getString("code");
+                if (code != null && !code.isBlank() && !code.strip().matches("\\d{6}"))
+                    return "code 非法（需 6 位）: " + code;
+                try {
+                    return com.jujin.freeway.commons.json.JsonUtils.toJson(
+                        reports.save(code != null ? code.strip() : null, title, markdown));
+                } catch (Exception e) {
+                    return "导出失败: " + e.getMessage();
+                }
+            })
+            .build();
     }
 
     private ToolDef briefTool(Bindings run) {
