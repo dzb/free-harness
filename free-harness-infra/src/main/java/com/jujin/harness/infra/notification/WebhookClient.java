@@ -10,9 +10,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 /**
- * Sends plain-text messages to a WebHook URL (企业微信机器人等).
- * The {@code NOTIFY_WEBHOOK_URL} is injected by the app config provider.
- * Silent on failure — never throws.
+ * 通知 WebHook 双通道：企业微信机器人（{@code NOTIFY_WEBHOOK_URL}）+
+ * Slack Incoming Webhook（{@code SLACK_WEBHOOK_URL}）。
+ *
+ * <p>两个地址都可选：配置了哪个就发哪个，都没配时 {@link #send(String)} 返回 false
+ * （调用方无需感知通道）。Silent on failure — never throws。
  *
  * <p>统一 HTTP 门面 {@link HttpClientFacade} 发送，无独立传输栈。
  * 通知类请求不重试（避免消息重复发送），只发一次。
@@ -20,32 +22,50 @@ import java.time.Duration;
 public final class WebhookClient {
 
     private final HttpClientFacade http;
-    private final String url;
+    private final String wecomUrl;
+    private final String slackUrl;
 
     @Inject
-    public WebhookClient(@Symbol("${NOTIFY_WEBHOOK_URL:}") String url,
+    public WebhookClient(@Symbol("${NOTIFY_WEBHOOK_URL:}") String wecomUrl,
+                         @Symbol("${SLACK_WEBHOOK_URL:}") String slackUrl,
                          HttpClientFacade http) {
-        this.url = url;
+        this.wecomUrl = wecomUrl;
+        this.slackUrl = slackUrl;
         this.http = http;
     }
 
-    /**
-     * Send a text message. Fire-and-forget on a virtual thread — never blocks
-     * the caller (EventBus publish path stays ordered, the 8s HTTP timeout
-     * no longer stacks onto request/scheduler threads). Returns true when
-     * dispatched (url configured), false when disabled. Silent on failure.
-     */
-    public boolean send(String message) {
-        if (url == null || url.isBlank()) return false;
-        Thread.ofVirtual().name("webhook-send").start(() -> doSend(message));
-        return true;
+    /** 兼容构造：仅企业微信通道（单测/旧装配）。 */
+    public WebhookClient(String wecomUrl, HttpClientFacade http) {
+        this(wecomUrl, null, http);
     }
 
-    private void doSend(String message) {
+    /**
+     * 发送一条文本消息到所有已配置通道。Fire-and-forget on a virtual thread —
+     * never blocks the caller。任一通道已配置即返回 true；全未配置返回 false。
+     */
+    public boolean send(String message) {
+        boolean any = false;
+        if (configured(wecomUrl)) {
+            dispatch(wecomUrl, wecomBody(message));
+            any = true;
+        }
+        if (configured(slackUrl)) {
+            dispatch(slackUrl, slackBody(message));
+            any = true;
+        }
+        return any;
+    }
+
+    private static boolean configured(String url) {
+        return url != null && !url.isBlank();
+    }
+
+    private void dispatch(String url, String body) {
+        Thread.ofVirtual().name("webhook-send").start(() -> doSend(url, body));
+    }
+
+    private void doSend(String url, String body) {
         try {
-            // 企业微信机器人 JSON 格式
-            String body = "{\"msgtype\":\"text\",\"text\":{\"content\":\""
-                + com.jujin.harness.market.DataUtils.escapeJson(message) + "\"}}";
             var req = HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .timeout(Duration.ofSeconds(8))
@@ -60,4 +80,14 @@ public final class WebhookClient {
         }
     }
 
+    /** 企业微信机器人 JSON。 */
+    static String wecomBody(String message) {
+        return "{\"msgtype\":\"text\",\"text\":{\"content\":\""
+            + com.jujin.harness.market.DataUtils.escapeJson(message) + "\"}}";
+    }
+
+    /** Slack Incoming Webhook JSON。 */
+    static String slackBody(String message) {
+        return "{\"text\":\"" + com.jujin.harness.market.DataUtils.escapeJson(message) + "\"}";
+    }
 }
