@@ -100,6 +100,36 @@ class ResearchScheduleStoreTest {
     }
 
     @Test
+    void runStatusIsPersistedAndSurvivesPatch(@TempDir Path dir) {
+        var store = store(dir);
+        var task = store.create(JsonUtils.parseObject(
+            "{\"name\":\"状态\",\"kind\":\"brief\",\"time\":\"08:00\"}"));
+        String id = String.valueOf(task.get("id"));
+
+        store.markRunning(id);
+        var running = store.list().get(0);
+        assertEquals("running", running.get("lastStatus"));
+        assertNotNull(running.get("lastRunAt"));
+
+        store.markFinished(id, "ok", null, "20261130-080000-000", "/api/reports/x", 1234);
+        var done = store.list().get(0);
+        assertEquals("ok", done.get("lastStatus"));
+        assertEquals("20261130-080000-000", done.get("lastReportId"));
+        assertEquals("/api/reports/x", done.get("lastReportUrl"));
+        assertEquals(1234, ((Number) done.get("lastDurationMs")).intValue());
+
+        // PATCH 只改配置，不得抹掉运行记录
+        store.update(id, JsonUtils.parseObject("{\"time\":\"09:00\"}"));
+        var patched = store.list().get(0);
+        assertEquals("ok", patched.get("lastStatus"));
+        assertEquals("/api/reports/x", patched.get("lastReportUrl"));
+
+        store.markRunning(id);
+        store.resetStaleRunning();
+        assertEquals("interrupted", store.list().get(0).get("lastStatus"));
+    }
+
+    @Test
     void kindsExposeOnlyReadOnlyWhitelist() {
         var kinds = ResearchScheduleStore.kinds();
         assertEquals(1, kinds.size());
