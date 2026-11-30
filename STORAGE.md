@@ -231,6 +231,8 @@ curl -s http://127.0.0.1:$(cat $XDG_RUNTIME_DIR/free-harness/http.port)/api/boot
 | `factor_daily` | 每日复权因子 `factor = qfq/raw` | `(code, trade_date)` |
 | `fin_data` | 财务数据（revenue/np/roe/eps/负债率等） | `(code, report_date)` |
 | `corporate_events` | 开放事件表（hithink 同步 / 手动 POST `/api/data/factors/{code}`），事件法生成因子 | — |
+| `research_reports` | 卖方研报元数据（东财；标题/机构/分析师/评级/预测 EPS/PE/PDF 链接，不存全文） | PK `info_code`；索引 `(code, publish_date)` |
+| `research_report_fetch` | 研报按代码的抓取时间（24h 缓存判定，空结果也写入） | PK `code` |
 | `universe` | 采集全域（bootstrap 全市场同步，与账户自选语义分离） | PK `code` |
 | `data_coverage` | 采集覆盖账本（per-topic 最新日期，DataCollector/readiness 消费） | — |
 | `memories` | agent 长期记忆（memory-design.md：五类型 TTL、principal 身份域 user/feedback per-account、hits 召回强化；FTS 派生索引 `memory_fts` 可重建；`memory/` md shard 是人可读导出非真源） | PK `key` |

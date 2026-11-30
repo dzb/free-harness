@@ -109,10 +109,8 @@ public final class CninfoClient {
                 String pdfUrl = adjunctUrl != null && !adjunctUrl.isBlank()
                     ? PDF_BASE + adjunctUrl : null;
 
-                results.add(new Announcement(id, secCode, secName,
-                    title != null ? title : "",
-                    typeName != null ? typeName : "",
-                    date, pdfUrl));
+                results.add(new Announcement(id, secCode, clean(secName),
+                    clean(title), clean(typeName), date, pdfUrl));
             }
         } catch (Exception e) {
             LOG.warn("Failed to parse cninfo response: {}", e.getMessage());
@@ -133,6 +131,11 @@ public final class CninfoClient {
             sb.append("\n");
         }
         return sb.toString();
+    }
+
+    /** 巨潮全文检索会用 <em> 高亮命中词；标题/类型进缓存与展示前必须去标签。 */
+    private static String clean(String s) {
+        return s == null ? "" : s.replaceAll("<[^>]+>", "");
     }
 
     private static LocalDate parseDate(String ts) {
