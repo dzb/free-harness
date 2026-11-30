@@ -1772,9 +1772,10 @@ runtime 描述端点）全通。
 
 - 新增 `fundamentals` 能力（5 个只读工具，全部走本地库/缓存）：
   `get_financials`（财报三表摘要）、`get_consensus`（一致预期）、`search_announcements`（公告检索）、
-  `get_corporate_events`（分红送转/配股事件）、`get_index_quote`（指数行情与 5/20 日涨跌）；
+  `get_corporate_events`（分红送转/配股事件）、`get_index_quote`（指数行情与 5/20 日涨跌）、
+  `get_sector_members`（板块成分股，东财板块代码解析 + 10 分钟代码表缓存）；
   另有 `get_signals`（龙虎榜/异动，market-data，实时源）。
-- chat 核心面 30 → 36 个工具。
+- chat 核心面 30 → 37 个工具。
 
 ### 诊断
 

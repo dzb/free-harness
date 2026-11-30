@@ -2,6 +2,7 @@ package com.jujin.harness.market.ability;
 import com.jujin.harness.market.service.QuoteService;
 import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.harness.market.service.ValuationService;
+import com.jujin.harness.market.service.SectorMembersService;
 
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.market.StockQuote;
@@ -37,6 +38,13 @@ public final class QuotesAbility implements Ability {
     private final StockInfoIndex stockIndex;
     private final SectorCache sectorCache;
     private final ValuationService valuation;
+
+    /** 板块成分取数口（单测注入）。 */
+    interface SectorMemberSource {
+        List<SectorMembersService.Member> members(String sector, int limit) throws Exception;
+    }
+    private SectorMemberSource sectorMembers;
+
     /** 批量报价取数口（{@link QuoteService} 是 final，抽取数口便于单测注入）。 */
     interface BatchSource {
         Map<String, StockQuote> fetch(List<String> codes) throws Exception;
@@ -46,13 +54,30 @@ public final class QuotesAbility implements Ability {
     @com.jujin.freeway.ioc.annotation.Inject
     public QuotesAbility(QuoteService quotes, KLineStore klineStore,
                          StockInfoIndex stockIndex, SectorCache sectorCache,
-                         ValuationService valuation) {
+                         ValuationService valuation,
+                         SectorMembersService sectorMembersService) {
         this.quotes = quotes;
         this.klineStore = klineStore;
         this.stockIndex = stockIndex;
         this.sectorCache = sectorCache;
         this.valuation = valuation;
         this.batchSource = quotes == null ? null : quotes::snapshotBatch;
+        this.sectorMembers = sectorMembersService == null ? null
+            : sectorMembersService::members;
+    }
+
+    /** 兼容构造（无板块成分服务；单测/旧装配）。 */
+    public QuotesAbility(QuoteService quotes, KLineStore klineStore,
+                         StockInfoIndex stockIndex, SectorCache sectorCache,
+                         ValuationService valuation) {
+        this(quotes, klineStore, stockIndex, sectorCache, valuation, null);
+    }
+
+    /** 单测工厂：注入板块成分取数口。 */
+    static QuotesAbility withSectorMembers(SectorMemberSource source) {
+        var a = new QuotesAbility(null, null, null, null, null, null);
+        a.sectorMembers = source;
+        return a;
     }
 
     /** 单测工厂：注入批量报价取数口。 */
@@ -229,6 +254,39 @@ public final class QuotesAbility implements Ability {
                     "industry".equals(type) ? "行业" : "概念").append("板块:\n");
                 for (var h : hot) sb.append("- ").append(h.name()).append("\n");
                 return sb.toString();
+            })
+            .build());
+        out.add(ToolDef.builder("get_sector_members")
+            .description("**查某板块的成分股时用**（只读，A 股）：板块名（行业/概念，如 人工智能、半导体、白酒）"
+                + "→ 成分股列表（代码/名称/现价/涨跌幅）。板块名需与东财一致；不确定板块名时先用 get_sector_hot 看热点板块。")
+            .param("sector", "板块名称（如 人工智能、半导体、白酒）")
+            .param("limit", "integer", false, "返回条数（默认 30，上限 100）")
+            .readOnly().timeoutMs(25_000)
+            .executor(args -> {
+                String sector = args != null ? args.getString("sector") : null;
+                if (sector == null || sector.isBlank()) return "sector 参数缺失（板块名称）";
+                if (sectorMembers == null) return "板块成分服务未接入";
+                int limit = 30;
+                Integer raw = args != null ? args.getInt("limit") : null;
+                if (raw != null) limit = Math.max(1, Math.min(100, raw));
+                try {
+                    var list = sectorMembers.members(sector.strip(), limit);
+                    if (list == null || list.isEmpty()) {
+                        return "未找到板块「" + sector + "」或成分股为空（板块名需与东财一致，可先用 get_sector_hot 查）";
+                    }
+                    var rows = new ArrayList<Map<String, Object>>();
+                    for (var m : list) {
+                        var row = new LinkedHashMap<String, Object>();
+                        row.put("code", m.code());
+                        row.put("name", m.name());
+                        row.put("price", m.price());
+                        row.put("changePct", m.changePct());
+                        rows.add(row);
+                    }
+                    return JsonUtils.toJson(Map.of("sector", sector, "count", rows.size(), "members", rows));
+                } catch (Exception e) {
+                    return "板块成分取数失败: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+                }
             })
             .build());
         return List.copyOf(out);

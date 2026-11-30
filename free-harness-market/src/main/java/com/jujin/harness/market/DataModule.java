@@ -194,6 +194,9 @@ public final class DataModule implements ModuleEx {
         // （DiagnosisModule/BacktestModule）的 class contribution 尚未 realize，
         // registry 固化 8 组丢 3 组。provider 在首次 get（seal 后）才读 extension store，
         // 此时全量 11 组就绪。
+        // 板块成分（get_sector_members）：板块代码表内存缓存 + 东财 clist 现取
+        b.bind(com.jujin.harness.market.service.SectorMembersService.class)
+            .to(com.jujin.harness.market.service.SectorMembersService.class);
         b.bind(com.jujin.harness.agent.ability.AbilityRegistry.class).to(c ->
             new com.jujin.harness.agent.ability.AbilityRegistry(
                 () -> c.extension(com.jujin.harness.agent.ability.Ability.class).all()));

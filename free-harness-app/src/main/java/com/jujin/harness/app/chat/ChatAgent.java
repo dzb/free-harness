@@ -72,7 +72,7 @@ public final class ChatAgent {
     static final int HISTORY_MSG_TRUNCATE = 1_500;
 
     /**
-     * Chat = 核心研究面：36 个核心工具（联网启用时另有 web_search/web_fetch；开关走 /api/settings/web）+ MCP 元工具。
+     * Chat = 核心研究面：37 个核心工具（联网启用时另有 web_search/web_fetch；开关走 /api/settings/web）+ MCP 元工具。
      *
      * <p>长尾能力（回测标定、数据补采/重建、系统自检、艾古专项、反思/记忆列表）不进对话面——
      * 它们由 UI/TUI 或专门 Agent 承担；能力池里仍完整保留，AgentSpec 只是“本次选择”。
