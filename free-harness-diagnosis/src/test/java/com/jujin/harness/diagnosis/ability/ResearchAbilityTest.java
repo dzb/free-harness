@@ -71,4 +71,21 @@ class ResearchAbilityTest {
         assertTrue(closed.contains("closed"));
         assertTrue(closed.contains("目标达成"));
     }
+
+    @Test
+    void notesSaveAndListByCode(@TempDir Path dir) throws Exception {
+        var notes = new com.jujin.harness.diagnosis.store.ResearchNoteStore(dir.resolve("notes.jsonl"));
+        var a = ResearchAbility.withNotes(new ThesisStore(dir), notes);
+        var saved = tool(a, "research_note_save").execute(JsonUtils.parseObject(
+            "{\"code\":\"600519\",\"title\":\"渠道\",\"text\":\"经销商库存下降\",\"tags\":[\"白酒\"]}"));
+        assertTrue(saved.contains("经销商库存下降"));
+        tool(a, "research_note_save").execute(JsonUtils.parseObject(
+            "{\"text\":\"大盘缩量\"}"));
+        var list = JsonUtils.parseObject(tool(a, "research_note_list")
+            .execute(JsonUtils.parseObject("{\"code\":\"600519\"}")));
+        assertEquals(1, list.getInt("count").intValue());
+        var all = JsonUtils.parseObject(tool(a, "research_note_list")
+            .execute(JsonUtils.parseObject("{}")));
+        assertEquals(2, all.getInt("count").intValue());
+    }
 }

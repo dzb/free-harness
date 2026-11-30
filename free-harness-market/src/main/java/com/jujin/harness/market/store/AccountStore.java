@@ -340,6 +340,9 @@ public final class AccountStore {
     // 账户自选
     // ═════════════════════════════════════════════════════════════
 
+    /** 自选语境 — 为什么关注（note）与什么条件触发复核（trigger）。 */
+    public record WatchItem(String code, String note, String trigger, String addedAt) {}
+
     public Set<String> watchlist(String accountId) {
         var out = new LinkedHashSet<String>();
         for (Row r : adb(accountId)
@@ -348,9 +351,47 @@ public final class AccountStore {
         return out;
     }
 
+    /** 自选全量（含语境）；采集/诊断等只要代码的场景继续用 {@link #watchlist(String)}。 */
+    public List<WatchItem> watchlistItems(String accountId) {
+        var out = new ArrayList<WatchItem>();
+        for (Row r : adb(accountId)
+                .query("SELECT code, note, trigger_condition, added_at FROM account_watchlist"
+                    + " ORDER BY added_at, code").list(Row.class)) {
+            out.add(new WatchItem(r.asString("code"), nz(r.asString("note")),
+                nz(r.asString("trigger_condition")), nz(r.asString("added_at"))));
+        }
+        return out;
+    }
+
+    private static String nz(String v) { return v != null ? v : ""; }
+
     public void watchlistAdd(String accountId, Collection<String> codes) {
         Database adb = adb(accountId);
         adb.transaction(() -> watchlistAddTx(adb, codes));
+    }
+
+    /** 加入自选并写入语境（已存在则更新语境，不清空已有值）。 */
+    public void watchlistAddWithContext(String accountId, Collection<String> codes,
+                                        String note, String trigger) {
+        Database adb = adb(accountId);
+        adb.transaction(() -> {
+            watchlistAddTx(adb, codes);
+            for (String c : codes) {
+                if (note != null && !note.isBlank())
+                    adb.execute("UPDATE account_watchlist SET note = ? WHERE code = ?", note.strip(), c);
+                if (trigger != null && !trigger.isBlank())
+                    adb.execute("UPDATE account_watchlist SET trigger_condition = ? WHERE code = ?",
+                        trigger.strip(), c);
+            }
+        });
+    }
+
+    /** 更新一只自选股的语境；返回 false 表示不在自选里。 */
+    public boolean watchlistSetContext(String accountId, String code, String note, String trigger) {
+        Database adb = adb(accountId);
+        var res = adb.execute("UPDATE account_watchlist SET note = ?, trigger_condition = ?"
+            + " WHERE code = ?", nz(note), nz(trigger), code);
+        return res.rows() > 0;
     }
 
     private void watchlistAddTx(Database adb, Collection<String> codes) {
@@ -368,12 +409,18 @@ public final class AccountStore {
         });
     }
 
-    /** 全量替换账户自选（原 WatchlistSave 语义；空集合 = 显式清空）。 */
+    /** 全量替换账户自选（原 WatchlistSave 语义；空集合 = 显式清空）。
+     *  保留仍在新集合里的代码的语境（note/trigger）——UI 整表保存不应抹掉研究记录。 */
     public void watchlistReplace(String accountId, Collection<String> codes) {
         Database adb = adb(accountId);
+        var keep = new LinkedHashSet<>(codes);
         adb.transaction(() -> {
-            adb.execute("DELETE FROM account_watchlist");
-            watchlistAddTx(adb, codes);
+            var existing = new ArrayList<String>();
+            for (Row r : adb.query("SELECT code FROM account_watchlist").list(Row.class))
+                existing.add(r.asString("code"));
+            for (String c : existing)
+                if (!keep.contains(c)) adb.execute("DELETE FROM account_watchlist WHERE code = ?", c);
+            watchlistAddTx(adb, keep);
         });
     }
 

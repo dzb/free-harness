@@ -49,6 +49,8 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 │   ├── memory/{code}_{style}.json     #   反思记忆（Phase A/B）
 │   ├── checkpoint/{code}_{market}.json#   诊断检查点（24h TTL）
 │   └── search.db                      #   FTS5 派生索引（可重建，DiagnosisSearchIndex）
+├── thesis/{CODE}.jsonl                # 投资论点账本（append-only 修订，ResearchAbility）
+├── notes/notes.jsonl                  # 研究笔记（append-only，ResearchNoteStore）
 ├── outputs/                           # 生成物（可重算；每日 04:00 cleanup）
 │   ├── score-cache/{sid}_{ver}_{date}.jsonl
 │   ├── backtest/result_<ts>.json      #   回测结果（>30 天清理）
@@ -242,7 +244,7 @@ curl -s http://127.0.0.1:$(cat $XDG_RUNTIME_DIR/free-harness/http.port)/api/boot
 |---|---|
 | `account_info` | 账户元数据（id/name/invest_style/initial_cash/created_at） |
 | `account_state` | KV（`cash` 可变余额） |
-| `account_watchlist` | 账户自选（与 universe 语义分离） |
+| `account_watchlist` | 账户自选（与 universe 语义分离）；`note`/`trigger_condition` 存关注理由与触发条件 |
 | `portfolio_holdings` | 持仓分批（FIFO 按 id；成交时全量重写） |
 | `portfolio_trades` | 成交流水（append-only） |
 

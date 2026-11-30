@@ -94,6 +94,8 @@ public final class BacktestPortfolio {
     private int winningTrades;
     /** 总交易退出计数。 */
     private int totalExits;
+    /** 已实现盈亏（按代码累计）——收益归因的"已卖出"部分。 */
+    private final Map<String, Double> realizedPnlByCode = new LinkedHashMap<>();
 
     /** 全参数: 初始资金 + 风控 + 逆向模式 + 可插拔 Broker。 */
     public BacktestPortfolio(double initialCapital, double singleMaxPct,
@@ -275,6 +277,9 @@ public final class BacktestPortfolio {
 
     public List<Position> positions() { return List.copyOf(holdings.values()); }
 
+    /** 已实现盈亏（按代码；含完整卖出与减仓）。 */
+    public Map<String, Double> realizedPnlByCode() { return Map.copyOf(realizedPnlByCode); }
+
     public List<Order> executedToday() { return List.copyOf(todayOrders); }
 
     public double todayFees() { return todayFees; }
@@ -355,6 +360,7 @@ public final class BacktestPortfolio {
         holdings.remove(x.code());
         todayOrders.add(x);
         totalExits++;
+        realizedPnlByCode.merge(x.code(), (price - pos.avgCost()) * sellShares, Double::sum);
         if (realizedRet > 0) winningTrades++;
         LOG.info("  卖出 {}({}) {}股 @{} 得{} 费{} 收益{}% 剩现金{} [{}]",
             x.code(), pos.name(), Math.round(sellShares), BacktestMetrics.round2(price), BacktestMetrics.round2(proceeds), BacktestMetrics.round2(fee), BacktestMetrics.round1(realizedRet * 100), BacktestMetrics.round2(cash), x.detail());
@@ -407,6 +413,7 @@ public final class BacktestPortfolio {
             double fee = broker.sellFee(proceeds);
             cash += proceeds - fee;
             todayFees += fee;
+            realizedPnlByCode.merge(pos.code(), (price - pos.avgCost()) * reduceShares, Double::sum);
             if (pos.shares() - reduceShares <= 0) {
                 holdings.remove(pos.code());
             } else {
