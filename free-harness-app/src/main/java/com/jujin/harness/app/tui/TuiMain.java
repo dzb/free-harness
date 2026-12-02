@@ -50,6 +50,12 @@ public final class TuiMain {
     private static final String CYAN = "\u001b[38;5;81m";
     private static final String YELLOW = "\u001b[38;5;179m";
     private static final String RED = "\u001b[38;5;174m";
+    /** 柔和强调色（标题/提示符），替代刺眼的亮青。 */
+    private static final String ACCENT = "\u001b[38;5;110m";
+    /** 行内代码（蓝青，比正文亮一档但不抢眼）。 */
+    private static final String CODE = "\u001b[38;5;117m";
+    /** 正文：柔白灰。 */
+    private static final String BODY = "\u001b[38;5;250m";
 
     private static final String[] COMMANDS = {
         "/diag", "/val", "/inv", "/bt", "/search", "/alerts", "/pf", "/memory",
@@ -95,6 +101,16 @@ public final class TuiMain {
 
     /** 测试/嵌入：切换工具轨迹实时展开（默认折叠）。 */
     void setTraceExpanded(boolean expanded) { this.traceExpanded = expanded; }
+
+    /** 启动时读取后端持久化的 TUI 偏好（失败保持默认折叠）。 */
+    private void loadPrefs() {
+        try {
+            var r = Json.parse(getRaw("/api/settings/tui"));
+            if (r.get("traceExpanded") instanceof Boolean b) traceExpanded = b;
+        } catch (Exception ignored) {
+            // 偏好读不到不影响使用
+        }
+    }
 
     /**
      * 入口 — <b>任何未捕获异常都不许让终端静默闪退</b>：打印一行可读诊断（TERM /
@@ -143,13 +159,14 @@ public final class TuiMain {
         var reader = reader0;
         tui.loadStatus(terminal);
         tui.restoreSession(terminal);
+        tui.loadPrefs();
 
         while (true) {
             tui.pollDiagnosisEvents(terminal);   // 异步诊断完成通知（有则打印一行）
             try {
                 String line = reader.readLine(
                     new AttributedStringBuilder()
-                        .append(GREEN + "local" + R + DIM + " ❯ " + R).toAnsi());
+                        .append(BODY + "local" + R + ACCENT + " ❯ " + R).toAnsi());
                 if (line == null || line.strip().isEmpty()) continue;
                 line = line.strip();
                 if (line.startsWith("/")) {
@@ -570,6 +587,7 @@ public final class TuiMain {
 
     /** 折叠态的结尾摘要：次数 + 工具分布 + /trace 入口。 */
     private void printToolSummary(Terminal terminal) {
+        println(terminal, "");
         var b = new AttributedStringBuilder();
         b.append("  🔧 本轮工具调用 " + turnToolCount + " 次",
             AttributedStyle.DEFAULT.foreground(245));
@@ -832,7 +850,7 @@ public final class TuiMain {
         if (line.matches("^#{1,4}\\s+.*")) {
             String head = line.replaceFirst("^#+\\s*", "");
             head = inline(head);
-            return "\u001b[1m\u001b[38;5;81m" + head + "\u001b[0m" + base;
+            return "\u001b[1;38;5;110m" + head + "\u001b[0m" + base;
         }
         return base + inline(line) + "\u001b[0m";
     }
@@ -848,12 +866,13 @@ public final class TuiMain {
         }
         m.appendTail(sb);
         s = sb.toString();
-        // 粗体：**x** → SGR 1…22（22 只关粗体，行首颜色保留）
-        s = s.replaceAll("\\*\\*([^*]+)\\*\\*", "\u001b[1m$1\u001b[22m\u001b[38;5;250m");
-        // 恢复 code span（青色）
+        // 粗体：**x** → 亮白加粗（重点更醒目），恢复后回正文色
+        s = s.replaceAll("\\*\\*([^*]+)\\*\\*",
+            "\u001b[1;38;5;255m$1\u001b[22;38;5;250m");
+        // 恢复 code span（蓝青）
         for (int i = 0; i < codes.size(); i++)
             s = s.replace("\u0000" + i + "\u0000",
-                "\u001b[38;5;81m" + codes.get(i) + "\u001b[22m\u001b[38;5;250m");
+                "\u001b[38;5;117m" + codes.get(i) + "\u001b[22;38;5;250m");
         return s;
     }
 
@@ -993,7 +1012,9 @@ public final class TuiMain {
 
         var rendered = new java.util.ArrayList<String>(styled.size() + 1);
         for (int r = 0; r < styled.size(); r++) {
-            rendered.add(tableRowLine(styled.get(r), widths, al));
+            String row = tableRowLine(styled.get(r), widths, al);
+            // 表头加粗（内容本身仍走 inline 的配色），数据行保持安静
+            rendered.add(r == 0 ? "\u001b[1m" + row : row);
             if (r == 0 && aligns != null) rendered.add(tableSeparatorLine(widths));
         }
         return rendered;
@@ -1021,9 +1042,9 @@ public final class TuiMain {
 
     /** 分隔线（ASCII 短横；与数据行同列宽，保证每根 | 位置一致）。 */
     private static String tableSeparatorLine(int[] widths) {
-        var sb = new StringBuilder("  |");
+        var sb = new StringBuilder("\u001b[38;5;238m  |");
         for (int w : widths) sb.append("-".repeat(w + 2)).append('|');
-        return sb.toString();
+        return sb.append("\u001b[0m").toString();
     }
 
     /** 分隔格里 `---` 左 / `---:` 右 / `:---:` 居中；空或非法 → 左。 */
@@ -1489,8 +1510,8 @@ public final class TuiMain {
 
     private static void header(Terminal t, String title) {
         var b = new AttributedStringBuilder();
-        b.append("\n  " + title, AttributedStyle.BOLD.foreground(75));
-        b.append("  " + "─".repeat(Math.max(4, 50 - title.length())),
+        b.append("\n  " + title, AttributedStyle.BOLD.foreground(110));
+        b.append("  " + "─".repeat(Math.max(4, 50 - displayWidth(title))),
             AttributedStyle.DEFAULT.foreground(238));
         t.writer().println(b.toAnsi());
     }
@@ -1511,7 +1532,7 @@ public final class TuiMain {
     private static void metric(Terminal t, String label, String value) {
         var b = new AttributedStringBuilder();
         b.append("  " + label + ": ", AttributedStyle.DEFAULT.foreground(245));
-        b.append(value, AttributedStyle.DEFAULT.foreground(250));
+        b.append(value, AttributedStyle.BOLD.foreground(255));
         t.writer().println(b.toAnsi());
     }
 
@@ -1540,7 +1561,7 @@ public final class TuiMain {
 
     private void help(Terminal t) {
         t.writer().println(new AttributedStringBuilder()
-            .append("\n  命令", AttributedStyle.BOLD.foreground(75)).toAnsi());
+            .append("\n  命令", AttributedStyle.BOLD.foreground(110)).toAnsi());
         for (String[] cmd : new String[][]{
                 {"/diag <代码|名称|简称> [风格] [quick|light|full] [账户]", "流式诊股（默认 quick；支持中文名/简称，结果含关键因子与失效条件）"},
                 {"/inv [code]", "判断验证账本"},
@@ -1567,7 +1588,7 @@ public final class TuiMain {
                 {"/attach <路径>", "上传附件（报告/截图，随下一条消息发出）"},
                 {"/quit", "退出"}}) {
             var b = new AttributedStringBuilder();
-            b.append("  " + cmd[0], AttributedStyle.DEFAULT.foreground(75));
+            b.append("  " + cmd[0], AttributedStyle.DEFAULT.foreground(110));
             b.append("  " + cmd[1], AttributedStyle.DEFAULT.foreground(245));
             t.writer().println(b.toAnsi());
         }
@@ -1576,7 +1597,7 @@ public final class TuiMain {
 
     private static void banner(Terminal t) {
         var b = new AttributedStringBuilder();
-        b.append("\n  free-harness", AttributedStyle.BOLD.foreground(114));
+        b.append("\n  free-harness", AttributedStyle.BOLD.foreground(252));
         b.append("  agent terminal\n", AttributedStyle.DEFAULT.foreground(245));
         b.append("  " + "─".repeat(44), AttributedStyle.DEFAULT.foreground(238));
         t.writer().println(b.toAnsi());
@@ -2062,11 +2083,19 @@ public final class TuiMain {
         String arg = parts.length > 1 ? parts[1].strip().toLowerCase() : "";
         if (arg.equals("on") || arg.equals("off")) {
             traceExpanded = arg.equals("on");
-            println(terminal, GREEN + "  ✓ 工具调用实时展开："
-                + (traceExpanded ? "开" : "关（默认折叠）") + R);
+            try {
+                postJson("/api/settings/tui", Map.of("traceExpanded", traceExpanded));
+                println(terminal, GREEN + "  ✓ 工具调用实时展开："
+                    + (traceExpanded ? "开" : "关（默认折叠）") + " · 已记住" + R);
+            } catch (Exception e) {
+                println(terminal, GREEN + "  ✓ 工具调用实时展开："
+                    + (traceExpanded ? "开" : "关（默认折叠）") + R);
+                dim(terminal, "  偏好保存失败（本次会话仍生效）: " + e.getMessage());
+            }
             return;
         }
         if (!arg.isEmpty()) { hint(terminal, "/trace | /trace on|off"); return; }
+        println(terminal, "  当前：工具轨迹" + (traceExpanded ? "实时展开" : "默认折叠"));
         if (lastToolTrace.isEmpty()) { dim(terminal, "  上一轮没有工具调用"); return; }
         header(terminal, "上一轮工具轨迹（" + turnToolCount + " 次）");
         for (String entry : lastToolTrace) {
