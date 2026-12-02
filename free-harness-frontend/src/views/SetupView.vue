@@ -87,7 +87,7 @@ async function saveKey() {
 
 // ── 联网（搜索凭据 + 开关）与统一设置状态 ──────────────────
 interface SetupStatus {
-  llm: { configured: boolean; masked: string | null; baseUrl: string; fastModel: string; deepModel: string }
+  llm: { configured: boolean; masked: string | null; providerId?: string; baseUrl: string; fastModel: string; deepModel: string }
   search: {
     configured: boolean; masked: string | null; baseUrl: string; backends: string[]
     providers: { name: string; configured: boolean }[]; effective: string[]
@@ -115,6 +115,12 @@ async function fetchSetup() {
     webEnabled.value = s.webTools?.enabled ?? false
     searchBase.value = s.search?.baseUrl ?? ''
     searchBackends.value = s.search?.backends ?? []
+    // 用当前配置回填 LLM 表单：已配置用户再次进入时不该看到一堆空框，
+    // 也不能因为「保存搜索」触发 fetchSetup 而覆盖正在编辑的值（仅在空时填）。
+    if (!providerId.value && s.llm?.providerId) providerId.value = s.llm.providerId
+    if (!baseUrlInput.value) baseUrlInput.value = s.llm?.baseUrl ?? ''
+    if (!modelValue.value) modelValue.value = s.llm?.fastModel ?? ''
+    if (!deepModel.value) deepModel.value = s.llm?.deepModel ?? ''
   } catch {
     // 状态拿不到不影响本页其它操作
   }
@@ -362,11 +368,12 @@ onBeforeUnmount(() => {
 
       <NCard size="small" class="block">
         <div class="block-head">
-          LLM
-          <NTag v-if="setup?.llm?.configured" size="small" type="success">
-            {{ setup.llm.masked }} · 已配置
-          </NTag>
+          LLM 配置
+          <NTag v-if="setup?.llm?.configured" size="small" type="success">已配置</NTag>
           <NTag v-else size="small" type="warning">未配置</NTag>
+          <span v-if="setup?.llm?.configured" class="muted">
+            {{ setup.llm.providerId || '自定义' }} · 密钥 {{ setup.llm.masked }}
+          </span>
         </div>
         <NSelect v-model:value="providerId" size="small" style="margin-bottom:6px"
           :options="providers.map(p => ({ label: p.label, value: p.id }))"
@@ -494,39 +501,39 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.setup { display: flex; justify-content: center; padding: 24px 16px; }
-.setup-card { width: 100%; max-width: 640px; }
-.back { font-size: 12px; color: #888; text-decoration: none; display: inline-block; margin-bottom: 8px; transition: transform 0.12s, opacity 0.12s; }
-.back:hover { color: #d4850a; }
-.back:focus-visible { outline: 2px solid #d4850a; outline-offset: 2px; border-radius: 6px; }
-.back.pressed { transform: scale(0.96); opacity: 0.75; }
+.setup { display: flex; justify-content: center; padding: 28px 16px; }
+.setup-card { width: 100%; max-width: 720px; }
+.back { font-size: 12px; color: var(--text-3); text-decoration: none; display: inline-block; margin-bottom: 10px; transition: transform .12s, opacity .12s, color .12s; }
+.back:hover { color: var(--accent); }
+.back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.back.pressed { transform: scale(.96); opacity: .75; }
 .back-page {
-  color: #d4850a; font-weight: 600;
-  background: rgba(212, 133, 10, 0.12);
-  padding: 1px 6px; border-radius: 8px;
+  color: var(--accent); font-weight: 600;
+  background: var(--accent-soft);
+  padding: 1px 7px; border-radius: 7px;
 }
 .back-icon { margin-right: 4px; }
-h1 { font-size: 20px; margin: 0 0 8px; }
-.lead { color: #999; font-size: 13px; line-height: 1.6; }
-.steps { display: flex; gap: 8px; margin: 14px 0; font-size: 12px; }
-.step { padding: 2px 8px; border-radius: 10px; background: #1c1c28; color: #888; }
-.step.ok { background: rgba(24, 160, 88, 0.18); color: #18a058; }
-.block { margin-bottom: 12px; }
-.block-head { font-weight: 600; margin-bottom: 8px; display: flex; gap: 8px; align-items: baseline; }
+h1 { font-size: 22px; margin: 0 0 8px; letter-spacing: -.01em; }
+.lead { color: var(--text-2); font-size: 13px; line-height: 1.7; }
+.steps { display: flex; gap: 8px; margin: 16px 0; font-size: 12px; flex-wrap: wrap; }
+.step { padding: 3px 10px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-3); }
+.step.ok { background: var(--success-soft); border-color: color-mix(in srgb, var(--success) 30%, transparent); color: var(--success); }
+.block { margin-bottom: 14px; }
+.block-head { font-weight: 600; margin-bottom: 10px; display: flex; gap: 8px; align-items: baseline; color: var(--text); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.chip-code { color: #888; font-size: 11px; margin-left: 4px; }
+.chip-code { color: var(--text-3); font-size: 11px; margin-left: 4px; }
 .add-row { display: flex; gap: 8px; }
-.bar { height: 8px; background: #1c1c28; border-radius: 4px; overflow: hidden; margin-bottom: 6px; }
-.bar-in { height: 100%; background: #d4850a; transition: width 0.3s; }
-.muted { color: #888; font-size: 12px; }
-.row { display: flex; align-items: center; gap: 10px; padding: 4px 0; border-bottom: 1px dashed #22222e; font-size: 13px; }
+.bar { height: 6px; background: var(--surface-3); border-radius: 999px; overflow: hidden; margin-bottom: 8px; }
+.bar-in { height: 100%; background: var(--accent); transition: width .3s; }
+.muted { color: var(--text-3); font-size: 12px; line-height: 1.6; }
+.row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 .row:last-child { border-bottom: none; }
-.row-code { font-family: monospace; color: #aaa; }
-.row-name { flex: 1; }
-.badge { font-size: 11px; color: #888; }
-.badge.ok { color: #18a058; }
-.badge.warn { color: #f0a020; }
-.err { color: #d03050; font-size: 13px; }
-.ok-msg { color: #18a058; font-size: 13px; }
-.actions { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+.row-code { font-family: ui-monospace, monospace; color: var(--text-2); }
+.row-name { flex: 1; color: var(--text); }
+.badge { font-size: 11px; color: var(--text-3); }
+.badge.ok { color: var(--success); }
+.badge.warn { color: var(--warning); }
+.err { color: var(--danger); font-size: 12px; }
+.ok-msg { color: var(--success); font-size: 12px; }
+.actions { display: flex; align-items: center; gap: 12px; margin-top: 18px; flex-wrap: wrap; }
 </style>

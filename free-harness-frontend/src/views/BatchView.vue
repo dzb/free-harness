@@ -1,4 +1,5 @@
 <template>
+  <div class="page page-narrow">
   <NButton size="small" secondary class="ask-agent" @click="askAgent">🤖 问 Agent 解读</NButton>
   <NCard size="small">
     <template #header>
@@ -20,10 +21,11 @@
       <NDataTable size="small" :columns="batchColumns" :data="batchDisplay"
         :loading="batchLoading" :max-height="420" />
     </div>
-    <div v-if="batchSummary" style="margin-top:6px;font-size:12px;color:#888">
+    <div v-if="batchSummary" style="margin-top:6px;font-size:12px;color:var(--text-3)">
       全量评分共 {{ batchSummary.totalScored }} 只，每策略 Top 10 | 更新时间 {{ batchDate }}
     </div>
   </NCard>
+  </div>
 </template>
 <script setup lang="ts">
 import { useRouter } from 'vue-router'

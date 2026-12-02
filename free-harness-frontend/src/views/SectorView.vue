@@ -1,9 +1,11 @@
 <template>
+  <div class="page">
   <div style="margin-bottom: 8px">
     <NButton size="small" secondary @click="askAgent">🤖 问 Agent 解读</NButton>
   </div>
   <SectorPanel />
-  <div style="margin-top: 8px"><SectorTrendPanel /></div>
+  <div style="margin-top: 16px"><SectorTrendPanel /></div>
+  </div>
 </template>
 <script setup lang="ts">
 import SectorPanel from '../components/SectorPanel.vue'
