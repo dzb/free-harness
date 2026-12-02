@@ -20,6 +20,10 @@ class AiguPolicyPresetTest {
         assertFalse(p.rankByAiguScore());
         assertTrue(p.weakTimingHalf());
         assertFalse(p.researchExitVeto(), "aigu 不使用 aigu2 的出货运/逆击专属否决");
+        assertTrue(p.segmentedTakeProfit());
+        assertEquals(40, p.timingFloor(), 1e-9);
+        assertEquals(5, p.minTriggeredBreadth());
+        assertEquals(0, p.minSignalConfidence(), 1e-9);
     }
 
     @Test
