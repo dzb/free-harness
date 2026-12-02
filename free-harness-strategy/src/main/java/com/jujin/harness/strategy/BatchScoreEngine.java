@@ -87,12 +87,12 @@ public final class BatchScoreEngine {
                 break;
             }
             try {
-                var identity = stockInfoIndex.getIdentity(code);
+                var asOf = com.jujin.harness.market.TimeUtils.nowCn();
+                var identity = stockInfoIndex.getIdentity(code, asOf);
                 if (identity == null) continue;
                 if (def == ScoringProfile.VALUE
                         && UniverseFilter.isBseCode(code)) continue;
                 if (isStStock(identity.name())) continue;
-                var asOf = com.jujin.harness.market.TimeUtils.nowCn();
                 // 一次取够因子窗口的 K 线，流动性过滤复用同一批（旧实现要查两次）
                 var bars = kline.query(code, Market.CN, KLineStore.Period.DAILY,
                     asOf.minusDays(400), asOf, KLineStore.ADJUST_QFQ);
