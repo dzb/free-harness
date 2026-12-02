@@ -61,11 +61,19 @@ public final class StockInfoIndex {
 
     private final Path cacheFile;
     private final com.jujin.harness.market.http.HttpClientFacade http;
+    private final com.jujin.harness.market.store.UniverseHistoryStore history;
+
+    /** 测试/无历史快照场景。 */
+    public StockInfoIndex(com.jujin.harness.market.http.HttpClientFacade http) {
+        this(http, null);
+    }
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public StockInfoIndex(com.jujin.harness.market.http.HttpClientFacade http) {
+    public StockInfoIndex(com.jujin.harness.market.http.HttpClientFacade http,
+                          com.jujin.harness.market.store.UniverseHistoryStore history) {
         this.cacheFile = com.jujin.harness.kernel.DataLayout.cacheDir().resolve("stocks.jsonl");
         this.http = http;
+        this.history = history;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -130,6 +138,22 @@ public final class StockInfoIndex {
                 return StockIdentity.of(e.code, e.name, e.market);
         }
         return null;
+    }
+
+    /**
+     * 时点身份：有 {@code universe_history} 覆盖时按快照名称/成员返回；
+     * 无覆盖则回退当前索引。快照中不存在的代码返回 null（视为当时不可见）。
+     */
+    public StockIdentity getIdentity(String code, java.time.LocalDate asOf) {
+        ensureLoaded();
+        if (history != null && asOf != null) {
+            var snap = history.latestOnOrBefore(asOf);
+            if (snap.isPresent()) {
+                String name = snap.get().nameByCode().get(code);
+                return name == null ? null : StockIdentity.of(code, name, Market.CN);
+            }
+        }
+        return getIdentity(code);
     }
 
     /**
