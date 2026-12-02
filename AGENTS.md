@@ -9,7 +9,7 @@
 - **Owner:** `com.jujin8.freeway:free-harness-parent:0.1.8` (jeno multi-module)
 - **Backend entry:** `free-harness-app/.../AgentApp.main()` — IoC container with `AppModule` + `DbModule` + `DataModule` + `DiagnosisModule`（诊断编排）+ `BacktestModule`（评分/回测）+ `PortfolioModule`（账户/组合）+ `OpsModule`（工具面/检索/运维）+ `SchedulerModule` + `FlowModule` + `HttpModule`
 - **Frontend entry:** `free-harness-frontend/` — Vue 3 + Vite 8 + naive-ui + Pinia + vue-router
-- **Config:** `~/.free-harness/config.json`（经 `AppConfigLoader` 装配，`HARNESS_DATA_DIR` 可重定向）
+- **Config:** `~/.free-harness/config.toml`（优先）或 `config.json`（经 `AppConfigLoader` 装配，`HARNESS_DATA_DIR` 可重定向）
 
 ## Config
 
@@ -34,7 +34,7 @@ HARNESS_DATA_DIR                 # 用户级数据根（default ~/.free-harness�
 HARNESS_APP_DIR                  # app 级数据目录强制覆盖（压过启动自检）
 ```
 
-**Config provider = app entry point.** `AppConfigLoader`（`AgentApp.main` 经 `.config(...)` 接入）是唯一 provider：产出完整 `AppConfig`——合并 `~/.free-harness/config.json`（嵌套键摊平 + UPPER_SNAKE 别名）、框架级联（profiles → `FREEWAY_*` env → CLI）与 api-key 补全，再加**最低优先级 AppDefaultsProvider tier**（`freeway.db.*`/端口兜底——2026-11-19 F2 起**不再写全局系统属性**，JVM 零泄漏）。所有层经 `@Symbol`/注入消费容器配置，**没有任何层 import 配置类**（注：`AppConfigLoader` 引 `freeway.boot.internal.ConfigCascade` 是**唯一登记例外**——2.0.0 无公共 standard-cascade 工厂，check-structure.sh 第 6 项门禁豁免此一处）。解析级联在 `app/ConfigBootstrap`（`sysprop → FREEWAY_` sysprop → env → `FREEWAY_` env → config.json`），供 `AppConfigLoader` 与容器装配前的预检门（`AppModule`/`DiagnosisModule`/`AgentApp`）共用。运行时标定旋钮（`value.*`/`aigu.*`/`collect.*`）走 `market.CalibrationSettings` 单一读取面（有意 sysprop-only——`ParameterCalibrationService` 运行期全局改）。
+**Config provider = app entry point.** `AppConfigLoader`（`AgentApp.main` 经 `.config(...)` 接入）是唯一 provider：产出完整 `AppConfig`——合并 `~/.free-harness/config.toml`（优先）或 `config.json`（嵌套键摊平 + UPPER_SNAKE 别名）、框架级联（profiles → `FREEWAY_*` env → CLI）与 api-key 补全，再加**最低优先级 AppDefaultsProvider tier**（`freeway.db.*`/端口兜底——2026-11-19 F2 起**不再写全局系统属性**，JVM 零泄漏）。所有层经 `@Symbol`/注入消费容器配置，**没有任何层 import 配置类**（注：`AppConfigLoader` 引 `freeway.boot.internal.ConfigCascade` 是**唯一登记例外**——2.0.0 无公共 standard-cascade 工厂，check-structure.sh 第 6 项门禁豁免此一处）。解析级联在 `app/ConfigBootstrap`（`sysprop → FREEWAY_` sysprop → env → `FREEWAY_` env → config.toml/config.json`），供 `AppConfigLoader` 与容器装配前的预检门（`AppModule`/`DiagnosisModule`/`AgentApp`）共用。运行时标定旋钮（`value.*`/`aigu.*`/`collect.*`）走 `market.CalibrationSettings` 单一读取面（有意 sysprop-only——`ParameterCalibrationService` 运行期全局改）。
 
 ## Commands
 
@@ -144,7 +144,7 @@ live 集（真实行情源 / LLM / 子进程）由 `HARNESS_LIVE=1 jeno test` �
 | 概念 | 落点 |
 |---|---|
 | **Harness**（怎么跑 + 持有能力池，×1） | freeway 容器+既有装配；能力池=`agent.ability.AbilityRegistry`，守卫调度=`agent.tool.ToolRuntime`（PermissionEngine 裁决 + ToolLoopGuard 循环守卫，唯一工具出口） |
-| **Ability**（领域本事 + 何时用，×N） | 工具型 `agent.ability.Ability`（tools()，进 LLM 工具面）+ **分析型 `agent.ability.AnalysisAbility`**（analyze()，可被定向追问）。工具池 22 组（70 余个静态工具）：quotes/market-data/data-router/portfolio/invalidation/screen/aigu-framework/diagnosis-run/batch-analyze/diagnosis-history/orchestration/backtest/memory/web-research/mcp-external/ops-status、profile、fundamentals（pulse/情绪/多股对比/调度状态已作为组件并入 diagnosis-history、diagnosis-run、ops-status；audit_price_factors 归位 market-data，get_profile 独立成 profile；fundamentals 提供财报/同业财务对比/一致预期/公告（含投资者关系纪要过滤）/事件读取（指数行情归 quotes）；research-reports 提供卖方研报元数据（不存全文）；macro 提供宏观核心序列（CPI/PPI/PMI/GDP/M2，市场级）；get_signals 归市场数据；research 提供 thesis 账本、研究笔记与催化剂日历；brief 提供自选/诊断/thesis/笔记汇总简报；research-schedule 提供定时研究任务（创建/暂停/改名/删除/查看/试跑）；portfolio 增 portfolio_risk，自选语境与价格预警合并为 watchlist_*）；分析池：7 个角色分析师（`AnalystAnalysisAdapter`）。chat 选 19 组、经 `deniedTools` 收窄到 56 个核心工具（联网开关走 `/api/settings/web`）；工具面外的长尾能力由 runner 注入的 `tool_search`/`tool_invoke` 按需可达（只读自动放行，写仍走审批），其余由 UI/TUI 或专门 Agent 使用；research-manager 选 orchestration+market-data+web-research+mcp-external（DAG 管线态）/另加 quotes+aigu-framework（agent 自由循环态） |
+| **Ability**（领域本事 + 何时用，×N） | 工具型 `agent.ability.Ability`（tools()，进 LLM 工具面）+ **分析型 `agent.ability.AnalysisAbility`**（analyze()，可被定向追问）。工具池 23 组（70 余个静态工具）：quotes/market-data/data-router/portfolio/invalidation/screen/aigu-framework/diagnosis-run/batch-analyze/diagnosis-history/orchestration/backtest/memory/web-research/mcp-external/ops-status、profile、fundamentals（pulse/情绪/多股对比/调度状态已作为组件并入 diagnosis-history、diagnosis-run、ops-status；audit_price_factors 归位 market-data，get_profile 独立成 profile；fundamentals 提供财报/同业财务对比/一致预期/公告（含投资者关系纪要过滤）/事件读取（指数行情归 quotes）；research-reports 提供卖方研报元数据（不存全文）；macro 提供宏观核心序列（CPI/PPI/PMI/GDP/M2，市场级）；moneyflow 提供两融余额/融资净买入与北向成交额（北向日净流入已停止披露，不伪造方向）；get_signals 归市场数据；research 提供 thesis 账本、研究笔记与催化剂日历；brief 提供自选/诊断/thesis/笔记汇总简报；research-schedule 提供定时研究任务（创建/暂停/改名/删除/查看/试跑）；portfolio 增 portfolio_risk，自选语境与价格预警合并为 watchlist_*）；分析池：7 个角色分析师（`AnalystAnalysisAdapter`）。chat 选 20 组、经 `deniedTools` 收窄到 58 个核心工具（联网开关走 `/api/settings/web`）；工具面外的长尾能力由 runner 注入的 `tool_search`/`tool_invoke` 按需可达（只读自动放行，写仍走审批），其余由 UI/TUI 或专门 Agent 使用；research-manager 选 orchestration+market-data+web-research+mcp-external（DAG 管线态）/另加 quotes+aigu-framework（agent 自由循环态） |
 | **Tool**（对模型露出的动作，×M） | `agent.tool.ToolDef` 唯一形状；`LlmClient.chatWithTools` 收 `List<ToolDef>` |
 
 **工具命名约定（轮次 7 成文）**：全部蛇形（`ToolDef.validateName` 强制 `[a-z][a-z0-9_]{1,63}`）。
@@ -301,7 +301,7 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
   `python3 scripts/tool_degraded_rate.py [--hours 24] [--dir <logs>]`（表格输出，legacy 单列不计率）。
 - **通知唯一出口 = `WebhookClient`**（企微 + Slack 双通道）：market/diagnosis 只发布 `NotificationEvent`，
   由 `EventStreamModule` 统一格式化发送；降级巡检直接调 `WebhookClient`。结构门禁第 7 项禁止绕过直连。
-- **No secrets in code.** All API keys and URLs via env vars or `~/.free-harness/config.json`.
+- **No secrets in code.** All API keys and URLs via env vars or `~/.free-harness/config.toml` / `config.json`.
 - **分支与 PR：合并即删（2026-11-24 固化）** — 一个 PR 一个分支；合并后本地 `git branch -d`，
   远端分支由仓库的「Automatically delete head branches」自动清理（已开启）。worker 用完的
   worktree 立刻 `git worktree remove`，不要跨任务复用同一个（`target/` 会累积到几百 MB）。

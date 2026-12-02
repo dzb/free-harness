@@ -55,6 +55,9 @@ onBeforeUnmount(() => boot.stopPolling())
   <div v-if="visible" class="boot-bar">
     <span class="dot" :class="{ warn: !boot.status?.ready }"></span>
     <span class="txt">{{ label }}</span>
+    <div v-if="percent > 0" class="boot-progress" :title="percent + '%'">
+      <i :style="{ width: percent + '%' }"></i>
+    </div>
     <router-link :to="{ path: '/setup', query: { from: route.fullPath } }" class="link">
       {{ llmMissing || !boot.status?.ready ? '去设置 →' : '查看准备进度 →' }}
     </router-link>
@@ -73,16 +76,20 @@ onBeforeUnmount(() => boot.stopPolling())
 <style scoped>
 .boot-bar {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  padding: 5px 16px; font-size: 12px;
-  background: rgba(240, 160, 32, 0.08);
-  border-bottom: 1px solid rgba(240, 160, 32, 0.25);
-  color: #d8b06a;
+  padding: 6px 20px; font-size: 12px;
+  background: var(--warning-soft);
+  border-bottom: 1px solid color-mix(in srgb, var(--warning) 24%, transparent);
+  color: var(--text-2);
 }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: #18a058; flex: none; }
-.dot.warn { background: #f0a020; }
-.txt { flex: 1; min-width: 140px; }
-.link { color: #f0a020; text-decoration: none; }
-.toggle { background: none; border: none; color: #888; cursor: pointer; font-size: 12px; padding: 0; }
-.detail { flex-basis: 100%; display: flex; gap: 14px; flex-wrap: wrap; color: #8a8a99; padding-top: 2px; }
-.detail .err { color: #d03050; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); flex: none; }
+.dot.warn { background: var(--warning); }
+.txt { flex: 1; min-width: 160px; }
+.boot-progress { width: 140px; height: 3px; border-radius: 999px; background: color-mix(in srgb, var(--warning) 20%, transparent); overflow: hidden; }
+.boot-progress i { display: block; height: 100%; background: var(--warning); border-radius: inherit; transition: width .3s ease; }
+.link { color: var(--accent); text-decoration: none; font-weight: 500; }
+.link:hover { text-decoration: underline; }
+.toggle { background: none; border: none; color: var(--text-3); cursor: pointer; font-size: 12px; padding: 0; }
+.toggle:hover { color: var(--text); }
+.detail { flex-basis: 100%; display: flex; gap: 14px; flex-wrap: wrap; color: var(--text-3); padding-top: 2px; }
+.detail .err { color: var(--danger); }
 </style>

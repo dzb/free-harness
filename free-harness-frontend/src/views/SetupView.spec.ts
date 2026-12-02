@@ -71,6 +71,9 @@ describe('SetupView', () => {
         configured = true
         return ok({ applied: true, configured: true, masked: '…7890' })
       }
+      if (url === '/api/setup/test') {
+        return ok({ ok: true, detail: '200 · POST /chat/completions · m', latencyMs: 12 })
+      }
       return ok({})
     })
     const wrapper = mountView()
@@ -85,7 +88,7 @@ describe('SetupView', () => {
     expect(fetch).toHaveBeenCalledWith('/api/setup/llm', expect.objectContaining({ method: 'POST' }))
     const init = vi.mocked(fetch).mock.calls.find((c) => String(c[0]) === '/api/setup/llm')![1] as RequestInit
     expect(JSON.parse(init.body as string).apiKey).toBe('sk-1234567890')
-    expect(wrapper.text()).toContain('已保存并生效')
+    expect(wrapper.text()).toContain('已保存，连通性校验通过')
     // 设置页常驻：保存后 LLM 卡片仍在（零门禁），只是状态徽标变「已配置」
   })
 

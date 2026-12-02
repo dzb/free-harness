@@ -26,17 +26,22 @@ cd free-harness-app && jeno run
 |---|---|---|---|
 | `LLM_API_KEY` | LLM API key | 空 | **诊断/聊天必需**(否则 `LLM: disabled`,chat 返回 503) |
 | `DEEPSEEK_API_KEY` | `LLM_API_KEY` 的回退别名 | 空 | 与上者二选一 |
-| `LLM_BASE_URL` | LLM 网关地址 | `https://api.deepseek.com/v1` | 可选 |
+| `LLM_BASE_URL` | LLM 网关地址（任意 OpenAI Chat Completions 兼容端点） | `https://api.deepseek.com/v1` | 可选 |
+| `LLM_PROVIDER` | 供应商 id（deepseek/openai/moonshot/zhipu/qwen/siliconflow/openrouter/mimo/ollama/custom） | 按 baseUrl 推断 | 可选 |
 | `LLM_FAST_MODEL` | 分析师用快模型 | `deepseek-v4-flash` | 可选 |
 | `LLM_DEEP_MODEL` | manager/plan/PM 用深模型 | `deepseek-v4-pro` | 可选 |
+| `LLM_THINKING_MODEL` | thinking 档模型（缺省沿用 deep） | 空 | 可选 |
+| `LLM_THINKING_MODE` | thinking 参数：`auto`/`on`/`off`（auto 仅 DeepSeek/MiMo 开启） | `auto` | 可选 |
 | `LLM_FAST_TEMPERATURE` | 分析师/辩论采样温度 (越高越发散, 辩论对抗性越强) | `0.4` | 可选 |
 | `LLM_FAST_MAX_TOKENS` | 分析师/辩论输出上限 (含推理 token; 过低会截断成非法 JSON) | `16384` | 可选 |
 | `LLM_DEEP_MAX_TOKENS` | plan/observer/catalyst 等深模型输出上限 | `16384` | 可选 |
 | `LLM_THINKING_MAX_TOKENS` | PM 最终决策输出上限 (thinking 模式推理耗 token) | `32768` | 可选 |
 
-> **运行时可改**：WebUI `/setup` 或 TUI `/setup` 可直接输入 `LLM_API_KEY`（可选 `LLM_BASE_URL`），
-> 保存即热生效并合并写入 `~/.free-harness/config.json`（原子写，权限 600）；模型名等其余项仍按启动配置读取。
-> 接口：`GET/POST /api/setup/llm`（只回显脱敏 key；写入口仅 loopback 或 `HARNESS_ADMIN_TOKEN`）。
+> **运行时可改**：WebUI `/setup` 或 TUI `/setup` 走供应商向导（供应商 → Base URL → Key →
+> 模型探测/选择 → 真实 chat 校验）。保存即热生效并合并写入当前配置（`config.toml` 优先，
+> 回退 `config.json`；原子写，权限 600）。key、baseUrl、三档模型与 thinking 模式都即时生效，
+> 不再需要重启。接口：`GET/POST /api/setup/llm`、`GET /api/setup/providers`、
+> `POST /api/setup/models`（用未保存的 key/baseUrl 探测模型）、`POST /api/setup/test`。
 
 ### 1.5 并发 / 限流 / 会话(可选)
 
@@ -117,6 +122,19 @@ cd free-harness-app && jeno run
 > `GET /api/data/backfill/progress`。**没有这两条，全新部署的批量评分恒为 0 只**——
 > 评分榜与诊断面都是空的，而回填接口藏在文档里没人会在第一次打开页面时去点。
 > K 线本身由既有 `data.warmup` 后台线程按陈旧度补齐，无需额外触发。
+
+### 2.5 TUI 偏好(可选)
+
+| 配置项 | 作用 | 默认 |
+|---|---|---|
+| `TUI_TRACE_EXPANDED` | 工具调用/结果是否实时展开；`false` = 折叠，只在轮末打一行摘要 | `false` |
+
+TUI 里 `/trace on|off` 会写回当前配置文件（`config.toml` 优先），下次启动自动记住；
+`/trace` 查看上一轮工具调用、结果与耗时。
+
+输入与排版：`Ctrl-J` 换行、`Enter` 发送；多行输入随内容增高，超出终端高度时由 JLine
+随光标滚动。Markdown 表格按终端宽度收缩并自动折行（竖线保持对齐，CJK 按 2 列计宽），
+长正文按显示宽度软换行、列表续行悬挂缩进，代码块不折行。
 
 ### 3. 可选增强 / 通知
 
@@ -206,7 +224,7 @@ XDG 布局(新装默认走 XDG;检测到 `~/.free-harness` 的老用户沿用旧
 | 用途 | 1. 显式覆盖(永远最高) | 2. legacy(老用户) | 3. 新装(xdg) |
 |---|---|---|---|
 | 用户数据根 | `HARNESS_DATA_DIR`/`harness.data.dir` | `~/.free-harness` | `${XDG_DATA_HOME:-$HOME/.local/share}/free-harness` |
-| config(`config.json`/`mcp.json`) | `HARNESS_CONFIG_DIR`/`harness.config.dir` | 用户数据根 | `${XDG_CONFIG_HOME:-$HOME/.config}/free-harness` |
+| config(`config.toml` 优先 / `config.json`、`mcp.json`) | `HARNESS_CONFIG_DIR`/`harness.config.dir` | 用户数据根 | `${XDG_CONFIG_HOME:-$HOME/.config}/free-harness` |
 | logs | `HARNESS_LOG_DIR`/`harness.log.dir` | `<用户数据根>/logs` | `${XDG_STATE_HOME:-$HOME/.local/state}/free-harness/logs` |
 | 易失 `http.port`/`app.pid` | `HARNESS_RUNTIME_DIR`/`harness.runtime.dir` | `<用户数据根>/runtime` | `$XDG_RUNTIME_DIR/free-harness`(0700) → 回落 `<用户数据根>/runtime` |
 
@@ -269,7 +287,7 @@ com.jujin.harness.backtest.level = FINE
 | 10 | 环境变量 | `FREEWAY_` 前缀映射进 `freeway.*` 命名空间(如 `FREEWAY_HTTP_SERVER_PORT` → `freeway.http.server.port`) |
 | 15 | 应用补全 | `LLM_API_KEY` / `NOTIFY_WEBHOOK_URL` 经 `ConfigBootstrap` 全级联解析(含 `DEEPSEEK_API_KEY` 回退) |
 | 20 | 配置文件 | `application.*`(classpath → 工作目录 → profile 变体,热重载) |
-| 30 | 应用配置 | `~/.free-harness/config.json`(嵌套扁平 + `UPPER_SNAKE` 别名,最低层) |
+| 30 | 应用配置 | `~/.free-harness/config.toml`（优先）或 `config.json`(嵌套扁平 + `UPPER_SNAKE` 别名,最低层) |
 
 此外:
 
@@ -278,7 +296,9 @@ com.jujin.harness.backtest.level = FINE
   其余键请走 `-D`、`FREEWAY_*`(仅 `freeway.*` 命名空间)、`application.*` 或 `config.json`。
 - **API key 补全层**(`LLM_API_KEY` / `NOTIFY_WEBHOOK_URL`)额外支持 `FREEWAY_` 前缀变体;
   且 `LLM_API_KEY` 缺省时自动回退到 `DEEPSEEK_API_KEY`。
-  完整级联:`sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json`。
+  完整级联:`sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.toml/config.json`。
+  `config.toml` 存在时优先于 `config.json`；两者同时存在会告警并只读 TOML，避免“改了不生效”。
+  `/setup` 写回会重排 TOML（注释不保留）；想保留手写注释时，改完文件让运行中的进程热加载即可，不必走 `/setup`。
   (`HITHINK_FINANCE_API_KEY` 由 `HiThinkClient` 自行解析 `sysprop → env → hithink.apiKey`,不经补全层。)
 - **`config.json`** 支持嵌套对象:会被递归扁平化并生成 `UPPER_SNAKE` 别名
   (如 `{"diagnosis":{"debateCompress":true}}` → 键 `diagnosis.debateCompress` 与 `DIAGNOSIS_DEBATE_COMPRESS`)。

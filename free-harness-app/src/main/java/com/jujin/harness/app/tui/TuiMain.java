@@ -23,7 +23,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -48,10 +50,17 @@ public final class TuiMain {
     private static final String CYAN = "\u001b[38;5;81m";
     private static final String YELLOW = "\u001b[38;5;179m";
     private static final String RED = "\u001b[38;5;174m";
+    /** 柔和强调色（标题/提示符），替代刺眼的亮青。 */
+    private static final String ACCENT = "\u001b[38;5;110m";
+    /** 行内代码（蓝青，比正文亮一档但不抢眼）。 */
+    private static final String CODE = "\u001b[38;5;117m";
+    /** 正文：柔白灰。 */
+    private static final String BODY = "\u001b[38;5;250m";
 
     private static final String[] COMMANDS = {
         "/diag", "/val", "/inv", "/bt", "/search", "/alerts", "/pf", "/memory",
-        "/roles", "/metrics", "/health", "/tools", "/setup", "/key", "/web", "/status",
+        "/roles", "/metrics", "/health", "/tools", "/trace", "/margin", "/north",
+        "/setup", "/key", "/web", "/status",
         "/backfill", "/coverage",
         "/new", "/sessions", "/switch", "/attach", "/help", "/quit"
     };
@@ -74,6 +83,12 @@ public final class TuiMain {
     private String pendingCallId;
     private String pendingToolName;
     private int toolCount;
+    /** 工具调用是否实时展开（默认折叠；/trace on|off 切换）。 */
+    private boolean traceExpanded;
+    /** 上一轮工具轨迹（折叠时 RESULT 只打摘要，/trace 展开详情）。 */
+    private final List<String> lastToolTrace = new ArrayList<>();
+    private int turnToolCount;
+    private final LinkedHashMap<String, Integer> turnToolCounts = new LinkedHashMap<>();
     /** 多会话：当前活动会话（/api/chat/session 生命周期；空 = 未建，首条消息服务端自建）。 */
     private String activeSessionId = "";
     /** 诊断完成事件游标（/api/diagnosis/events?after=）。 */
@@ -83,6 +98,19 @@ public final class TuiMain {
 
     public TuiMain(String baseUrl) {
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+    }
+
+    /** 测试/嵌入：切换工具轨迹实时展开（默认折叠）。 */
+    void setTraceExpanded(boolean expanded) { this.traceExpanded = expanded; }
+
+    /** 启动时读取后端持久化的 TUI 偏好（失败保持默认折叠）。 */
+    private void loadPrefs() {
+        try {
+            var r = Json.parse(getRaw("/api/settings/tui"));
+            if (r.get("traceExpanded") instanceof Boolean b) traceExpanded = b;
+        } catch (Exception ignored) {
+            // 偏好读不到不影响使用
+        }
     }
 
     /**
@@ -114,6 +142,26 @@ public final class TuiMain {
                 DataLayout.dataRoot().resolve("tui_history"))
             .build();
         tui.reader = reader0;
+        // 多行输入：软换行续行提示 + Ctrl-J 插入换行；输入随内容增高，超出终端高度由 JLine 滚动
+        reader0.setVariable(LineReader.SECONDARY_PROMPT_PATTERN,
+            "\u001b[38;5;245m  … \u001b[0m");
+        reader0.option(LineReader.Option.BRACKETED_PASTE, true);
+        try {
+            if (reader0 instanceof org.jline.reader.impl.LineReaderImpl impl) {
+                impl.getWidgets().put("fh-insert-newline", () -> {
+                    impl.getBuffer().write("\n");
+                    impl.redisplay();
+                    return true;
+                });
+                var mainKeys = impl.getKeyMaps().get(LineReader.MAIN);
+                if (mainKeys != null) {
+                    mainKeys.bind(new org.jline.reader.Reference("fh-insert-newline"),
+                        org.jline.keymap.KeyMap.ctrl('J'));
+                }
+            }
+        } catch (Exception ignored) {
+            // 自定义键位失败不影响输入（仍可 Ctrl-V Ctrl-J 插入换行）
+        }
 
         banner(terminal);
         if (isDumb(terminal)) {
@@ -132,13 +180,14 @@ public final class TuiMain {
         var reader = reader0;
         tui.loadStatus(terminal);
         tui.restoreSession(terminal);
+        tui.loadPrefs();
 
         while (true) {
             tui.pollDiagnosisEvents(terminal);   // 异步诊断完成通知（有则打印一行）
             try {
                 String line = reader.readLine(
                     new AttributedStringBuilder()
-                        .append(GREEN + "local" + R + DIM + " ❯ " + R).toAnsi());
+                        .append(BODY + "local" + R + ACCENT + " ❯ " + R).toAnsi());
                 if (line == null || line.strip().isEmpty()) continue;
                 line = line.strip();
                 if (line.startsWith("/")) {
@@ -286,7 +335,8 @@ public final class TuiMain {
             b.append("  ✓ ", AttributedStyle.DEFAULT.foreground(114));
             b.append("connected · " + abilities.size() + " abilities · " + toolCount + " tools",
                 AttributedStyle.DEFAULT.foreground(245));
-            b.append("  |  /help", AttributedStyle.DEFAULT.foreground(238));
+            b.append("  ·  ", AttributedStyle.DEFAULT.foreground(238));
+            b.append("/help", AttributedStyle.DEFAULT.foreground(110));
             terminal.writer().println(b.toAnsi());
         } catch (Exception ignored) { toolCount = 0; }
     }
@@ -309,6 +359,9 @@ public final class TuiMain {
         switch (parts[0]) {
             case "/help", "/h" -> help(terminal);
             case "/tools" -> toolsFace(terminal);
+            case "/trace" -> traceCommand(parts, terminal);
+            case "/margin" -> marginCommand(parts, terminal);
+            case "/north" -> northCommand(parts, terminal);
             case "/alerts" -> section(terminal, "预警", getRaw("/api/alerts"));
             case "/search" -> {
                 if (parts.length < 2) { hint(terminal, "/search <关键词>"); break; }
@@ -550,6 +603,30 @@ public final class TuiMain {
         };
     }
 
+    /** 记录一轮内的工具轨迹（上限 100 条，防长会话占内存）。 */
+    private void rememberTool(String entry) {
+        if (lastToolTrace.size() >= 100) lastToolTrace.remove(0);
+        lastToolTrace.add(entry);
+    }
+
+    /** 折叠态的结尾摘要：次数 + 工具分布 + /trace 入口。 */
+    private void printToolSummary(Terminal terminal) {
+        println(terminal, "");
+        var b = new AttributedStringBuilder();
+        b.append("  🔧 本轮工具调用 " + turnToolCount + " 次",
+            AttributedStyle.DEFAULT.foreground(245));
+        var names = new StringBuilder();
+        int shown = 0;
+        for (var e : turnToolCounts.entrySet()) {
+            if (shown++ == 6) { names.append(" …"); break; }
+            if (names.length() > 0) names.append("、");
+            names.append(e.getKey()).append(" ×").append(e.getValue());
+        }
+        if (names.length() > 0) b.append("：" + names, AttributedStyle.DEFAULT.foreground(250));
+        b.append("  · /trace 查看详情", AttributedStyle.DEFAULT.foreground(245));
+        println(terminal, b.toAnsi());
+    }
+
     /** 已等待时长：{@code 3.2s} / {@code 59.9s} / {@code 1m12s} / {@code 2m05s}（分钟不补零，秒补两位）。 */
     static String formatElapsed(long ms) {
         long tenths = Math.max(0, Math.round(ms / 100.0));
@@ -670,6 +747,11 @@ public final class TuiMain {
 
     private void readChatStreamEvents(BufferedReader rdr, Terminal terminal, SpinWaiter waiter)
             throws Exception {
+        lastToolTrace.clear();
+        turnToolCount = 0;
+        turnToolCounts.clear();
+        tableBuf.clear();
+        inCodeBlock = false;
         boolean deltaPrinted = false;
         // 本回答是否流式输出过正文（粘性）+ 已流出的全文：result 时只有当它和
         // result.data.text 完全一致才跳过重渲——不一致时宁可重复也不能把答案吞掉。
@@ -685,27 +767,44 @@ public final class TuiMain {
             switch (classifyStreamEvent(str(ev, "status"), str(ev, "blockType"))) {
                 case START -> waiter.start("等待模型响应");
                 case TOOL_USE -> {
-                    // block_start/tool_use（新）或 tool（旧）：让用户看见"正在干什么"
+                    // 默认折叠：细节进 /trace 缓冲，spinner 只显示"第几次 + 工具名"；
+                    // /trace on 后恢复实时逐条展开。
+                    String tool = str(ev, "tool");
+                    String args = str(ev, "argsSummary");
+                    String ms = str(ev, "elapsedMs");   // 旧协议才有耗时
+                    turnToolCount++;
+                    turnToolCounts.merge(tool, 1, Integer::sum);
+                    rememberTool("→ " + tool + (args.isBlank() ? "" : " " + args)
+                        + (ms.isBlank() ? "" : "  " + ms + "ms"));
                     waiter.stop();
                     if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
-                    var b = new AttributedStringBuilder();
-                    b.append("  🔧 ").append(str(ev, "tool"), AttributedStyle.DEFAULT.foreground(81));
-                    String args = str(ev, "argsSummary");
-                    if (!args.isBlank()) b.append(DIM + " " + args + R);
-                    String ms = str(ev, "elapsedMs");   // 旧协议才有耗时
-                    if (!ms.isBlank()) b.append(DIM + "  " + ms + "ms" + R);
-                    println(terminal, b.toAnsi());
-                    waiter.start("工具执行中：" + str(ev, "tool"));
+                    if (traceExpanded) {
+                        var b = new AttributedStringBuilder();
+                        b.append("  🔧 ").append(tool, AttributedStyle.DEFAULT.foreground(81));
+                        if (!args.isBlank()) b.append(" " + args, AttributedStyle.DEFAULT.foreground(245));
+                        if (!ms.isBlank()) b.append("  " + ms + "ms", AttributedStyle.DEFAULT.foreground(245));
+                        println(terminal, b.toAnsi());
+                    }
+                    waiter.start("工具执行中：" + tool + "（第 " + turnToolCount + " 次）");
                 }
                 case TOOL_RESULT -> {
                     waiter.stop();
-                    var b = new AttributedStringBuilder();
-                    b.append("  ↳ ", AttributedStyle.DEFAULT.foreground(238));
                     String summary = str(ev, "summary");
-                    if (!summary.isBlank()) b.append(summary, AttributedStyle.DEFAULT.foreground(238));
                     String ms = str(ev, "elapsedMs");
-                    if (!ms.isBlank()) b.append("（" + ms + "ms）");
-                    println(terminal, b.toAnsi());
+                    String tail = "    ↳ " + summary
+                        + (ms.isBlank() ? "" : "（" + ms + "ms）");
+                    if (!lastToolTrace.isEmpty()) {
+                        int i = lastToolTrace.size() - 1;
+                        lastToolTrace.set(i, lastToolTrace.get(i) + "\n" + tail);
+                    }
+                    if (traceExpanded) {
+                        // 展开态：结果摘要用亮灰（此前 238 在深色背景上几乎看不清）
+                        var b = new AttributedStringBuilder();
+                        b.append("  ↳ ", AttributedStyle.DEFAULT.foreground(245));
+                        if (!summary.isBlank()) b.append(summary, AttributedStyle.DEFAULT.foreground(250));
+                        if (!ms.isBlank()) b.append("（" + ms + "ms）", AttributedStyle.DEFAULT.foreground(245));
+                        println(terminal, b.toAnsi());
+                    }
                     waiter.start("等待模型响应");
                 }
                 case TEXT_BLOCK -> waiter.stop();   // 正文要开始了，等待行让位
@@ -735,6 +834,7 @@ public final class TuiMain {
                     waiter.stop();
                     flushDeltaTail(terminal);
                     if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
+                    if (!traceExpanded && turnToolCount > 0) printToolSummary(terminal);
                     @SuppressWarnings("unchecked")
                     var data = (Map<String, Object>) ev.get("data");
                     if (data != null) {
@@ -776,7 +876,7 @@ public final class TuiMain {
         if (line.matches("^#{1,4}\\s+.*")) {
             String head = line.replaceFirst("^#+\\s*", "");
             head = inline(head);
-            return "\u001b[1m\u001b[38;5;81m" + head + "\u001b[0m" + base;
+            return "\u001b[1;38;5;110m" + head + "\u001b[0m" + base;
         }
         return base + inline(line) + "\u001b[0m";
     }
@@ -792,12 +892,13 @@ public final class TuiMain {
         }
         m.appendTail(sb);
         s = sb.toString();
-        // 粗体：**x** → SGR 1…22（22 只关粗体，行首颜色保留）
-        s = s.replaceAll("\\*\\*([^*]+)\\*\\*", "\u001b[1m$1\u001b[22m\u001b[38;5;250m");
-        // 恢复 code span（青色）
+        // 粗体：**x** → 亮白加粗（重点更醒目），恢复后回正文色
+        s = s.replaceAll("\\*\\*([^*]+)\\*\\*",
+            "\u001b[1;38;5;255m$1\u001b[22;38;5;250m");
+        // 恢复 code span（蓝青）
         for (int i = 0; i < codes.size(); i++)
             s = s.replace("\u0000" + i + "\u0000",
-                "\u001b[38;5;81m" + codes.get(i) + "\u001b[22m\u001b[38;5;250m");
+                "\u001b[38;5;117m" + codes.get(i) + "\u001b[22;38;5;250m");
         return s;
     }
 
@@ -823,18 +924,34 @@ public final class TuiMain {
     /** 单行输出：表格行先入块缓冲；非表格行到来前先把表格整块 flush，再打印本行。
      *  包可见：流式分组的跨行状态由测试直接驱动（见 TuiTableTest）。 */
     void emitMarkdownLine(Terminal t, String line) {
+        String trimmed = line.strip();
+        // 代码块：围栏不输出，块内不折行（保持可复制），整体缩进 4 格
+        if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+            inCodeBlock = !inCodeBlock;
+            return;
+        }
+        if (inCodeBlock) { println(t, "    " + line); return; }
         if (isTableRow(line)) {
             tableBuf.add(line);
             return;
         }
         flushTableBlock(t);
-        println(t, "  " + md(line));
+        int width = Math.max(20, terminalWidth(t) - 2);
+        // 无行内标记的普通行沿用旧路径（少 ANSI、文本可 grep）；有 **/` 才走样式感知换行
+        if (!line.contains("**") && line.indexOf('`') < 0) {
+            for (String part : wrapProse(line, width)) println(t, "  " + md(part));
+            return;
+        }
+        boolean heading = line.strip().matches("^#{1,4}\\s+.*");
+        for (String part : wrapStyledMarkdown(line, width, heading)) {
+            println(t, "  " + part);
+        }
     }
 
     /** 表格块整块渲染（列宽按显示宽度对齐；分隔行只用于定对齐，不输出）。 */
     void flushTableBlock(Terminal t) {
         if (tableBuf.isEmpty()) return;
-        var rendered = renderTable(tableBuf);
+        var rendered = renderTable(tableBuf, Math.max(24, terminalWidth(t) - 2));
         if (rendered.isEmpty()) {
             // 退化块（只有分隔行/没有表头）：原样输出，别把用户看得见的内容静默吞掉
             for (String raw : tableBuf) println(t, "  " + md(raw));
@@ -851,6 +968,8 @@ public final class TuiMain {
 
     /** 流式表格块缓冲（跨 flushDeltaLines / flushDeltaTail 调用，必须是实例字段）。 */
     private final java.util.List<String> tableBuf = new java.util.ArrayList<>();
+    /** 代码块状态：围栏之间不折行、不加 markdown 样式。 */
+    private boolean inCodeBlock;
 
     /**
      * 是否为表格行：{@code strip()} 后以 {@code |} 开头，且至少 2 个单元格——
@@ -898,6 +1017,14 @@ public final class TuiMain {
      * 无数据行（例如全是分隔行）→ 返回空列表。
      */
     static java.util.List<String> renderTable(java.util.List<String> lines) {
+        return renderTable(lines, Integer.MAX_VALUE);
+    }
+
+    /**
+     * 表格块 → 渲染后的行。{@code maxWidth} 为含两空格缩进的总宽上限（终端宽度-2）；
+     * 超宽时按列收缩 + 单元格换行，不再让终端把整行硬折导致竖线错位。
+     */
+    static java.util.List<String> renderTable(java.util.List<String> lines, int maxWidth) {
         var rows = new java.util.ArrayList<java.util.List<String>>();
         char[] aligns = null;
         int ncols = 0;
@@ -920,27 +1047,302 @@ public final class TuiMain {
         for (int c = 0; c < ncols; c++)
             al[c] = aligns != null && c < aligns.length ? aligns[c] : 'l';
 
-        // 每格先过 inline()（粗体/code 照样生效），列宽按**可见宽度**算（ANSI 不计宽）
-        var styled = new java.util.ArrayList<java.util.List<String>>(rows.size());
         int[] widths = new int[ncols];
         for (var cells : rows) {
-            var out = new java.util.ArrayList<String>(ncols);
             for (int c = 0; c < ncols; c++) {
                 String raw = c < cells.size() ? cells.get(c) : "";
-                String st = raw.isEmpty() ? "" : inline(raw);
-                out.add(st);
-                widths[c] = Math.max(widths[c], displayWidth(st));
+                widths[c] = Math.max(widths[c], displayWidth(raw));
             }
-            styled.add(out);
         }
         for (int c = 0; c < ncols; c++) widths[c] = Math.max(1, widths[c]);
 
-        var rendered = new java.util.ArrayList<String>(styled.size() + 1);
-        for (int r = 0; r < styled.size(); r++) {
-            rendered.add(tableRowLine(styled.get(r), widths, al));
+        // 总宽 = 3（"  |"）+ Σ(列宽 + 3)；超限时从最宽列逐格收缩（最低 3 列宽）
+        if (maxWidth != Integer.MAX_VALUE && maxWidth > 0) {
+            int budget = maxWidth - 3 - 3 * ncols;
+            int minCol = 3;
+            if (budget >= ncols * minCol) {
+                while (sumInts(widths) > budget) {
+                    int idx = widestAbove(widths, minCol);
+                    if (idx < 0) break;
+                    widths[idx]--;
+                }
+            }
+        }
+
+        var rendered = new java.util.ArrayList<String>();
+        for (int r = 0; r < rows.size(); r++) {
+            var cells = rows.get(r);
+            var wrapped = new java.util.ArrayList<java.util.List<String>>(ncols);
+            int linesPerRow = 1;
+            for (int c = 0; c < ncols; c++) {
+                String raw = c < cells.size() ? cells.get(c) : "";
+                var chunks = wrapStyledCell(raw, widths[c]);
+                if (chunks.isEmpty()) chunks = java.util.List.of("");
+                wrapped.add(chunks);
+                linesPerRow = Math.max(linesPerRow, chunks.size());
+            }
+            for (int li = 0; li < linesPerRow; li++) {
+                var styled = new java.util.ArrayList<String>(ncols);
+                for (int c = 0; c < ncols; c++) {
+                    var chunks = wrapped.get(c);
+                    styled.add(li < chunks.size() ? chunks.get(li) : "");
+                }
+                String row = tableRowLine(styled, widths, al);
+                // 表头加粗（内容本身仍走 inline 的配色），数据行保持安静
+                rendered.add(r == 0 ? "\u001b[1m" + row : row);
+            }
             if (r == 0 && aligns != null) rendered.add(tableSeparatorLine(widths));
         }
         return rendered;
+    }
+
+    private static int sumInts(int[] a) {
+        int n = 0;
+        for (int v : a) n += v;
+        return n;
+    }
+
+    private static int widestAbove(int[] widths, int min) {
+        int idx = -1;
+        for (int i = 0; i < widths.length; i++) {
+            if (widths[i] <= min) continue;
+            if (idx < 0 || widths[i] > widths[idx]) idx = i;
+        }
+        return idx;
+    }
+
+    /**
+     * 按显示宽度换行（CJK 2 列、ANSI 0 列）。优先在空格/中日韩字符/全角标点处断，
+     * 超长英文单词按字符断，保证每段可见宽度 ≤ width。
+     */
+    static java.util.List<String> wrapDisplay(String text, int width) {
+        return wrapDisplay(text, width, false);
+    }
+
+    /** keepClosing=true：不把收尾标点（，。）】等）甩到下一行开头。 */
+    static java.util.List<String> wrapDisplay(String text, int width, boolean keepClosing) {
+        var out = new java.util.ArrayList<String>();
+        if (text == null || text.isEmpty()) { out.add(""); return out; }
+        int w = Math.max(1, width);
+        int start = 0;
+        while (start < text.length()) {
+            int cur = 0, i = start, lastBreak = -1;
+            while (i < text.length()) {
+                int cp = text.codePointAt(i);
+                int cc = Character.charCount(cp);
+                String ch = text.substring(i, i + cc);
+                int cw = displayWidth(ch);
+                if (cur + cw > w && i > start) break;
+                cur += cw;
+                if (cp == ' ' || cp == '\t' || breakable(cp)) lastBreak = i + cc;
+                i += cc;
+            }
+            int cut = i >= text.length() ? text.length()
+                : (lastBreak > start ? lastBreak : i);
+            out.add(text.substring(start, cut).stripTrailing());
+            start = cut;
+            while (start < text.length() && text.charAt(start) == ' ') start++;
+        }
+        if (keepClosing) fixOrphanPunctuation(out);
+        return out;
+    }
+
+    private static boolean isClosingPunct(int cp) {
+        return "，。；：、！？）》】」』".indexOf(cp) >= 0;
+    }
+
+    /** 把行首的收尾标点回贴到上一行（最多超宽 2 列，换取可读性）。 */
+    private static void fixOrphanPunctuation(java.util.List<String> lines) {
+        for (int i = 1; i < lines.size(); i++) {
+            while (!lines.get(i).isEmpty()) {
+                int cp = lines.get(i).codePointAt(0);
+                if (!isClosingPunct(cp)) break;
+                int cc = Character.charCount(cp);
+                lines.set(i - 1, lines.get(i - 1) + lines.get(i).substring(0, cc));
+                lines.set(i, lines.get(i).substring(cc));
+            }
+        }
+        lines.removeIf(String::isEmpty);
+    }
+
+    /** 可在其后换行的 CJK 字符/全角标点。 */
+    private static boolean breakable(int cp) {
+        return Character.isIdeographic(cp)
+            || (cp >= 0x3040 && cp <= 0x30FF)
+            || "，。；：、！？）》】」』".indexOf(cp) >= 0;
+    }
+
+    // ── 行内 Markdown 感知换行 ─────────────────────────────
+    // 旧实现在原始文本上换行后再 inline()，粗体/代码跨行时标记会被切断（** 裸露）。
+    // 这里先把 **粗体** / `code` 解析成带样式的最小单元，再按显示宽度换行并逐行重新上色。
+
+    private static final int ST_PLAIN = 0;
+    private static final int ST_BOLD = 1;
+    private static final int ST_CODE = 2;
+
+    private record Segment(String text, int style) {}
+
+    private record Atom(String text, int style, int width, boolean breakAfter) {}
+
+    /** 解析行内 {@code **bold**} 与 {@code `code`}；未闭合的标记按普通文本保留。 */
+    private static java.util.List<Segment> parseSegments(String s) {
+        var out = new java.util.ArrayList<Segment>();
+        var plain = new StringBuilder();
+        for (int i = 0; i < s.length(); ) {
+            if (s.charAt(i) == '`') {
+                int end = s.indexOf('`', i + 1);
+                if (end > i + 1) {
+                    if (plain.length() > 0) { out.add(new Segment(plain.toString(), ST_PLAIN)); plain.setLength(0); }
+                    out.add(new Segment(s.substring(i + 1, end), ST_CODE));
+                    i = end + 1;
+                    continue;
+                }
+            }
+            if (s.startsWith("**", i)) {
+                int end = s.indexOf("**", i + 2);
+                if (end > i + 2) {
+                    if (plain.length() > 0) { out.add(new Segment(plain.toString(), ST_PLAIN)); plain.setLength(0); }
+                    out.add(new Segment(s.substring(i + 2, end), ST_BOLD));
+                    i = end + 2;
+                    continue;
+                }
+            }
+            plain.append(s.charAt(i));
+            i++;
+        }
+        if (plain.length() > 0) out.add(new Segment(plain.toString(), ST_PLAIN));
+        return out;
+    }
+
+    private static java.util.List<Atom> atoms(java.util.List<Segment> segments) {
+        var out = new java.util.ArrayList<Atom>();
+        for (var seg : segments) {
+            for (int i = 0; i < seg.text().length(); ) {
+                int cp = seg.text().codePointAt(i);
+                int cc = Character.charCount(cp);
+                String ch = seg.text().substring(i, i + cc);
+                out.add(new Atom(ch, seg.style(), displayWidth(ch),
+                    cp == ' ' || cp == '\t' || breakable(cp)));
+                i += cc;
+            }
+        }
+        return out;
+    }
+
+    private static java.util.List<java.util.List<Atom>> wrapAtoms(java.util.List<Atom> atoms, int width,
+                                                                  boolean keepClosing) {
+        if (atoms.isEmpty()) return java.util.List.of(java.util.List.of());
+        var lines = new java.util.ArrayList<java.util.List<Atom>>();
+        int start = 0;
+        while (start < atoms.size()) {
+            int w = 0, lastBreak = -1, i = start;
+            while (i < atoms.size()) {
+                Atom a = atoms.get(i);
+                if (w + a.width() > width && i > start) break;
+                w += a.width();
+                if (a.breakAfter()) lastBreak = i + 1;
+                i++;
+            }
+            int cut = i >= atoms.size() ? atoms.size() : (lastBreak > start ? lastBreak : i);
+            var line = new java.util.ArrayList<Atom>(atoms.subList(start, cut));
+            while (!line.isEmpty() && line.get(line.size() - 1).text().isBlank()) line.remove(line.size() - 1);
+            lines.add(line);
+            start = cut;
+            while (start < atoms.size() && atoms.get(start).text().isBlank()) start++;
+        }
+        if (keepClosing) fixOrphanAtoms(lines);
+        return lines;
+    }
+
+    private static void fixOrphanAtoms(java.util.List<java.util.List<Atom>> lines) {
+        for (int i = 1; i < lines.size(); i++) {
+            while (!lines.get(i).isEmpty()) {
+                Atom first = lines.get(i).get(0);
+                int cp = first.text().codePointAt(0);
+                if (!isClosingPunct(cp)) break;
+                lines.get(i - 1).add(first);
+                lines.get(i).remove(0);
+            }
+        }
+        lines.removeIf(java.util.List::isEmpty);
+    }
+
+    private static String styleCode(int style, boolean heading) {
+        return switch (style) {
+            case ST_BOLD -> "\u001b[1;38;5;255m";
+            case ST_CODE -> "\u001b[38;5;117m";
+            default -> heading ? "\u001b[1;38;5;110m" : "\u001b[38;5;250m";
+        };
+    }
+
+    private static String renderAtoms(java.util.List<Atom> line, boolean heading) {
+        var sb = new StringBuilder();
+        int current = -1;
+        for (Atom a : line) {
+            if (a.style() != current) {
+                sb.append(styleCode(a.style(), heading));
+                current = a.style();
+            }
+            sb.append(a.text());
+        }
+        return sb.append("\u001b[0m").toString();
+    }
+
+    /** 行内样式感知的换行（正文/标题/列表），返回已上色、可直接打印的行。 */
+    static java.util.List<String> wrapStyledMarkdown(String raw, int width, boolean heading) {
+        if (raw == null || raw.isEmpty()) return java.util.List.of("");
+        String text = heading ? raw.replaceFirst("^#+\\s*", "") : raw;
+        String prefix = "";
+        if (!heading) {
+            var m = java.util.regex.Pattern
+                .compile("^(\\s*(?:[-*+]|\\d+[.)])\\s+|\\s*>\\s?)").matcher(text);
+            if (m.find()) {
+                prefix = m.group(1);
+                text = text.substring(prefix.length());
+            }
+        }
+        int pw = displayWidth(prefix);
+        int avail = Math.max(8, width - pw);
+        var lines = wrapAtoms(atoms(parseSegments(text)), avail, true);
+        var out = new java.util.ArrayList<String>(lines.size());
+        for (int i = 0; i < lines.size(); i++) {
+            String body = renderAtoms(lines.get(i), heading);
+            out.add(i == 0 ? prefix + body : " ".repeat(pw) + body);
+        }
+        return out;
+    }
+
+    /** 表格单元格：不做列表/标题前缀识别，返回已上色、按宽度切好的片段。 */
+    static java.util.List<String> wrapStyledCell(String raw, int width) {
+        if (raw == null || raw.isEmpty()) return java.util.List.of("");
+        // 普通单元格走无样式快路径：少一堆 ANSI，表格文本保持可 grep/可复制
+        if (!raw.contains("**") && raw.indexOf('`') < 0) {
+            return wrapDisplay(raw, width);
+        }
+        var lines = wrapAtoms(atoms(parseSegments(raw)), Math.max(1, width), false);
+        var out = new java.util.ArrayList<String>(lines.size());
+        for (var line : lines) out.add(renderAtoms(line, false));
+        return out;
+    }
+
+    /**
+     * 正文换行 + 列表悬挂缩进：{@code - item} 的续行对齐到内容起点，而不是回到行首。
+     */
+    static java.util.List<String> wrapProse(String line, int width) {
+        if (line == null || line.isEmpty()) return java.util.List.of("");
+        String prefix = "";
+        var m = java.util.regex.Pattern
+            .compile("^(\\s*(?:[-*+]|\\d+[.)])\\s+|\\s*>\\s?)").matcher(line);
+        if (m.find()) prefix = m.group(1);
+        String rest = line.substring(prefix.length());
+        int pw = displayWidth(prefix);
+        int avail = Math.max(8, width - pw);
+        var chunks = wrapDisplay(rest, avail, true);
+        var out = new java.util.ArrayList<String>(chunks.size());
+        for (int i = 0; i < chunks.size(); i++) {
+            out.add(i == 0 ? prefix + chunks.get(i) : " ".repeat(pw) + chunks.get(i));
+        }
+        return out;
     }
 
     /** 一行表格（ASCII 边框 + 按对齐方式补空格）。 */
@@ -965,9 +1367,9 @@ public final class TuiMain {
 
     /** 分隔线（ASCII 短横；与数据行同列宽，保证每根 | 位置一致）。 */
     private static String tableSeparatorLine(int[] widths) {
-        var sb = new StringBuilder("  |");
+        var sb = new StringBuilder("\u001b[38;5;238m  |");
         for (int w : widths) sb.append("-".repeat(w + 2)).append('|');
-        return sb.toString();
+        return sb.append("\u001b[0m").toString();
     }
 
     /** 分隔格里 `---` 左 / `---:` 右 / `:---:` 居中；空或非法 → 左。 */
@@ -994,6 +1396,16 @@ public final class TuiMain {
             w += isWide(cp) ? 2 : 1;
         }
         return w;
+    }
+
+    /** 终端列数（拿不到时按 80，避免除零/负宽）。 */
+    static int terminalWidth(Terminal t) {
+        try {
+            int w = t != null ? t.getWidth() : 0;
+            return w > 0 ? w : 80;
+        } catch (Exception e) {
+            return 80;
+        }
     }
 
     /** 零宽修饰/连接字符：ZWJ、变体选择符、肤色修饰、组合附加符——终端不额外占列。 */
@@ -1272,8 +1684,9 @@ public final class TuiMain {
     private void renderResult(Map<String, Object> ev, Terminal terminal) {
         @SuppressWarnings("unchecked")
         var extra = ev.get("extra") != null ? (Map<String, Object>) ev.get("extra") : Map.<String, Object>of();
+        println(terminal, "");
         var b = new AttributedStringBuilder();
-        b.append("\n  ══ 诊断完成 ══", AttributedStyle.BOLD.foreground(114));
+        b.append("  ══ 诊断完成 ══", AttributedStyle.BOLD.foreground(114));
         boolean degraded = "true".equalsIgnoreCase(str(extra, "degraded"));
         if (degraded) b.append("  ⚠ 降级", AttributedStyle.BOLD.foreground(174));
         terminal.writer().println(b.toAnsi());
@@ -1298,7 +1711,8 @@ public final class TuiMain {
         }
         Object reasoning = extra.get("reasoning");
         if (reasoning != null && !String.valueOf(reasoning).isBlank())
-            println(terminal, DIM + "  " + String.valueOf(reasoning).replace("\n", "\n  ") + R);
+            println(terminal, "\u001b[38;5;250m  "
+                + String.valueOf(reasoning).replace("\n", "\n  ") + R);
         String plan = str(extra, "investmentPlan");
         if (!plan.isBlank()) {
             header(terminal, "执行计划");
@@ -1431,10 +1845,23 @@ public final class TuiMain {
     // ── 布局 ──
 
     private static void header(Terminal t, String title) {
+        int cols = terminalWidth(t);
+        // 窄终端：标题本身先按显示宽度换行，避免标题+分隔线硬折行
+        if (displayWidth(title) > Math.max(12, cols - 8)) {
+            for (String part : wrapProse(title, Math.max(8, cols - 4))) {
+                println(t, new AttributedStringBuilder()
+                    .append("  " + part, AttributedStyle.BOLD.foreground(110)).toAnsi());
+            }
+            println(t, new AttributedStringBuilder()
+                .append("  " + "─".repeat(Math.max(4, cols - 4)),
+                    AttributedStyle.DEFAULT.foreground(238)).toAnsi());
+            return;
+        }
+        println(t, "");
         var b = new AttributedStringBuilder();
-        b.append("\n  " + title, AttributedStyle.BOLD.foreground(75));
-        b.append("  " + "─".repeat(Math.max(4, 50 - title.length())),
-            AttributedStyle.DEFAULT.foreground(238));
+        b.append("  " + title, AttributedStyle.BOLD.foreground(110));
+        int lineWidth = Math.max(4, Math.min(50, cols - 4) - displayWidth(title));
+        b.append("  " + "─".repeat(lineWidth), AttributedStyle.DEFAULT.foreground(238));
         t.writer().println(b.toAnsi());
     }
 
@@ -1454,7 +1881,7 @@ public final class TuiMain {
     private static void metric(Terminal t, String label, String value) {
         var b = new AttributedStringBuilder();
         b.append("  " + label + ": ", AttributedStyle.DEFAULT.foreground(245));
-        b.append(value, AttributedStyle.DEFAULT.foreground(250));
+        b.append(value, AttributedStyle.BOLD.foreground(255));
         t.writer().println(b.toAnsi());
     }
 
@@ -1482,45 +1909,69 @@ public final class TuiMain {
     }
 
     private void help(Terminal t) {
-        t.writer().println(new AttributedStringBuilder()
-            .append("\n  命令", AttributedStyle.BOLD.foreground(75)).toAnsi());
-        for (String[] cmd : new String[][]{
-                {"/diag <代码|名称|简称> [风格] [quick|light|full] [账户]", "流式诊股（默认 quick；支持中文名/简称，结果含关键因子与失效条件）"},
-                {"/inv [code]", "判断验证账本"},
-                {"/bt <策略> <起> <止>", "提交回测 job"},
-                {"/search <关键词>", "诊断历史全文搜索"},
-                {"/alerts", "价格预警"},
-                {"/tools", "agent 工具面（按 ability 分组）"},
-                {"/setup", "设置与数据准备：LLM Key → 联网（可选）→ 生效状态；已就绪不动，缺数据自动补"},
-                {"/key llm|search", "改密钥（掩码输入，保存即热生效）"},
-                {"/web on|off", "打开/关闭联网搜索"},
-                {"/status", "脱敏查看 LLM / 联网 / 数据就绪度"},
-                {"/backfill <code> [since]", "显式补数（异步）：日线+基本面补到 since（缺省按统一窗口）"},
-                {"/coverage [code]", "数据覆盖与缺口摘要（最早/最新/覆盖数/缺口段）"},
-                {"/val <代码|名称|简称>", "估值证据（PE/PB 分位/股息率）"},
-                {"/roles", "诊断角色目录（14 角色）"},
-                {"/metrics", "运行观测（缓存命中率/token）"},
-                {"/health", "数据就绪（readiness 五维）"},
-                {"/memory [code]", "复盘记忆/长期记忆统计"},
-                {"/pf", "持仓概要"},
-                {"/new", "新建会话（多会话）"},
-                {"/sessions", "会话列表（● = 当前）"},
-                {"/switch <序号|id前缀>", "切换会话"},
-                {"/attach <路径>", "上传附件（报告/截图，随下一条消息发出）"},
-                {"/quit", "退出"}}) {
+        header(t, "命令");
+        record Item(String group, String cmd, String desc) {}
+        var items = java.util.List.of(
+            new Item("研究", "/diag <代码|名称> [quick|light|full]",
+                "流式诊股（默认 quick；支持中文名/简称/风格/账户，含关键因子与失效条件）"),
+            new Item("研究", "/val <代码|名称|简称>", "估值证据（PE/PB 分位/股息率）"),
+            new Item("研究", "/inv [code]", "判断验证账本"),
+            new Item("研究", "/bt <策略> <起> <止>", "提交回测 job"),
+            new Item("研究", "/search <关键词>", "诊断历史全文搜索"),
+            new Item("研究", "/alerts", "价格预警"),
+            new Item("研究", "/pf", "持仓概要"),
+            new Item("研究", "/memory [code]", "复盘记忆/长期记忆统计"),
+            new Item("研究", "/roles", "诊断角色目录（14 角色）"),
+            new Item("研究", "/metrics", "运行观测（缓存命中率/token）"),
+            new Item("研究", "/health", "数据就绪（readiness 五维）"),
+            new Item("数据", "/backfill <code> [since]",
+                "显式补数（异步）：日线+基本面补到 since（缺省按统一窗口）"),
+            new Item("数据", "/coverage [code]", "数据覆盖与缺口摘要（最早/最新/覆盖数/缺口段）"),
+            new Item("设置", "/setup",
+                "设置与数据准备：LLM 供应商/模型 → 联网（可选）→ 生效状态"),
+            new Item("设置", "/key llm|search", "改密钥（掩码输入，保存即热生效）"),
+            new Item("设置", "/web on|off", "打开/关闭联网搜索"),
+            new Item("设置", "/status", "脱敏查看 LLM / 联网 / 数据就绪度"),
+            new Item("设置", "/trace [on|off]",
+                "查看上一轮工具轨迹；on/off 切换实时展开（默认折叠，记住偏好）"),
+            new Item("资金面", "/margin [N] [code]", "两融余额/融资净买入趋势；给 code 查个股明细"),
+            new Item("资金面", "/north [N]", "北向成交额与 N 大活跃股（净流入已停止披露，仅活跃度）"),
+            new Item("设置", "/tools", "agent 工具面（按 ability 分组）"),
+            new Item("会话", "/new", "新建会话"),
+            new Item("会话", "/sessions", "会话列表（● = 当前）"),
+            new Item("会话", "/switch <序号|id前缀>", "切换会话"),
+            new Item("会话", "/attach <路径>", "上传附件（报告/截图，随下一条消息发出）"),
+            new Item("会话", "/quit", "退出"));
+
+        int col = 0;
+        for (var it : items) col = Math.max(col, displayWidth(it.cmd()));
+        // 命令列封顶，避免一个超长用法把所有说明推到屏幕很右侧
+        col = Math.min(col, 36);
+        String group = "";
+        for (var it : items) {
+            if (!it.group().equals(group)) {
+                group = it.group();
+                println(t, "");
+                println(t, new AttributedStringBuilder().append("  " + group,
+                    AttributedStyle.DEFAULT.foreground(245)).toAnsi());
+            }
             var b = new AttributedStringBuilder();
-            b.append("  " + cmd[0], AttributedStyle.DEFAULT.foreground(75));
-            b.append("  " + cmd[1], AttributedStyle.DEFAULT.foreground(245));
+            b.append("    " + it.cmd(), AttributedStyle.DEFAULT.foreground(110));
+            int pad = Math.max(2, col - displayWidth(it.cmd()) + 2);
+            b.append(" ".repeat(pad) + it.desc(), AttributedStyle.DEFAULT.foreground(245));
             t.writer().println(b.toAnsi());
         }
-        dim(t, "\n  直接输入文字 = 对话（工具循环 + 审批）\n");
+        dim(t, "\n  直接输入文字 = 对话（工具循环 + 审批）");
+        dim(t, "  Ctrl-J 换行 · Enter 发送 · ↑/↓ 历史 · Tab 补全\n");
     }
 
     private static void banner(Terminal t) {
+        int width = Math.max(28, Math.min(52, terminalWidth(t) - 4));
+        println(t, "");
         var b = new AttributedStringBuilder();
-        b.append("\n  free-harness", AttributedStyle.BOLD.foreground(114));
-        b.append("  agent terminal\n", AttributedStyle.DEFAULT.foreground(245));
-        b.append("  " + "─".repeat(44), AttributedStyle.DEFAULT.foreground(238));
+        b.append("  free-harness", AttributedStyle.BOLD.foreground(252));
+        b.append("  ·  agent terminal\n", AttributedStyle.DEFAULT.foreground(245));
+        b.append("  " + "─".repeat(width), AttributedStyle.DEFAULT.foreground(238));
         t.writer().println(b.toAnsi());
     }
 
@@ -1537,26 +1988,9 @@ public final class TuiMain {
      */
     private void setup(Terminal terminal) throws Exception {
         var status = Json.parse(getRaw("/api/boot/status"));
-        // 未配置 LLM 时先就地收 Key（掩码输入；保存即热生效，与 WebUI 同一接口）
-        if (!llmConfigured(status) && reader != null) {
-            String key;
-            try {
-                key = readSecret(terminal, "  LLM API Key（输入不回显，直接回车跳过）: ");
-            } catch (Exception e) {
-                key = null;
-            }
-            if (key != null && !key.isBlank()) {
-                try {
-                    postJson("/api/setup/llm", Map.of("apiKey", key.trim()));
-                    terminal.writer().println(new AttributedStringBuilder()
-                        .append("  ✓ API Key 已保存并生效", AttributedStyle.DEFAULT.foreground(78)).toAnsi());
-                    status = Json.parse(getRaw("/api/boot/status"));
-                } catch (Exception e) {
-                    err(terminal, "API Key 保存失败：" + e.getMessage());
-                    return;
-                }
-            }
-        }
+        // ① LLM 向导：供应商 → Base URL → Key → 模型（/models 探测）→ 保存 → 真实 chat 校验
+        if (reader != null) setupLlm(terminal);
+        status = Json.parse(getRaw("/api/boot/status"));
         // ② 联网（可选）：开关 + 搜索 Key（回车跳过）
         if (reader != null) {
             try {
@@ -1836,6 +2270,519 @@ public final class TuiMain {
     }
 
     /** `/status` — 脱敏展示 LLM / 联网 / 数据就绪度。 */
+    /**
+     * /setup 的 LLM 向导：已有配置先展示，直接回车保留；否则按供应商目录配置。
+     * 模型必须经 {@code /models} 探测或手输；保存后立即做一次真实 chat 请求，
+     * 不再出现“保存成功但聊天 401”。
+     */
+    private void setupLlm(Terminal terminal) throws Exception {
+        Map<String, Object> st;
+        try { st = Json.parse(getRaw("/api/setup")); }
+        catch (Exception e) { st = Map.of(); }
+        Map<?, ?> llm = st.get("llm") instanceof Map<?, ?> m ? m : Map.of();
+        boolean configured = Boolean.TRUE.equals(llm.get("configured"));
+        String currentProvider = strMap(llm, "providerId");
+        String currentBase = strMap(llm, "baseUrl");
+        if (configured) {
+            println(terminal, "  LLM    : " + currentProvider + " · "
+                + strMap(llm, "masked") + " · " + strMap(llm, "fastModel")
+                + " / " + strMap(llm, "deepModel"));
+            String again = reader.readLine("  重新配置 LLM？(y/N): ");
+            if (again == null || !again.strip().toLowerCase().startsWith("y")) return;
+        }
+
+        List<Map<String, Object>> providers = fetchProviders();
+        if (providers.isEmpty()) { err(terminal, "provider 列表不可用（后端 /api/setup/providers 无响应）"); return; }
+        println(terminal, "  选择供应商:");
+        for (int i = 0; i < providers.size(); i++) {
+            var p = providers.get(i);
+            println(terminal, "   " + (i + 1) + ") " + str(p, "label")
+                + (str(p, "id").equals(currentProvider) ? "  ← 当前" : ""));
+        }
+        String pick = reader.readLine("  序号或 id [1]: ");
+        Map<String, Object> provider = providers.get(0);
+        if (pick != null && !pick.isBlank()) {
+            String v = pick.strip();
+            if (v.matches("\\d+")) {
+                int idx = Integer.parseInt(v);
+                if (idx >= 1 && idx <= providers.size()) provider = providers.get(idx - 1);
+            } else {
+                for (var p : providers) {
+                    if (str(p, "id").equalsIgnoreCase(v)) { provider = p; break; }
+                }
+            }
+        }
+        String pid = str(provider, "id");
+        String baseDef = str(provider, "baseUrl");
+        String base = reader.readLine("  Base URL"
+            + (baseDef.isBlank() ? "" : " [" + baseDef + "]") + ": ");
+        if (base == null || base.isBlank()) base = baseDef;
+        if (base.isBlank()) { err(terminal, "Base URL 不能为空"); return; }
+
+        String key;
+        try { key = readSecret(terminal, "  API Key（输入不回显，回车保留现值）: "); }
+        catch (Exception e) { key = null; }
+        boolean keyOptional = Boolean.TRUE.equals(provider.get("keyOptional"));
+        boolean providerChanged = !pid.equals(currentProvider) || !base.equals(currentBase);
+        if ((key == null || key.isBlank()) && !configured && !keyOptional) {
+            dim(terminal, "  未输入 key，跳过 LLM 配置（可稍后 /setup 重来）");
+            return;
+        }
+        if ((key == null || key.isBlank()) && configured && providerChanged && !keyOptional) {
+            err(terminal, "切换供应商/网关需要输入新 API Key（避免把旧 key 发到新网关）");
+            return;
+        }
+
+        List<String> models = probeModels(terminal, base, key);
+        String fastDef = str(provider, "fastModel");
+        String fast = chooseModel(terminal, models, fastDef, "fast");
+        if (fast.isBlank()) { dim(terminal, "  未选择模型，跳过"); return; }
+        String deepDef = str(provider, "deepModel");
+        if (deepDef.isBlank()) deepDef = fast;
+        String deep = chooseModel(terminal, models, deepDef, "deep");
+
+        var body = new LinkedHashMap<String, Object>();
+        body.put("providerId", pid);
+        body.put("baseUrl", base);
+        if (key != null && !key.isBlank()) body.put("apiKey", key.strip());
+        else if (!configured && keyOptional) body.put("apiKey", "local-no-key");
+        body.put("fastModel", fast);
+        body.put("deepModel", deep.isBlank() ? fast : deep);
+        try {
+            postJson("/api/setup/llm", body);
+        } catch (Exception e) {
+            err(terminal, "LLM 配置保存失败：" + e.getMessage());
+            return;
+        }
+        try {
+            var check = postJson("/api/setup/test", Map.of("target", "llm"));
+            if (Boolean.TRUE.equals(check.get("ok"))) {
+                println(terminal, GREEN + "  ✓ LLM 已配置并通过真实 chat 校验（"
+                    + check.get("detail") + "）" + R);
+            } else {
+                err(terminal, "LLM 已保存，但连通性校验失败：" + check.get("detail"));
+                dim(terminal, "  可重新 /setup 覆盖；手工改 config.toml/config.json 约 1s 内自动生效");
+            }
+        } catch (Exception e) {
+            dim(terminal, "  LLM 已保存；连通性校验请求失败：" + e.getMessage());
+        }
+    }
+
+    private List<Map<String, Object>> fetchProviders() {
+        try {
+            var m = Json.parse(getRaw("/api/setup/providers"));
+            if (m.get("providers") instanceof List<?> list) {
+                var out = new ArrayList<Map<String, Object>>();
+                for (Object o : list) {
+                    if (!(o instanceof Map<?, ?> raw)) continue;
+                    var item = new LinkedHashMap<String, Object>();
+                    raw.forEach((k, v) -> item.put(String.valueOf(k), v));
+                    out.add(item);
+                }
+                return out;
+            }
+        } catch (Exception ignored) {
+            // 端点不可用：返回空表，由调用方提示
+        }
+        return List.of();
+    }
+
+    private List<String> probeModels(Terminal terminal, String base, String key) {
+        var body = new LinkedHashMap<String, Object>();
+        body.put("baseUrl", base);
+        if (key != null && !key.isBlank()) body.put("apiKey", key.strip());
+        try {
+            var r = postJson("/api/setup/models", body);
+            var out = new ArrayList<String>();
+            if (r.get("models") instanceof List<?> list) {
+                for (Object o : list) {
+                    if (o != null && !String.valueOf(o).isBlank()) out.add(String.valueOf(o));
+                }
+            }
+            String err = str(r, "error");
+            if (!err.isBlank()) dim(terminal, "  模型列表探测失败（可手输）: " + err);
+            return out;
+        } catch (Exception e) {
+            dim(terminal, "  模型列表探测失败（可手输）: " + e.getMessage());
+            return List.of();
+        }
+    }
+
+    private String chooseModel(Terminal terminal, List<String> models, String def,
+                               String label) throws Exception {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            if (models.isEmpty()) {
+                String v = reader.readLine("  输入 " + label + " 模型名"
+                    + (def.isBlank() ? "" : " [" + def + "]") + ": ");
+                if (v == null || v.isBlank()) {
+                    if (!def.isBlank()) return def;
+                    dim(terminal, "  模型名不能为空");
+                    continue;
+                }
+                return v.strip();
+            }
+            int show = Math.min(models.size(), 20);
+            println(terminal, "  可选模型（" + label + "）:");
+            for (int i = 0; i < show; i++) {
+                println(terminal, "   " + (i + 1) + ") " + models.get(i));
+            }
+            String pick = reader.readLine("  选择 " + label + " 模型（序号/模型名"
+                + (def.isBlank() ? "" : "，回车用 " + def) + "）: ");
+            if (pick == null || pick.isBlank()) {
+                if (!def.isBlank()) return def;
+                return models.get(0);
+            }
+            pick = pick.strip();
+            if (pick.matches("\\d+")) {
+                int idx = Integer.parseInt(pick);
+                if (idx >= 1 && idx <= models.size()) return models.get(idx - 1);
+                dim(terminal, "  序号超出范围");
+                continue;
+            }
+            return pick;
+        }
+        return "";
+    }
+
+    /** Map<?,?> 的字符串取值（JSON 解析出来的嵌套对象类型是通配的）。 */
+    private static String strMap(Map<?, ?> m, String k) {
+        Object v = m != null ? m.get(k) : null;
+        return v != null ? String.valueOf(v) : "";
+    }
+
+    /** `/trace` — 上一轮工具轨迹详情；`/trace on|off` 切换实时展开。 */
+    private void traceCommand(String[] parts, Terminal terminal) {
+        String arg = parts.length > 1 ? parts[1].strip().toLowerCase() : "";
+        if (arg.equals("on") || arg.equals("off")) {
+            traceExpanded = arg.equals("on");
+            try {
+                postJson("/api/settings/tui", Map.of("traceExpanded", traceExpanded));
+                println(terminal, GREEN + "  ✓ 工具调用实时展开："
+                    + (traceExpanded ? "开" : "关（默认折叠）") + " · 已记住" + R);
+            } catch (Exception e) {
+                println(terminal, GREEN + "  ✓ 工具调用实时展开："
+                    + (traceExpanded ? "开" : "关（默认折叠）") + R);
+                dim(terminal, "  偏好保存失败（本次会话仍生效）: " + e.getMessage());
+            }
+            return;
+        }
+        if (!arg.isEmpty()) { hint(terminal, "/trace | /trace on|off"); return; }
+        println(terminal, "  当前：工具轨迹" + (traceExpanded ? "实时展开" : "默认折叠"));
+        if (lastToolTrace.isEmpty()) { dim(terminal, "  上一轮没有工具调用"); return; }
+        header(terminal, "上一轮工具轨迹（" + turnToolCount + " 次）");
+        for (String entry : lastToolTrace) {
+            println(terminal, "\u001b[38;5;250m  " + entry.replace("\n", "\n  ") + R);
+        }
+        dim(terminal, "  提示: /trace on 可让之后的工具调用实时展开");
+    }
+
+    /** `/margin [N] [code]` — 两融余额/融资净买入趋势（市场级，或个股明细）。 */
+    private void marginCommand(String[] parts, Terminal terminal) throws Exception {
+        int periods = 10;
+        String code = null;
+        if (parts.length > 1) {
+            try { periods = Integer.parseInt(parts[1].strip()); } catch (Exception ignored) { }
+            if (parts.length > 2) code = parts[2].strip();
+        }
+        periods = Math.max(3, Math.min(30, periods));
+        String url = "/api/margin?periods=" + periods
+            + (code != null && code.matches("\\d{6}") ? "&code=" + code : "");
+        Map<String, Object> st;
+        try { st = Json.parse(getRaw(url)); }
+        catch (Exception e) { err(terminal, "两融数据不可读：" + e.getMessage()); return; }
+        if (st.get("error") != null) { err(terminal, "两融数据不可用：" + st.get("error")); return; }
+        header(terminal, code == null ? "两融 · 沪深两市（T+1）" : "两融 · " + code);
+        Map<?, ?> latest = st.get("latest") instanceof Map<?, ?> m ? m : Map.of();
+        if (latest.isEmpty()) { dim(terminal, "  源端暂无两融数据"); return; }
+        int W = terminalWidth(terminal);
+        String balance = fmtYi(dbl(latest.get("financingBalanceYi")));
+        String total = fmtYi(dbl(latest.get("totalBalanceYi")));
+        String net = signedYi(dbl(latest.get("financingNetYi")));
+        String date = strMap(latest, "date");
+        String pct = latest.get("financingBalancePct") != null
+            ? String.format("%.3f%%", dbl(latest.get("financingBalancePct"))) : null;
+
+        if (W >= 44) {
+            var b1 = new AttributedStringBuilder();
+            b1.append("  融资余额 ", AttributedStyle.DEFAULT.foreground(245));
+            b1.append(balance, AttributedStyle.BOLD.foreground(255));
+            b1.append(" 亿   两融余额 ", AttributedStyle.DEFAULT.foreground(245));
+            b1.append(total, AttributedStyle.DEFAULT.foreground(250));
+            b1.append(" 亿", AttributedStyle.DEFAULT.foreground(245));
+            println(terminal, b1.toAnsi());
+            var b2 = new AttributedStringBuilder();
+            if (pct != null) {
+                b2.append("  占流通 " + pct + " · ", AttributedStyle.DEFAULT.foreground(245));
+            }
+            b2.append("当日净买入 ", AttributedStyle.DEFAULT.foreground(245));
+            b2.append(net, AttributedStyle.BOLD.foreground(dbl(latest.get("financingNetYi")) >= 0 ? 114 : 174));
+            b2.append(" 亿 · " + date, AttributedStyle.DEFAULT.foreground(245));
+            println(terminal, b2.toAnsi());
+        } else {
+            println(terminal, metricLine("融资余额", balance, "亿", 255, true));
+            println(terminal, metricLine("两融余额", total, "亿", 250, false));
+            if (pct != null) println(terminal, metricLine("占流通", pct, null, 250, false));
+            int netColor = dbl(latest.get("financingNetYi")) >= 0 ? 114 : 174;
+            if (W >= 40) {
+                println(terminal, metricLine("当日净买入", net, "亿 · " + date, netColor, true));
+            } else {
+                println(terminal, metricLine("当日净买入", net, "亿", netColor, true));
+                println(terminal, metricLine("日期", date, null, 245, false));
+            }
+        }
+
+        Map<?, ?> change = st.get("change") instanceof Map<?, ?> m ? m : Map.of();
+        if (!change.isEmpty()) {
+            String d1 = signedYi(dbl(change.get("d1BalanceYi")));
+            String d5 = signedYi(dbl(change.get("d5NetYi")));
+            String d10 = signedYi(dbl(change.get("d10NetYi")));
+            if (W >= 62) {
+                var c = new AttributedStringBuilder();
+                c.append("  1日 " + d1 + " 亿 · 5日净买入 " + d5 + " 亿 · 10日净买入 " + d10 + " 亿",
+                    AttributedStyle.DEFAULT.foreground(250));
+                println(terminal, c.toAnsi());
+            } else if (W >= 40) {
+                println(terminal, new AttributedStringBuilder()
+                    .append("  1日 " + d1 + " 亿 · 5日 " + d5 + " 亿",
+                        AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                println(terminal, new AttributedStringBuilder()
+                    .append("  10日 " + d10 + " 亿", AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+            } else {
+                println(terminal, new AttributedStringBuilder()
+                    .append("  1日 " + d1 + " 亿", AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                println(terminal, new AttributedStringBuilder()
+                    .append("  5日 " + d5 + " 亿", AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                println(terminal, new AttributedStringBuilder()
+                    .append("  10日 " + d10 + " 亿", AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+            }
+        }
+
+        @SuppressWarnings("unchecked")
+        var history = st.get("history") instanceof List<?> l ? l : List.of();
+        var points = new java.util.ArrayList<Map<?, ?>>();
+        for (Object o : history) if (o instanceof Map<?, ?> m) points.add(m);
+        java.util.Collections.reverse(points);   // 左旧右新
+        int shown = Math.min(points.size(), 12);
+        if (shown > 0) {
+            println(terminal, "");
+            println(terminal, new AttributedStringBuilder()
+                .append("  融资净买入（亿，左旧右新）", AttributedStyle.DEFAULT.foreground(245)).toAnsi());
+            double maxAbs = 0;
+            for (int i = points.size() - shown; i < points.size(); i++) {
+                maxAbs = Math.max(maxAbs, Math.abs(dbl(points.get(i).get("financingNetYi"))));
+            }
+            int barWidth = Math.max(0, Math.min(26, W - 20));
+            for (int i = points.size() - shown; i < points.size(); i++) {
+                var p = points.get(i);
+                double v = dbl(p.get("financingNetYi"));
+                var row = new AttributedStringBuilder();
+                row.append("  " + strMap(p, "date").substring(5), AttributedStyle.DEFAULT.foreground(245));
+                row.append(String.format(" %+8.2f  ", v),
+                    AttributedStyle.DEFAULT.foreground(v >= 0 ? 114 : 174));
+                if (barWidth > 0) {
+                    int len = maxAbs <= 0 ? 0 : (int) Math.round(Math.abs(v) / maxAbs * barWidth);
+                    row.append("█".repeat(Math.max(v == 0 ? 0 : 1, len)),
+                        AttributedStyle.DEFAULT.foreground(v >= 0 ? 114 : 174));
+                }
+                println(terminal, row.toAnsi());
+            }
+            if (points.size() >= 2) {
+                var spark = new java.util.ArrayList<Double>();
+                for (var p : points) spark.add(dbl(p.get("financingBalanceYi")));
+                double min = spark.stream().mapToDouble(Double::doubleValue).min().orElse(0);
+                double max = spark.stream().mapToDouble(Double::doubleValue).max().orElse(0);
+                if (W >= 34) {
+                    int maxSpark = Math.max(4, Math.min(spark.size(), W - 22));
+                    var tail = spark.subList(spark.size() - maxSpark, spark.size());
+                    println(terminal, new AttributedStringBuilder()
+                        .append("  余额趋势 " + sparkline(tail) + "  ", AttributedStyle.DEFAULT.foreground(250))
+                        .append(String.format("%.0f–%.0f 亿", min, max),
+                            AttributedStyle.DEFAULT.foreground(245)).toAnsi());
+                } else {
+                    println(terminal, new AttributedStringBuilder()
+                        .append(String.format("  余额 %.0f→%.0f 亿", spark.get(0), spark.get(spark.size() - 1)),
+                            AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                }
+            }
+            for (String line : wrapStyledMarkdown(
+                "口径：交易所 T+1 汇总；净买入=融资买入-融资偿还，余额变化含其他调整。",
+                Math.max(16, W - 2), false)) {
+                println(terminal, "  " + line);
+            }
+        }
+    }
+
+    private static String metricLine(String label, String value, String suffix,
+                                     int color, boolean bold) {
+        var b = new AttributedStringBuilder();
+        b.append("  " + label + " ", AttributedStyle.DEFAULT.foreground(245));
+        b.append(value, bold ? AttributedStyle.BOLD.foreground(color)
+            : AttributedStyle.DEFAULT.foreground(color));
+        if (suffix != null) b.append(" " + suffix, AttributedStyle.DEFAULT.foreground(245));
+        return b.toAnsi();
+    }
+
+    /** `/north [N]` — 北向成交额与 N 大活跃股（明确：净流入已停止披露）。 */
+    private void northCommand(String[] parts, Terminal terminal) throws Exception {
+        int top = 10;
+        if (parts.length > 1) {
+            try { top = Integer.parseInt(parts[1].strip()); } catch (Exception ignored) { }
+        }
+        top = Math.max(3, Math.min(20, top));
+        Map<String, Object> st;
+        try { st = Json.parse(getRaw("/api/northbound?top=" + top)); }
+        catch (Exception e) { err(terminal, "北向数据不可读：" + e.getMessage()); return; }
+        if (st.get("error") != null) { err(terminal, "北向数据不可用：" + st.get("error")); return; }
+        int W = terminalWidth(terminal);
+        header(terminal, "北向 · 成交口径（沪股通+深股通）");
+        String note = str(st, "note");
+        var noteLines = wrapStyledMarkdown(note, Math.max(16, W - 6), false);
+        for (int i = 0; i < noteLines.size(); i++) {
+            println(terminal, i == 0
+                ? "  ⚠ " + noteLines.get(i) : "    " + noteLines.get(i));
+        }
+
+        Map<?, ?> turnover = st.get("turnover") instanceof Map<?, ?> m ? m : Map.of();
+        if (!turnover.isEmpty()) {
+            String date = strMap(turnover, "date");
+            String total = fmtYi(dbl(turnover.get("totalYi")));
+            String sh = fmtYi(dbl(turnover.get("shYi")));
+            String sz = fmtYi(dbl(turnover.get("szYi")));
+            String deals = String.format("%,d", (long) dbl(turnover.get("totalDeals")));
+            if (W >= 56) {
+                var b = new AttributedStringBuilder();
+                b.append("  " + date + " 成交 ", AttributedStyle.DEFAULT.foreground(245));
+                b.append(total + " 亿", AttributedStyle.BOLD.foreground(255));
+                b.append("   沪 " + sh + " / 深 " + sz + " 亿", AttributedStyle.DEFAULT.foreground(250));
+                b.append("   " + deals + " 笔", AttributedStyle.DEFAULT.foreground(245));
+                println(terminal, b.toAnsi());
+            } else if (W >= 50) {
+                println(terminal, new AttributedStringBuilder()
+                    .append("  " + date + " 成交 ", AttributedStyle.DEFAULT.foreground(245))
+                    .append(total + " 亿", AttributedStyle.BOLD.foreground(255)).toAnsi());
+                println(terminal, new AttributedStringBuilder()
+                    .append("  沪 " + sh + " / 深 " + sz + " 亿 · " + deals + " 笔",
+                        AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+            } else {
+                println(terminal, new AttributedStringBuilder()
+                    .append("  " + date + " 成交 " + total + " 亿",
+                        AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                println(terminal, new AttributedStringBuilder()
+                    .append("  沪 " + sh + " 亿", AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                println(terminal, new AttributedStringBuilder()
+                    .append("  深 " + sz + " 亿", AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                println(terminal, new AttributedStringBuilder()
+                    .append("  " + deals + " 笔", AttributedStyle.DEFAULT.foreground(245)).toAnsi());
+            }
+        }
+        @SuppressWarnings("unchecked")
+        var rows = st.get("top") instanceof List<?> l ? l : List.of();
+        if (!rows.isEmpty()) {
+            println(terminal, "");
+            println(terminal, new AttributedStringBuilder()
+                .append("  活跃股（按成交额，亿）", AttributedStyle.DEFAULT.foreground(245)).toAnsi());
+            double max = 0;
+            for (Object o : rows) if (o instanceof Map<?, ?> m) max = Math.max(max, dbl(m.get("turnoverYi")));
+            int i = 1;
+            for (Object o : rows) {
+                if (!(o instanceof Map<?, ?> m)) continue;
+                double amt = dbl(m.get("turnoverYi"));
+                String name = strMap(m, "name");
+                String channel = strMap(m, "channel");
+                double ch = dbl(m.get("changePct"));
+                if (W >= 64) {
+                    int barWidth = Math.max(4, Math.min(20, W - 54));
+                    var b = new AttributedStringBuilder();
+                    b.append(String.format("  %2d ", i++), AttributedStyle.DEFAULT.foreground(245));
+                    b.append(padDisplay(name, 12), AttributedStyle.DEFAULT.foreground(250));
+                    b.append(" " + channel + " ", AttributedStyle.DEFAULT.foreground(245));
+                    b.append(String.format("%6.2f", amt), AttributedStyle.DEFAULT.foreground(250));
+                    int len = max <= 0 ? 0 : (int) Math.round(amt / max * barWidth);
+                    b.append("  " + "█".repeat(Math.max(amt > 0 ? 1 : 0, len)),
+                        AttributedStyle.DEFAULT.foreground(110));
+                    if (m.get("mutualRatio") != null) {
+                        b.append(String.format("  占比 %.1f%%", dbl(m.get("mutualRatio"))),
+                            AttributedStyle.DEFAULT.foreground(245));
+                    }
+                    b.append(String.format("  %+.2f%%", ch),
+                        AttributedStyle.DEFAULT.foreground(ch >= 0 ? 114 : 174));
+                    println(terminal, b.toAnsi());
+                } else if (W >= 40) {
+                    var b1 = new AttributedStringBuilder();
+                    b1.append(String.format("  %2d ", i++), AttributedStyle.DEFAULT.foreground(245));
+                    b1.append(name, AttributedStyle.DEFAULT.foreground(250));
+                    b1.append("  " + channel + "  " + String.format("%.2f", amt) + " 亿",
+                        AttributedStyle.DEFAULT.foreground(245));
+                    b1.append(String.format("  %+.2f%%", ch),
+                        AttributedStyle.DEFAULT.foreground(ch >= 0 ? 114 : 174));
+                    println(terminal, b1.toAnsi());
+                    int barWidth = Math.max(4, Math.min(16, W - 24));
+                    var b2 = new AttributedStringBuilder();
+                    int len = max <= 0 ? 0 : (int) Math.round(amt / max * barWidth);
+                    b2.append("      " + "█".repeat(Math.max(amt > 0 ? 1 : 0, len)),
+                        AttributedStyle.DEFAULT.foreground(110));
+                    if (m.get("mutualRatio") != null) {
+                        b2.append(String.format("  占比 %.1f%%", dbl(m.get("mutualRatio"))),
+                            AttributedStyle.DEFAULT.foreground(245));
+                    }
+                    println(terminal, b2.toAnsi());
+                } else {
+                    println(terminal, new AttributedStringBuilder()
+                        .append(String.format("  %2d ", i++) + name + " " + channel,
+                            AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                    println(terminal, new AttributedStringBuilder()
+                        .append("     " + String.format("%.2f", amt) + " 亿",
+                            AttributedStyle.DEFAULT.foreground(250))
+                        .append(String.format("  %+.2f%%", ch),
+                            AttributedStyle.DEFAULT.foreground(ch >= 0 ? 114 : 174)).toAnsi());
+                    int barWidth = Math.max(4, Math.min(12, W - 18));
+                    var b3 = new AttributedStringBuilder();
+                    int len = max <= 0 ? 0 : (int) Math.round(amt / max * barWidth);
+                    b3.append("     " + "█".repeat(Math.max(amt > 0 ? 1 : 0, len)),
+                        AttributedStyle.DEFAULT.foreground(110));
+                    if (m.get("mutualRatio") != null) {
+                        b3.append(String.format("  占比 %.1f%%", dbl(m.get("mutualRatio"))),
+                            AttributedStyle.DEFAULT.foreground(245));
+                    }
+                    println(terminal, b3.toAnsi());
+                }
+            }
+        }
+    }
+
+    private static double dbl(Object v) {
+        return v instanceof Number n ? n.doubleValue() : 0;
+    }
+
+    private static String fmtYi(double v) {
+        return String.format("%,.2f", v);
+    }
+
+    private static String signedYi(double v) {
+        return String.format("%+,.2f", v);
+    }
+
+    /** 迷你趋势线：8 级块字符；无波动时居中。 */
+    private static String sparkline(java.util.List<Double> vals) {
+        if (vals == null || vals.isEmpty()) return "";
+        String chars = "▁▂▃▄▅▆▇█";
+        double min = vals.stream().mapToDouble(Double::doubleValue).min().orElse(0);
+        double max = vals.stream().mapToDouble(Double::doubleValue).max().orElse(0);
+        if (max - min < 1e-9) return String.valueOf(chars.charAt(3)).repeat(vals.size());
+        var sb = new StringBuilder();
+        for (double v : vals) {
+            int idx = (int) Math.round((v - min) / (max - min) * (chars.length() - 1));
+            sb.append(chars.charAt(Math.max(0, Math.min(chars.length() - 1, idx))));
+        }
+        return sb.toString();
+    }
+
+    /** 按显示宽度补空格（CJK 2 列）。 */
+    private static String padDisplay(String s, int width) {
+        int w = displayWidth(s);
+        return w >= width ? s : s + " ".repeat(width - w);
+    }
+
     private void statusCommand(Terminal terminal) throws Exception {
         Map<String, Object> st;
         try {
@@ -1847,7 +2794,9 @@ public final class TuiMain {
         header(terminal, "配置状态");
         Map<?, ?> llm = st.get("llm") instanceof Map<?, ?> m ? m : Map.of();
         println(terminal, "  LLM    : " + (Boolean.TRUE.equals(llm.get("configured"))
-            ? "已配置 " + llm.get("masked") + " · 网关 " + llm.get("baseUrl")
+            ? "已配置 " + llm.get("masked") + " · provider " + llm.get("providerId")
+                + " · " + llm.get("fastModel") + " / " + llm.get("deepModel")
+                + " · 网关 " + llm.get("baseUrl")
             : "未配置（对话/诊断会提示，其它功能照常）"));
 
         Map<?, ?> search = st.get("search") instanceof Map<?, ?> m ? m : Map.of();

@@ -430,6 +430,9 @@ public final class DataLayout {
 
     public static Path configJson() { return configDir().resolve("config.json"); }
 
+    /** TOML 配置（存在即优先生效，见 {@code ConfigFile.resolve}）。 */
+    public static Path configToml() { return configDir().resolve("config.toml"); }
+
     public static Path mcpJson() { return configDir().resolve("mcp.json"); }
 
     /**
@@ -585,9 +588,15 @@ public final class DataLayout {
      */
     public static String configShadowWarning() {
         if (layoutMode() != LayoutMode.LEGACY) return null;
+        // 当前数据根已有任一格式的配置 → 不存在“配置丢了”的歧义
+        if (Files.exists(configJson()) || Files.exists(configToml())) return null;
         String xdgConfigHome = System.getenv("XDG_CONFIG_HOME");
         String userHome = System.getProperty("user.home");
-        return shadowWarning(dataRoot(), configJson(), xdgConfigFile(xdgConfigHome, userHome));
+        String jsonShadow = shadowWarning(dataRoot(), configJson(),
+            xdgConfigFile(xdgConfigHome, userHome));
+        if (jsonShadow != null) return jsonShadow;
+        return shadowWarning(dataRoot(), configJson(),
+            xdgConfigFile(xdgConfigHome, userHome).resolveSibling("config.toml"));
     }
 
     /** 纯函数（可测）：legacy 数据根缺 config、XDG 目录里却有 → 返回提示文案。 */

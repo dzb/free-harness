@@ -3,12 +3,11 @@ package com.jujin.harness.app;
 import com.jujin.freeway.boot.AppConfig;
 import com.jujin.freeway.boot.internal.ConfigCascade;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;
-import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.harness.kernel.config.ConfigFile;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -59,18 +58,15 @@ public final class AppConfigLoader implements AppConfig {
      */
     private static final int TIER_APP_DEFAULTS = 40;
 
-    /** {@code ~/.free-harness/config.json} — resolved per call so tests can redirect user.home. */
-    private static Path configFile() {
-        return com.jujin.harness.kernel.DataLayout.configJson();
-    }
+    private static final Logger LOG = LoggerFactory.getLogger(AppConfigLoader.class);
 
     private final AppConfig standard;
-    /** Flattened config.json — loaded once, immutable snapshot. */
-    private final Map<String, String> json;
+    /** 扁平化后的配置文件（config.toml 优先，回退 config.json）— 启动期快照。 */
+    private final Map<String, String> fileValues;
 
     private AppConfigLoader(ClassLoader loader, String... args) {
         this.standard = ConfigCascade.load(loader, args);
-        this.json = loadJsonConfig();
+        this.fileValues = loadConfigFile();
     }
 
     /** Build the app config over the standard cascade plus the app's own tiers. */
@@ -87,7 +83,7 @@ public final class AppConfigLoader implements AppConfig {
     public List<SymbolProvider> providers() {
         List<SymbolProvider> providers = new ArrayList<>(standard.providers());
         providers.add(new ApiKeyCompletionProvider());
-        providers.add(SymbolProvider.of(() -> json, TIER_APP_JSON));
+        providers.add(SymbolProvider.of(() -> fileValues, TIER_APP_JSON));
         providers.add(SymbolProvider.of(AppDefaultsProvider::defaults, TIER_APP_DEFAULTS));
         return List.copyOf(providers);
     }
@@ -103,7 +99,7 @@ public final class AppConfigLoader implements AppConfig {
     @Override
     public Set<String> keys() {
         Set<String> keys = new HashSet<>(standard.keys());
-        keys.addAll(json.keySet());
+        keys.addAll(fileValues.keySet());
         return Set.copyOf(keys);
     }
 
@@ -157,42 +153,23 @@ public final class AppConfigLoader implements AppConfig {
     }
 
     /** Load config.json into a flat map: nested objects flattened with dotted keys + UPPER_SNAKE aliases. */
-    private static Map<String, String> loadJsonConfig() {
-        Path file = configFile();
-        if (!Files.exists(file)) return Map.of();
+    /**
+     * 读取 config.toml（优先）或 config.json。两文件同时存在时 TOML 生效，
+     * 这里提示一次，避免“改了 JSON 却不生效”。
+     */
+    private static Map<String, String> loadConfigFile() {
+        var dir = com.jujin.harness.kernel.DataLayout.configDir();
+        var active = ConfigFile.resolve(dir);
+        if (!active.exists()) return Map.of();
+        if (ConfigFile.bothPresent(dir)) {
+            LOG.warn("[config] {} 与 {} 同时存在 — 当前生效 {}；请删除不再使用的那份",
+                ConfigFile.TOML_NAME, ConfigFile.JSON_NAME, active.path());
+        }
         try {
-            JsonObject obj = JsonUtils.parseObject(Files.readString(file));
-            if (obj == null) return Map.of();
-            Map<String, String> flat = new LinkedHashMap<>();
-            flatten(obj, "", flat);
-            return flat;
+            return ConfigFile.readFlat(active);
         } catch (IOException e) {
+            LOG.warn("[config] 读取 {} 失败，配置层按空处理: {}", active.path(), e.getMessage());
             return Map.of();
         }
-    }
-
-    private static void flatten(JsonObject obj, String prefix, Map<String, String> out) {
-        for (String key : obj.keySet()) {
-            String path = prefix.isEmpty() ? key : prefix + "." + key;
-            Object value = obj.get(key);
-            if (value instanceof JsonObject nested) {
-                flatten(nested, path, out);
-            } else if (value != null) {
-                String s = String.valueOf(value);
-                out.put(path, s);
-                if (path.contains(".")) out.putIfAbsent(toEnvStyle(path), s);
-            }
-        }
-    }
-
-    /** {@code diagnosis.debateCompress} → {@code DIAGNOSIS_DEBATE_COMPRESS}. */
-    private static String toEnvStyle(String key) {
-        StringBuilder sb = new StringBuilder();
-        for (char c : key.toCharArray()) {
-            if (c == '.' || c == '-') sb.append('_');
-            else if (Character.isUpperCase(c)) sb.append('_').append(c);
-            else sb.append(Character.toUpperCase(c));
-        }
-        return sb.toString().replaceAll("_+", "_");
     }
 }
