@@ -102,12 +102,8 @@ jobs:
         working-directory: free-harness-frontend
         run: npm run build
 
-      # 产物一致性：dist 必须与提交进 repo 的 resources 完全一致（整树，不只 index.html）。
-      # 只比 index.html 会漏掉 lazy chunk 漂移：入口不变而 ChatPage/HomeView 等
-      # 异步 chunk 已被替换时，CI 仍绿但 jar 跑旧前端。
+      # 产物一致性：按源码哈希 + 逻辑 chunk 集合校验，不比较跨平台内容哈希。
+      # Vite/Rolldown 的 chunk hash 含环境差异（绝对路径/平台），byte-for-byte diff
+      # 会在 CI 与本地之间假红；build-info.json 由 postbuild 写入源码哈希。
       - name: Verify dist matches packaged resources
-        run: |
-          set -e
-          diff -r free-harness-frontend/dist free-harness-app/src/main/resources/frontend \
-            || { echo "::error::frontend resources 与 dist 不一致——请运行 ./scripts/build-frontend.sh 并提交"; exit 1; }
-          echo "✅ dist 与 resources 整树一致"
+        run: node scripts/check-frontend-artifacts.mjs
