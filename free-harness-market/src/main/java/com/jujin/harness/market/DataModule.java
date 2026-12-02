@@ -188,6 +188,9 @@ public final class DataModule implements ModuleEx {
         // 宏观核心序列（市场级；不进 per-code 数据路由）
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.market.ability.MacroAbility.class);
+        // 两融余额/融资净买入 + 北向成交额（北向日净流入已停止披露）
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
+            .addDeferred(com.jujin.harness.market.ability.MoneyFlowAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.market.ability.PortfolioAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
@@ -227,6 +230,10 @@ public final class DataModule implements ModuleEx {
             .to(com.jujin.harness.market.client.EastmoneyResearchReportClient.class);
         b.bind(com.jujin.harness.market.client.EastmoneyMacroClient.class)
             .to(com.jujin.harness.market.client.EastmoneyMacroClient.class);
+        b.bind(com.jujin.harness.market.client.MarginClient.class)
+            .to(com.jujin.harness.market.client.MarginClient.class);
+        b.bind(com.jujin.harness.market.client.NorthboundClient.class)
+            .to(com.jujin.harness.market.client.NorthboundClient.class);
         b.bind(QuoteService.class).to(QuoteService.class);
         b.bind(ValuationService.class).to(ValuationService.class);
         b.bind(BaiduKLineClient.class).to(BaiduKLineClient.class);
