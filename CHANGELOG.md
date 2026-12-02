@@ -5,6 +5,17 @@
 
 ## 未发布 — 2026-12-02
 
+### 批次 B：前向宇宙快照 + 滚动 OOS 评测
+
+- 新增 `universe_history(trade_date, code, name, is_st)`：启动自举、盘前刷新、收盘采集后
+  各写一次（同日覆盖，幂等）。只从部署日起向前积累，不伪造历史。
+- 评分/回测读取身份改为 `StockInfoIndex.getIdentity(code, asOf)`：有快照覆盖时按快照名称与
+  成员过滤 ST；无覆盖回退当前索引。开盘/收盘评分、批量因子、持仓重算统一走该入口。
+- `BacktestResult` 新增 `universeCoverage`（COVERED/PARTIAL/NONE/UNKNOWN + 首末快照 + 说明），
+  同步回测与 job 结果 JSON 均可见；`COVERED` 也明确标注候选集仍来自当前索引（退市股缺口待补）。
+- 新增 `scripts/walk_forward.py`：把区间切成连续窗口逐段跑固定配置回测，输出每窗 OOS
+  收益/回撤/Sharpe/超额与覆盖度，以及滚动复合收益；不进行参数拟合，避免把调参窗当验证窗。
+
 ### WebUI：整体视觉与体验打磨
 
 - 新增统一设计系统 `src/styles/theme.ts` + 全局语义色变量：深/浅双主题、统一
