@@ -113,6 +113,25 @@ class ChatAttachmentsTest {
     }
 
     @Test
+    void docxZipBombIsRejectedByUncompressedCap() throws Exception {
+        var s = store();
+        var xml = "<w:document><w:body><w:p><w:r><w:t>"
+            + "x".repeat(ChatAttachments.MAX_DOCX_XML_BYTES + 1)
+            + "</w:t></w:r></w:p></w:body></w:document>";
+        var zipBytes = new ByteArrayOutputStream();
+        try (var zos = new ZipOutputStream(zipBytes)) {
+            zos.putNextEntry(new ZipEntry("word/document.xml"));
+            zos.write(xml.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        var docx = s.save("userA", "bomb.docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            Base64.getEncoder().encodeToString(zipBytes.toByteArray()));
+        String text = ChatAttachments.extractText(docx, 1000);
+        assertTrue(text.contains("读取失败"), "超限应显式失败而不是展开: " + text);
+    }
+
+    @Test
     void unsupportedAndBinaryGetPlaceholder() throws Exception {
         var s = store();
         var bin = s.save("userA", "raw.mp4", "video/mp4",

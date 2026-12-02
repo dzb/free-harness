@@ -1,6 +1,7 @@
 package com.jujin.harness.app.chat;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -37,6 +38,10 @@ public final class ChatAttachments {
     static final int DOC_EXTRACT_BUDGET = 12_000;
     /** 单次请求最多带几张图。 */
     static final int MAX_IMAGES = 3;
+    /** docx 的 word/document.xml 解压后上限——防 zip bomb。 */
+    static final int MAX_DOCX_XML_BYTES = 20_000_000;
+    /** PDF 页数上限——超长 PDF 不进入文本抽取。 */
+    static final int MAX_PDF_PAGES = 200;
 
     /** kind: image | document */
     public record Attachment(String id, String name, String mime, String kind, Path path, long size) {}
@@ -155,6 +160,9 @@ public final class ChatAttachments {
 
     private static String pdfText(byte[] bytes) throws java.io.IOException {
         try (PDDocument doc = Loader.loadPDF(bytes)) {
+            if (doc.getNumberOfPages() > MAX_PDF_PAGES) {
+                throw new java.io.IOException("PDF 页数超过上限 " + MAX_PDF_PAGES);
+            }
             var stripper = new PDFTextStripper();
             return stripper.getText(doc);
         }
@@ -166,12 +174,31 @@ public final class ChatAttachments {
             java.util.zip.ZipEntry e;
             while ((e = zip.getNextEntry()) != null) {
                 if ("word/document.xml".equals(e.getName())) {
-                    String xml = new String(zip.readAllBytes(), StandardCharsets.UTF_8);
+                    byte[] xmlBytes = readLimited(zip, MAX_DOCX_XML_BYTES);
+                    if (xmlBytes == null) {
+                        throw new java.io.IOException(
+                            "docx 解压后超过上限 " + MAX_DOCX_XML_BYTES + " 字节");
+                    }
+                    String xml = new String(xmlBytes, StandardCharsets.UTF_8);
                     return xml.replaceAll("</w:p>", "\n").replaceAll("<[^>]+>", "").trim();
                 }
             }
             return null;
         }
+    }
+
+    /** 读取上限保护；超限返回 null（不把 zip bomb 展开进堆）。 */
+    private static byte[] readLimited(java.io.InputStream in, int max) throws java.io.IOException {
+        var out = new ByteArrayOutputStream(Math.min(max, 64 * 1024));
+        byte[] buf = new byte[8192];
+        int total = 0;
+        int n;
+        while ((n = in.read(buf)) > 0) {
+            total += n;
+            if (total > max) return null;
+            out.write(buf, 0, n);
+        }
+        return out.toByteArray();
     }
 
     private static String htmlText(byte[] bytes) {

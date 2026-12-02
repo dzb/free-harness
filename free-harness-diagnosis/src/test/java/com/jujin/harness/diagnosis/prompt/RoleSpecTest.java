@@ -68,8 +68,8 @@ class RoleSpecTest {
 
     @Test
     void noHardcodedIdentityOutsideRoleSpec() throws Exception {
-        Path src = Path.of("src/main/java");
-        if (!Files.isDirectory(src)) return;   // IDE 外运行跳过
+        Path src = sourceRoot();
+        assertNotNull(src, "找不到 diagnosis/src/main/java 源码根，反回归扫描不能静默跳过");
         var offenders = new java.util.ArrayList<String>();
         try (var files = Files.walk(src)) {
             for (Path p : files.filter(f -> f.toString().endsWith(".java")).toList()) {
@@ -89,6 +89,28 @@ class RoleSpecTest {
         assertTrue(offenders.isEmpty(),
             "身份句必须经 RoleSpec 单源（opening/openingOf/openingZh），发现硬编码：\n"
                 + String.join("\n", offenders));
+    }
+
+    /** 源码根：优先从 target/classes 反推模块根，兼容在仓库根跑 jeno test。 */
+    private static Path sourceRoot() throws Exception {
+        try {
+            var classes = Path.of(RoleSpecTest.class.getProtectionDomain()
+                .getCodeSource().getLocation().toURI());
+            var module = classes.getParent() != null ? classes.getParent().getParent() : null;
+            if (module != null) {
+                var fromClasses = module.resolve("src/main/java");
+                if (Files.isDirectory(fromClasses)) return fromClasses;
+            }
+        } catch (Exception ignored) {
+            // 打包运行/无 CodeSource 时走下面的 cwd 候选
+        }
+        for (Path candidate : List.of(
+                Path.of("src/main/java"),
+                Path.of("free-harness-diagnosis", "src", "main", "java"),
+                Path.of("..", "src", "main", "java"))) {
+            if (Files.isDirectory(candidate)) return candidate;
+        }
+        return null;
     }
 
     private static int countOccurrences(String haystack, String needle) {
