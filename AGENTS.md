@@ -63,7 +63,7 @@ cd free-harness-frontend && npm install && npm run dev  # frontend :3000, proxie
 **CI（`.github/workflows/ci.yml`）三个 job：**
 1. `structure` — `scripts/check-structure.sh` 静态检查（不需编译，秒级；检查项以脚本为准）
 2. `backend` — 安装 jeno 0.3.5 → `./build.sh --skip-tests` → `jeno test`（全模块 hermetic）
-3. `frontend` — `vue-tsc` + `eslint`（0 error）+ `vite build` + **dist↔resources 整树一致**
+3. `frontend` — `vue-tsc` + `eslint`（0 error）+ `vite build` + **源码哈希/逻辑 chunk 一致**
 
 live 集（真实行情源 / LLM / 子进程）由 `HARNESS_LIVE=1 jeno test` 开启；未设时自动跳过。
 新增触网或启动子进程的测试**必须**贴 `@Tag("live")` 并带 `HARNESS_LIVE` 门控，否则会进 PR 门禁。
@@ -353,7 +353,8 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 - 策略 id：插件 id 精确优先，未知 id fail-fast（不再静默回落 VALUE）；评分缓存文件名带
   `ScoringProfile` 权重指纹，legacy 无指纹缓存不再迁移复用。
 - 长尾目录（`tool_search`/`tool_invoke`）尊重 `AgentSpec.deniedTools`，被排除工具不会经目录复活。
-- CI 产物一致性用 `diff -r` 整树；`check-structure.sh` 加 `set -e`，脚本自身的失败不再静默。
+- CI 产物一致性用 `build-info.json` 源码哈希 + 逻辑 chunk 集合（不比较跨平台 chunk 哈希）；
+  `check-structure.sh` 加 `set -e`，脚本自身的失败不再静默。
 - `POST /api/scheduler/trigger/*` 与 `POST /api/tools/invoke` 同受 `AdminAuth` 保护；
   SSRF 拒绝 ULA/文档段/组播；附件 docx 解压上限 20MB、PDF 200 页。
 - 前后端版本单源（0.1.8），`check-structure.sh` 第 8 项校验；假绿测试不再静默跳过。

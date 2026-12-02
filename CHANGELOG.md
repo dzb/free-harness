@@ -17,6 +17,8 @@
   前后端/全模块版本一致性检查。
 - **假绿测试**：`CorsSnapshotTest` 改从 classpath 读配置；`RoleSpecTest` 从
   `target/classes` 反推源码根，找不到源码根直接失败，不再静默 return。
+- **前端产物门禁**：Vite chunk 哈希含环境差异，`diff -r` 会跨平台假红；改为
+  `build-info.json` 源码哈希 + 逻辑 chunk 集合校验（`scripts/check-frontend-artifacts.mjs`）。
 
 ### 修复/加固：P1（CSRF / HITL / 记忆审批 / 策略身份 / CI）
 
