@@ -5,9 +5,9 @@
       <NSelect v-model:value="days" :options="dayOptions" size="tiny" style="width:70px" @update:value="fetchData" />
       <NButton text size="tiny" @click="fetchData" :loading="loading">刷新</NButton>
     </div>
-    <div v-if="loading" style="text-align:center;padding:20px;color:#888">加载中...</div>
-    <div v-else-if="!hottest.length" style="text-align:center;padding:20px;color:#666">
-      暂无板块趋势数据<br><span style="font-size:12px;color:#999">（需先采集板块快照，每日 15:30 自动运行）</span>
+    <div v-if="loading" style="text-align:center;padding:20px;color:var(--text-3)">加载中...</div>
+    <div v-else-if="!hottest.length" style="text-align:center;padding:20px;color:var(--text-3)">
+      暂无板块趋势数据<br><span style="font-size:12px;color:var(--text-3)">（需先采集板块快照，每日 15:30 自动运行）</span>
     </div>
     <div v-else class="sp-table-wrap">
       <table class="sp-table">
@@ -105,16 +105,16 @@ function fmtPct(v: number) {
 </script>
 
 <style scoped>
-.sector-panel { background: var(--bg-card, #1e1e2e); border-radius: 8px; padding: 12px; }
+.sector-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
 .sp-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .sp-title { font-weight: 600; font-size: 14px; }
 /* 滚动统一交给右面板（与 SectorPanel 一致：卡片内部不再定高滚动） */
 .sp-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.sp-table th { position: sticky; top: 0; background: var(--bg-card, #1e1e2e); text-align: left; color: #888; font-weight: 500; padding: 4px 6px; border-bottom: 1px solid #333; z-index: 1; }
-.sp-table td { padding: 3px 6px; border-bottom: 1px solid #2a2a3a; }
+.sp-table th { position: sticky; top: 0; background: var(--surface); text-align: left; color: var(--text-3); font-weight: 500; padding: 6px; border-bottom: 1px solid var(--border); z-index: 1; }
+.sp-table td { padding: 5px 6px; border-bottom: 1px solid var(--border); color: var(--text-2); }
 .sp-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px; }
 .tc-num { text-align: right; }
-.tc-muted { text-align: center; color: #888; }
-.tc-up { text-align: center; color: #ef5350; font-weight: 600; }
-.tc-down { text-align: center; color: #26a69a; font-weight: 600; }
+.tc-muted { text-align: center; color: var(--text-3); }
+.tc-up { text-align: center; color: var(--danger); font-weight: 600; }
+.tc-down { text-align: center; color: var(--success); font-weight: 600; }
 </style>
