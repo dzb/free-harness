@@ -17,24 +17,67 @@ const route = useRoute()
 const newCode = ref('')
 const actionError = ref('')
 
-// LLM 密钥入口（/setup 内配置，保存即热生效）
+// LLM 配置入口（/setup 内配置，保存即热生效）
 const apiKey = ref('')
 const baseUrlInput = ref('')
+const providerId = ref('')
+const deepModel = ref('')
+const providers = ref<{
+  id: string; label: string; baseUrl: string; fastModel: string; deepModel: string; keyOptional?: boolean
+}[]>([])
 const savingKey = ref(false)
 const keyMsg = ref('')
+
+async function fetchProviders() {
+  try {
+    const r = await fetch('/api/setup/providers')
+    const body = await r.json()
+    providers.value = body.providers || []
+  } catch {
+    providers.value = []
+  }
+}
+
+/** 选供应商 → 预填 baseUrl 与默认模型（仍可手改）。 */
+function applyProvider(id: string) {
+  const p = providers.value.find((x) => x.id === id)
+  if (!p) return
+  baseUrlInput.value = p.baseUrl
+  if (p.fastModel) modelValue.value = p.fastModel
+  deepModel.value = p.deepModel || p.fastModel || ''
+}
 
 async function saveKey() {
   actionError.value = ''
   keyMsg.value = ''
-  if (!apiKey.value.trim()) {
+  const provider = providers.value.find((x) => x.id === providerId.value)
+  if (!apiKey.value.trim() && !provider?.keyOptional) {
     actionError.value = '请输入 API Key'
     return
   }
   savingKey.value = true
   try {
-    await boot.saveLlmKey(apiKey.value, baseUrlInput.value)
+    await boot.saveLlmKey(apiKey.value, baseUrlInput.value, {
+      providerId: providerId.value || undefined,
+      fastModel: modelValue.value.trim() || undefined,
+      deepModel: deepModel.value.trim() || undefined,
+    })
     apiKey.value = ''
-    keyMsg.value = '已保存并生效'
+    void fetchModels()
+    // 保存 ≠ 可用：保存后立刻做一次真实 chat 校验，把 401 暴露在这里而不是聊天里
+    try {
+      const r = await fetch('/api/setup/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target: 'llm' }),
+      })
+      const body = (await r.json()) as { ok?: boolean; detail?: string; latencyMs?: number }
+      keyMsg.value = body.ok
+        ? `已保存，连通性校验通过（${body.latencyMs ?? 0}ms）`
+        : `已保存，但校验失败：${body.detail ?? '未知错误'}`
+    } catch {
+      keyMsg.value = '已保存；连通性校验请求失败'
+    }
   } catch (e) {
     actionError.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -132,11 +175,18 @@ const modelsReadonly = ref(false)
 const modelValue = ref('')
 async function fetchModels() {
   try {
-    const r = await fetch('/api/setup/models')
+    const r = await fetch('/api/setup/models', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        baseUrl: baseUrlInput.value.trim() || undefined,
+        apiKey: apiKey.value.trim() || undefined,
+      }),
+    })
     const body = await r.json()
     models.value = body.models || []
-    modelsReadonly.value = !!body.readonly
-    if (modelsReadonly.value && models.value.length) modelValue.value = models.value[0]
+    modelsReadonly.value = models.value.length > 0
+    if (!modelValue.value && models.value.length) modelValue.value = models.value[0]
   } catch {
     modelsReadonly.value = false
   }
@@ -278,6 +328,7 @@ onMounted(async () => {
   await boot.fetchStatus()
   if (boot.collecting) boot.ensurePolling()
   void fetchSetup()
+  void fetchProviders()
   void fetchModels()
 })
 
@@ -317,21 +368,26 @@ onBeforeUnmount(() => {
           </NTag>
           <NTag v-else size="small" type="warning">未配置</NTag>
         </div>
+        <NSelect v-model:value="providerId" size="small" style="margin-bottom:6px"
+          :options="providers.map(p => ({ label: p.label, value: p.id }))"
+          placeholder="供应商（OpenAI 兼容端点）" @update:value="applyProvider" />
         <div class="add-row">
           <NInput v-model:value="apiKey" type="password" show-password-on="click"
-            placeholder="sk-..." style="flex:1" @keyup.enter="saveKey" />
+            placeholder="sk-...（本地 Ollama 可留空）" style="flex:1" @keyup.enter="saveKey" />
           <NButton size="small" type="primary" :loading="savingKey" @click="saveKey">保存</NButton>
         </div>
         <NInput v-model:value="baseUrlInput" size="small"
           placeholder="网关地址（可选，默认 https://api.deepseek.com/v1）" style="margin-top:6px" />
         <div v-if="modelsReadonly" style="margin-top:6px">
           <NSelect v-model:value="modelValue" size="small" :options="models.map(m => ({ label: m, value: m }))"
-            placeholder="模型（只读，来自网关 /models）" />
+            placeholder="fast 模型（来自网关 /models）" />
         </div>
         <NInput v-else v-model:value="modelValue" size="small" style="margin-top:6px"
-          placeholder="模型名（探测失败时可手填；改模型需重启生效）" />
+          placeholder="fast 模型名（探测失败时可手填）" />
+        <NInput v-model:value="deepModel" size="small" style="margin-top:6px"
+          placeholder="deep 模型（默认同 fast）" />
         <p class="muted">
-          保存后立即生效，写入 <code>~/.free-harness/config.json</code>（权限 600）。
+          保存后立即生效，写入当前配置（<code>config.toml</code> 或 <code>config.json</code>，权限 600）。
           未配置时对话/诊断会提示「LLM 未配置」，其它功能照常。
         </p>
       </NCard>

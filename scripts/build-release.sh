@@ -18,7 +18,7 @@ STAGE="free-harness-app/target/release-stage"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/free-harness/bin"
 cp dist/bin/*.sh dist/bin/*.service "$STAGE/free-harness/bin/"
-cp dist/config.example.json dist/README.md "$STAGE/free-harness/"
+cp dist/config.example.json dist/config.example.toml dist/README.md "$STAGE/free-harness/"
 cp dist/bin/free-harness.jar "$STAGE/free-harness/bin/"
 chmod +x "$STAGE/free-harness/bin/"*.sh
 tar -czf free-harness-app/target/free-harness-release.tar.gz -C "$STAGE" free-harness

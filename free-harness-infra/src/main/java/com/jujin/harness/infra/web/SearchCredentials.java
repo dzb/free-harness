@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 搜索/抓取凭据与联网开关的单一持有者（仿 {@code LlmCredentials}）。
+ * 搜索/抓取凭据与联网开关的单一持有者（仿 {@code LlmRuntimeConfig}）。
  *
  * <p>启动时从配置快照初始化；{@code POST /api/setup/search} 运行时热更新
  * key / base / 后端链 / 联网开关——{@link WebToolsService} 每次调用读这里，

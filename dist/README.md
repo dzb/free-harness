@@ -16,7 +16,9 @@ bin/stop.sh               # 停止
 
 ## 配置
 
-`~/.free-harness/config.json`（首次从 config.example.json 生成）— 至少填 `LLM_API_KEY`。
+`~/.free-harness/config.toml`（优先）或 `config.json` — 至少填 `LLM_API_KEY`。
+模板：`config.example.toml` / `config.example.json`；两者同时存在时只读 TOML。
+可用 `bin/free.sh` 的 `/setup` 向导配置供应商、模型并做真实连通性校验。
 完整配置项见仓库 docs/configuration.md。
 
 ## systemd（可选）
