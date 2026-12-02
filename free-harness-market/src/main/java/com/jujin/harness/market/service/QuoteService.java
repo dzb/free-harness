@@ -1,6 +1,5 @@
 package com.jujin.harness.market.service;
 
-import com.jujin.harness.market.client.FundamentalsClient;
 import com.jujin.harness.market.client.SinaQuoteClient;
 import com.jujin.harness.market.client.TencentQuoteClient;
 import com.jujin.harness.market.StockQuote;
@@ -60,30 +59,28 @@ public final class QuoteService {
     private final BatchFn tencentBatch;
     private final BatchFn sinaBatch;
     private final SingleFn single;
-    private final FundamentalsClient fundamentals;
     private final FundamentalsStore finData;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public QuoteService(TencentQuoteClient tencent, SinaQuoteClient sina,
-                        FundamentalsClient fundamentals, FundamentalsStore finData) {
-        this(tencent, sina, tencent::fetch, sina::fetchBatch, null, fundamentals, finData);
+                        FundamentalsStore finData) {
+        this(tencent, sina, tencent::fetch, sina::fetchBatch, null, finData);
     }
 
     private QuoteService(TencentQuoteClient tencent, SinaQuoteClient sina,
                          BatchFn tencentBatch, BatchFn sinaBatch, SingleFn single,
-                         FundamentalsClient fundamentals, FundamentalsStore finData) {
+                         FundamentalsStore finData) {
         this.tencent = tencent;
         this.sina = sina;
         this.tencentBatch = Objects.requireNonNull(tencentBatch, "tencentBatch");
         this.sinaBatch = Objects.requireNonNull(sinaBatch, "sinaBatch");
         this.single = single != null ? single : this::snapshot;
-        this.fundamentals = fundamentals;
         this.finData = finData;
     }
 
     /** 单测接缝：三路取数口注入，不触网、不需要财报库。 */
     static QuoteService forTests(BatchFn tencentBatch, BatchFn sinaBatch, SingleFn single) {
-        return new QuoteService(null, null, tencentBatch, sinaBatch, single, null, null);
+        return new QuoteService(null, null, tencentBatch, sinaBatch, single, null);
     }
 
     public StockQuote snapshot(String code) throws IOException, InterruptedException {
@@ -226,13 +223,17 @@ public final class QuoteService {
     }
 
     /**
-     * 本地补齐估值字段：PE-TTM（东财 TTM EPS，主源自带则尊重）与
+     * 本地补齐估值字段：PE-TTM（本地 fin_data → 单季 → 滚动四季）与
      * PB（fin_data 最新 BPS——两个源都不带 PB 或 PB 缺失时兜底）。
+     *
+     * <p>2026-12-02：这里**不再**同步调东财 {@code computeTtmEps}。报价是首页
+     * 高频接口，远端财报请求超时会把整批报价拖到 20s+；有本地财报就用本地，
+     * 没有则保留主源自带的 PE(PETTM)。财报补数由后台 refresh 任务负责。
      */
     private StockQuote enrichTtm(StockQuote q) {
         if (q == null || q.curPrice() == null || q.market() != Market.CN) return q;
-        if (fundamentals == null || finData == null) return q;   // 测试接缝：无财报库不补
-        BigDecimal ttmEps = fundamentals.computeTtmEps(q.code());
+        if (finData == null) return q;   // 测试接缝：无财报库不补
+        BigDecimal ttmEps = localTtmEps(q.code());
         BigDecimal peTtm = (ttmEps != null && ttmEps.signum() != 0)
             ? q.curPrice().divide(ttmEps, 2, RoundingMode.HALF_UP) : q.peTtm();
         BigDecimal pb = q.pb() != null ? q.pb() : localPb(q);
@@ -248,6 +249,45 @@ public final class QuoteService {
             .turnover(q.turnover()).highLimit(q.highLimit()).lowLimit(q.lowLimit())
             .changePct(q.changePct()).timestamp(q.timestamp()).source(q.source())
             .build();
+    }
+
+    /**
+     * 本地财报 → TTM EPS：累计 EPS 先拆单季，再取最近连续四季求和。
+     * 报告期升序（{@link FundamentalsStore#queryRows}）。缺任一季返回 null。
+     */
+    private BigDecimal localTtmEps(String code) {
+        try {
+            List<FinDataEntity> rows = finData.queryRows(code);
+            if (rows.size() < 4) return null;
+            var quarters = new java.util.ArrayList<BigDecimal>(rows.size());
+            BigDecimal prevCum = null;
+            int prevYear = -1;
+            for (FinDataEntity r : rows) {
+                if (r == null || r.reportDate() == null || r.eps() == null) {
+                    quarters.add(null);
+                    prevCum = null;
+                    prevYear = -1;
+                    continue;
+                }
+                int y = r.reportDate().getYear();
+                BigDecimal single = (prevYear == y && prevCum != null)
+                    ? r.eps().subtract(prevCum) : r.eps();
+                quarters.add(single);
+                prevCum = r.eps();
+                prevYear = y;
+            }
+            if (quarters.size() < 4) return null;
+            BigDecimal ttm = BigDecimal.ZERO;
+            for (int i = quarters.size() - 4; i < quarters.size(); i++) {
+                BigDecimal q = quarters.get(i);
+                if (q == null) return null;
+                ttm = ttm.add(q);
+            }
+            return ttm;
+        } catch (Exception e) {
+            LOG.debug("localTtmEps {} failed: {}", code, e.getMessage());
+            return null;
+        }
     }
 
     /** fin_data 最新一期 BPS → PB。财报缺失/非正返回 null（诚实降级）。 */

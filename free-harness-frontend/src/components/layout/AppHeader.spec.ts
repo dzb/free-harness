@@ -57,7 +57,8 @@ describe('AppHeader', () => {
         } })
       }
       if (url === '/api/tools/invoke') {
-        return ok({ tool: 'resolve_data', ability: 'data', result: 'KLINE OK', elapsedMs: 1 })
+        return ok({ tool: 'data_status', ability: 'data-router', elapsedMs: 1,
+          result: '路由建议 600519:\n- KLINE: LOCAL_HIT\n- FUNDAMENTALS: LOCAL_HIT\n' })
       }
       if (url === '/api/analysis/health') return ok({ llm: 'configured' })
       return ok({})

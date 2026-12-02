@@ -182,6 +182,7 @@ onMounted(() => {
       <NTabPane name="roles" tab="诊断角色">
         <NSpace vertical>
           <NButton size="small" @click="loadRoles" :loading="rolesLoading">刷新</NButton>
+          <div v-if="rolesLoading && !roles.length" class="loading-hint">正在加载角色目录…</div>
           <NCard size="small" title="诊断角色目录（14 角色：id / prompt 身份 / 显示名 / 职责 / 权限）">
             <div v-for="r in roles" :key="r.id" class="tool-line">
               <NTag size="small" :bordered="false">{{ r.id }}</NTag>
@@ -198,6 +199,7 @@ onMounted(() => {
       <NTabPane name="abilities" tab="能力池">
         <NSpace vertical>
           <NButton size="small" @click="loadAbilities" :loading="abilitiesLoading">刷新</NButton>
+          <div v-if="abilitiesLoading && !abilities.length" class="loading-hint">正在加载工具面…</div>
           <NCard v-for="a in abilities" :key="a.id" size="small" :title="`${a.title} (${a.id})`">
             <div class="when">{{ a.whenToUse }}</div>
             <div v-for="t in a.tools" :key="t.name" class="tool-line">
@@ -353,20 +355,26 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.agent-view { max-width: 860px; margin: 0 auto; }
-.when { font-size: 12px; color: #888; margin-bottom: 8px; }
-.tool-line { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; }
-.tool-desc { font-size: 12px; color: #666; }
+.agent-view { max-width: 980px; margin: 0 auto; padding: 20px; }
+.when { font-size: 12px; color: var(--text-2); margin-bottom: 10px; line-height: 1.65; }
+.tool-line {
+  display: flex; gap: 10px; align-items: flex-start;
+  padding: 7px 0; border-top: 1px solid var(--border);
+}
+.tool-line:first-of-type { border-top: none; padding-top: 2px; }
+.tool-line :deep(.n-tag) { flex-shrink: 0; font-family: ui-monospace, SFMono-Regular, monospace; }
+.tool-desc { font-size: 12px; color: var(--text-2); line-height: 1.65; min-width: 0; word-break: break-word; }
+.loading-hint { padding: 28px 0; text-align: center; font-size: 12px; color: var(--text-3); }
 .report, .scratch { font-size: 13px; margin-top: 6px; white-space: pre-wrap; }
 .task-row { display: flex; gap: 12px; align-items: center; }
-.task-status { flex: 1; font-size: 12px; color: #666; }
+.task-status { flex: 1; font-size: 12px; color: var(--text-3); }
 .byline { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
 .hits-title { font-size: 13px; margin-top: 8px; }
 .hit-row { font-size: 12px; padding: 2px 0; display: flex; gap: 6px; align-items: center; }
-.prop-meta { font-size: 12px; color: #888; }
+.prop-meta { font-size: 12px; color: var(--text-3); }
 .prop-hypo, .prop-metrics { font-size: 13px; margin: 4px 0; white-space: pre-wrap; }
 .prop-actions { display: flex; gap: 8px; margin-top: 8px; }
-.prop-decided { font-size: 12px; color: #888; margin-top: 8px; }
+.prop-decided { font-size: 12px; color: var(--text-3); margin-top: 8px; }
 .json-view { font-size: 12px; max-height: 320px; overflow: auto; white-space: pre-wrap;
-  background: rgba(128,128,128,0.06); padding: 8px; border-radius: 4px; margin: 0; }
+  background: var(--surface-2); padding: 8px; border-radius: 4px; margin: 0; }
 </style>

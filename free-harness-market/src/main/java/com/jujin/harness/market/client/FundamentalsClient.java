@@ -87,7 +87,6 @@ public final class FundamentalsClient {
                 .header("User-Agent", DataUtils.UA)
                 .header("Referer", "https://data.eastmoney.com/").GET().build();
             FETCH_LIMITER.acquire();
-            FETCH_LIMITER.acquire();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (resp.statusCode() != 200) return null;
 
@@ -249,7 +248,6 @@ public final class FundamentalsClient {
                 .header("User-Agent", DataUtils.UA)
                 .header("Referer", "https://data.eastmoney.com/").GET().build();
             FETCH_LIMITER.acquire();
-            FETCH_LIMITER.acquire();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (resp.statusCode() != 200) break;
             var items = parseLicp(JsonUtils.parseObject(resp.body()));
@@ -280,7 +278,6 @@ public final class FundamentalsClient {
                     .header("User-Agent", DataUtils.UA)
                     .header("Referer", "https://data.eastmoney.com/").GET().build();
                 FETCH_LIMITER.acquire();
-            FETCH_LIMITER.acquire();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
                 if (resp.statusCode() != 200) break;
                 var pageMap = parseBalanceSheet(JsonUtils.parseObject(resp.body()));
