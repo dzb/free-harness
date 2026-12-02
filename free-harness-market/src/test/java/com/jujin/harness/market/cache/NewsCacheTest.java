@@ -96,7 +96,8 @@ class NewsCacheTest {
             assertEquals(1, cache.query("000001", LocalDate.of(2026, 8, 2)).size());
             var p519 = findShardedFile(dir, "600519");
             var p1 = findShardedFile(dir, "000001");
-            assertTrue(p519.toString().contains("market/news/"), "应位于 market/news 下");
+            assertTrue(p519.toString().replace('\\', '/').contains("market/news/"),
+                "应位于 market/news 下: " + p519);
             assertEquals(p519.getParent(), findShardedFile(dir, "600519").getParent(),
                 "同一 code 的桶目录稳定");
             // 两个 code 的桶目录（大概率不同；即便相同也不影响断言）

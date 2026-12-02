@@ -102,17 +102,8 @@ jobs:
         working-directory: free-harness-frontend
         run: npm run build
 
-      # 产物一致性：dist 必须与提交进 repo 的 resources 一致，
-      # 否则"仓库里的可执行产物"与"源码"不是同一版本（上一轮 P0-1 的根因）。
+      # 产物一致性：按源码哈希 + 逻辑 chunk 集合校验，不比较跨平台内容哈希。
+      # Vite/Rolldown 的 chunk hash 含环境差异（绝对路径/平台），byte-for-byte diff
+      # 会在 CI 与本地之间假红；build-info.json 由 postbuild 写入源码哈希。
       - name: Verify dist matches packaged resources
-        run: |
-          set -e
-          a=$(sha256sum free-harness-frontend/dist/index.html | cut -d' ' -f1)
-          b=$(sha256sum free-harness-app/src/main/resources/frontend/index.html | cut -d' ' -f1)
-          if [ "$a" != "$b" ]; then
-            echo "::error::frontend resources 与 dist 不一致——请运行 ./scripts/build-frontend.sh 并提交"
-            echo "  dist      = $a"
-            echo "  resources = $b"
-            exit 1
-          fi
-          echo "✅ dist 与 resources 哈希一致: $a"
+        run: node scripts/check-frontend-artifacts.mjs

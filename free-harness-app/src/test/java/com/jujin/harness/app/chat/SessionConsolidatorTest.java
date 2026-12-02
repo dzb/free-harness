@@ -21,19 +21,23 @@ class SessionConsolidatorTest {
     private static String oldDataDir;
     private static ChatSessionStore sessions;
     private static MemoryStore memories;
+    private static com.jujin.freeway.db.Database db;
 
     @BeforeAll
     static void setUp(@TempDir Path dir) {
         oldDataDir = System.getProperty("harness.data.dir");
         System.setProperty("harness.data.dir", dir.toString());
         sessions = new ChatSessionStore(true);
-        memories = new MemoryStore(com.jujin.freeway.db.Database.create(
+        db = com.jujin.freeway.db.Database.create(
             com.jujin.freeway.db.PoolConfig.defaults(
-                "jdbc:sqlite:" + dir.resolve("mem.db") + "?busy_timeout=10000", "sa", "")));
+                "jdbc:sqlite:" + dir.resolve("mem.db") + "?busy_timeout=10000", "sa", ""));
+        memories = new MemoryStore(db);
     }
 
     @AfterAll
     static void tearDown() {
+        // Windows：@TempDir 删除前必须释放 SQLite 句柄
+        if (db != null) db.close();
         if (oldDataDir != null) System.setProperty("harness.data.dir", oldDataDir);
         else System.clearProperty("harness.data.dir");
     }

@@ -77,6 +77,21 @@ class ToolDirectoryTest {
     }
 
     @Test
+    void deniedToolsStayHiddenFromLongTailDirectory() throws Exception {
+        var deniedSpec = new AgentSpec("chat-like", "对话", List.of("core"),
+            java.util.Set.of("run_backtest_like"), "", "");
+        var c = new ScriptedChat();
+        c.turns.add(toolTurn("d1", "tool_search", "{\"query\":\"回测\"}"));
+        c.turns.add(reply("done"));
+        var r = run(c, deniedSpec);
+
+        var result = lastToolMessage(c, 1);
+        assertFalse(result.contains("run_backtest_like"),
+            () -> "deniedTools 不得经长尾目录复活: " + result);
+        assertEquals(AgentRunner.StopReason.ANSWERED, r.reason());
+    }
+
+    @Test
     void directoryIsOptIn() throws Exception {
         var c = new ScriptedChat();
         c.turns.add(reply("done"));
@@ -109,9 +124,13 @@ class ToolDirectoryTest {
     }
 
     private static AgentRunner.RunReport run(ScriptedChat chat) throws Exception {
+        return run(chat, SPEC);
+    }
+
+    private static AgentRunner.RunReport run(ScriptedChat chat, AgentSpec spec) throws Exception {
         var runner = new AgentRunner(chat, runtime(), registry(),
             new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(4));
-        return runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务",
+        return runner.run(spec, Ability.Bindings.of(Map.of()), "任务",
             new AgentRunner.Options("preamble", null, false, null, null, "chat")
                 .withToolDirectory());
     }

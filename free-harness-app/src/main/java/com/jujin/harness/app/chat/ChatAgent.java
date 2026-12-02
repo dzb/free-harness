@@ -840,9 +840,24 @@ public final class ChatAgent {
     }
 
     public ChatResponse resume(String toolCallId, String decision) {
-        var pend = hitlStore.get(toolCallId);
-        if (pend == null) return null;
-        hitlStore.remove(toolCallId);
+        return resume(toolCallId, decision, null);
+    }
+
+    /**
+     * 审批恢复（原子消费）。
+     *
+     * @param sessionId 调用方所在会话；非 null 时必须与挂起单归属一致（防跨会话批准）
+     */
+    public ChatResponse resume(String toolCallId, String decision, String sessionId) {
+        var peek = hitlStore.get(toolCallId);
+        if (peek == null) return null;
+        if (sessionId != null && !sessionId.isBlank()
+            && !sessionId.equals(peek.sessionId())) {
+            LOG.warn("HITL respond session mismatch: requested={} pending={}", sessionId, peek.sessionId());
+            return null;   // 不消费别人的挂起单
+        }
+        var pend = hitlStore.take(toolCallId);   // 原子领取：并发双击只有一次成功
+        if (pend == null) return null;           // 已被另一请求领取或刚过期
         // 重启恢复的降级态（face/suspension 不可序列化）——明确告知而非 NPE
         if (pend.face() == null || pend.suspension() == null) {
             return ChatResponse.text("⛔ 审批单 " + pend.toolCallId()

@@ -133,6 +133,20 @@ public final class ChatHitlStore {
         return p;
     }
 
+    /**
+     * 原子领取（审批恢复专用）：同一挂起单只能被消费一次，防双击/并发恢复把
+     * 写工具执行两次。过期单返回 null 并清理。
+     */
+    public synchronized Pending take(String toolCallId) {
+        Pending p = pending.remove(toolCallId);
+        if (p != null && p.expired()) {
+            persist();
+            return null;
+        }
+        persist();
+        return p;
+    }
+
     private void expire() {
         pending.values().removeIf(Pending::expired);
     }

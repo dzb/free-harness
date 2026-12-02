@@ -1946,12 +1946,35 @@ public final class DataBackfillService {
      * 腾讯 K 线 — 复用 {@link TencentKLineClient}（走 TencentRateLimiter 限流与熔断，
      * 与 DataCollector/MarketDataFacade 同源同口径）。qfq 无成交额，写入前与存量 amount 合并。
      */
+    /**
+     * 回填 replace 前的覆盖收缩判断：取数区间的任一端比存量窄 → 不允许整段重写。
+     * 纯函数（包可见）便于跨平台/无网络回归。
+     */
+    static boolean wouldShrinkCoverage(LocalDate fetchedFirst, LocalDate fetchedLast,
+                                       Optional<LocalDate> existingFirst,
+                                       Optional<LocalDate> existingLast) {
+        return (existingFirst.isPresent() && fetchedFirst.isAfter(existingFirst.get()))
+            || (existingLast.isPresent() && fetchedLast.isBefore(existingLast.get()));
+    }
+
     private boolean tryTencentKLine(String code) {
         if (TencentKLineClient.isBlocked()) return false;
         try {
             // V2: 腾讯 day(raw) + 复权因子表（与 DataCollector 同源同口径）
             var bars = tencentKLineClient.fetchDay(code, DataCollector.klineHistorySince(), com.jujin.harness.market.TimeUtils.nowCn());
             if (bars == null || bars.isEmpty()) return false;
+            // 覆盖收缩保护：回填是 replace 语义（整段重写），若取数窗口比存量更窄，
+            // 直接放弃本次回填而不是把历史截断。正常首屏无数据/新股的 earliest 不会晚于存量。
+            var existingEarliest = klineStore.earliestDate(code, Market.CN, KLineStore.Period.DAILY);
+            var existingLatest = klineStore.latestDate(code, Market.CN, KLineStore.Period.DAILY);
+            var fetchedEarliest = bars.get(0).date();
+            var fetchedLatest = bars.get(bars.size() - 1).date();
+            if (wouldShrinkCoverage(fetchedEarliest, fetchedLatest, existingEarliest, existingLatest)) {
+                LOG.warn("Tencent backfill {} 取数区间 {}~{} 比存量 {}~{} 更窄 — 拒绝 replace 以保护历史",
+                    code, fetchedEarliest, fetchedLatest,
+                    existingEarliest.orElse(null), existingLatest.orElse(null));
+                return false;
+            }
             // qfq day 接口无成交额 → 与存量 amount 合并（保留旧值）
             var merged = KLineIngestService.mergeAmounts(bars,
                 klineStore.amountMap(code, Market.CN, KLineStore.Period.DAILY));

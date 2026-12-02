@@ -390,12 +390,13 @@ public final class ChatHandlers {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             String toolCallId = (String) body.get("toolCallId");
             String decision = (String) body.get("decision");
+            String sessionId = (String) body.get("sessionId");
             if (toolCallId == null || toolCallId.isBlank()
                     || decision == null || decision.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "toolCallId 与 decision 必填"));
                 return;
             }
-            ChatAgent.ChatResponse response = chatAgent.resume(toolCallId, decision);
+            ChatAgent.ChatResponse response = chatAgent.resume(toolCallId, decision, sessionId);
             if (response == null) {
                 ctx.sendJson(404, Map.of("error", "挂起单不存在或已过期: " + toolCallId));
                 return;

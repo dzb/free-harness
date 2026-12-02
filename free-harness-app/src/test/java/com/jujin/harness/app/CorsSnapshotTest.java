@@ -16,9 +16,9 @@ class CorsSnapshotTest {
 
     @Test
     void packagedDefaultsDisableCors() throws Exception {
-        Path props = Path.of("src/main/resources/application.properties");
-        if (!Files.exists(props)) return;   // IDE 外运行跳过
-        String text = Files.readString(props);
+        var url = CorsSnapshotTest.class.getClassLoader().getResource("application.properties");
+        assertNotNull(url, "application.properties 必须在测试 classpath 上");
+        String text = Files.readString(Path.of(url.toURI()));
         assertTrue(text.contains("freeway.http.cors.enabled=false"),
             "打包默认必须关闭 CORS（防 drive-by 跨域驱动 agent）——如需改动先过安全评审");
     }

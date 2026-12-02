@@ -66,6 +66,14 @@ public final class TencentKLineClient {
 
     private volatile HostCall hostCall = this::sendRequest;
 
+    /**
+     * 分页未完整覆盖请求区间 — 调用方不得把返回值当"整段历史"写入/替换。
+     * 典型触发：翻页途中全局熔断（fetchPage 返回空）、服务端无进展、MAX_PAGES 耗尽。
+     */
+    public static final class PartialFetchException extends RuntimeException {
+        public PartialFetchException(String message) { super(message); }
+    }
+
     /** 测试接缝：替换入口 HTTP 调用（不触网）。 */
     void setHostCallForTests(HostCall c) { this.hostCall = c != null ? c : this::sendRequest; }
 
@@ -165,6 +173,7 @@ public final class TencentKLineClient {
         var result = new ArrayList<KLineBar>();
         LocalDate cursorEnd = to;
         LocalDate prevFirst = null;
+        boolean complete = false;
         for (int page = 0; page < MAX_PAGES; page++) {
             List<TencentBar> bars;
             try {
@@ -181,13 +190,29 @@ public final class TencentKLineClient {
                     qfq ? "qfq" : "day", code, page, e.getMessage());
                 throw new IllegalStateException("tencent kline page failed: " + e.getMessage(), e);
             }
-            if (bars.isEmpty()) break;
+            if (bars.isEmpty()) {
+                // 翻页途中全局熔断时 fetchPage 返回空 —— 这不是"历史到底了"，
+                // 而是半截数据；必须显式失败，绝不能返回给 replace 路径。
+                if (page > 0 && TencentRateLimiter.INSTANCE.isBlocked()) {
+                    throw new PartialFetchException("tencent kline blocked mid-pagination: " + code);
+                }
+                complete = true;   // 真·无更多历史（或首屏无数据）
+                break;
+            }
             LocalDate first = bars.get(0).date();
-            if (page > 0 && first.equals(prevFirst)) break; // 服务端无进展，防死循环
+            if (page > 0 && first.equals(prevFirst)) {
+                throw new PartialFetchException("tencent kline pagination made no progress: " + code);
+            }
             result.addAll(0, bars);
-            if (bars.size() < PAGE_SIZE || !first.isAfter(from)) break; // 已覆盖到起点
+            if (bars.size() < PAGE_SIZE || !first.isAfter(from)) {
+                complete = true;   // 已覆盖到起点（或源端只有这么多）
+                break;
+            }
             prevFirst = first;
             cursorEnd = first.minusDays(1);
+        }
+        if (!complete) {
+            throw new PartialFetchException("tencent kline pagination exceeded MAX_PAGES: " + code);
         }
         return result;
     }
@@ -399,21 +424,41 @@ public final class TencentKLineClient {
         var result = new ArrayList<KLineBar>();
         LocalDate cursorEnd = to;
         LocalDate prevFirst = null;
+        boolean complete = false;
         for (int page = 0; page < MAX_PAGES; page++) {
             List<TencentBar> bars;
             try {
                 bars = fetchIndexPage(code, page == 0 ? null : from, cursorEnd);
+            } catch (TencentHostsCoolingDownException e) {
+                throw e;
             } catch (Exception e) {
                 LOG.warn("Tencent index fetch failed for {} (page {}): {}", code, page, e.getMessage());
+                if (page > 0) throw new PartialFetchException(
+                    "tencent index page failed mid-pagination: " + code + " — " + e.getMessage());
+                complete = true;
                 break;
             }
-            if (bars.isEmpty()) break;
+            if (bars.isEmpty()) {
+                if (page > 0 && TencentRateLimiter.INSTANCE.isBlocked()) {
+                    throw new PartialFetchException("tencent index blocked mid-pagination: " + code);
+                }
+                complete = true;
+                break;
+            }
             LocalDate first = bars.get(0).date();
-            if (page > 0 && first.equals(prevFirst)) break; // 服务端无进展，防死循环
+            if (page > 0 && first.equals(prevFirst)) {
+                throw new PartialFetchException("tencent index pagination made no progress: " + code);
+            }
             result.addAll(0, bars);
-            if (bars.size() < PAGE_SIZE || !first.isAfter(from)) break; // 已覆盖到起点
+            if (bars.size() < PAGE_SIZE || !first.isAfter(from)) {
+                complete = true;
+                break;
+            }
             prevFirst = first;
             cursorEnd = first.minusDays(1);
+        }
+        if (!complete) {
+            throw new PartialFetchException("tencent index pagination exceeded MAX_PAGES: " + code);
         }
         return result;
     }

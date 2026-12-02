@@ -202,18 +202,21 @@ public final class KLineStore {
         if (bars.isEmpty() || adjust == null || ADJUST_NONE.equals(adjust)) return bars;
         String stored = bars.get(0).adjust();
         if (ADJUST_QFQ.equals(stored) || ADJUST_HFQ.equals(stored)) {
-            return bars; // 存量已是复权口径 — 直读（双轨过渡期）
+            if (stored.equals(adjust)) return bars; // 存量已是所请求口径 — 直读
+            // 存量 QFQ 不能冒充 HFQ（反之亦然）：口径转换必须有因子表参与，不能静默返回另一种口径。
+            throw new IllegalStateException("K线存量口径 " + stored + " 与请求口径 " + adjust
+                + " 不一致（" + market + ":" + code + "）");
         }
         // 存储为 raw — 用因子表本地计算（复权价 = raw × factor）
+        List<AdjustmentFactorStore.Factor> factors;
         try {
-            var factors = factorStore.factors(code, market);
-            return AdjustmentFactorStore.applyFactors(bars, factors, adjust);
+            factors = factorStore.factors(code, market);
         } catch (Exception e) {
-            // 因子查询被拒也计入竞争（此处降级 raw，但"复权口径缺失"同样是残缺）
             if (DbContention.matches(e)) DbContention.record();
             LOG.warn("KLineStore adjusted query failed for {}:{}: {}", market, code, e.getMessage());
-            return bars; // 降级返回 raw
+            throw new IllegalStateException("复权因子查询失败（" + market + ":" + code + "）", e);
         }
+        return AdjustmentFactorStore.applyFactors(bars, factors, adjust);
     }
 
     private List<KLineBar> queryRaw(String code, Market market, Period period,
@@ -717,7 +720,7 @@ public final class KLineStore {
             return batchQuery(market, period, from, to);
         }
         var sql = "SELECT k.code, k.trade_date, k.open, k.high, k.low, k.close, k.volume, k.amount,"
-                + " k.adjust, COALESCE(f.factor, 1) AS adj_factor"
+                + " k.adjust, f.factor AS adj_factor"
                 + " FROM " + period.table + " k"
                 + " LEFT JOIN " + AdjustmentFactorStore.TABLE + " f"
                 + "   ON f.market = k.market AND f.code = k.code AND f.trade_date = k.trade_date"
@@ -759,11 +762,26 @@ public final class KLineStore {
                     minFactor.merge(r.asString("code"), f, BigDecimal::min);
                 }
             }
+            // 因子缺日的批量处理：窗口内缺失用最近已知因子补齐；窗口首段就缺（无前置因子）
+            // 的代码整只剔除，绝不把 raw 当复权值混进同一个序列。
+            var prevFactor = new HashMap<String, BigDecimal>();
+            var missing = new HashSet<String>();
+            int filled = 0;
             for (var r : rows) {
+                var code = r.asString("code");
                 var factor = r.asBigDecimal("adj_factor");
-                if (factor == null || factor.signum() <= 0) factor = BigDecimal.ONE;
+                if (factor == null || factor.signum() <= 0) {
+                    factor = prevFactor.get(code);
+                    if (factor == null) {
+                        missing.add(code);
+                        continue;
+                    }
+                    filled++;
+                } else {
+                    prevFactor.put(code, factor);
+                }
                 if (hfq) {
-                    var base = minFactor.getOrDefault(r.asString("code"), BigDecimal.ONE);
+                    var base = minFactor.getOrDefault(code, BigDecimal.ONE);
                     if (base.signum() > 0) factor = factor.divide(base, 12, RoundingMode.HALF_UP);
                 }
                 var bar = new Bar(
@@ -776,8 +794,16 @@ public final class KLineStore {
                     r.asBigDecimal("amount"),
                     adjust);
                 if (isValidBar(bar)) {
-                    byCode.computeIfAbsent(r.asString("code"), k -> new ArrayList<>()).add(bar);
+                    byCode.computeIfAbsent(code, k -> new ArrayList<>()).add(bar);
                 }
+            }
+            if (!missing.isEmpty()) {
+                LOG.warn("KLineStore batch {} 因子窗口首段缺失，剔除 {} 只（避免 raw/复权混口径）: {}",
+                    adjust, missing.size(), missing);
+                byCode.keySet().removeAll(missing);
+            }
+            if (filled > 0) {
+                LOG.warn("KLineStore batch {} 因子缺日 {} 根，已按最近已知因子补齐", adjust, filled);
             }
         }
 

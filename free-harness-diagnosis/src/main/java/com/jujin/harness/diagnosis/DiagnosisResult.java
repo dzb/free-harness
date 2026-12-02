@@ -51,6 +51,17 @@ public record DiagnosisResult(
         degraded = !failedNodes.isEmpty();
     }
 
+    /** 整跑失败标记 — 只能由 fallback/致命错误写入，不得当作可用结论缓存。 */
+    public static final String FAILED_NODE_PM_LOOP = "pm_loop:failed";
+
+    /**
+     * 整跑是否失败（不是"部分节点降级"）。失败结果仍可落账供审计，但不得
+     * 被当日缓存命中、不得冒充"今日已完成"。
+     */
+    public boolean isFailed() {
+        return failedNodes.contains(FAILED_NODE_PM_LOOP);
+    }
+
     /** 兼容 19 参构造（无 orchestration）——默认 dag。 */
     public DiagnosisResult(String ticker, String tickerName, String date, Decision decision,
             BigDecimal confidence, String reasoning, List<AnalystReport> analystReports,

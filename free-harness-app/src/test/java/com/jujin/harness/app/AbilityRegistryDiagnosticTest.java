@@ -48,6 +48,8 @@ class AbilityRegistryDiagnosticTest {
         System.setProperty("freeway.data.warmup.skip", "true");
         System.setProperty("freeway.data.catchup.skip", "true");
         System.setProperty("freeway.scheduler.daily.skip", "true");
+        com.jujin.harness.market.store.db.AppDatabases appDbs = null;
+        com.jujin.harness.market.store.AccountStore accounts = null;
         try (var c = Freeway.create(
                 new AppModule(),
                 new com.jujin.harness.app.chat.ChatModule(),
@@ -59,6 +61,10 @@ class AbilityRegistryDiagnosticTest {
                 new com.jujin.harness.app.portfolio.PortfolioModule(), new OpsModule(),
                 new com.jujin.harness.app.scheduler.SchedulerModule(),
                 new FlowModule(), new HttpModule())) {
+            // 容器关闭后这些惰性库可能被 stop 钩子重新打开；测试侧兜底再关一次，
+            // 否则 Windows 上 @TempDir 删除会因 SQLite 句柄未释放而失败。
+            appDbs = c.get(com.jujin.harness.market.store.db.AppDatabases.class);
+            accounts = c.get(com.jujin.harness.market.store.AccountStore.class);
             var registry = c.get(AbilityRegistry.class);
             List<String> ids = registry.all().stream().map(a -> a.id()).sorted().toList();
             System.out.println(">>> registry ids = " + ids);
@@ -90,6 +96,9 @@ class AbilityRegistryDiagnosticTest {
                     + face.tools().stream().map(t -> t.name()).sorted().toList());
         } catch (Exception e) {
             throw new RuntimeException(e);
+        } finally {
+            if (appDbs != null) appDbs.close();
+            if (accounts != null) accounts.closeAccountDbs();
         }
     }
 }

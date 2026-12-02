@@ -8,8 +8,6 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
-import java.util.Set;
-
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -68,20 +66,16 @@ class DataLayoutTest {
 
     @Test
     void overrideNotWritableFailsInsteadOfFallingBack() throws Exception {
-        assumeNotRoot();
+        // 跨平台模拟“不可写”：用普通文件占据目录位（createDirectories 必失败），
+        // 不依赖 POSIX 权限位，Linux/macOS/Windows 行为一致。
         Path locked = dataRoot.resolve("locked-app-dir");
-        Files.createDirectories(locked);
-        Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("r-xr-xr-x"));
-        try {
-            System.setProperty("harness.app.dir", locked.toString());
-            var e = assertThrows(IllegalStateException.class,
-                () -> DataLayout.resolveAppDataDir(releaseJar));
-            assertTrue(e.getMessage().contains(locked.toString()), "错误信息必须含路径");
-            assertTrue(e.getMessage().contains("chown"), "错误信息必须给 chown 出路");
-            assertTrue(e.getMessage().contains("HARNESS_APP_DIR"), "错误信息必须给 HARNESS_APP_DIR 出路");
-        } finally {
-            Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("rwx------"));
-        }
+        Files.createFile(locked);
+        System.setProperty("harness.app.dir", locked.toString());
+        var e = assertThrows(IllegalStateException.class,
+            () -> DataLayout.resolveAppDataDir(releaseJar));
+        assertTrue(e.getMessage().contains(locked.toString()), "错误信息必须含路径");
+        assertTrue(e.getMessage().contains("chown"), "错误信息必须给 chown 出路");
+        assertTrue(e.getMessage().contains("HARNESS_APP_DIR"), "错误信息必须给 HARNESS_APP_DIR 出路");
     }
 
     // ── 2/3. 部署态「有库的一方赢」 ──
@@ -123,42 +117,32 @@ class DataLayoutTest {
 
     @Test
     void freshDeployFallsBackToHomePoolWhenInstallNotWritable() throws Exception {
-        assumeNotRoot();
-        Files.createDirectories(installData());
-        Files.setPosixFilePermissions(installData(), PosixFilePermissions.fromString("r-xr-xr-x"));
-        try {
-            var layout = DataLayout.resolveAppDataDir(releaseJar);
-            assertEquals(userPool(), layout.dir(), "安装目录不可写 → 首启落用户池");
-            assertEquals(DataLayout.SOURCE_FIRST_RUN_HOME, layout.source());
-        } finally {
-            Files.setPosixFilePermissions(installData(), PosixFilePermissions.fromString("rwx------"));
-        }
+        // 跨平台：安装目录被同名普通文件占据 → probeWritable 非 OK → 回落用户池
+        Files.createDirectories(installData().getParent());
+        Files.createFile(installData());
+        var layout = DataLayout.resolveAppDataDir(releaseJar);
+        assertEquals(userPool(), layout.dir(), "安装目录不可写 → 首启落用户池");
+        assertEquals(DataLayout.SOURCE_FIRST_RUN_HOME, layout.source());
     }
 
     @Test
     void freshDeployFailsWhenNothingIsWritable() throws Exception {
-        assumeNotRoot();
-        Files.createDirectories(installData());
-        Files.setPosixFilePermissions(installData(), PosixFilePermissions.fromString("r-xr-xr-x"));
-        Files.createDirectories(dataRoot);
-        Files.setPosixFilePermissions(dataRoot, PosixFilePermissions.fromString("r-xr-xr-x"));
-        try {
-            var e = assertThrows(IllegalStateException.class,
-                () -> DataLayout.resolveAppDataDir(releaseJar));
-            assertTrue(e.getMessage().contains("不可写"));
-            assertTrue(e.getMessage().contains("chown"));
-            assertTrue(e.getMessage().contains("HARNESS_APP_DIR"));
-        } finally {
-            Files.setPosixFilePermissions(dataRoot, PosixFilePermissions.fromString("rwx------"));
-            Files.setPosixFilePermissions(installData(), PosixFilePermissions.fromString("rwx------"));
-        }
+        // 安装目录与用户池都被普通文件占据 → 两处都不可写 → 启动失败
+        Files.createDirectories(installData().getParent());
+        Files.createFile(installData());
+        Files.createFile(userPool());
+        var e = assertThrows(IllegalStateException.class,
+            () -> DataLayout.resolveAppDataDir(releaseJar));
+        assertTrue(e.getMessage().contains("不可写"));
+        assertTrue(e.getMessage().contains("chown"));
+        assertTrue(e.getMessage().contains("HARNESS_APP_DIR"));
     }
 
     // ── 5. 开发态 ──
 
     @Test
     void devAlwaysUsesUserPool() {
-        var devJar = Path.of("/home/dzb/Projects/free-harness/free-harness-app/target/free-harness.jar");
+        var devJar = dataRoot.resolve("repo/free-harness-app/target/free-harness.jar");
         var layout = DataLayout.resolveAppDataDir(devJar);
         assertEquals(userPool(), layout.dir(),
             "构建目录会被 mvn clean 清空 — 数据永不落入 target/");
@@ -175,7 +159,7 @@ class DataLayoutTest {
     void devIgnoresInstallDbBesideRepo() throws Exception {
         // 开发态即使旁边有 data/ 也不认——只认用户池
         writeDb(dataRoot.resolve("install/data"));
-        var devJar = Path.of("/home/dzb/Projects/free-harness/free-harness-app/target/free-harness.jar");
+        var devJar = dataRoot.resolve("repo/free-harness-app/target/free-harness.jar");
         assertEquals(userPool(), DataLayout.resolveAppDataDir(devJar).dir());
     }
 
@@ -183,17 +167,20 @@ class DataLayoutTest {
 
     @Test
     void installDirIsSiblingOfBin() {
-        assertEquals(Path.of("/opt/free-harness/data"),
-            DataLayout.installDataDir(Path.of("/opt/free-harness/bin/free-harness.jar")));
-        assertEquals(Path.of("/tmp/x/dist/data"),
-            DataLayout.installDataDir(Path.of("/tmp/x/dist/bin/free-harness.jar")));
+        Path install = dataRoot.resolve("opt/free-harness");
+        assertEquals(install.resolve("data"),
+            DataLayout.installDataDir(install.resolve("bin/free-harness.jar")));
+        Path dist = dataRoot.resolve("x/dist");
+        assertEquals(dist.resolve("data"),
+            DataLayout.installDataDir(dist.resolve("bin/free-harness.jar")));
     }
 
     @Test
     void installDirFallsBackToJarParentWhenNotInBin() {
         // jar 直接在安装根 → jar 所在目录
-        assertEquals(Path.of("/opt/free-harness/data"),
-            DataLayout.installDataDir(Path.of("/opt/free-harness/free-harness.jar")));
+        Path install = dataRoot.resolve("opt/free-harness");
+        assertEquals(install.resolve("data"),
+            DataLayout.installDataDir(install.resolve("free-harness.jar")));
         assertNull(DataLayout.installDataDir(null));
     }
 
@@ -213,15 +200,12 @@ class DataLayoutTest {
 
     @Test
     void probeWritableReportsNotWritable() throws Exception {
-        assumeNotRoot();
-        Path locked = dataRoot.resolve("locked");
-        Files.createDirectories(locked);
-        Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("r-xr-xr-x"));
-        try {
-            assertEquals(DataLayout.WriteResult.NOT_WRITABLE, DataLayout.probeWritable(locked));
-        } finally {
-            Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("rwx------"));
-        }
+        // 跨平台只读文件系统：JDK 自带的 jrt:/（Linux/macOS/Windows 都存在）。
+        // probeWritable 对 ReadOnlyFileSystemException 显式归 NOT_WRITABLE。
+        Path readOnly = java.nio.file.FileSystems.getFileSystem(
+            java.net.URI.create("jrt:/")).getPath("/modules/java.base");
+        Assumptions.assumeTrue(Files.exists(readOnly), "当前运行时无 jrt 镜像，跳过只读 FS 用例");
+        assertEquals(DataLayout.WriteResult.NOT_WRITABLE, DataLayout.probeWritable(readOnly));
     }
 
     @Test
@@ -231,19 +215,13 @@ class DataLayoutTest {
 
     @Test
     void buildDirSentinelSemantics() {
-        assertTrue(DataLayout.isBuildDir(Path.of("/tmp/target/x.jar")));
-        assertFalse(DataLayout.isBuildDir(Path.of("/opt/free-harness/bin/free-harness.jar")));
+        assertTrue(DataLayout.isBuildDir(dataRoot.resolve("target/x.jar")));
+        assertFalse(DataLayout.isBuildDir(dataRoot.resolve("opt/free-harness/bin/free-harness.jar")));
     }
 
-    /** root 下 chmod 挡不住写入（root 无视权限位），涉及 555 的用例直接跳过。 */
-    /** 非 POSIX 文件系统（Windows）跳过权限位断言。 */
+    /** 0700 / POSIX 权限位断言仅在有 POSIX 属性视图的平台生效（其余平台跳过该断言，用例仍运行）。 */
     private static boolean posixPerms() {
         return java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
-    }
-
-    private static void assumeNotRoot() {
-        Assumptions.assumeFalse(Set.of("root", "0").contains(System.getProperty("user.name")),
-            "root 下权限位不生效，跳过不可写用例");
     }
 
     // ═══════════════════════════════════════════════════════
@@ -304,18 +282,13 @@ class DataLayoutTest {
 
     @Test
     void ephemeralExplicitNotWritableFailsInsteadOfFallingBack() throws Exception {
-        assumeNotRoot();
+        // 跨平台：同名普通文件占据目录位 → requireWritable 必失败
         Path locked = dataRoot.resolve("locked-runtime");
-        Files.createDirectories(locked);
-        Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("r-xr-xr-x"));
-        try {
-            var e = assertThrows(IllegalStateException.class,
-                () -> DataLayout.resolveEphemeralDir(null, locked.toString(), null));
-            assertTrue(e.getMessage().contains(locked.toString()), "错误信息必须含路径");
-            assertTrue(e.getMessage().contains("HARNESS_RUNTIME_DIR"), "错误信息给出路");
-        } finally {
-            Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("rwx------"));
-        }
+        Files.createFile(locked);
+        var e = assertThrows(IllegalStateException.class,
+            () -> DataLayout.resolveEphemeralDir(null, locked.toString(), null));
+        assertTrue(e.getMessage().contains(locked.toString()), "错误信息必须含路径");
+        assertTrue(e.getMessage().contains("HARNESS_RUNTIME_DIR"), "错误信息给出路");
     }
 
     // ═══════════════════════════════════════════════════════
@@ -421,56 +394,72 @@ class DataLayoutTest {
     void newInstallHonoursExplicitXdgVariables() throws Exception {
         Path home = freshHome();
         var mode = DataLayout.LayoutMode.XDG;
-        assertEquals(Path.of("/xdg-data/free-harness"),
-            DataLayout.resolveDataRoot(null, null, "/xdg-data", home.toString()));
-        assertEquals(Path.of("/xdg-config/free-harness"),
-            DataLayout.resolveConfigDir(null, null, "/xdg-config", home.toString(),
-                Path.of("/xdg-data/free-harness"), mode));
-        assertEquals(Path.of("/xdg-state/free-harness/logs"),
-            DataLayout.resolveLogsDir(null, null, "/xdg-state", home.toString(),
-                Path.of("/xdg-data/free-harness"), mode));
+        Path xdgData = dataRoot.resolve("xdg-data");
+        Path xdgConfig = dataRoot.resolve("xdg-config");
+        Path xdgState = dataRoot.resolve("xdg-state");
+        assertEquals(xdgData.resolve("free-harness"),
+            DataLayout.resolveDataRoot(null, null, xdgData.toString(), home.toString()));
+        assertEquals(xdgConfig.resolve("free-harness"),
+            DataLayout.resolveConfigDir(null, null, xdgConfig.toString(), home.toString(),
+                xdgData.resolve("free-harness"), mode));
+        assertEquals(xdgState.resolve("free-harness/logs"),
+            DataLayout.resolveLogsDir(null, null, xdgState.toString(), home.toString(),
+                xdgData.resolve("free-harness"), mode));
     }
 
     @Test
     void legacyModeIgnoresPassiveXdgConfigAndState() {
         // 老用户环境里被动导出 XDG_CONFIG_HOME/XDG_STATE_HOME（桌面发行版常见）→ 一律忽略，
         // 否则 config 被引导到 ~/.config/free-harness 而 key 在 ~/.free-harness → "API key 丢了"
-        Path legacy = Path.of("/home/u/.free-harness");
+        Path home = dataRoot.resolve("home-u");
+        Path legacy = home.resolve(".free-harness");
+        Path xdgConfig = dataRoot.resolve("xdg-config");
+        Path xdgState = dataRoot.resolve("xdg-state");
         assertEquals(legacy,
-            DataLayout.resolveConfigDir(null, null, "/xdg-config", "/home/u", legacy,
+            DataLayout.resolveConfigDir(null, null, xdgConfig.toString(), home.toString(), legacy,
                 DataLayout.LayoutMode.LEGACY));
         assertEquals(legacy.resolve("logs"),
-            DataLayout.resolveLogsDir(null, null, "/xdg-state", "/home/u", legacy,
+            DataLayout.resolveLogsDir(null, null, xdgState.toString(), home.toString(), legacy,
                 DataLayout.LayoutMode.LEGACY));
     }
 
     @Test
     void explicitHarnessConfigDirWinsInBothModes() {
-        Path legacy = Path.of("/home/u/.free-harness");
+        Path home = dataRoot.resolve("home-u");
+        Path legacy = home.resolve(".free-harness");
+        Path explicit = dataRoot.resolve("explicit/conf");
+        Path prop = dataRoot.resolve("prop/conf");
         // env 级（HARNESS_CONFIG_DIR）
-        assertEquals(Path.of("/explicit/conf"),
-            DataLayout.resolveConfigDir(null, "/explicit/conf", "/xdg-config", "/home/u", legacy,
+        assertEquals(explicit,
+            DataLayout.resolveConfigDir(null, explicit.toString(),
+                dataRoot.resolve("xdg-config").toString(), home.toString(), legacy,
                 DataLayout.LayoutMode.LEGACY), "legacy 下显式配置目录仍然生效");
-        assertEquals(Path.of("/explicit/conf"),
-            DataLayout.resolveConfigDir(null, "/explicit/conf", "/xdg-config", "/home/u", legacy,
+        assertEquals(explicit,
+            DataLayout.resolveConfigDir(null, explicit.toString(),
+                dataRoot.resolve("xdg-config").toString(), home.toString(), legacy,
                 DataLayout.LayoutMode.XDG), "xdg 下同样最高优先");
         // sysprop 级（harness.config.dir）压过 env
-        assertEquals(Path.of("/prop/conf"),
-            DataLayout.resolveConfigDir("/prop/conf", "/explicit/conf", null, "/home/u", legacy,
+        assertEquals(prop,
+            DataLayout.resolveConfigDir(prop.toString(), explicit.toString(), null, home.toString(), legacy,
                 DataLayout.LayoutMode.LEGACY));
     }
 
     @Test
     void explicitHarnessLogDirWinsInBothModes() {
-        Path legacy = Path.of("/home/u/.free-harness");
-        assertEquals(Path.of("/explicit/logs"),
-            DataLayout.resolveLogsDir(null, "/explicit/logs", "/xdg-state", "/home/u", legacy,
+        Path home = dataRoot.resolve("home-u");
+        Path legacy = home.resolve(".free-harness");
+        Path explicit = dataRoot.resolve("explicit/logs");
+        Path prop = dataRoot.resolve("prop/logs");
+        assertEquals(explicit,
+            DataLayout.resolveLogsDir(null, explicit.toString(),
+                dataRoot.resolve("xdg-state").toString(), home.toString(), legacy,
                 DataLayout.LayoutMode.LEGACY), "legacy 下显式日志目录仍然生效");
-        assertEquals(Path.of("/explicit/logs"),
-            DataLayout.resolveLogsDir(null, "/explicit/logs", "/xdg-state", "/home/u", legacy,
+        assertEquals(explicit,
+            DataLayout.resolveLogsDir(null, explicit.toString(),
+                dataRoot.resolve("xdg-state").toString(), home.toString(), legacy,
                 DataLayout.LayoutMode.XDG));
-        assertEquals(Path.of("/prop/logs"),
-            DataLayout.resolveLogsDir("/prop/logs", "/explicit/logs", null, "/home/u", legacy,
+        assertEquals(prop,
+            DataLayout.resolveLogsDir(prop.toString(), explicit.toString(), null, home.toString(), legacy,
                 DataLayout.LayoutMode.LEGACY));
     }
 
@@ -501,10 +490,12 @@ class DataLayoutTest {
 
     @Test
     void xdgConfigFileFollowsSpecDefault() {
-        assertEquals(Path.of("/home/u/.config/free-harness/config.json"),
-            DataLayout.xdgConfigFile(null, "/home/u"));
-        assertEquals(Path.of("/xdg-config/free-harness/config.json"),
-            DataLayout.xdgConfigFile("/xdg-config", "/home/u"));
+        Path home = dataRoot.resolve("home-u");
+        Path xdgConfig = dataRoot.resolve("xdg-config");
+        assertEquals(home.resolve(".config/free-harness/config.json"),
+            DataLayout.xdgConfigFile(null, home.toString()));
+        assertEquals(xdgConfig.resolve("free-harness/config.json"),
+            DataLayout.xdgConfigFile(xdgConfig.toString(), home.toString()));
     }
 
     // ── 显式 HARNESS_DATA_DIR 盖过 legacy ───────────────────
@@ -512,11 +503,13 @@ class DataLayoutTest {
     @Test
     void explicitDataDirOverridesLegacyDetection() throws Exception {
         Path home = legacyHome();
-        assertEquals(Path.of("/custom/data"),
-            DataLayout.resolveDataRoot(null, "/custom/data", null, home.toString()),
+        Path customData = dataRoot.resolve("custom/data");
+        Path customProp = dataRoot.resolve("custom/prop");
+        assertEquals(customData,
+            DataLayout.resolveDataRoot(null, customData.toString(), null, home.toString()),
             "HARNESS_DATA_DIR 永远是第一优先级，压过 legacy 检测");
-        assertEquals(Path.of("/custom/prop"),
-            DataLayout.resolveDataRoot("/custom/prop", "/custom/data", null, home.toString()),
+        assertEquals(customProp,
+            DataLayout.resolveDataRoot(customProp.toString(), customData.toString(), null, home.toString()),
             "sysprop 仍高于 env");
     }
 

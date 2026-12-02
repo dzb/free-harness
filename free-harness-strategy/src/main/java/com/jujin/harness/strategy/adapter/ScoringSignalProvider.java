@@ -341,8 +341,10 @@ public final class ScoringSignalProvider implements SignalProvider {
 
     private List<StockScore> computeScoresAsOf(LocalDate asOf) {
         var sid = strategy.strategyId();
+        // 权重指纹进文件名：运行期改标定/权重后不会命中旧排名（P1）
+        var profileFp = ScoringProfile.fromId(sid).cacheFingerprint();
         Path cacheFile = SCORE_CACHE_DIR.resolve(
-            sid + "_" + SCORE_CACHE_VERSION + "_" + asOf + ".jsonl");
+            sid + "_" + SCORE_CACHE_VERSION + "_" + profileFp + "_" + asOf + ".jsonl");
 
         // 1. 持久化缓存优先: 历史日期评分永不变化, 直接复用避免全市场重算
         if (Files.exists(cacheFile)) {
@@ -360,25 +362,8 @@ public final class ScoringSignalProvider implements SignalProvider {
             }
         }
 
-        // 因子版本升级但只有宇宙过滤变化时，复用上一版已验证分数，
-        // 只对候选做廉价的北交所过滤，避免重新扫描整张 K 线大表。
-        for (String legacyPrefix : strategy.legacyScoreCacheFiles()) {
-            var legacyFile = SCORE_CACHE_DIR.resolve(legacyPrefix + "_" + asOf + ".jsonl");
-            if (!Files.exists(legacyFile)) continue;
-            var legacy = loadScoreCache(legacyFile);
-            if (legacy.isEmpty()) continue;
-            var filtered = strategy.excludeBse()
-                ? filterValueUniverse(legacy) : legacy;
-            saveScoreCache(cacheFile, filtered);
-            if (strategy.excludeBse()) {
-                LOG.info("Value BSE filter: {} → {} candidates for {}",
-                    legacy.size(), filtered.size(), asOf);
-            } else {
-                LOG.info("Score cache migrated: {} stocks for {}@{}",
-                    filtered.size(), sid, asOf);
-            }
-            return filtered;
-        }
+        // P1：旧版评分缓存没有权重指纹，无法证明与当前权重的同一性——不再迁移复用，
+        // 宁可重算一次，也不能把旧排名带进新权重（缓存文件名已带 profileFp）。
 
         // 2. 批量管道快速路径（如果可用）
         // 信任门槛: CN 全市场 ~5200 只, 健康批量覆盖 700+; 基本面数据退化时批量只剩
@@ -467,16 +452,6 @@ public final class ScoringSignalProvider implements SignalProvider {
         // 4. 写入持久化缓存 — 旧日期永不变化, 后续回测直接复用
         saveScoreCache(cacheFile, result);
 
-        return result;
-    }
-
-    private List<StockScore> filterValueUniverse(List<StockScore> scores) {
-        var result = new ArrayList<StockScore>(scores.size());
-        for (var score : scores) {
-            if (!UniverseFilter.isBseCode(score.code())) {
-                result.add(score);
-            }
-        }
         return result;
     }
 

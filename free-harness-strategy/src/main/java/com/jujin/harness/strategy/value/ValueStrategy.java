@@ -242,8 +242,6 @@ public final class ValueStrategy implements TradingStrategy {
     @Override public int scoreRefreshInterval() { return 20; }
 
     /** 价值兼容旧版分数缓存 (v2/无版本号) 以便复用已验证分数。 */
-    @Override public List<String> legacyScoreCacheFiles() { return List.of("value_v2", "value"); }
-
     /** 价值门禁: 质量(盈利真实性)。规模门控已移除 — 0820 重构误将其接入评分管线,
      * 候选池从 ~1000 只缩到 ~150 只(年营收≥100亿), 与全部已验证回测的宽池口径断裂;
      * 规模控制由流动性过滤 + 入场评分门槛承担。 */

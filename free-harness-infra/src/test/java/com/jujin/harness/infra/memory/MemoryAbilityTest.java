@@ -20,12 +20,14 @@ class MemoryAbilityTest {
     private static String oldDataDir;
     private static MemoryStore store;
     private static MemoryAbility ability;
+    private static com.jujin.freeway.db.Database db;
 
     @BeforeAll
     static void setUp(@TempDir Path dir) {
         oldDataDir = System.getProperty("harness.data.dir");
         System.setProperty("harness.data.dir", dir.toString());
-        store = new MemoryStore(TestDbs.tempSqlite(dir));
+        db = TestDbs.tempSqlite(dir);
+        store = new MemoryStore(db);
         ability = new MemoryAbility(store);
         store.write("default", "user", "pref_look", "习惯", "先看资金面再看技术面", 6, null);
         store.write("default", "stock", "stock_600519", "茅台", "白酒龙头提价预期", 6, null);
@@ -33,6 +35,8 @@ class MemoryAbilityTest {
 
     @AfterAll
     static void tearDown() {
+        // Windows 上必须显式关连接：@TempDir 删除时 SQLite 句柄未释放会 EBUSY
+        if (db != null) db.close();
         if (oldDataDir != null) System.setProperty("harness.data.dir", oldDataDir);
         else System.clearProperty("harness.data.dir");
     }
@@ -46,6 +50,13 @@ class MemoryAbilityTest {
     void toolsCollapseListIntoSearcher() {
         var names = ability.tools(Ability.Bindings.NONE).stream().map(ToolDef::name).toList();
         assertEquals(List.of("memory_search", "memory_write"), names);
+    }
+
+    @Test
+    void memoryWriteRequiresApprovalButSearchDoesNot() {
+        assertTrue(ability.autoAllow("memory_search", true), "只读检索免审批");
+        assertFalse(ability.autoAllow("memory_write", false),
+            "写入会注入后续 system prompt，必须走审批");
     }
 
     @Test

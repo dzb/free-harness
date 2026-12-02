@@ -33,7 +33,9 @@ class FundamentalsStoreTest {
 
     @BeforeAll
     static void setUp() {
-        String url = "jdbc:sqlite:/tmp/fin-" + System.nanoTime() + ".db?busy_timeout=10000";
+        String url = "jdbc:sqlite:" + java.nio.file.Path.of(
+            System.getProperty("java.io.tmpdir"), "fin-" + System.nanoTime() + ".db")
+            + "?busy_timeout=10000";
         db = Database.create(PoolConfig.defaults(url, "sa", ""));
         store = new FundamentalsStore(db);
     }

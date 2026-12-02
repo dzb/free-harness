@@ -216,7 +216,7 @@ public final class ParameterCalibrationService {
     /** 单格回测 — 经插件全新构造策略（静态旋钮在构造时读取，这正是逐格设属性有效的原因）。 */
     private BacktestResult runOnce(String strategyId, String start, String end,
                                    double capital) throws Exception {
-        String canonical = com.jujin.harness.strategy.ScoringProfile.fromId(strategyId).id();
+        String canonical = BacktestRunService.canonicalStrategyId(strategyId, registry);
         boolean valueStrategy = "value".equals(canonical);
         var descriptor = (StrategyProvider) registry.require(canonical);
         var tradingStrategy = descriptor.createStrategy();

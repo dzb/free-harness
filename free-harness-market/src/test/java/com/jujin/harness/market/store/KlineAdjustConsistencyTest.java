@@ -1,17 +1,18 @@
 package com.jujin.harness.market.store;
 
 import com.jujin.harness.testkit.TestDbs;
-import com.jujin.harness.market.store.AdjustmentFactorStore;
-import com.jujin.harness.market.store.KLineStore;
-
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
+import com.jujin.freeway.db.Database;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.math.BigDecimal;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -24,31 +25,59 @@ import static org.junit.jupiter.api.Assertions.*;
  * 不同因子、不同排名（实测同一配置 2024-01~2026-10：QFQ 路径 +49.42% vs raw 路径 +1.72%）。
  * 本测试把"两条入口同口径"钉成不变量；任何一侧回退都会在这里先红。
  *
- * <p>集成测试：读本机真实库（~/.free-harness/store/sqlite/freeway.db），库不存在则跳过。
+ * <p>2026-12 起改为 hermetic：@TempDir 自造 raw + 因子，不再读本机 legacy 库
+ * （旧实现库不存在时静默 return，CI 上实际零保护）。
  */
 class KlineAdjustConsistencyTest {
 
-    private static final Path DB = Path.of(System.getProperty("user.home"),
-        ".free-harness", "store", "sqlite", "freeway.db");
-
-    /** 有分红史（因子 <1）与无分红史（因子恒 1）各取一只，覆盖两条换算分支。 */
     private static final List<String> CODES = List.of("600519", "601398", "300750");
+    private static final LocalDate FROM = LocalDate.of(2026, 1, 5);
+    private static final LocalDate TO = LocalDate.of(2026, 1, 16);
+
+    @TempDir
+    Path dir;
+
+    private Database db;
+    private KLineStore store;
+    private AdjustmentFactorStore factorStore;
+
+    @BeforeEach
+    void setUp() {
+        db = TestDbs.tempSqlite(dir);
+        factorStore = new AdjustmentFactorStore(db);
+        store = new KLineStore(db, factorStore);
+        for (String code : CODES) {
+            var bars = new ArrayList<KLineBar>();
+            var factors = new ArrayList<AdjustmentFactorStore.Factor>();
+            for (int i = 0; i < 10; i++) {
+                LocalDate d = FROM.plusDays(i);
+                BigDecimal close = new BigDecimal("10").add(new BigDecimal(i));
+                bars.add(new KLineStore.Bar(d, close, close.add(BigDecimal.ONE),
+                    close.subtract(BigDecimal.ONE), close, 1000L, BigDecimal.TEN));
+                // 前 5 天有除权因子 0.8，后 5 天因子 1 —— 覆盖两条换算分支
+                factors.add(new AdjustmentFactorStore.Factor(d,
+                    i < 5 ? new BigDecimal("0.8") : BigDecimal.ONE));
+            }
+            store.upsert(bars, code, Market.CN, KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
+            factorStore.upsertFactors(code, Market.CN, factors);
+        }
+    }
+
+    @AfterEach
+    void tearDown() {
+        if (db != null) db.close();
+    }
 
     @Test
     void batchQfqEqualsPerCodeQfq() {
-        if (!Files.exists(DB)) return;   // 无库环境跳过（CI 无本机数据）
-        var db = open();
-        var store = new KLineStore(db, new AdjustmentFactorStore(db));
-        LocalDate from = LocalDate.of(2024, 1, 1), to = LocalDate.of(2024, 12, 31);
-
-        var batch = store.batchQuery(Market.CN, KLineStore.Period.DAILY, from, to,
+        var batch = store.batchQuery(Market.CN, KLineStore.Period.DAILY, FROM, TO,
             KLineStore.ADJUST_QFQ);
 
         for (String code : CODES) {
             List<KLineBar> perCode = store.query(code, Market.CN, KLineStore.Period.DAILY,
-                from, to, KLineStore.ADJUST_QFQ);
+                FROM, TO, KLineStore.ADJUST_QFQ);
             List<KLineBar> batched = batch.forCode(code);
-            if (perCode.isEmpty()) continue;
+            assertFalse(perCode.isEmpty(), code + " 应有逐股结果");
             assertEquals(perCode.size(), batched.size(), code + ": 批量与逐股 bar 数应一致");
 
             for (int i = 0; i < perCode.size(); i++) {
@@ -62,35 +91,22 @@ class KlineAdjustConsistencyTest {
                 assertEquals(KLineStore.ADJUST_QFQ, b.adjust(), code + " 口径标记");
             }
         }
-        db.close();
     }
 
     @Test
     void batchQfqIsBelowRawForDividendPayers() {
-        if (!Files.exists(DB)) return;
-        var db = open();
-        var store = new KLineStore(db, new AdjustmentFactorStore(db));
-        LocalDate from = LocalDate.of(2022, 1, 1), to = LocalDate.of(2022, 12, 31);
+        var raw = store.batchQuery(Market.CN, KLineStore.Period.DAILY, FROM, TO);
+        var qfq = store.batchQuery(Market.CN, KLineStore.Period.DAILY, FROM, TO,
+            KLineStore.ADJUST_QFQ);
 
-        var raw = store.batchQuery(Market.CN, KLineStore.Period.DAILY, from, to);
-        var qfq = store.batchQuery(Market.CN, KLineStore.Period.DAILY, from, to, KLineStore.ADJUST_QFQ);
-
-        int compared = 0, lower = 0;
         for (String code : CODES) {
             var r = raw.forCode(code);
             var q = qfq.forCode(code);
-            if (r.isEmpty() || q.isEmpty() || r.get(0).close() == null || q.get(0).close() == null) continue;
-            compared++;
-            if (q.get(0).close().compareTo(r.get(0).close()) <= 0) lower++;
+            assertFalse(r.isEmpty(), code + " raw 应有结果");
+            assertFalse(q.isEmpty(), code + " qfq 应有结果");
+            assertTrue(q.get(0).close().compareTo(r.get(0).close()) <= 0,
+                code + ": QFQ 价不得高于 raw 价（因子 ≤ 1）");
         }
-        assertTrue(compared > 0, "应至少比较一只标的");
-        assertEquals(compared, lower, "QFQ 价不得高于 raw 价（因子 = qfq/raw ≤ 1）");
-        db.close();
-    }
-
-    /** 只读打开真实库（与其他集成测试一致：Database.create + sqlite URL）。 */
-    private static com.jujin.freeway.db.Database open() {
-        return TestDbs.sqliteWal(DB);
     }
 
     private static void assertClose(String code, String field, BigDecimal a, BigDecimal b) {

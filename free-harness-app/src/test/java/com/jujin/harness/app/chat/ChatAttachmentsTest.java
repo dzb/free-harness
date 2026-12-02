@@ -41,7 +41,14 @@ class ChatAttachmentsTest {
         var a = s.save("userA", "../../etc/passwd 报告.md", "text/markdown", b64("# 茅台分析\n盈利稳健"));
         assertTrue(a.name().contains("报告.md"), "中文保留: " + a.name());
         assertFalse(a.name().contains("/"), "路径成分必须剥掉");
+        assertFalse(a.name().contains("\\"), "Windows 分隔符同样必须剥掉");
         assertEquals("document", a.kind());
+
+        // Windows 反斜杠路径注入：剥成纯文件名，且不得逃出 user 目录
+        var win = s.save("userA", "..\\..\\windows\\system32\\evil.md", "text/markdown", b64("# x"));
+        assertEquals("evil.md", win.name());
+        assertEquals(dir.resolve("sessions").resolve("attachments").resolve("userA"),
+            win.path().getParent(), "附件必须落在该用户目录内");
 
         var loaded = s.load("userA", a.id());
         assertNotNull(loaded);
@@ -103,6 +110,25 @@ class ChatAttachmentsTest {
         assertTrue(h.contains("净利润 8亿"), "html 去标签: " + h);
         assertTrue(h.contains("ROE"), "表格单元格保留: " + h);
         assertFalse(h.contains("color:red"), "style 内容不进正文");
+    }
+
+    @Test
+    void docxZipBombIsRejectedByUncompressedCap() throws Exception {
+        var s = store();
+        var xml = "<w:document><w:body><w:p><w:r><w:t>"
+            + "x".repeat(ChatAttachments.MAX_DOCX_XML_BYTES + 1)
+            + "</w:t></w:r></w:p></w:body></w:document>";
+        var zipBytes = new ByteArrayOutputStream();
+        try (var zos = new ZipOutputStream(zipBytes)) {
+            zos.putNextEntry(new ZipEntry("word/document.xml"));
+            zos.write(xml.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        var docx = s.save("userA", "bomb.docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            Base64.getEncoder().encodeToString(zipBytes.toByteArray()));
+        String text = ChatAttachments.extractText(docx, 1000);
+        assertTrue(text.contains("读取失败"), "超限应显式失败而不是展开: " + text);
     }
 
     @Test

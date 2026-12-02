@@ -26,7 +26,9 @@ class KLineStoreTest {
 
     @BeforeAll
     static void setUp() {
-        String url = "jdbc:sqlite:/tmp/kline-" + System.nanoTime() + ".db?busy_timeout=10000";
+        String url = "jdbc:sqlite:" + java.nio.file.Path.of(
+            System.getProperty("java.io.tmpdir"), "kline-" + System.nanoTime() + ".db")
+            + "?busy_timeout=10000";
         db = Database.create(PoolConfig.defaults(url, "sa", ""));
         store = new KLineStore(db, new AdjustmentFactorStore(db));
     }
@@ -235,5 +237,41 @@ class KLineStoreTest {
             LocalDate.of(2024, 1, 2), LocalDate.of(2024, 1, 3));
         assertEquals(0, n2);
         assertEquals(3, store.count("600519", Market.CN, KLineStore.Period.DAILY));
+    }
+
+    @Test
+    void batchQuery_fillsInteriorFactorGapAndExcludesLeadingGap() {
+        var d1 = LocalDate.of(2026, 4, 1);
+        var d2 = LocalDate.of(2026, 4, 2);
+        var d3 = LocalDate.of(2026, 4, 3);
+        store.upsert(List.of(bar(d1), bar(d2), bar(d3)), "600101", Market.CN,
+            KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
+        store.upsert(List.of(bar(d1), bar(d2)), "600102", Market.CN,
+            KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
+
+        var factorStore = new AdjustmentFactorStore(db);
+        factorStore.upsertFactors("600101", Market.CN, List.of(
+            new AdjustmentFactorStore.Factor(d1, new BigDecimal("0.5")),
+            new AdjustmentFactorStore.Factor(d3, BigDecimal.ONE)));
+        // 600102 只有 d2 的因子 → 窗口首段无前置因子，整只剔除（不得用 1 或未来因子混口径）
+        factorStore.upsertFactors("600102", Market.CN, List.of(
+            new AdjustmentFactorStore.Factor(d2, BigDecimal.ONE)));
+
+        var batch = store.batchQuery(Market.CN, KLineStore.Period.DAILY, d1, d3,
+            KLineStore.ADJUST_QFQ);
+        assertEquals(3, batch.forCode("600101").size(), "中间缺日应与逐股路径一致地补齐");
+        assertEquals(0, new BigDecimal("5.25").compareTo(batch.forCode("600101").get(1).close()),
+            "d2 沿用最近因子 0.5 → 10.5×0.5");
+        assertTrue(batch.forCode("600102").isEmpty(), "首段缺因子的代码必须整只剔除");
+    }
+
+    @Test
+    void batchQuery_rawPathStaysUnadjusted() {
+        var d = LocalDate.of(2026, 5, 6);
+        store.upsert(List.of(bar(d)), "600103", Market.CN, KLineStore.Period.DAILY,
+            KLineStore.ADJUST_NONE);
+        var batch = store.batchQuery(Market.CN, KLineStore.Period.DAILY, d, d);
+        assertEquals(1, batch.forCode("600103").size());
+        assertEquals(KLineStore.ADJUST_NONE, batch.forCode("600103").get(0).adjust());
     }
 }

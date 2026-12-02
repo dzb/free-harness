@@ -104,6 +104,12 @@ public final class AppModule implements ModuleEx {
         binder.contribute(com.jujin.freeway.http.filter.HttpFilter.class)
             .addDeferred("api-not-found", c -> new ApiNotFoundFilter(c));
 
+        // ── CSRF/同源守卫（P1）──
+        // 无认证的 loopback 服务：浏览器跨站写请求（text/plain 简单请求）必须拦，
+        // 不能只靠 CORS（CORS 只挡读响应，不挡写副作用）。
+        binder.contribute(com.jujin.freeway.http.filter.HttpFilter.class)
+            .addDeferred("csrf", c -> new CsrfFilter());
+
         // ── Static frontend ─────────────────────────────────
         // withSpaFallback（freeway 2.0.0）：history-mode 深链（/chat 等）在静态与
         // 路由链都未命中时回退本 mount 的 index.html；带扩展名的缺失仍 404，
