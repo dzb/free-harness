@@ -370,6 +370,14 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
   `COVERED` 不宣称候选集无偏。
 - `scripts/walk_forward.py`：固定配置滚动 OOS 窗口评测，不做参数拟合。
 
+**策略引擎归并（2026-12-03）：**
+- `AiguEngine` 是唯一决策引擎；`AiguPolicy.production` / `research` 是 `aigu` / `aigu2`
+  两个 preset，插件 id 与 `strategyId` 不变。
+- `AiguStrategy` / `Aigu2Strategy` 只剩薄适配（`@Deprecated`），不再各自维护决策逻辑；
+  旧 `aigu.*` / `aigu2.*` 配置键继续生效。
+- 2025Q1 对照：两 preset 的旧实现与新引擎 metrics/订单/持仓完全一致；后续策略优化只在
+  policy 层做消融，不再复制引擎。
+
 **数据源与补数：**
 - 源恶化时的直补脚本驻 `scripts/`：`backfill_cn_kline_sina*.py`（新浪→sqlite NONE 口径，只补 `trade_date > db_max`；重叠区价格 0.1% 零容忍 + 逐股量纲手/股探测）与 `backfill_cn_index_sina.py`（指数，量纲 /100）。脚本统一经 `scripts/harness_layout.py` 解析库路径（与 Java `kernel.DataLayout` 同一套语义：`HARNESS_APP_DIR` 强制覆盖 → 部署态「安装目录有库优先，其次用户池，首启安装目录可写则自包含」/ 开发态恒 `$HARNESS_DATA_DIR/data`；脚本恒住仓库内 = 开发态，旧 `store/sqlite/*.db` 仅作只读回退并告警），**不要再写死路径** —— 2026-11-06~08 布局连改三版（`freeway.db`→`harness.db`→`<appDataDir>/market.db`），硬编码的 9 个脚本曾全部失效。补完必须 `POST /api/data/periods/rebuild` 重建周/月线（异步，GET 同路径轮询）
 - 新浪 money 接口有惩罚窗口：burst 并发（≥3 worker）后 ~10 分钟全返回空 json，慢速（1req/2s）可绕过；尾部 empty 大半是停牌/退市股，需 `sina最新<=db_max` 甄别
