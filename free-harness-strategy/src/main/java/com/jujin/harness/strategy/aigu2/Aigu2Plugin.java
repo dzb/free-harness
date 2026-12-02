@@ -46,7 +46,7 @@ public final class Aigu2Plugin implements StrategyProvider {
     @Override public String benchmarkCode() { return "SH000906"; }
 
     @Override public TradingStrategy createStrategy() {
-        return new Aigu2Strategy(params, timing, klineStore);
+        return new com.jujin.harness.strategy.aigu.AiguEngine(com.jujin.harness.strategy.aigu.AiguPolicy.research(params), timing, klineStore);
     }
     @Override public double singleMaxPct() { return params.singleMaxPct(); }
     @Override public double cashBufferPct() { return params.cashBufferPct(); }
