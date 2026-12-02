@@ -5,6 +5,8 @@ set -euo pipefail
 
 START="${1:-2025-01-01}"
 END="${2:-2026-08-22}"
+TMP="${TMPDIR:-/tmp}"
+OUT="$TMP/free-harness/post-backfill"
 API="http://localhost:$(cat ~/.free-harness/runtime/http.port 2>/dev/null || echo 8080)"
 
 echo "── 1. 确认回补完成 ──"
@@ -18,14 +20,14 @@ echo "回补状态: $status ✓"
 # 步骤 2（清理 value_v6 评分缓存）已删——Java ScoringSignalProvider.cleanupStaleScoreCaches() 每日接管
 
 echo "── 3. 四策略回归 $START → $END ──"
-mkdir -p /tmp/free-harness/post-backfill
+mkdir -p "$OUT"
 for s in value garp momentum aigu; do
     printf "%-9s " "$s"
     curl -s -X POST "$API/api/backtest/run?strategy=$s&start=$START&end=$END" \
-        -o "/tmp/free-harness/post-backfill/$s.json" -w 'HTTP:%{http_code} ' --max-time 3600
-    python3 -c "
-import json
-d=json.load(open('/tmp/free-harness/post-backfill/$s.json')); m=d['metrics']
+        -o "$OUT/$s.json" -w 'HTTP:%{http_code} ' --max-time 3600
+    JSON="$OUT/$s.json" python3 -c "
+import json, os
+d=json.load(open(os.environ['JSON'])); m=d['metrics']
 print(f\"ret={m['totalReturn']*100:+.2f}% sharpe={m['sharpe']} maxDD={m['maxDrawdown']*100:.1f}% trades={m['totalTrades']}\")"
 done
 echo "── 完成。对比基线: value +15.06 / garp -4.24 / momentum -27.62 / aigu +73.33 ──"

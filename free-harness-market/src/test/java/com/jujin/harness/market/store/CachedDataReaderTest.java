@@ -78,7 +78,9 @@ class CachedDataReaderTest {
 
     @BeforeEach
     void setUp() {
-        String url = "jdbc:sqlite:/tmp/lds-" + System.nanoTime() + ".db?busy_timeout=10000";
+        String url = "jdbc:sqlite:" + java.nio.file.Path.of(
+            System.getProperty("java.io.tmpdir"), "lds-" + System.nanoTime() + ".db")
+            + "?busy_timeout=10000";
         db = Database.create(PoolConfig.defaults(url, "sa", ""));
         recorder = new RecordingAdapter();
         container = Freeway.create(new TestModule(db, dir, recorder));

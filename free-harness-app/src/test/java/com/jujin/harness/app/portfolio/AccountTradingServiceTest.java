@@ -47,7 +47,11 @@ class AccountTradingServiceTest {
     }
 
     @AfterAll
-    static void tearDown() { db.close(); }
+    static void tearDown() {
+        // Windows：@TempDir 删除前必须释放账号库与主库句柄
+        if (store != null) store.closeAccountDbs();
+        if (db != null) db.close();
+    }
 
     // ── helpers ─────────────────────────────────────────
 

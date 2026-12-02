@@ -46,12 +46,20 @@ class RuntimeHookOrderingTest {
         // The composition AgentApp starts: every before/after target is contributed,
         // so strict validation passes. A renamed or removed hook id fails here.
         useTempDb(dir);
+        com.jujin.harness.market.store.db.AppDatabases appDbs = null;
+        AccountStore accounts = null;
         try (var c = Freeway.create(
                 new AppModule(), new DbModule(), new DataModule(),
                 new com.jujin.harness.infra.InfraModule(),
                 new DiagnosisModule(), new SchedulerModule(),
                 new FlowModule(), new HttpModule())) {
+            appDbs = c.get(com.jujin.harness.market.store.db.AppDatabases.class);
+            accounts = c.get(AccountStore.class);
             assertDoesNotThrow(() -> c.extension(RuntimeHook.class).validateOrdering());
+        } finally {
+            // Windows：容器 stop 钩子可能重开惰性库；测试侧再关一次，保证 @TempDir 可删
+            if (appDbs != null) appDbs.close();
+            if (accounts != null) accounts.closeAccountDbs();
         }
     }
 
@@ -66,8 +74,15 @@ class RuntimeHookOrderingTest {
             try (var c = Freeway.create(new AppModule())) {
                 c.extension(RuntimeHook.class).validateOrdering();
             }
+            com.jujin.harness.market.store.db.AppDatabases appDbs = null;
+            AccountStore accounts = null;
             try (var c = Freeway.create(new DbModule(), new DataModule())) {
+                appDbs = c.get(com.jujin.harness.market.store.db.AppDatabases.class);
+                accounts = c.get(AccountStore.class);
                 c.extension(RuntimeHook.class).validateOrdering();
+            } finally {
+                if (appDbs != null) appDbs.close();
+                if (accounts != null) accounts.closeAccountDbs();
             }
         });
     }

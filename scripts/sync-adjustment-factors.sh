@@ -11,10 +11,11 @@
 # 用法：./scripts/sync-adjustment-factors.sh [duckdb路径] [后端地址]
 set -euo pipefail
 
-DUCKDB="${1:-/tmp/duckdb}"
+TMP="${TMPDIR:-/tmp}"
+DUCKDB="${1:-$TMP/duckdb}"
 API="${2:-http://127.0.0.1:$(cat ~/.free-harness/runtime/http.port 2>/dev/null || echo 8080)}"
 CONFIG="${HOME}/.free-harness/config.json"
-WORK=/tmp/adjfactors
+WORK="$TMP/adjfactors"
 
 # 1) API key（不回显）
 KEY=$(python3 -c "import json;print(json.load(open('${CONFIG}')).get('hithink',{}).get('apiKey',''))")

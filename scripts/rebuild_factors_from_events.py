@@ -2,7 +2,7 @@
 """按事件法重建指定股票的复权因子（缺口内有除权事件的那批）。
 
 用法：python3 scripts/rebuild_factors_from_events.py [codes.json]
-  codes.json = ["600519", ...]（缺省 /tmp/A_codes.json）
+  codes.json = ["600519", ...]（缺省 <系统临时目录>/A_codes.json）
 
 
 调用路径与应用内一致（`POST /api/data/factors/{code}`：upsert 事件 + syncFromEvents），
@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 import sqlite3
 import sys
+import tempfile
 import time
 import urllib.request
 
@@ -32,7 +33,9 @@ except FileNotFoundError:
 DB = str(market_db())
 SAMPLES = ('2022-01-04', '2024-01-02', '2026-09-04')
 
-codes = json.load(open(sys.argv[1] if len(sys.argv) > 1 else '/tmp/A_codes.json'))
+codes_path = (sys.argv[1] if len(sys.argv) > 1
+              else str(Path(tempfile.gettempdir()) / 'A_codes.json'))
+codes = json.load(open(codes_path))
 conn = sqlite3.connect(DB, timeout=300)
 cur = conn.cursor()
 

@@ -30,7 +30,8 @@ class BacktestRunServiceCancelTest {
 
     @Test
     void cancelledJobIsNotRevived(@TempDir Path dir) throws Exception {
-        var runStore = new BacktestRunRepository(TestDbs.tempSqlite(dir));
+        var db = TestDbs.tempSqlite(dir);
+        var runStore = new BacktestRunRepository(db);
         // engine/marketData/serializer/eventBus/registry 传 null——cancelled 路径
         // 在入口短路，不触碰任何依赖；未取消的 job 会快速 failed（NPE 捕获路径）
         var svc = new BacktestRunService(null, null, null, null,
@@ -56,7 +57,8 @@ class BacktestRunServiceCancelTest {
             }
             fail("3 次都错过 queued 窗口——虚拟线程过快，测试设计需调整");
         } finally {
-            // 无 close 方法（runner 由容器生命周期管理）——测试即抛即弃
+            // Windows：@TempDir 删除前必须释放 SQLite 句柄
+            db.close();
         }
     }
 
@@ -66,22 +68,27 @@ class BacktestRunServiceCancelTest {
      */
     @Test
     void cancelOnNonQueuedJobReturnsFalse(@TempDir Path dir) throws Exception {
-        var runStore = new BacktestRunRepository(TestDbs.tempSqlite(dir));
-        var svc = new BacktestRunService(null, null, null, null,
-            new com.jujin.harness.backtest.plugin.StrategyPluginRegistry(() -> java.util.List.of()), runStore, 5);
-        awaitGuardFree();
-        var job = svc.submit(Map.of("strategy", "momentum"));
+        var db = TestDbs.tempSqlite(dir);
+        try {
+            var runStore = new BacktestRunRepository(db);
+            var svc = new BacktestRunService(null, null, null, null,
+                new com.jujin.harness.backtest.plugin.StrategyPluginRegistry(() -> java.util.List.of()), runStore, 5);
+            awaitGuardFree();
+            var job = svc.submit(Map.of("strategy", "momentum"));
 
-        // null 依赖 → runJob 入口即失败；等它进入 failed 终态再取消
-        String status = "queued";
-        for (int i = 0; i < 200 && !"failed".equals(status); i++) {
-            Thread.sleep(10);
-            status = svc.get(job.id()).orElseThrow().status();
+            // null 依赖 → runJob 入口即失败；等它进入 failed 终态再取消
+            String status = "queued";
+            for (int i = 0; i < 200 && !"failed".equals(status); i++) {
+                Thread.sleep(10);
+                status = svc.get(job.id()).orElseThrow().status();
+            }
+            assertEquals("failed", status, "前置：job 应已进入 failed 终态");
+            awaitGuardFree();   // 状态先落库、guard 在 finally 释放——等它，别留给下一个用例
+
+            assertFalse(svc.cancel(job.id()), "非 queued 状态取消必须返回 false");
+            assertFalse(svc.cancel(job.id()), "重复取消不得抛异常");
+        } finally {
+            db.close();
         }
-        assertEquals("failed", status, "前置：job 应已进入 failed 终态");
-        awaitGuardFree();   // 状态先落库、guard 在 finally 释放——等它，别留给下一个用例
-
-        assertFalse(svc.cancel(job.id()), "非 queued 状态取消必须返回 false");
-        assertFalse(svc.cancel(job.id()), "重复取消不得抛异常");
     }
 }

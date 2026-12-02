@@ -17,7 +17,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 JAR="${1:-$(ls -1t "$ROOT"/free-harness-app/target/dist/free-harness-app-*-uber.jar 2>/dev/null | head -1)}"
 [ -f "$JAR" ] || { echo "jar 不存在: $JAR（先 ./build.sh 或 scripts/build-frontend.sh）" >&2; exit 1; }
 
-SB="$(mktemp -d /tmp/fh-smoke.XXXXXX)"
+SB="$(mktemp -d "${TMPDIR:-/tmp}/fh-smoke.XXXXXX")"
 DATA="$SB/data"; APP="$SB/app"; mkdir -p "$DATA" "$APP"
 LOG="$SB/boot.log"
 cleanup() { [ -n "${JPID:-}" ] && { kill "$JPID" 2>/dev/null || true; wait "$JPID" 2>/dev/null || true; }; }
