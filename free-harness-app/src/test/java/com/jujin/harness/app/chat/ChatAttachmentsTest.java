@@ -41,7 +41,14 @@ class ChatAttachmentsTest {
         var a = s.save("userA", "../../etc/passwd 报告.md", "text/markdown", b64("# 茅台分析\n盈利稳健"));
         assertTrue(a.name().contains("报告.md"), "中文保留: " + a.name());
         assertFalse(a.name().contains("/"), "路径成分必须剥掉");
+        assertFalse(a.name().contains("\\"), "Windows 分隔符同样必须剥掉");
         assertEquals("document", a.kind());
+
+        // Windows 反斜杠路径注入：剥成纯文件名，且不得逃出 user 目录
+        var win = s.save("userA", "..\\..\\windows\\system32\\evil.md", "text/markdown", b64("# x"));
+        assertEquals("evil.md", win.name());
+        assertEquals(dir.resolve("sessions").resolve("attachments").resolve("userA"),
+            win.path().getParent(), "附件必须落在该用户目录内");
 
         var loaded = s.load("userA", a.id());
         assertNotNull(loaded);

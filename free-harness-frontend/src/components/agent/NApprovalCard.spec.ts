@@ -69,7 +69,9 @@ describe('NApprovalCard', () => {
       headers: { 'Content-Type': 'application/json' },
     }))
     const init = vi.mocked(fetch).mock.calls[0][1] as RequestInit
-    expect(JSON.parse(init.body as string)).toEqual({ toolCallId: 'call-1', decision: 'allow' })
+    expect(JSON.parse(init.body as string)).toEqual({
+      toolCallId: 'call-1', decision: 'allow', sessionId: 's1',
+    })
 
     expect(wrapper.text()).toContain('已批准，执行中…')
     const card = wrapper.findComponent(NApprovalCard)

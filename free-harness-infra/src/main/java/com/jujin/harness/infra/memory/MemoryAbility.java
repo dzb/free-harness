@@ -13,8 +13,8 @@ import java.util.List;
  *   <li>{@code memory_write} — 写入记忆（类型分类 + key 复用 + importance）</li>
  * </ul>
  *
- * <p>写入是安全的（不改资金/持仓），显式放行。key 语义化防碎片化
- * （solon-ai：同主题复用 key），近 key 探测由模型通过 memory_search 自行查重。
+ * <p>写入会进入 system 尾部并影响后续所有对话，按 P1 安全边界走审批：
+ * {@code memory_write} 不再 autoAllow；只读的 {@code memory_search} 自动放行。
  */
 public final class MemoryAbility implements Ability {
 
@@ -35,7 +35,9 @@ public final class MemoryAbility implements Ability {
 
     @Override
     public boolean autoAllow(String toolName, boolean readOnly) {
-        return true;   // 读放行；写记忆不改资金/持仓，安全
+        // 写入会持久化并注入后续 system prompt，属于"改变未来行为"，必须用户确认；
+        // 只读搜索自动放行。
+        return readOnly && "memory_search".equals(toolName);
     }
 
     @Override

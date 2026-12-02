@@ -18,16 +18,20 @@ class MemoryStoreM1Test {
 
     private static String oldDataDir;
     private static MemoryStore store;
+    private static com.jujin.freeway.db.Database db;
 
     @BeforeAll
     static void setUp(@TempDir Path dir) {
         oldDataDir = System.getProperty("harness.data.dir");
         System.setProperty("harness.data.dir", dir.toString());
-        store = new MemoryStore(TestDbs.tempSqlite(dir));
+        db = TestDbs.tempSqlite(dir);
+        store = new MemoryStore(db);
     }
 
     @AfterAll
     static void tearDown() {
+        // Windows 上必须显式关连接：@TempDir 删除时 SQLite 句柄未释放会 EBUSY
+        if (db != null) db.close();
         if (oldDataDir != null) System.setProperty("harness.data.dir", oldDataDir);
         else System.clearProperty("harness.data.dir");
     }
