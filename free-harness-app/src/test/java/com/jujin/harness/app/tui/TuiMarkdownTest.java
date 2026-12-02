@@ -45,4 +45,35 @@ class TuiMarkdownTest {
         assertTrue(out.contains("\u001b[1;38;5;255m重点结论\u001b[22;38;5;250m"), out);
         assertFalse(out.contains("**"), out);
     }
+
+    private static String strip(String s) {
+        return s.replaceAll("\u001b\\[[0-9;]*m", "");
+    }
+
+    @Test
+    void boldAcrossSoftWrapKeepsStyleAndHidesMarkers() {
+        String raw = "**如果你在这个方向有仓位，这是减仓信号，而不是加仓信号。 **";
+        var lines = TuiMain.wrapStyledMarkdown(raw, 20, false);
+        assertTrue(lines.size() > 1, "应换行: " + lines);
+        for (String line : lines) {
+            assertFalse(strip(line).contains("**"), "标记不得裸露: " + line);
+            assertTrue(line.contains("\u001b[1;38;5;255m"), "每段都重新上粗体: " + line);
+            assertTrue(TuiMain.displayWidth(strip(line)) <= 20, line);
+        }
+        assertTrue(String.join("", lines.stream().map(TuiMarkdownTest::strip).toList())
+            .contains("减仓信号"));
+    }
+
+    @Test
+    void codeSpanAcrossSoftWrapKeepsCodeColor() {
+        var lines = TuiMain.wrapStyledMarkdown(
+            "调用 `get_valuation_history_with_a_very_long_name` 查看历史", 16, false);
+        for (String line : lines) {
+            assertFalse(strip(line).contains("`"), "反引号不得裸露: " + line);
+        }
+        assertTrue(lines.stream().anyMatch(l -> l.contains("\u001b[38;5;117m")),
+            "代码片段应有代码色: " + lines);
+        assertTrue(String.join("", lines.stream().map(TuiMarkdownTest::strip).toList())
+            .contains("get_valuation_history_with_a_very_long_name"));
+    }
 }
