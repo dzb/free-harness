@@ -606,6 +606,8 @@ public final class DataModule implements ModuleEx {
             if (coverage >= 90.0) {
                 LOG.debug("Universe 自举跳过 — 覆盖率 {}% ({}/{}), 阈值 90%",
                     String.format("%.1f", coverage), covered, index.size());
+                // 已完整也要落当日快照：否则只有 scheduler 跑过 pre_market 才有历史
+                c.get(com.jujin.harness.market.service.UniverseSnapshotService.class).snapshotNow();
                 return;
             }
             accounts.universeAdd(index);
