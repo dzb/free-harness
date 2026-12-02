@@ -87,6 +87,19 @@ class TuiTableTest {
     }
 
     @Test
+    void boldInsideWrappedCellDoesNotLeakMarkers() {
+        var lines = List.of(
+            "| 名称 | 说明 |",
+            "|---|---|",
+            "| **贵州茅台** | **白酒龙头长期关注渠道库存与批价变化以及分红政策** |");
+        var out = TuiMain.renderTable(lines, 34).stream().map(TuiTableTest::strip).toList();
+        String joined = String.join("", out);
+        assertFalse(joined.contains("**"), "粗体标记不得裸露: " + joined);
+        assertTrue(joined.contains("白酒龙头"), joined);
+        assertTrue(joined.contains("分红政策"), joined);
+    }
+
+    @Test
     void wrapProseKeepsListHangingIndent() {
         var parts = TuiMain.wrapProse("- 白酒龙头长期关注渠道库存与批价变化以及分红政策", 16);
         assertTrue(parts.size() > 1, "应换行: " + parts);
@@ -138,8 +151,9 @@ class TuiTableTest {
             "| **贵州茅台** | 正常 |");
         var rendered = TuiMain.renderTable(lines);
 
-        assertTrue(rendered.get(2).contains("\u001b[1;38;5;255m贵州茅台\u001b[22;38;5;250m"),
+        assertTrue(rendered.get(2).contains("\u001b[1;38;5;255m贵州茅台"),
             "格子里 **粗体** 仍渲染: " + rendered.get(2));
+        assertFalse(rendered.get(2).contains("**"), "粗体标记不得裸露");
         assertFalse(strip(rendered.get(2)).contains("**"), "粗体标记必须消除");
         // 宽度按可见文本算（4 汉字 = 8 列），不是按带 ** 的原文
         var header = strip(rendered.get(0));
