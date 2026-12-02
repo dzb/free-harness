@@ -34,7 +34,7 @@
     └── stock_info.jsonl               #   行业/概念富化（StockInfoEnricher 5min TTL + 落盘）
 
 $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重定向）
-├── config.json                        # 统一配置（AgentConfigLoader 摊平 + 别名）
+├── config.toml / config.json          # 统一配置（TOML 优先；AppConfigLoader 摊平 + 别名）
 ├── data/                              # app 级池的用户级落点（开发态唯一点；
                                        #   部署态：安装目录无库时用它，首启安装目录不可写时兜底）
 ├── accounts/{id}.db                   # 每账号全态（文件即账号，目录扫描即注册表）
@@ -89,7 +89,7 @@ config / logs 跟随同一判定：
 | 路径 | 1. 显式覆盖（永远最高） | 2. legacy（老用户） | 3. 新装（xdg） |
 |---|---|---|---|
 | **用户数据根**<br>accounts/ sessions/ diagnosis/ outputs/ profiles/ users/ runtime/ | `HARNESS_DATA_DIR` / `-Dharness.data.dir` | `~/.free-harness` | `${XDG_DATA_HOME:-$HOME/.local/share}/free-harness` |
-| **config**<br>config.json（LLM key）/ mcp.json | `HARNESS_CONFIG_DIR` / `-Dharness.config.dir` | 用户数据根 | `${XDG_CONFIG_HOME:-$HOME/.config}/free-harness` |
+| **config**<br>config.toml（优先）/ config.json（LLM key）/ mcp.json | `HARNESS_CONFIG_DIR` / `-Dharness.config.dir` | 用户数据根 | `${XDG_CONFIG_HOME:-$HOME/.config}/free-harness` |
 | **logs** | `HARNESS_LOG_DIR` / `-Dharness.log.dir` | `<用户数据根>/logs` | `${XDG_STATE_HOME:-$HOME/.local/state}/free-harness/logs` |
 | **易失 port/pid**<br>http.port / app.pid | `HARNESS_RUNTIME_DIR` / `-Dharness.runtime.dir` | `<用户数据根>/runtime` | `$XDG_RUNTIME_DIR/free-harness`（0700）→ 回落 `<用户数据根>/runtime` |
 | **app 级数据**<br>market.db / documents.db / experiments.db / memory/ / cache/ | `HARNESS_APP_DIR` / `-Dharness.app.dir` | 走 `appDataDir()` 检测链，与布局模式**无关**（见下） | 同左 |
@@ -106,8 +106,8 @@ legacy 下也认，老用户的 config 会被引导到 `~/.config/free-harness/`
 `HARNESS_CONFIG_DIR` / `HARNESS_LOG_DIR`（新变量，避免"删掉 XDG 口子却无替代"的功能收窄）。
 新装（xdg）没有既有数据会被孤立，所以那里继续按规范认 `XDG_CONFIG_HOME`/`XDG_STATE_HOME`。
 
-**一致性告警**：legacy 模式下若 `<数据根>/config.json` 不存在、而
-`${XDG_CONFIG_HOME:-$HOME/.config}/free-harness/config.json` 存在（极少数用户曾被旧版本
+**一致性告警**：legacy 模式下若 `<数据根>/config.toml` 与 `config.json` 都不存在、而
+`${XDG_CONFIG_HOME:-$HOME/.config}/free-harness/config.json`（或 `.toml`）存在（极少数用户曾被旧版本
 引导过去），启动时打一条 WARN 提示手动确认用哪一份——**只提示，不自动复制、不自动迁移**。
 
 **为什么 legacy 检测优先于"环境里恰好有 XDG_DATA_HOME"**：桌面发行版常导出这类变量。
@@ -123,7 +123,7 @@ legacy 下也认，老用户的 config 会被引导到 `~/.config/free-harness/`
 
 ```
 ~/.free-harness/
-├── config.json                LLM key / search key（0600）
+├── config.toml / config.json  LLM key / search key（0600；TOML 优先）
 ├── accounts/  sessions/  diagnosis/  profiles/  outputs/  users/
 ├── data/                      app 级：market.db 等
 ├── logs/
@@ -142,7 +142,7 @@ $XDG_RUNTIME_DIR/free-harness/      易失，tmpfs，登出即清
 ├── accounts/  sessions/  diagnosis/  profiles/  outputs/  users/
 ├── data/                        app 级：market.db 等
 └── runtime/                     持久运行态（同上）
-~/.config/free-harness/          config.json / mcp.json
+~/.config/free-harness/          config.toml / config.json / mcp.json
 ~/.local/state/free-harness/logs/
 $XDG_RUNTIME_DIR/free-harness/   http.port / app.pid
 ```
@@ -201,7 +201,7 @@ curl -s http://127.0.0.1:$(cat $XDG_RUNTIME_DIR/free-harness/http.port)/api/boot
 | # | 类别 | 上报 | 实测 | 判定 |
 |---|---|---|---|---|
 | ① | 用户数据根 | `mode=legacy` → `~/.free-harness` | accounts 3 项 / sessions 54 项 / diagnosis 6 项 / outputs 5 项 | ✅ |
-| ② | config | `configDir=/home/dzb/.free-harness` | `config.json` 权限 `-rw-------`（0600） | ✅ |
+| ② | config | `configDir=/home/dzb/.free-harness` | `config.toml`/`config.json` 权限 `-rw-------`（0600） | ✅ |
 | — | 反向验证 | 不应出现 `~/.config/free-harness` | **不存在**（未被被动 XDG 引导走） | ✅ |
 | ③ | logs | `logsDir=/home/dzb/.free-harness/logs` | 目录有日志文件 | ✅ |
 | ④ | 易失 port/pid | `ephemeralSource=xdg-runtime` | `/run/user/1000/free-harness/` 目录 `drwx------`，`mount` 确认为 tmpfs，`http.port` 内容与 `ss` 监听端口一致 | ✅ |

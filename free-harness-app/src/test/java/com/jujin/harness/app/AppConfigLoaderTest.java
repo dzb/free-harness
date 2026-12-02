@@ -46,6 +46,22 @@ class AppConfigLoaderTest {
     }
 
     @Test
+    void readsTomlConfigAndPrefersItOverJson(@TempDir Path home) throws Exception {
+        originalUserHome = System.getProperty("user.home");
+        Path dir = home.resolve(".free-harness");
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve("config.json"), "{\"FA_TOP\":\"from-json\"}");
+        Files.writeString(dir.resolve("config.toml"),
+            "FA_TOP = \"from-toml\"\n[diagnosis]\ndebateCompress = true\n");
+        System.setProperty("user.home", home.toString());
+        try (AppConfig cfg = load()) {
+            assertEquals("from-toml", symbolsOf(cfg).resolve("FA_TOP"), "TOML 优先于 JSON");
+            assertEquals("true", symbolsOf(cfg).resolve("DIAGNOSIS_DEBATE_COMPRESS"));
+            assertTrue(cfg.keys().contains("diagnosis.debateCompress"));
+        }
+    }
+
+    @Test
     void keepsTopLevelConfigKeys(@TempDir Path home) throws Exception {
         redirectHome(home, "{\"FA_TOP\":\"v\"}");
         try (AppConfig cfg = load()) {

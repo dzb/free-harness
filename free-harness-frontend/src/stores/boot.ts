@@ -122,11 +122,16 @@ export const useBootStore = defineStore('boot', () => {
   }
 
   /** 保存 LLM 密钥（后端热生效并落盘）；成功后刷新 boot 状态。 */
-  async function saveLlmKey(apiKey: string, baseUrl?: string): Promise<Record<string, unknown>> {
+  async function saveLlmKey(apiKey: string, baseUrl?: string,
+                            extra?: Record<string, unknown>): Promise<Record<string, unknown>> {
     const r = await fetch('/api/setup/llm', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ apiKey, baseUrl: baseUrl?.trim() || undefined }),
+      body: JSON.stringify({
+        apiKey: apiKey?.trim() || undefined,
+        baseUrl: baseUrl?.trim() || undefined,
+        ...extra,
+      }),
     })
     if (!r.ok) {
       const body = await r.json().catch(() => ({}))
