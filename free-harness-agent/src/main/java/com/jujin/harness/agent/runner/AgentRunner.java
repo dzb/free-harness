@@ -819,8 +819,10 @@ public final class AgentRunner {
         if (opts == null || !opts.toolDirectory()) return null;
         try {
             var ids = abilities.all().stream().map(Ability::id).toList();
+            // deniedTools 是收窄视野：长尾目录不得把被排除的工具重新暴露出来
             return abilities.resolve(
-                AgentSpec.of(spec.id() + "-directory", spec.title(), ids), bindings);
+                new AgentSpec(spec.id() + "-directory", spec.title(), ids, spec.deniedTools(),
+                    "", ""), bindings);
         } catch (RuntimeException e) {
             LOG.warn("Long-tail tool directory unavailable: {}", e.getMessage());
             return null;
