@@ -53,6 +53,15 @@ public final class BacktestEngine {
     public BacktestResult runPipelined(BacktestConfig config, SignalProvider provider,
                                         MarketDataAccess market, BacktestPortfolio portfolio,
                                         EventBus eventBus) {
+        // 回测期禁止任何补数/联网刷新（BacktestContext 全线程可见，覆盖批量虚拟线程）
+        try (var ignored = BacktestContext.enter()) {
+            return runPipelinedInner(config, provider, market, portfolio, eventBus);
+        }
+    }
+
+    private BacktestResult runPipelinedInner(BacktestConfig config, SignalProvider provider,
+                                               MarketDataAccess market, BacktestPortfolio portfolio,
+                                               EventBus eventBus) {
         LOG.info("BacktestPipeline starting: {}-{}, initialCapital={}, benchmark={}",
             config.startDate(), config.endDate(), config.initialCapital(), config.benchmarkCode());
 
