@@ -141,6 +141,26 @@ public final class TuiMain {
                 DataLayout.dataRoot().resolve("tui_history"))
             .build();
         tui.reader = reader0;
+        // 多行输入：软换行续行提示 + Ctrl-J 插入换行；输入随内容增高，超出终端高度由 JLine 滚动
+        reader0.setVariable(LineReader.SECONDARY_PROMPT_PATTERN,
+            "\u001b[38;5;245m  … \u001b[0m");
+        reader0.option(LineReader.Option.BRACKETED_PASTE, true);
+        try {
+            if (reader0 instanceof org.jline.reader.impl.LineReaderImpl impl) {
+                impl.getWidgets().put("fh-insert-newline", () -> {
+                    impl.getBuffer().write("\n");
+                    impl.redisplay();
+                    return true;
+                });
+                var mainKeys = impl.getKeyMaps().get(LineReader.MAIN);
+                if (mainKeys != null) {
+                    mainKeys.bind(new org.jline.reader.Reference("fh-insert-newline"),
+                        org.jline.keymap.KeyMap.ctrl('J'));
+                }
+            }
+        } catch (Exception ignored) {
+            // 自定义键位失败不影响输入（仍可 Ctrl-V Ctrl-J 插入换行）
+        }
 
         banner(terminal);
         if (isDumb(terminal)) {
@@ -314,7 +334,8 @@ public final class TuiMain {
             b.append("  ✓ ", AttributedStyle.DEFAULT.foreground(114));
             b.append("connected · " + abilities.size() + " abilities · " + toolCount + " tools",
                 AttributedStyle.DEFAULT.foreground(245));
-            b.append("  |  /help", AttributedStyle.DEFAULT.foreground(238));
+            b.append("  ·  ", AttributedStyle.DEFAULT.foreground(238));
+            b.append("/help", AttributedStyle.DEFAULT.foreground(110));
             terminal.writer().println(b.toAnsi());
         } catch (Exception ignored) { toolCount = 0; }
     }
@@ -726,6 +747,8 @@ public final class TuiMain {
         lastToolTrace.clear();
         turnToolCount = 0;
         turnToolCounts.clear();
+        tableBuf.clear();
+        inCodeBlock = false;
         boolean deltaPrinted = false;
         // 本回答是否流式输出过正文（粘性）+ 已流出的全文：result 时只有当它和
         // result.data.text 完全一致才跳过重渲——不一致时宁可重复也不能把答案吞掉。
@@ -898,18 +921,26 @@ public final class TuiMain {
     /** 单行输出：表格行先入块缓冲；非表格行到来前先把表格整块 flush，再打印本行。
      *  包可见：流式分组的跨行状态由测试直接驱动（见 TuiTableTest）。 */
     void emitMarkdownLine(Terminal t, String line) {
+        String trimmed = line.strip();
+        // 代码块：围栏不输出，块内不折行（保持可复制），整体缩进 4 格
+        if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+            inCodeBlock = !inCodeBlock;
+            return;
+        }
+        if (inCodeBlock) { println(t, "    " + line); return; }
         if (isTableRow(line)) {
             tableBuf.add(line);
             return;
         }
         flushTableBlock(t);
-        println(t, "  " + md(line));
+        int width = Math.max(20, terminalWidth(t) - 2);
+        for (String part : wrapProse(line, width)) println(t, "  " + md(part));
     }
 
     /** 表格块整块渲染（列宽按显示宽度对齐；分隔行只用于定对齐，不输出）。 */
     void flushTableBlock(Terminal t) {
         if (tableBuf.isEmpty()) return;
-        var rendered = renderTable(tableBuf);
+        var rendered = renderTable(tableBuf, Math.max(24, terminalWidth(t) - 2));
         if (rendered.isEmpty()) {
             // 退化块（只有分隔行/没有表头）：原样输出，别把用户看得见的内容静默吞掉
             for (String raw : tableBuf) println(t, "  " + md(raw));
@@ -926,6 +957,8 @@ public final class TuiMain {
 
     /** 流式表格块缓冲（跨 flushDeltaLines / flushDeltaTail 调用，必须是实例字段）。 */
     private final java.util.List<String> tableBuf = new java.util.ArrayList<>();
+    /** 代码块状态：围栏之间不折行、不加 markdown 样式。 */
+    private boolean inCodeBlock;
 
     /**
      * 是否为表格行：{@code strip()} 后以 {@code |} 开头，且至少 2 个单元格——
@@ -973,6 +1006,14 @@ public final class TuiMain {
      * 无数据行（例如全是分隔行）→ 返回空列表。
      */
     static java.util.List<String> renderTable(java.util.List<String> lines) {
+        return renderTable(lines, Integer.MAX_VALUE);
+    }
+
+    /**
+     * 表格块 → 渲染后的行。{@code maxWidth} 为含两空格缩进的总宽上限（终端宽度-2）；
+     * 超宽时按列收缩 + 单元格换行，不再让终端把整行硬折导致竖线错位。
+     */
+    static java.util.List<String> renderTable(java.util.List<String> lines, int maxWidth) {
         var rows = new java.util.ArrayList<java.util.List<String>>();
         char[] aligns = null;
         int ncols = 0;
@@ -995,29 +1036,126 @@ public final class TuiMain {
         for (int c = 0; c < ncols; c++)
             al[c] = aligns != null && c < aligns.length ? aligns[c] : 'l';
 
-        // 每格先过 inline()（粗体/code 照样生效），列宽按**可见宽度**算（ANSI 不计宽）
-        var styled = new java.util.ArrayList<java.util.List<String>>(rows.size());
         int[] widths = new int[ncols];
         for (var cells : rows) {
-            var out = new java.util.ArrayList<String>(ncols);
             for (int c = 0; c < ncols; c++) {
                 String raw = c < cells.size() ? cells.get(c) : "";
-                String st = raw.isEmpty() ? "" : inline(raw);
-                out.add(st);
-                widths[c] = Math.max(widths[c], displayWidth(st));
+                widths[c] = Math.max(widths[c], displayWidth(raw));
             }
-            styled.add(out);
         }
         for (int c = 0; c < ncols; c++) widths[c] = Math.max(1, widths[c]);
 
-        var rendered = new java.util.ArrayList<String>(styled.size() + 1);
-        for (int r = 0; r < styled.size(); r++) {
-            String row = tableRowLine(styled.get(r), widths, al);
-            // 表头加粗（内容本身仍走 inline 的配色），数据行保持安静
-            rendered.add(r == 0 ? "\u001b[1m" + row : row);
+        // 总宽 = 3（"  |"）+ Σ(列宽 + 3)；超限时从最宽列逐格收缩（最低 3 列宽）
+        if (maxWidth != Integer.MAX_VALUE && maxWidth > 0) {
+            int budget = maxWidth - 3 - 3 * ncols;
+            int minCol = 3;
+            if (budget >= ncols * minCol) {
+                while (sumInts(widths) > budget) {
+                    int idx = widestAbove(widths, minCol);
+                    if (idx < 0) break;
+                    widths[idx]--;
+                }
+            }
+        }
+
+        var rendered = new java.util.ArrayList<String>();
+        for (int r = 0; r < rows.size(); r++) {
+            var cells = rows.get(r);
+            var wrapped = new java.util.ArrayList<java.util.List<String>>(ncols);
+            int linesPerRow = 1;
+            for (int c = 0; c < ncols; c++) {
+                String raw = c < cells.size() ? cells.get(c) : "";
+                var chunks = wrapDisplay(raw, widths[c]);
+                if (chunks.isEmpty()) chunks = java.util.List.of("");
+                wrapped.add(chunks);
+                linesPerRow = Math.max(linesPerRow, chunks.size());
+            }
+            for (int li = 0; li < linesPerRow; li++) {
+                var styled = new java.util.ArrayList<String>(ncols);
+                for (int c = 0; c < ncols; c++) {
+                    var chunks = wrapped.get(c);
+                    String raw = li < chunks.size() ? chunks.get(li) : "";
+                    styled.add(raw.isEmpty() ? "" : inline(raw));
+                }
+                String row = tableRowLine(styled, widths, al);
+                // 表头加粗（内容本身仍走 inline 的配色），数据行保持安静
+                rendered.add(r == 0 ? "\u001b[1m" + row : row);
+            }
             if (r == 0 && aligns != null) rendered.add(tableSeparatorLine(widths));
         }
         return rendered;
+    }
+
+    private static int sumInts(int[] a) {
+        int n = 0;
+        for (int v : a) n += v;
+        return n;
+    }
+
+    private static int widestAbove(int[] widths, int min) {
+        int idx = -1;
+        for (int i = 0; i < widths.length; i++) {
+            if (widths[i] <= min) continue;
+            if (idx < 0 || widths[i] > widths[idx]) idx = i;
+        }
+        return idx;
+    }
+
+    /**
+     * 按显示宽度换行（CJK 2 列、ANSI 0 列）。优先在空格/中日韩字符/全角标点处断，
+     * 超长英文单词按字符断，保证每段可见宽度 ≤ width。
+     */
+    static java.util.List<String> wrapDisplay(String text, int width) {
+        var out = new java.util.ArrayList<String>();
+        if (text == null || text.isEmpty()) { out.add(""); return out; }
+        int w = Math.max(1, width);
+        int start = 0;
+        while (start < text.length()) {
+            int cur = 0, i = start, lastBreak = -1;
+            while (i < text.length()) {
+                int cp = text.codePointAt(i);
+                int cc = Character.charCount(cp);
+                String ch = text.substring(i, i + cc);
+                int cw = displayWidth(ch);
+                if (cur + cw > w && i > start) break;
+                cur += cw;
+                if (cp == ' ' || cp == '\t' || breakable(cp)) lastBreak = i + cc;
+                i += cc;
+            }
+            int cut = i >= text.length() ? text.length()
+                : (lastBreak > start ? lastBreak : i);
+            out.add(text.substring(start, cut).stripTrailing());
+            start = cut;
+            while (start < text.length() && text.charAt(start) == ' ') start++;
+        }
+        return out;
+    }
+
+    /** 可在其后换行的 CJK 字符/全角标点。 */
+    private static boolean breakable(int cp) {
+        return Character.isIdeographic(cp)
+            || (cp >= 0x3040 && cp <= 0x30FF)
+            || "，。；：、！？）》】」』".indexOf(cp) >= 0;
+    }
+
+    /**
+     * 正文换行 + 列表悬挂缩进：{@code - item} 的续行对齐到内容起点，而不是回到行首。
+     */
+    static java.util.List<String> wrapProse(String line, int width) {
+        if (line == null || line.isEmpty()) return java.util.List.of("");
+        String prefix = "";
+        var m = java.util.regex.Pattern
+            .compile("^(\\s*(?:[-*+]|\\d+[.)])\\s+|\\s*>\\s?)").matcher(line);
+        if (m.find()) prefix = m.group(1);
+        String rest = line.substring(prefix.length());
+        int pw = displayWidth(prefix);
+        int avail = Math.max(8, width - pw);
+        var chunks = wrapDisplay(rest, avail);
+        var out = new java.util.ArrayList<String>(chunks.size());
+        for (int i = 0; i < chunks.size(); i++) {
+            out.add(i == 0 ? prefix + chunks.get(i) : " ".repeat(pw) + chunks.get(i));
+        }
+        return out;
     }
 
     /** 一行表格（ASCII 边框 + 按对齐方式补空格）。 */
@@ -1071,6 +1209,16 @@ public final class TuiMain {
             w += isWide(cp) ? 2 : 1;
         }
         return w;
+    }
+
+    /** 终端列数（拿不到时按 80，避免除零/负宽）。 */
+    static int terminalWidth(Terminal t) {
+        try {
+            int w = t != null ? t.getWidth() : 0;
+            return w > 0 ? w : 80;
+        } catch (Exception e) {
+            return 80;
+        }
     }
 
     /** 零宽修饰/连接字符：ZWJ、变体选择符、肤色修饰、组合附加符——终端不额外占列。 */
@@ -1560,46 +1708,66 @@ public final class TuiMain {
     }
 
     private void help(Terminal t) {
-        t.writer().println(new AttributedStringBuilder()
-            .append("\n  命令", AttributedStyle.BOLD.foreground(110)).toAnsi());
-        for (String[] cmd : new String[][]{
-                {"/diag <代码|名称|简称> [风格] [quick|light|full] [账户]", "流式诊股（默认 quick；支持中文名/简称，结果含关键因子与失效条件）"},
-                {"/inv [code]", "判断验证账本"},
-                {"/bt <策略> <起> <止>", "提交回测 job"},
-                {"/search <关键词>", "诊断历史全文搜索"},
-                {"/alerts", "价格预警"},
-                {"/tools", "agent 工具面（按 ability 分组）"},
-                {"/trace [on|off]", "查看上一轮工具轨迹；on/off 切换之后的实时展开（默认折叠）"},
-                {"/setup", "设置与数据准备：LLM Key → 联网（可选）→ 生效状态；已就绪不动，缺数据自动补"},
-                {"/key llm|search", "改密钥（掩码输入，保存即热生效）"},
-                {"/web on|off", "打开/关闭联网搜索"},
-                {"/status", "脱敏查看 LLM / 联网 / 数据就绪度"},
-                {"/backfill <code> [since]", "显式补数（异步）：日线+基本面补到 since（缺省按统一窗口）"},
-                {"/coverage [code]", "数据覆盖与缺口摘要（最早/最新/覆盖数/缺口段）"},
-                {"/val <代码|名称|简称>", "估值证据（PE/PB 分位/股息率）"},
-                {"/roles", "诊断角色目录（14 角色）"},
-                {"/metrics", "运行观测（缓存命中率/token）"},
-                {"/health", "数据就绪（readiness 五维）"},
-                {"/memory [code]", "复盘记忆/长期记忆统计"},
-                {"/pf", "持仓概要"},
-                {"/new", "新建会话（多会话）"},
-                {"/sessions", "会话列表（● = 当前）"},
-                {"/switch <序号|id前缀>", "切换会话"},
-                {"/attach <路径>", "上传附件（报告/截图，随下一条消息发出）"},
-                {"/quit", "退出"}}) {
+        header(t, "命令");
+        record Item(String group, String cmd, String desc) {}
+        var items = java.util.List.of(
+            new Item("研究", "/diag <代码|名称> [quick|light|full]",
+                "流式诊股（默认 quick；支持中文名/简称/风格/账户，含关键因子与失效条件）"),
+            new Item("研究", "/val <代码|名称|简称>", "估值证据（PE/PB 分位/股息率）"),
+            new Item("研究", "/inv [code]", "判断验证账本"),
+            new Item("研究", "/bt <策略> <起> <止>", "提交回测 job"),
+            new Item("研究", "/search <关键词>", "诊断历史全文搜索"),
+            new Item("研究", "/alerts", "价格预警"),
+            new Item("研究", "/pf", "持仓概要"),
+            new Item("研究", "/memory [code]", "复盘记忆/长期记忆统计"),
+            new Item("研究", "/roles", "诊断角色目录（14 角色）"),
+            new Item("研究", "/metrics", "运行观测（缓存命中率/token）"),
+            new Item("研究", "/health", "数据就绪（readiness 五维）"),
+            new Item("数据", "/backfill <code> [since]",
+                "显式补数（异步）：日线+基本面补到 since（缺省按统一窗口）"),
+            new Item("数据", "/coverage [code]", "数据覆盖与缺口摘要（最早/最新/覆盖数/缺口段）"),
+            new Item("设置", "/setup",
+                "设置与数据准备：LLM 供应商/模型 → 联网（可选）→ 生效状态"),
+            new Item("设置", "/key llm|search", "改密钥（掩码输入，保存即热生效）"),
+            new Item("设置", "/web on|off", "打开/关闭联网搜索"),
+            new Item("设置", "/status", "脱敏查看 LLM / 联网 / 数据就绪度"),
+            new Item("设置", "/trace [on|off]",
+                "查看上一轮工具轨迹；on/off 切换实时展开（默认折叠，记住偏好）"),
+            new Item("设置", "/tools", "agent 工具面（按 ability 分组）"),
+            new Item("会话", "/new", "新建会话"),
+            new Item("会话", "/sessions", "会话列表（● = 当前）"),
+            new Item("会话", "/switch <序号|id前缀>", "切换会话"),
+            new Item("会话", "/attach <路径>", "上传附件（报告/截图，随下一条消息发出）"),
+            new Item("会话", "/quit", "退出"));
+
+        int col = 0;
+        for (var it : items) col = Math.max(col, displayWidth(it.cmd()));
+        // 命令列封顶，避免一个超长用法把所有说明推到屏幕很右侧
+        col = Math.min(col, 36);
+        String group = "";
+        for (var it : items) {
+            if (!it.group().equals(group)) {
+                group = it.group();
+                println(t, "");
+                println(t, new AttributedStringBuilder().append("  " + group,
+                    AttributedStyle.DEFAULT.foreground(245)).toAnsi());
+            }
             var b = new AttributedStringBuilder();
-            b.append("  " + cmd[0], AttributedStyle.DEFAULT.foreground(110));
-            b.append("  " + cmd[1], AttributedStyle.DEFAULT.foreground(245));
+            b.append("    " + it.cmd(), AttributedStyle.DEFAULT.foreground(110));
+            int pad = Math.max(2, col - displayWidth(it.cmd()) + 2);
+            b.append(" ".repeat(pad) + it.desc(), AttributedStyle.DEFAULT.foreground(245));
             t.writer().println(b.toAnsi());
         }
-        dim(t, "\n  直接输入文字 = 对话（工具循环 + 审批）\n");
+        dim(t, "\n  直接输入文字 = 对话（工具循环 + 审批）");
+        dim(t, "  Ctrl-J 换行 · Enter 发送 · ↑/↓ 历史 · Tab 补全\n");
     }
 
     private static void banner(Terminal t) {
+        int width = Math.max(28, Math.min(52, terminalWidth(t) - 4));
         var b = new AttributedStringBuilder();
         b.append("\n  free-harness", AttributedStyle.BOLD.foreground(252));
-        b.append("  agent terminal\n", AttributedStyle.DEFAULT.foreground(245));
-        b.append("  " + "─".repeat(44), AttributedStyle.DEFAULT.foreground(238));
+        b.append("  ·  agent terminal\n", AttributedStyle.DEFAULT.foreground(245));
+        b.append("  " + "─".repeat(width), AttributedStyle.DEFAULT.foreground(238));
         t.writer().println(b.toAnsi());
     }
 
