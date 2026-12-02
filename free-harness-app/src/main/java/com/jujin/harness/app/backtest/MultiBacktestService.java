@@ -7,7 +7,6 @@ import com.jujin.harness.backtest.report.BacktestResultWriter;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.TradingCalendar;
 import com.jujin.harness.strategy.BatchFactorPipeline;
-import com.jujin.harness.strategy.ScoringProfile;
 import com.jujin.harness.strategy.plugin.StrategyProvider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -194,12 +193,12 @@ public final class MultiBacktestService {
         return out;
     }
 
-    private static List<String> parseStrategies(Map<String, Object> params) {
+    private List<String> parseStrategies(Map<String, Object> params) {
         String raw = str(params, "strategies", "aigu,value,garp,momentum");
         var ids = new LinkedHashSet<String>();
         for (String s : raw.split(",")) {
             if (s.isBlank()) continue;
-            ids.add(ScoringProfile.fromId(s.strip()).id());
+            ids.add(BacktestRunService.canonicalStrategyId(s.strip(), registry));
         }
         if (ids.isEmpty()) throw new IllegalArgumentException("strategies 不能为空");
         if (ids.size() > MAX_STRATEGIES) {

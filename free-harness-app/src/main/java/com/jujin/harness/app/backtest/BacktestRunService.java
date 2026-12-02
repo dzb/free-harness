@@ -101,9 +101,19 @@ public final class BacktestRunService {
      * 回测于是静默跑成旧策略。别名（艾古/trend 等）仍按原语义落到 canonical profile。
      */
     static String canonicalStrategyId(String requested, java.util.List<String> pluginIds) {
-        return pluginIds.contains(requested)
-            ? requested
-            : com.jujin.harness.strategy.ScoringProfile.fromId(requested).id();
+        if (pluginIds.contains(requested)) return requested;
+        var profile = com.jujin.harness.strategy.ScoringProfile.find(requested)
+            .orElseThrow(() -> new IllegalArgumentException("未知策略 id: " + requested));
+        if (!pluginIds.contains(profile.id())) {
+            throw new IllegalArgumentException("策略 " + requested + " 归一到 " + profile.id()
+                + "，但该插件未注册");
+        }
+        return profile.id();
+    }
+
+    static String canonicalStrategyId(String requested, StrategyPluginRegistry registry) {
+        return canonicalStrategyId(requested, registry.all().stream()
+            .map(com.jujin.harness.backtest.plugin.StrategyPlugin::id).toList());
     }
 
     public BacktestResult execute(Map<String, Object> p) throws Exception {
