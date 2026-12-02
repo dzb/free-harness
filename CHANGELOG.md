@@ -5,6 +5,19 @@
 
 ## 未发布 — 2026-12-02
 
+### 策略引擎：aigu / aigu2 收敛为单引擎 + 两个 preset
+
+- 新增 `AiguPolicy`（不可变差异）与 `AiguEngine`（单引擎）；`aigu`/`aigu2` 插件改为
+  `AiguPolicy.production` / `AiguPolicy.research` 两个 preset，插件 id 与 `strategyId` 不变。
+- `AiguStrategy` / `Aigu2Strategy` 保留为薄适配器（`@Deprecated`），旧测试与外部构造兼容；
+  决策逻辑不再有第二份实现。
+- 保留旧配置键：`aigu.*` 与 `aigu2.*` 的 ETS/风险预算/否决/弱市档键位继续生效；
+  policy 在构造时解析，引擎内不再按策略名读全局属性。
+- **行为等价验收**：2025-01-01→2025-03-31，同一数据/配置下，旧实现 vs 新引擎的
+  `aigu` 与 `aigu2` 均为 **41 笔订单、逐日持仓、metrics 完全一致**。
+- 新增 `scripts/compare_backtests.py`：按 metrics/orders/positions/config 对比两份回测 JSON，
+  供后续重构与策略改动做订单级回归。
+
 ### WebUI：整体视觉与体验打磨
 
 - 新增统一设计系统 `src/styles/theme.ts` + 全局语义色变量：深/浅双主题、统一
