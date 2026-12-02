@@ -35,7 +35,11 @@ class AccountStoreTest {
     }
 
     @AfterAll
-    static void tearDown() { db.close(); }
+    static void tearDown() {
+        // Windows：@TempDir 删除前必须释放账号库与主库句柄
+        if (store != null) store.closeAccountDbs();
+        if (db != null) db.close();
+    }
 
     @Test
     void defaultAccountSeededOnFirstAccess() {
@@ -196,34 +200,43 @@ class AccountStoreTest {
     void legacyJsonMigratesIdempotently(@TempDir Path dir) throws Exception {
         // 独立 db：迁移守卫（accounts 空才执行）才能在此触发
         Database freshDb = TestDbs.tempSqlite(dir);
-        // 旧自选 + 旧持仓
-        Path wl = dir.resolve("store/watchlist/cn.json");
-        Files.createDirectories(wl.getParent());
-        Files.writeString(wl, """
-            {"market":"CN","stocks":["600519","000858"]}""");
-        Files.writeString(dir.resolve("portfolio.json"),
-            """
-            {"cash":"900000","trades":[{"date":"2026-09-01","code":"600519","name":"贵州茅台",
-              "decision":"BUY","position":5,"price":"1260.00","shares":100,"fee":"35.00","reason":"旧"}],
-             "holdings":[{"code":"600519","name":"贵州茅台","shares":100,"costBasis":"1260.00"}]}""");
+        AccountStore migrated = null;
+        AccountStore second = null;
+        try {
+            // 旧自选 + 旧持仓
+            Path wl = dir.resolve("store/watchlist/cn.json");
+            Files.createDirectories(wl.getParent());
+            Files.writeString(wl, """
+                {"market":"CN","stocks":["600519","000858"]}""");
+            Files.writeString(dir.resolve("portfolio.json"),
+                """
+                {"cash":"900000","trades":[{"date":"2026-09-01","code":"600519","name":"贵州茅台",
+                  "decision":"BUY","position":5,"price":"1260.00","shares":100,"fee":"35.00","reason":"旧"}],
+                 "holdings":[{"code":"600519","name":"贵州茅台","shares":100,"costBasis":"1260.00"}]}""");
 
-        AccountStore migrated = new AccountStore(freshDb, dir, new AccountDbManager(dir.resolve("store/sqlite/accounts")));
+            migrated = new AccountStore(freshDb, dir, new AccountDbManager(dir.resolve("store/sqlite/accounts")));
 
-        var def = migrated.account(AccountStore.DEFAULT_ID);
-        assertEquals(Set.of("600519", "000858"), migrated.watchlist(AccountStore.DEFAULT_ID));
-        assertTrue(migrated.universe().contains("600519"));
-        assertEquals(0, new BigDecimal("900000").compareTo(def.cash()));
-        assertEquals(1, migrated.holdings(AccountStore.DEFAULT_ID).size());
-        assertEquals(1, migrated.trades(AccountStore.DEFAULT_ID, 10).size());
+            var def = migrated.account(AccountStore.DEFAULT_ID);
+            assertEquals(Set.of("600519", "000858"), migrated.watchlist(AccountStore.DEFAULT_ID));
+            assertTrue(migrated.universe().contains("600519"));
+            assertEquals(0, new BigDecimal("900000").compareTo(def.cash()));
+            assertEquals(1, migrated.holdings(AccountStore.DEFAULT_ID).size());
+            assertEquals(1, migrated.trades(AccountStore.DEFAULT_ID, 10).size());
 
-        // 旧文件已归档
-        assertTrue(Files.exists(dir.resolve("store/watchlist/cn.json.bak-migrated")));
-        assertTrue(Files.exists(dir.resolve("portfolio.json.bak-migrated")));
-        assertFalse(Files.exists(wl));
+            // 旧文件已归档
+            assertTrue(Files.exists(dir.resolve("store/watchlist/cn.json.bak-migrated")));
+            assertTrue(Files.exists(dir.resolve("portfolio.json.bak-migrated")));
+            assertFalse(Files.exists(wl));
 
-        // 再建一个实例 = 幂等（账号库已存在不再迁移，也不重复灌）
-        AccountStore second = new AccountStore(freshDb, dir, new AccountDbManager(dir.resolve("store/sqlite/accounts")));
-        assertEquals(Set.of("600519", "000858"), second.watchlist(AccountStore.DEFAULT_ID));
-        assertEquals(1, second.accounts().stream().filter(a -> a.id().equals(AccountStore.DEFAULT_ID)).count());
+            // 再建一个实例 = 幂等（账号库已存在不再迁移，也不重复灌）
+            second = new AccountStore(freshDb, dir, new AccountDbManager(dir.resolve("store/sqlite/accounts")));
+            assertEquals(Set.of("600519", "000858"), second.watchlist(AccountStore.DEFAULT_ID));
+            assertEquals(1, second.accounts().stream().filter(a -> a.id().equals(AccountStore.DEFAULT_ID)).count());
+        } finally {
+            // Windows：@TempDir 删除前必须释放这些临时实例的 SQLite 句柄
+            if (migrated != null) migrated.closeAccountDbs();
+            if (second != null) second.closeAccountDbs();
+            freshDb.close();
+        }
     }
 }

@@ -32,7 +32,11 @@ class AlertServiceTest {
     }
 
     @AfterEach
-    void tearDown() { db.close(); }
+    void tearDown() {
+        // Windows：@TempDir 删除前必须释放账号库句柄
+        if (accounts != null) accounts.closeAccountDbs();
+        if (db != null) db.close();
+    }
 
     @Test
     void migratesLegacyJsonToDefaultAccount() throws Exception {

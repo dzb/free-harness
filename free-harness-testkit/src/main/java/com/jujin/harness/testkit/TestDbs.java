@@ -20,10 +20,16 @@ public final class TestDbs {
             "jdbc:sqlite:" + dir.resolve("test.db") + "?busy_timeout=10000", "sa", ""));
     }
 
-    /** /tmp 纳秒命名变体（无 @TempDir 的测试用）。 */
+    /** 系统临时目录 + 纳秒命名变体（无 @TempDir 的测试用；/tmp 在 Windows 不存在）。 */
     public static Database tempSqlite(String prefix) {
         return Database.create(PoolConfig.defaults(
-            "jdbc:sqlite:/tmp/" + prefix + "-" + System.nanoTime() + ".db?busy_timeout=10000", "sa", ""));
+            tempSqliteUrl(prefix), "sa", ""));
+    }
+
+    /** 同上，只给 JDBC URL（测试自己 Database.create 的场景）。 */
+    public static String tempSqliteUrl(String prefix) {
+        return "jdbc:sqlite:" + Path.of(System.getProperty("java.io.tmpdir"),
+            prefix + "-" + System.nanoTime() + ".db") + "?busy_timeout=10000";
     }
 
     /** WAL 双连接变体（跨连接一致性测试专用，如 KlineAdjustConsistencyTest）。 */
