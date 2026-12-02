@@ -53,7 +53,7 @@ public final class TuiMain {
 
     private static final String[] COMMANDS = {
         "/diag", "/val", "/inv", "/bt", "/search", "/alerts", "/pf", "/memory",
-        "/roles", "/metrics", "/health", "/tools", "/setup", "/key", "/web", "/status",
+        "/roles", "/metrics", "/health", "/tools", "/trace", "/setup", "/key", "/web", "/status",
         "/backfill", "/coverage",
         "/new", "/sessions", "/switch", "/attach", "/help", "/quit"
     };
@@ -76,6 +76,12 @@ public final class TuiMain {
     private String pendingCallId;
     private String pendingToolName;
     private int toolCount;
+    /** 工具调用是否实时展开（默认折叠；/trace on|off 切换）。 */
+    private boolean traceExpanded;
+    /** 上一轮工具轨迹（折叠时 RESULT 只打摘要，/trace 展开详情）。 */
+    private final List<String> lastToolTrace = new ArrayList<>();
+    private int turnToolCount;
+    private final LinkedHashMap<String, Integer> turnToolCounts = new LinkedHashMap<>();
     /** 多会话：当前活动会话（/api/chat/session 生命周期；空 = 未建，首条消息服务端自建）。 */
     private String activeSessionId = "";
     /** 诊断完成事件游标（/api/diagnosis/events?after=）。 */
@@ -86,6 +92,9 @@ public final class TuiMain {
     public TuiMain(String baseUrl) {
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
     }
+
+    /** 测试/嵌入：切换工具轨迹实时展开（默认折叠）。 */
+    void setTraceExpanded(boolean expanded) { this.traceExpanded = expanded; }
 
     /**
      * 入口 — <b>任何未捕获异常都不许让终端静默闪退</b>：打印一行可读诊断（TERM /
@@ -311,6 +320,7 @@ public final class TuiMain {
         switch (parts[0]) {
             case "/help", "/h" -> help(terminal);
             case "/tools" -> toolsFace(terminal);
+            case "/trace" -> traceCommand(parts, terminal);
             case "/alerts" -> section(terminal, "预警", getRaw("/api/alerts"));
             case "/search" -> {
                 if (parts.length < 2) { hint(terminal, "/search <关键词>"); break; }
@@ -552,6 +562,29 @@ public final class TuiMain {
         };
     }
 
+    /** 记录一轮内的工具轨迹（上限 100 条，防长会话占内存）。 */
+    private void rememberTool(String entry) {
+        if (lastToolTrace.size() >= 100) lastToolTrace.remove(0);
+        lastToolTrace.add(entry);
+    }
+
+    /** 折叠态的结尾摘要：次数 + 工具分布 + /trace 入口。 */
+    private void printToolSummary(Terminal terminal) {
+        var b = new AttributedStringBuilder();
+        b.append("  🔧 本轮工具调用 " + turnToolCount + " 次",
+            AttributedStyle.DEFAULT.foreground(245));
+        var names = new StringBuilder();
+        int shown = 0;
+        for (var e : turnToolCounts.entrySet()) {
+            if (shown++ == 6) { names.append(" …"); break; }
+            if (names.length() > 0) names.append("、");
+            names.append(e.getKey()).append(" ×").append(e.getValue());
+        }
+        if (names.length() > 0) b.append("：" + names, AttributedStyle.DEFAULT.foreground(250));
+        b.append("  · /trace 查看详情", AttributedStyle.DEFAULT.foreground(245));
+        println(terminal, b.toAnsi());
+    }
+
     /** 已等待时长：{@code 3.2s} / {@code 59.9s} / {@code 1m12s} / {@code 2m05s}（分钟不补零，秒补两位）。 */
     static String formatElapsed(long ms) {
         long tenths = Math.max(0, Math.round(ms / 100.0));
@@ -672,6 +705,9 @@ public final class TuiMain {
 
     private void readChatStreamEvents(BufferedReader rdr, Terminal terminal, SpinWaiter waiter)
             throws Exception {
+        lastToolTrace.clear();
+        turnToolCount = 0;
+        turnToolCounts.clear();
         boolean deltaPrinted = false;
         // 本回答是否流式输出过正文（粘性）+ 已流出的全文：result 时只有当它和
         // result.data.text 完全一致才跳过重渲——不一致时宁可重复也不能把答案吞掉。
@@ -687,27 +723,44 @@ public final class TuiMain {
             switch (classifyStreamEvent(str(ev, "status"), str(ev, "blockType"))) {
                 case START -> waiter.start("等待模型响应");
                 case TOOL_USE -> {
-                    // block_start/tool_use（新）或 tool（旧）：让用户看见"正在干什么"
+                    // 默认折叠：细节进 /trace 缓冲，spinner 只显示"第几次 + 工具名"；
+                    // /trace on 后恢复实时逐条展开。
+                    String tool = str(ev, "tool");
+                    String args = str(ev, "argsSummary");
+                    String ms = str(ev, "elapsedMs");   // 旧协议才有耗时
+                    turnToolCount++;
+                    turnToolCounts.merge(tool, 1, Integer::sum);
+                    rememberTool("→ " + tool + (args.isBlank() ? "" : " " + args)
+                        + (ms.isBlank() ? "" : "  " + ms + "ms"));
                     waiter.stop();
                     if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
-                    var b = new AttributedStringBuilder();
-                    b.append("  🔧 ").append(str(ev, "tool"), AttributedStyle.DEFAULT.foreground(81));
-                    String args = str(ev, "argsSummary");
-                    if (!args.isBlank()) b.append(DIM + " " + args + R);
-                    String ms = str(ev, "elapsedMs");   // 旧协议才有耗时
-                    if (!ms.isBlank()) b.append(DIM + "  " + ms + "ms" + R);
-                    println(terminal, b.toAnsi());
-                    waiter.start("工具执行中：" + str(ev, "tool"));
+                    if (traceExpanded) {
+                        var b = new AttributedStringBuilder();
+                        b.append("  🔧 ").append(tool, AttributedStyle.DEFAULT.foreground(81));
+                        if (!args.isBlank()) b.append(" " + args, AttributedStyle.DEFAULT.foreground(245));
+                        if (!ms.isBlank()) b.append("  " + ms + "ms", AttributedStyle.DEFAULT.foreground(245));
+                        println(terminal, b.toAnsi());
+                    }
+                    waiter.start("工具执行中：" + tool + "（第 " + turnToolCount + " 次）");
                 }
                 case TOOL_RESULT -> {
                     waiter.stop();
-                    var b = new AttributedStringBuilder();
-                    b.append("  ↳ ", AttributedStyle.DEFAULT.foreground(238));
                     String summary = str(ev, "summary");
-                    if (!summary.isBlank()) b.append(summary, AttributedStyle.DEFAULT.foreground(238));
                     String ms = str(ev, "elapsedMs");
-                    if (!ms.isBlank()) b.append("（" + ms + "ms）");
-                    println(terminal, b.toAnsi());
+                    String tail = "    ↳ " + summary
+                        + (ms.isBlank() ? "" : "（" + ms + "ms）");
+                    if (!lastToolTrace.isEmpty()) {
+                        int i = lastToolTrace.size() - 1;
+                        lastToolTrace.set(i, lastToolTrace.get(i) + "\n" + tail);
+                    }
+                    if (traceExpanded) {
+                        // 展开态：结果摘要用亮灰（此前 238 在深色背景上几乎看不清）
+                        var b = new AttributedStringBuilder();
+                        b.append("  ↳ ", AttributedStyle.DEFAULT.foreground(245));
+                        if (!summary.isBlank()) b.append(summary, AttributedStyle.DEFAULT.foreground(250));
+                        if (!ms.isBlank()) b.append("（" + ms + "ms）", AttributedStyle.DEFAULT.foreground(245));
+                        println(terminal, b.toAnsi());
+                    }
                     waiter.start("等待模型响应");
                 }
                 case TEXT_BLOCK -> waiter.stop();   // 正文要开始了，等待行让位
@@ -737,6 +790,7 @@ public final class TuiMain {
                     waiter.stop();
                     flushDeltaTail(terminal);
                     if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
+                    if (!traceExpanded && turnToolCount > 0) printToolSummary(terminal);
                     @SuppressWarnings("unchecked")
                     var data = (Map<String, Object>) ev.get("data");
                     if (data != null) {
@@ -1300,7 +1354,8 @@ public final class TuiMain {
         }
         Object reasoning = extra.get("reasoning");
         if (reasoning != null && !String.valueOf(reasoning).isBlank())
-            println(terminal, DIM + "  " + String.valueOf(reasoning).replace("\n", "\n  ") + R);
+            println(terminal, "\u001b[38;5;250m  "
+                + String.valueOf(reasoning).replace("\n", "\n  ") + R);
         String plan = str(extra, "investmentPlan");
         if (!plan.isBlank()) {
             header(terminal, "执行计划");
@@ -1493,6 +1548,7 @@ public final class TuiMain {
                 {"/search <关键词>", "诊断历史全文搜索"},
                 {"/alerts", "价格预警"},
                 {"/tools", "agent 工具面（按 ability 分组）"},
+                {"/trace [on|off]", "查看上一轮工具轨迹；on/off 切换之后的实时展开（默认折叠）"},
                 {"/setup", "设置与数据准备：LLM Key → 联网（可选）→ 生效状态；已就绪不动，缺数据自动补"},
                 {"/key llm|search", "改密钥（掩码输入，保存即热生效）"},
                 {"/web on|off", "打开/关闭联网搜索"},
@@ -1999,6 +2055,24 @@ public final class TuiMain {
     private static String strMap(Map<?, ?> m, String k) {
         Object v = m != null ? m.get(k) : null;
         return v != null ? String.valueOf(v) : "";
+    }
+
+    /** `/trace` — 上一轮工具轨迹详情；`/trace on|off` 切换实时展开。 */
+    private void traceCommand(String[] parts, Terminal terminal) {
+        String arg = parts.length > 1 ? parts[1].strip().toLowerCase() : "";
+        if (arg.equals("on") || arg.equals("off")) {
+            traceExpanded = arg.equals("on");
+            println(terminal, GREEN + "  ✓ 工具调用实时展开："
+                + (traceExpanded ? "开" : "关（默认折叠）") + R);
+            return;
+        }
+        if (!arg.isEmpty()) { hint(terminal, "/trace | /trace on|off"); return; }
+        if (lastToolTrace.isEmpty()) { dim(terminal, "  上一轮没有工具调用"); return; }
+        header(terminal, "上一轮工具轨迹（" + turnToolCount + " 次）");
+        for (String entry : lastToolTrace) {
+            println(terminal, "\u001b[38;5;250m  " + entry.replace("\n", "\n  ") + R);
+        }
+        dim(terminal, "  提示: /trace on 可让之后的工具调用实时展开");
     }
 
     private void statusCommand(Terminal terminal) throws Exception {
