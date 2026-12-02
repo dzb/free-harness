@@ -51,6 +51,8 @@ dist/bin/free.sh  # TUI 终端客户端（dist/ 即发行目录）
 cd free-harness-frontend && npm install && npm run dev  # frontend :3000, proxies /api → discovered backend port
 ./scripts/build-frontend.sh                # 一键构建前后端一体 jar（dist/bin/free-harness.jar）
 ./scripts/check-structure.sh              # 结构门禁（检查项见脚本：package=目录/测试类名/依赖方向/旧类名/时区/freeway internal）
+python3 scripts/walk_forward.py --start 2024-01-01 --end 2025-12-31 --test-days 120
+                                          # 固定配置滚动 OOS 评测（不拟合参数；读 runtime/http.port）
 ```
 
 **构建模型：** 模块间依赖以 jeno 原生坐标解析——本仓模块写 `vendor:0.1.8`（本地仓库由 `build.sh`
@@ -256,7 +258,7 @@ free-harness-app/src/main/java/com/jujin/harness/
 
 SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / 用户级 `HARNESS_DATA_DIR` per-OS-user，缺省 `~/.free-harness`；所有路径经 `kernel.DataLayout` 单一真源（2026-11-19 S3-3 起驻 free-harness-kernel，第 0 层共享内核），SQLite 连接串单一口径 `DataLayout.sqliteUrl`）：
 
-- **app 级 `<install>/data/market.db`**（启动自检一次定死，按顺序命中即停：`HARNESS_APP_DIR` 显式设置 → 部署态安装目录有 `market.db` → 部署态用户池 `$HARNESS_DATA_DIR/data` 有 `market.db` → 首启（两处都无库）安装目录可写则用它、否则用户池；开发态恒 `$HARNESS_DATA_DIR/data`。选中的目录必须可写，否则启动失败并给出 `chown` / `HARNESS_APP_DIR` 两条出路；`boot.json` 记 `appDataDir`，与本次解析不一致视为首启重新自举） — 公共/可再生：kline_*/factor_daily/fin_data/corporate_events/universe/data_coverage/documents（~1.9GB，不按 OS 用户复制）
+- **app 级 `<install>/data/market.db`**（启动自检一次定死，按顺序命中即停：`HARNESS_APP_DIR` 显式设置 → 部署态安装目录有 `market.db` → 部署态用户池 `$HARNESS_DATA_DIR/data` 有 `market.db` → 首启（两处都无库）安装目录可写则用它、否则用户池；开发态恒 `$HARNESS_DATA_DIR/data`。选中的目录必须可写，否则启动失败并给出 `chown` / `HARNESS_APP_DIR` 两条出路；`boot.json` 记 `appDataDir`，与本次解析不一致视为首启重新自举） — 公共/可再生：kline_*/factor_daily/fin_data/corporate_events/universe/universe_history/data_coverage/documents（~1.9GB，不按 OS 用户复制）
 - **app 级 `experiments.db`** — agent 级实验闭环：backtest_runs（回测 job 历史，凭据跨重启）+ invalidation_tickets（假设验证账本）+ calibration_proposals（标定提案账本：proposed→approved|rejected 一次定型，agent 有实验权无产线权）
 - **app 级 `memory/`** — agent 记忆分片（markdown shard 真源 + FTS）
 - **用户级 `accounts/{id}.db`** — 每账号全态：account_info（元数据）+ account_state（现金）+ watchlist/holdings/trades。文件即账号，**目录扫描即注册表（`AccountDbManager.storedIds`）**；成交=trade+holdings+cash 单文件事务
@@ -358,6 +360,15 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 - `POST /api/scheduler/trigger/*` 与 `POST /api/tools/invoke` 同受 `AdminAuth` 保护；
   SSRF 拒绝 ULA/文档段/组播；附件 docx 解压上限 20MB、PDF 200 页。
 - 前后端版本单源（0.1.8），`check-structure.sh` 第 8 项校验；假绿测试不再静默跳过。
+
+**批次 B（2026-12-02）：**
+- `universe_history(trade_date, code, name, is_st)` 前向快照：启动自举/盘前/收盘采集后写入；
+  同日覆盖，幂等。
+- 评分读取身份改为 `StockInfoIndex.getIdentity(code, asOf)`：有快照覆盖时按快照名称/成员过滤 ST，
+  无覆盖回退当前索引；候选集仍来自当前索引（退市股缺口待补）。
+- `BacktestResult.universeCoverage` 暴露 COVERED/PARTIAL/NONE/UNKNOWN 与首末快照，
+  `COVERED` 不宣称候选集无偏。
+- `scripts/walk_forward.py`：固定配置滚动 OOS 窗口评测，不做参数拟合。
 
 **策略引擎归并（2026-12-03）：**
 - `AiguEngine` 是唯一决策引擎；`AiguPolicy.production` / `research` 是 `aigu` / `aigu2`

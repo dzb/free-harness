@@ -124,14 +124,14 @@ public final class BatchFactorPipeline {
 
         // 基本面预加载（批量查询所有股票）
         var allCodes = klineBatch.codes().stream()
-            .filter(c -> stockInfoIndex.getIdentity(c) != null)
+            .filter(c -> stockInfoIndex.getIdentity(c, asOf) != null)
             .toList();
 
         // ══ Phase 2: 过滤（内存中，零 DB） ══
         var filtered = new ArrayList<String>(allCodes.size());
         int st = 0, illiquid = 0, gateFail = 0, bseExcluded = 0;
         for (String code : allCodes) {
-            var id = stockInfoIndex.getIdentity(code);
+            var id = stockInfoIndex.getIdentity(code, asOf);
             if (id == null) continue;
             if (def == ScoringProfile.VALUE && UniverseFilter.isBseCode(code)) {
                 bseExcluded++;
@@ -226,7 +226,7 @@ public final class BatchFactorPipeline {
             var batch = klineStore.batchQuery(Market.CN, KLineStore.Period.DAILY,
                 asOf.minusDays(MAX_LOOKBACK_DAYS), asOf, KLineStore.ADJUST_QFQ);
             var codes = batch.codes().stream()
-                .filter(c -> stockInfoIndex.getIdentity(c) != null)
+                .filter(c -> stockInfoIndex.getIdentity(c, asOf) != null)
                 .toList();
             var panel = buildPanel(codes, batch::forCode, asOf, publishLagDays);
             panelStore.save(panel);
@@ -286,7 +286,7 @@ public final class BatchFactorPipeline {
                 }
                 window.trimBefore(d.minusDays(MAX_LOOKBACK_DAYS));
                 var codes = window.codes().stream()
-                    .filter(c -> stockInfoIndex.getIdentity(c) != null)
+                    .filter(c -> stockInfoIndex.getIdentity(c, d) != null)
                     .toList();
                 var panel = buildPanel(codes, window::bars, d, publishLagDays);
                 panelStore.save(panel);
@@ -351,7 +351,7 @@ public final class BatchFactorPipeline {
             for (String code : codes) {
                 futures.add(executor.submit(() -> {
                     try {
-                        var id = stockInfoIndex.getIdentity(code);
+                        var id = stockInfoIndex.getIdentity(code, asOf);
                         if (id == null) return;
                         var bars = barsOf.apply(code);
                         if (bars.isEmpty()) return;
@@ -395,7 +395,7 @@ public final class BatchFactorPipeline {
         int gatePassed = 0;
 
         for (var row : panel.rows().values()) {
-            var id = stockInfoIndex.getIdentity(row.code());
+            var id = stockInfoIndex.getIdentity(row.code(), asOf);
             if (id == null) continue;
             if (def == ScoringProfile.VALUE && row.bse()) continue;
             if (row.st() || !row.liquid()) continue;
@@ -460,7 +460,7 @@ public final class BatchFactorPipeline {
             for (String code : codes) {
                 futures.add(executor.submit(() -> {
                     try {
-                        var identity = stockInfoIndex.getIdentity(code);
+                        var identity = stockInfoIndex.getIdentity(code, asOf);
                         if (identity == null) return;
 
                         // 检查缓存

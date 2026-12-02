@@ -586,6 +586,16 @@ public final class SchedulerModule implements ModuleEx {
         }
         LOG.info("Daily collect: {} K-line + {} sectors + {} fundamentals + {} index bars",
             n, s, stocks.size(), ix.get());
+        snapshotUniverse(c);
+    }
+
+    /** 每日/启动后记录宇宙快照（名称 + ST）；失败不影响主任务。 */
+    private static void snapshotUniverse(Container c) {
+        try {
+            c.get(com.jujin.harness.market.service.UniverseSnapshotService.class).snapshotNow();
+        } catch (Exception e) {
+            LOG.warn("Universe snapshot skipped: {}", e.getMessage());
+        }
     }
 
     /** 逐账户自动诊断：每账户用自己的风格跑自己的自选（多账户核心语义）。 */
@@ -662,6 +672,7 @@ public final class SchedulerModule implements ModuleEx {
         var stocks = accounts.universe();
         for (String code : stocks) refresh.ensureFresh(code);
         LOG.info("Pre-market refresh: {} stocks", stocks.size());
+        snapshotUniverse(c);
     }
 
     /** 清理过期记忆（TTL 到期的 stock/pattern/digest 条目）。 */
