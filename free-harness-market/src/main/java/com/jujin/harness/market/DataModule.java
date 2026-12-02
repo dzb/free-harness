@@ -189,6 +189,8 @@ public final class DataModule implements ModuleEx {
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.market.ability.MacroAbility.class);
         // 两融余额/融资净买入 + 北向成交额（北向日净流入已停止披露）
+        b.bind(com.jujin.harness.market.ability.MoneyFlowAbility.class)
+            .to(com.jujin.harness.market.ability.MoneyFlowAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.market.ability.MoneyFlowAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
@@ -308,6 +310,9 @@ public final class DataModule implements ModuleEx {
 
         // CN
         r.add(Route.get("/api/quote/{code}", QuoteHandlers.CnQuote.class));
+        r.add(Route.get("/api/margin", com.jujin.harness.market.handler.MoneyFlowHandlers.Margin.class));
+        r.add(Route.get("/api/northbound",
+            com.jujin.harness.market.handler.MoneyFlowHandlers.Northbound.class));
         r.add(Route.get("/api/quotes/batch", QuoteHandlers.CnBatchQuote.class));
         r.add(Route.get("/api/quote/{code}/kline", QuoteHandlers.CnKLine.class));
         r.add(Route.get("/api/screen", QuoteHandlers.Screen.class));
