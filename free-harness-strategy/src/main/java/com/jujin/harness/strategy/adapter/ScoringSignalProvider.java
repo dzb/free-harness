@@ -309,7 +309,7 @@ public final class ScoringSignalProvider implements SignalProvider {
         var out = new ArrayList<>(ranked);
         for (var pos : holdings) {
             try {
-                var identity = stockInfoIndex.getIdentity(pos.code());
+                var identity = stockInfoIndex.getIdentity(pos.code(), asOf);
                 if (identity == null) continue;
                 var factors = factorEngine.compute(identity, asOf);
                 if (factors.available() < 3) continue;
@@ -397,7 +397,7 @@ public final class ScoringSignalProvider implements SignalProvider {
         for (String code : codes) {
             try {
                 total++;
-                var identity = stockInfoIndex.getIdentity(code);
+                var identity = stockInfoIndex.getIdentity(code, asOf);
                 if (identity == null) { noId++; continue; }
                 if (strategy.excludeBse() && UniverseFilter.isBseCode(code)) {
                     bseExcluded++;

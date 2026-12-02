@@ -152,6 +152,10 @@ public final class DataModule implements ModuleEx {
         b.bind(com.jujin.harness.market.store.db.AppDatabases.class)
             .to(com.jujin.harness.market.store.db.AppDatabases.class);
         b.bind(AccountStore.class).to(AccountStore.class);
+        b.bind(com.jujin.harness.market.store.UniverseHistoryStore.class)
+            .to(com.jujin.harness.market.store.UniverseHistoryStore.class);
+        b.bind(com.jujin.harness.market.service.UniverseSnapshotService.class)
+            .to(com.jujin.harness.market.service.UniverseSnapshotService.class);
         b.bind(com.jujin.harness.market.store.BacktestRunRepository.class).to(com.jujin.harness.market.store.BacktestRunRepository.class);
         b.bind(com.jujin.harness.market.store.CalibrationProposalStore.class).to(com.jujin.harness.market.store.CalibrationProposalStore.class);
         // 验证账本落 experiments.db（agent 级，非 market.db 非注册表）
@@ -602,12 +606,16 @@ public final class DataModule implements ModuleEx {
             if (coverage >= 90.0) {
                 LOG.debug("Universe 自举跳过 — 覆盖率 {}% ({}/{}), 阈值 90%",
                     String.format("%.1f", coverage), covered, index.size());
+                // 已完整也要落当日快照：否则只有 scheduler 跑过 pre_market 才有历史
+                c.get(com.jujin.harness.market.service.UniverseSnapshotService.class).snapshotNow();
                 return;
             }
             accounts.universeAdd(index);
             LOG.info("Universe 自举完成: {} 只 CN 股票（此前 {} 只，覆盖率 {}%）"
                 + " — 采集/评分/盘前刷新/事件因子消费面",
                 index.size(), current.size(), String.format("%.1f", coverage));
+            // 前向快照：部署首日即开始积累 ST/名称历史，供后续回测做时点过滤
+            c.get(com.jujin.harness.market.service.UniverseSnapshotService.class).snapshotNow();
         } catch (Exception e) {
             LOG.warn("Universe 自举失败: {}", e.getMessage());
         }

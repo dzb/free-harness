@@ -63,6 +63,7 @@ public final class BacktestRunService {
     private final com.jujin.freeway.ioc.event.EventBus eventBus;
     private final StrategyPluginRegistry registry;
     private final com.jujin.harness.market.store.BacktestRunRepository runStore;
+    private final com.jujin.harness.market.service.UniverseSnapshotService universe;
     private final ConcurrentHashMap<String, Job> jobs = new ConcurrentHashMap<>();
     private final int keepJobs;
 
@@ -72,6 +73,7 @@ public final class BacktestRunService {
                               EventBus eventBus,
                               StrategyPluginRegistry registry,
                               com.jujin.harness.market.store.BacktestRunRepository runStore,
+                              com.jujin.harness.market.service.UniverseSnapshotService universe,
                               @Symbol("${backtest.job.keep:20}") int keepJobs) {
         this.engine = engine;
         this.marketData = marketData;
@@ -80,6 +82,7 @@ public final class BacktestRunService {
         this.keepJobs = keepJobs > 0 ? keepJobs : 20;
         this.registry = registry;
         this.runStore = runStore;
+        this.universe = universe;
         // 插件注册表内容观测移到 RuntimeHook.start（2026-11-19 S4：@SubModule 声明式
         // 注册后插件是 deferred drain 期构造——构造期读 all() 会撞"仍发布中"）。
     }
@@ -163,7 +166,12 @@ public final class BacktestRunService {
             descriptor.singleMaxPct() / 100.0,
             descriptor.cashBufferPct() / 100.0,
             valueStrategy, null, pyramid);
-        return engine.runPipelined(config, provider, marketData, portfolio, eventBus);
+        BacktestResult result = engine.runPipelined(config, provider, marketData, portfolio, eventBus);
+        if (universe != null) {
+            result = result.withUniverseCoverage(
+                universe.coverage(config.startDate(), config.endDate()));
+        }
+        return result;
     }
 
     // ── Job 生命周期 ────────────────────────────────────────

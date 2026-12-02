@@ -2,6 +2,7 @@ package com.jujin.harness.backtest.engine;
 import com.jujin.harness.backtest.portfolio.DailyRecord;
 import com.jujin.harness.backtest.report.BacktestAttribution;
 import com.jujin.harness.backtest.report.BacktestMetrics;
+import com.jujin.harness.market.service.UniverseCoverage;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,12 +16,26 @@ public record BacktestResult(
     String               strategyId,         // 使用的策略id (momentum/value/garp)
     List<DailyRecord>    records,            // 逐日记录
     BacktestMetrics      metrics,            // 汇总指标
-    BacktestAttribution  attribution         // 个股盈亏归因
+    BacktestAttribution  attribution,        // 个股盈亏归因
+    UniverseCoverage     universeCoverage    // 宇宙覆盖度（ST/成分时点偏差）
 ) {
-    /** 兼容旧 4 参构造（无归因时为空账本）。 */
+    /** 兼容旧 4 参构造（无归因/无覆盖度）。 */
     public BacktestResult(BacktestConfig config, String strategyId,
                           List<DailyRecord> records, BacktestMetrics metrics) {
-        this(config, strategyId, records, metrics, BacktestAttribution.EMPTY);
+        this(config, strategyId, records, metrics, BacktestAttribution.EMPTY, UniverseCoverage.UNKNOWN);
+    }
+
+    /** 兼容旧 5 参构造（无覆盖度）。 */
+    public BacktestResult(BacktestConfig config, String strategyId,
+                          List<DailyRecord> records, BacktestMetrics metrics,
+                          BacktestAttribution attribution) {
+        this(config, strategyId, records, metrics, attribution, UniverseCoverage.UNKNOWN);
+    }
+
+    /** 附加宇宙覆盖度（引擎不依赖 history store；由 app 层执行后标注）。 */
+    public BacktestResult withUniverseCoverage(UniverseCoverage coverage) {
+        return new BacktestResult(config, strategyId, records, metrics, attribution,
+            coverage != null ? coverage : UniverseCoverage.UNKNOWN);
     }
 
     public Map<String, Object> toJson() {
@@ -29,6 +44,7 @@ public record BacktestResult(
         m.put("strategyId", strategyId);
         m.put("metrics", metrics.toJson());
         m.put("attribution", attribution.toJson());
+        m.put("universeCoverage", universeCoverage.toJson());
         m.put("records", records.stream().map(r -> r.toJson(config.initialCapital())).toList());
         return m;
     }

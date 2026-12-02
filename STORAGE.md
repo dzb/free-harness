@@ -236,6 +236,7 @@ curl -s http://127.0.0.1:$(cat $XDG_RUNTIME_DIR/free-harness/http.port)/api/boot
 | `macro_series` | 宏观核心序列（CPI/PPI/PMI/GDP/M2；period `yyyy-MM`/`yyyy-Qn`） | PK `(series, period)` |
 | `macro_fetch` | 宏观按序列抓取时间（24h 缓存判定） | PK `series` |
 | `universe` | 采集全域（bootstrap 全市场同步，与账户自选语义分离） | PK `code` |
+| `universe_history` | 前向宇宙快照（每日代码/名称/ST；回测时点过滤与 `universeCoverage` 依据） | PK `(trade_date, code)` |
 | `data_coverage` | 采集覆盖账本（per-topic 最新日期，DataCollector/readiness 消费） | — |
 | `memories` | agent 长期记忆（memory-design.md：五类型 TTL、principal 身份域 user/feedback per-account、hits 召回强化；FTS 派生索引 `memory_fts` 可重建；`memory/` md shard 是人可读导出非真源） | PK `key` |
 | `documents` / `documents_fts` | web 检索沉淀知识层（DocumentKnowledgeIndex 建在注入主库=market.db） | PK `id` / FTS |
