@@ -9,7 +9,8 @@
 #   5) 业务日期用了本地时区            （LocalDate/LocalDateTime.now() 在非 CN 主机错日——A7 扩到全模块）
 #
 # 用法: ./scripts/check-structure.sh [--fix-hints]
-set -uo pipefail
+# -e：python/grep 自身失败时立即红，而不是输出空串被上层的 [ -n ] 判成"通过"
+set -euo pipefail
 cd "$(dirname "$0")/.."
 
 fail=0
