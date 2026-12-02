@@ -54,6 +54,50 @@ class TuiTableTest {
     }
 
     @Test
+    void adaptiveWidthWrapsCellsAndKeepsPipesAligned() {
+        var lines = List.of(
+            "| 代码 | 名称 | 说明 |",
+            "|---|---|---|",
+            "| 600519 | 贵州茅台 | 白酒龙头，长期关注渠道库存与批价变化，以及分红政策 |");
+        var rendered = TuiMain.renderTable(lines, 40);
+
+        for (String line : rendered) {
+            assertTrue(TuiMain.displayWidth(strip(line)) <= 40,
+                "每行不得超过终端宽度: " + TuiMain.displayWidth(strip(line)) + " " + strip(line));
+        }
+        var stripped = rendered.stream().map(TuiTableTest::strip).toList();
+        var expected = pipeColumns(stripped.get(0));
+        for (String line : stripped) {
+            assertEquals(expected, pipeColumns(line), "换行后竖线仍需对齐: " + line);
+        }
+        String joined = String.join("", stripped);
+        assertTrue(joined.contains("白酒龙头"), "内容保留: " + joined);
+        assertTrue(joined.contains("分红政策"), "长单元格内容不得被截断: " + joined);
+    }
+
+    @Test
+    void wrapDisplayRespectsCjkWidthAndBreaksLongWords() {
+        var chunks = TuiMain.wrapDisplay("白酒龙头长期关注渠道库存与批价变化", 10);
+        for (String c : chunks) assertTrue(TuiMain.displayWidth(c) <= 10, c);
+        assertEquals("白酒龙头长期关注渠道库存与批价变化", String.join("", chunks));
+
+        var word = TuiMain.wrapDisplay("abcdefghijklmnopqrstuvwxyz", 8);
+        for (String c : word) assertTrue(TuiMain.displayWidth(c) <= 8, c);
+        assertEquals("abcdefghijklmnopqrstuvwxyz", String.join("", word));
+    }
+
+    @Test
+    void wrapProseKeepsListHangingIndent() {
+        var parts = TuiMain.wrapProse("- 白酒龙头长期关注渠道库存与批价变化以及分红政策", 16);
+        assertTrue(parts.size() > 1, "应换行: " + parts);
+        assertTrue(parts.get(0).startsWith("- "), parts.get(0));
+        for (int i = 1; i < parts.size(); i++) {
+            assertTrue(parts.get(i).startsWith("  "), "续行悬挂缩进: " + parts.get(i));
+            assertFalse(parts.get(i).startsWith("  - "), "续行不带列表标记");
+        }
+    }
+
+    @Test
     void cjkCellAndAsciiCellShareColumnWidth() {
         // 同一列里 600519（6 列）与 贵州茅台（8 列）：补空格数不同，总宽相同
         var lines = List.of(
