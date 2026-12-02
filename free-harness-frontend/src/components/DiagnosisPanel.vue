@@ -5,9 +5,9 @@
         <template #header>
           <div style="display:flex;align-items:center;gap:12px">
             <span style="font-weight:600">AI 诊股进度</span>
-            <span v-if="diagStore.diagLoading" style="font-size:13px;color:#f0a020;font-weight:700">{{ diagStore.diagProgress }}%</span>
-            <span v-else style="font-size:13px;color:#18a058;font-weight:700">完成 ✓</span>
-            <span v-if="diagStore.diagLoading" style="margin-left:auto;font-size:11px;color:#555">{{ diagStore.diagLabel }}</span>
+            <span v-if="diagStore.diagLoading" style="font-size:13px;color:var(--warning);font-weight:700">{{ diagStore.diagProgress }}%</span>
+            <span v-else style="font-size:13px;color:var(--success);font-weight:700">完成 ✓</span>
+            <span v-if="diagStore.diagLoading" style="margin-left:auto;font-size:11px;color:var(--text-3)">{{ diagStore.diagLabel }}</span>
             <NButton v-if="!diagStore.diagLoading" text size="tiny" type="primary" style="margin-left:auto"
               @click="showDiag = !showDiag">{{ showDiag ? '← 收起进度' : '← 展开进度' }}</NButton>
           </div>
@@ -15,14 +15,14 @@
         <div class="progress-timeline" >
           <template v-for="(group, gi) in stageGroups" :key="'g'+gi">
             <div class="phase-group">
-              <div class="phase-label">{{ group.label }} <span style="color:#666">{{ group.doneCount }}/{{ group.stages.length }}</span></div>
+              <div class="phase-label">{{ group.label }} <span style="color:var(--text-3)">{{ group.doneCount }}/{{ group.stages.length }}</span></div>
               <div v-if="group.type==='parallel'" class="phase-analysts">
                 <span v-for="s in group.stages" :key="s?.label" class="analyst-badge"
                   :class="{ done: s.status==='done', active: s.status==='start', error: s.status==='error', skipped: s.status==='skipped' }"
                   :title="s.summary || s.label">
                   <span class="analyst-dot"></span>{{ s.label }}
-                  <span v-if="s.sentiment==='bullish'" style="color:#ef5350">↑</span>
-                  <span v-else-if="s.sentiment==='bearish'" style="color:#26a69a">↓</span>
+                  <span v-if="s.sentiment==='bullish'" style="color:var(--danger)">↑</span>
+                  <span v-else-if="s.sentiment==='bearish'" style="color:var(--success)">↓</span>
                 </span>
               </div>
               <div v-else class="phase-nodes">
@@ -56,7 +56,7 @@
           </div>
         </template>
         <p style="margin:8px 0">{{ diagStore.diagnosis.error }}</p>
-        <p style="color:#888;font-size:13px">{{ diagStore.diagnosis.help }}</p>
+        <p style="color:var(--text-3);font-size:13px">{{ diagStore.diagnosis.help }}</p>
       </NCard>
 
       <NCard v-if="diagStore.diagnosis && !diagStore.diagnosis.error && !diagStore.diagLoading" size="small" class="card-diagnosis">
@@ -81,7 +81,7 @@
           <div class="dbox" :class="diagStore.diagnosis.decision">
             <div class="dl">{{ decisionLabel(diagStore.diagnosis.decision) }}</div>
             <div class="dc">置信度 {{ diagStore.diagnosis.confidence }}%</div>
-            <div v-if="(diagStore.diagnosis.position || 0) > 0" class="dc" style="color:#a0e0a0">仓位 {{ diagStore.diagnosis.position }}%</div>
+            <div v-if="(diagStore.diagnosis.position || 0) > 0" class="dc" style="color:var(--success)">仓位 {{ diagStore.diagnosis.position }}%</div>
           </div>
           <div>
             <p class="reason">{{ diagStore.diagnosis.reasoning }}</p>
@@ -331,64 +331,64 @@ function clearDiag() {
 </script>
 
 <style scoped>
-.diag-view { padding: 8px; }
-.card-diagnosis { margin-bottom: 8px; }
-.diag-header { display: flex; align-items: center; gap: 8px; }
-.diag-title { font-size: 15px; font-weight: 600; flex: 1; }
-.diag-decision { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 8px; }
-.report-error { margin: 4px 0 8px; font-size: 13px; color: #d03050; }
-.dbox { padding: 10px 16px; border-radius: 10px; text-align: center; min-width: 80px; flex-shrink: 0; }
-.dbox.BUY { background: #ef535018; border: 1px solid #ef535040; }
-.dbox.OVERWEIGHT { background: #f0a02018; border: 1px solid #f0a02040; }
-.dbox.HOLD { background: #88888818; border: 1px solid #88888840; }
-.dbox.UNDERWEIGHT { background: #ff980018; border: 1px solid #ff980040; }
-.dbox.SELL { background: #26a69a18; border: 1px solid #26a69a40; }
-.dl { font-size: 22px; font-weight: 700; }
-.BUY .dl { color: #ef5350; }
-.OVERWEIGHT .dl { color: #f0a020; }
-.HOLD .dl { color: #888; }
-.UNDERWEIGHT .dl { color: #ff9800; }
-.SELL .dl { color: #26a69a; }
-.dc { font-size: 13px; color: #888; margin-top: 2px; }
-.reason { margin: 0; line-height: 1.7; font-size: 14px; color: #bbb; flex: 1; }
-.classify { margin: 6px 0 0; font-size: 12px; color: #888; }
-.pm-detail { margin: 10px 0 4px; border-left: 3px solid #b0b0b0; padding: 4px 12px; }
-.pm-row { display: flex; gap: 10px; font-size: 13px; line-height: 1.7; }
-.pm-label { flex: 0 0 76px; color: #888; font-weight: 600; }
-.pm-value { color: #ccc; }
-.pm-value.warn { color: #f0a020; }
-.analyst-row { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 12px; }
-.analyst-summary { font-size: 14px; line-height: 1.5; color: #bbb; }
-.debate { font-size: 14px; white-space: pre-wrap; margin: 0; line-height: 1.6; color: #999; }
-.debate .debate-hdr { font-weight: 700; color: #ccc; font-size: 15px; margin: 0 0 4px; padding-bottom: 4px; border-bottom: 1px solid #444; }
-.debate .debate-round { font-weight: 600; color: #b8a0e0; font-size: 14px; margin: 2px 0 1px; }
-.debate .debate-side { font-weight: 600; color: #8bc4f0; display: inline-block; min-width: 3.2em; }
+.diag-view { padding: 0; }
+.card-diagnosis { margin-bottom: 16px; }
+.diag-header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.diag-title { font-size: 14px; font-weight: 600; flex: 1; color: var(--text); }
+.diag-decision { display: flex; gap: 18px; align-items: flex-start; margin-bottom: 10px; }
+.report-error { margin: 4px 0 8px; font-size: 12px; color: var(--danger); }
+.dbox { padding: 12px 16px; border-radius: 12px; text-align: center; min-width: 92px; flex-shrink: 0; }
+.dbox.BUY { background: var(--danger-soft); border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); }
+.dbox.OVERWEIGHT { background: var(--warning-soft); border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent); }
+.dbox.HOLD { background: var(--surface-3); border: 1px solid var(--border); }
+.dbox.UNDERWEIGHT { background: var(--warning-soft); border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent); }
+.dbox.SELL { background: var(--success-soft); border: 1px solid color-mix(in srgb, var(--success) 35%, transparent); }
+.dl { font-size: 22px; font-weight: 700; letter-spacing: .02em; }
+.BUY .dl { color: var(--danger); }
+.OVERWEIGHT .dl { color: var(--warning); }
+.HOLD .dl { color: var(--text-2); }
+.UNDERWEIGHT .dl { color: var(--warning); }
+.SELL .dl { color: var(--success); }
+.dc { font-size: 11px; color: var(--text-3); margin-top: 3px; }
+.reason { margin: 0; line-height: 1.75; font-size: 13px; color: var(--text-2); flex: 1; }
+.classify { margin: 6px 0 0; font-size: 12px; color: var(--text-3); }
+.pm-detail { margin: 12px 0 6px; border-left: 2px solid var(--border-strong); padding: 4px 12px; background: var(--surface-2); border-radius: 0 8px 8px 0; }
+.pm-row { display: flex; gap: 10px; font-size: 12px; line-height: 1.8; }
+.pm-label { flex: 0 0 82px; color: var(--text-3); font-weight: 600; }
+.pm-value { color: var(--text-2); }
+.pm-value.warn { color: var(--warning); }
+.analyst-row { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; }
+.analyst-summary { font-size: 13px; line-height: 1.6; color: var(--text-2); }
+.debate { font-size: 13px; white-space: pre-wrap; margin: 0; line-height: 1.7; color: var(--text-2); }
+.debate .debate-hdr { font-weight: 700; color: var(--text); font-size: 14px; margin: 0 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+.debate .debate-round { font-weight: 600; color: var(--accent); font-size: 13px; margin: 4px 0 2px; }
+.debate .debate-side { font-weight: 600; color: var(--accent); display: inline-block; min-width: 3.2em; }
 .debate .debate-line { padding: 0; }
 .progress-timeline { display: flex; flex-direction: column; gap: 0; }
-.phase-group { border-left: 2px solid #2a2a3e; padding-left: 14px; margin-bottom: 10px; }
-.phase-label { font-size: 14px; color: #888; letter-spacing: 1px; margin-bottom: 6px; font-weight: 600; }
-.phase-nodes { display: flex; flex-direction: column; gap: 4px; }
-.phase-node { display: flex; align-items: center; gap: 8px; font-size: 15px; flex-wrap: wrap; }
-.phase-node .node-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; border: 2px solid #444; background: transparent; }
-.phase-node.done .node-dot { background: #26a69a; border-color: #26a69a; }
-.phase-node.active .node-dot { background: #f0a020; border-color: #f0a020; animation: pulse 1s infinite; }
-.phase-node .node-label { color: #aaa; }
-.phase-node.done .node-label { color: #ccc; }
-.phase-node.active .node-label { color: #f0a020; }
-.phase-node .node-tag { font-size: 11px; padding: 1px 5px; border-radius: 3px; }
-.phase-node .node-tag.up { color: #ef5350; background: #ef535015; }
-.phase-node .node-tag.down { color: #26a69a; background: #26a69a15; }
-.phase-node .node-summary { font-size: 13px; color: #999; width: 100%; margin-left: 18px; line-height: 1.5; white-space: pre-wrap; cursor: pointer; }
-.phase-node .node-summary .expand-toggle { font-size: 11px; color: #2080f0; white-space: nowrap; }
-.phase-analysts { display: flex; flex-wrap: wrap; gap: 4px 10px; }
-.analyst-badge { display: flex; align-items: center; gap: 4px; font-size: 12px; color: #aaa; padding: 3px 8px; border-radius: 4px; background: #1a1a2e; }
-.analyst-badge .analyst-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; border: 2px solid #444; background: transparent; }
-.analyst-badge.done { color: #888; }
-.analyst-badge.done .analyst-dot { background: #26a69a; border-color: #26a69a; }
-.analyst-badge.active { color: #f0a020; }
-.analyst-badge.active .analyst-dot { background: #f0a020; border-color: #f0a020; animation: pulse 1s infinite; }
-.analyst-badge.error { color: #d03050; }
-.analyst-badge.skipped, .phase-node.skipped { color: #999; opacity: 0.55; }
-.analyst-badge.error .analyst-dot { background: #d03050; border-color: #d03050; }
-@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+.phase-group { border-left: 1px solid var(--border); padding-left: 14px; margin-bottom: 12px; }
+.phase-label { font-size: 12px; color: var(--text-3); letter-spacing: .03em; margin-bottom: 8px; font-weight: 600; }
+.phase-nodes { display: flex; flex-direction: column; gap: 6px; }
+.phase-node { display: flex; align-items: center; gap: 8px; font-size: 13px; flex-wrap: wrap; }
+.phase-node .node-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; border: 2px solid var(--border-strong); background: transparent; }
+.phase-node.done .node-dot { background: var(--success); border-color: var(--success); }
+.phase-node.active .node-dot { background: var(--warning); border-color: var(--warning); animation: pulse 1s infinite; }
+.phase-node .node-label { color: var(--text-3); }
+.phase-node.done .node-label { color: var(--text-2); }
+.phase-node.active .node-label { color: var(--warning); }
+.phase-node .node-tag { font-size: 10px; padding: 1px 6px; border-radius: 999px; }
+.phase-node .node-tag.up { color: var(--danger); background: var(--danger-soft); }
+.phase-node .node-tag.down { color: var(--success); background: var(--success-soft); }
+.phase-node .node-summary { font-size: 12px; color: var(--text-3); width: 100%; margin-left: 16px; line-height: 1.6; white-space: pre-wrap; cursor: pointer; }
+.phase-node .node-summary .expand-toggle { font-size: 11px; color: var(--accent); white-space: nowrap; }
+.phase-analysts { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+.analyst-badge { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-3); padding: 4px 8px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--border); }
+.analyst-badge .analyst-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; border: 1px solid var(--border-strong); background: transparent; }
+.analyst-badge.done { color: var(--text-2); }
+.analyst-badge.done .analyst-dot { background: var(--success); border-color: var(--success); }
+.analyst-badge.active { color: var(--warning); }
+.analyst-badge.active .analyst-dot { background: var(--warning); border-color: var(--warning); animation: pulse 1s infinite; }
+.analyst-badge.error { color: var(--danger); }
+.analyst-badge.error .analyst-dot { background: var(--danger); border-color: var(--danger); }
+.analyst-badge.skipped, .phase-node.skipped { color: var(--text-3); opacity: .55; }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
 </style>

@@ -56,6 +56,7 @@ export const useMarketStore = defineStore('market', () => {
   const kline = ref<KLineBar[]>([])
   const signals = ref<SignalRow[]>([])
   const loading = ref(false)
+  const quoteError = ref<string | null>(null)   // 行情失败/超时的可重试提示
   const activeMarket = ref<Market>('CN')
   const selectedCode = ref('')     // 当前选中的股票代码,HomeView/AppHeader 共享
   const apiBase = '/api'
@@ -90,6 +91,11 @@ export const useMarketStore = defineStore('market', () => {
     const m = market || activeMarket.value
     const seq = quotesRace.next()
     loading.value = true
+    quoteError.value = null
+    // 20s 上界：报价接口再慢也不能让首页转圈无限久（历史故障：
+    // 远端财报超时把整批报价拖到 20s+，用户只看到空表 + 永久 loading）。
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), 20_000)
     try {
       const codes = await loadWatchlist(m)
       if (!codes.length) {
@@ -98,14 +104,21 @@ export const useMarketStore = defineStore('market', () => {
         if (quotesRace.fresh(seq)) { quotes.value = []; loading.value = false }
         return
       }
-      const r = await fetch(`${apiBase}/quotes/batch?codes=${codes.map(encodeURIComponent).join(',')}`)
+      const r = await fetch(`${apiBase}/quotes/batch?codes=${codes.map(encodeURIComponent).join(',')}`,
+        { signal: ctrl.signal })
       if (!r.ok) throw new Error(`quotes ${r.status}`)
       const data = Object.values(await r.json() as Record<string, unknown>)
       if (!quotesRace.fresh(seq)) return
       quotes.value = data as QuoteRow[]
-    } catch {
-      if (quotesRace.fresh(seq)) quotes.value = []
+      quoteError.value = null
+    } catch (e: any) {
+      if (!quotesRace.fresh(seq)) return
+      // 失败不清空已有行情：保留上一轮快照，避免刷新时表格闪空
+      quoteError.value = e?.name === 'AbortError'
+        ? '行情请求超时（20 秒），可能是数据源较慢'
+        : '行情暂时取不到，请检查网络或稍后重试'
     } finally {
+      clearTimeout(timer)
       if (quotesRace.fresh(seq)) loading.value = false
     }
   }
@@ -172,7 +185,7 @@ export const useMarketStore = defineStore('market', () => {
   // ── Market switching ──────────────────────────────────
 
   return {
-    quotes, kline, signals, loading, activeMarket, selectedCode, searchResults,
+    quotes, kline, signals, loading, quoteError, activeMarket, selectedCode, searchResults,
     loadWatchlist, fetchQuotes, fetchKLine, runScreener,
     addToWatchlist, removeFromWatchlist, searchStocks,
   }
