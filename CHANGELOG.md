@@ -3,6 +3,32 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## 未发布 — 2026-12-02
+
+### 配置：TOML 支持与人工可读的 pretty JSON
+
+- 配置读写收敛到 kernel `ConfigFile`：同目录 `config.toml` 优先，回退 `config.json`；
+  两者同时存在时 TOML 生效并告警。JSON 一律 pretty 输出，TOML 按 Freeway 2.0.2
+  的 TOML 子集写表/标量（浮点以字符串输出）。
+- `AppConfigLoader` / `ConfigBootstrap` 改为读取当前生效的配置格式；嵌套键仍扁平化
+  并生成 `UPPER_SNAKE` 别名。
+- `/setup` 的 LLM/搜索写入跟随当前格式（TOML 激活时写 TOML），原子写 + 0600。
+- 新增 `dist/config.example.toml`。
+
+### Setup：供应商向导、模型热加载与真实连通性校验
+
+- 内置 provider 目录：DeepSeek / OpenAI / Moonshot / 智谱 / Qwen / SiliconFlow /
+  OpenRouter / 小米 MiMo / Ollama / 自定义兼容端点；新增 `GET /api/setup/providers`。
+- TUI `/setup` 升级为向导：选供应商 → Base URL → Key → `/models` 探测/选择 fast/deep
+  模型 → 保存 → 真实 chat 请求校验；Web 设置页同步 provider/模型字段。
+- 新增 `POST /api/setup/models`：用尚未保存的 baseUrl/key 探测模型列表（key 不落盘）。
+- `LLM_FAST_MODEL`/`LLM_DEEP_MODEL`/`LLM_THINKING_MODEL`/`LLM_THINKING_MODE` 改为运行时
+  解析并跟随配置文件热加载，换供应商/模型不再需要重启。
+- `LLM_THINKING_MODE=auto` 仅对 DeepSeek/MiMo 发送 `thinking` 字段，避免其他兼容网关 400。
+- `POST /api/setup/test` 的 LLM 探针改为真实最小 `POST /chat/completions`，按
+  401/404/400/429/5xx/超时分类并带回上游错误片段。
+- 手工改 `config.toml/config.json` 约 1s 内自动生效（此前必须重启，表现为“key 已换仍 401”）。
+
 ## 未发布 — 2026-11-30
 
 ### 新增：宏观核心序列（CPI/PPI/PMI/GDP/M2）

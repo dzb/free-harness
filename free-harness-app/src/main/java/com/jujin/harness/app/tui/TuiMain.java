@@ -23,7 +23,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -1537,26 +1539,9 @@ public final class TuiMain {
      */
     private void setup(Terminal terminal) throws Exception {
         var status = Json.parse(getRaw("/api/boot/status"));
-        // 未配置 LLM 时先就地收 Key（掩码输入；保存即热生效，与 WebUI 同一接口）
-        if (!llmConfigured(status) && reader != null) {
-            String key;
-            try {
-                key = readSecret(terminal, "  LLM API Key（输入不回显，直接回车跳过）: ");
-            } catch (Exception e) {
-                key = null;
-            }
-            if (key != null && !key.isBlank()) {
-                try {
-                    postJson("/api/setup/llm", Map.of("apiKey", key.trim()));
-                    terminal.writer().println(new AttributedStringBuilder()
-                        .append("  ✓ API Key 已保存并生效", AttributedStyle.DEFAULT.foreground(78)).toAnsi());
-                    status = Json.parse(getRaw("/api/boot/status"));
-                } catch (Exception e) {
-                    err(terminal, "API Key 保存失败：" + e.getMessage());
-                    return;
-                }
-            }
-        }
+        // ① LLM 向导：供应商 → Base URL → Key → 模型（/models 探测）→ 保存 → 真实 chat 校验
+        if (reader != null) setupLlm(terminal);
+        status = Json.parse(getRaw("/api/boot/status"));
         // ② 联网（可选）：开关 + 搜索 Key（回车跳过）
         if (reader != null) {
             try {
@@ -1836,6 +1821,186 @@ public final class TuiMain {
     }
 
     /** `/status` — 脱敏展示 LLM / 联网 / 数据就绪度。 */
+    /**
+     * /setup 的 LLM 向导：已有配置先展示，直接回车保留；否则按供应商目录配置。
+     * 模型必须经 {@code /models} 探测或手输；保存后立即做一次真实 chat 请求，
+     * 不再出现“保存成功但聊天 401”。
+     */
+    private void setupLlm(Terminal terminal) throws Exception {
+        Map<String, Object> st;
+        try { st = Json.parse(getRaw("/api/setup")); }
+        catch (Exception e) { st = Map.of(); }
+        Map<?, ?> llm = st.get("llm") instanceof Map<?, ?> m ? m : Map.of();
+        boolean configured = Boolean.TRUE.equals(llm.get("configured"));
+        String currentProvider = strMap(llm, "providerId");
+        String currentBase = strMap(llm, "baseUrl");
+        if (configured) {
+            println(terminal, "  LLM    : " + currentProvider + " · "
+                + strMap(llm, "masked") + " · " + strMap(llm, "fastModel")
+                + " / " + strMap(llm, "deepModel"));
+            String again = reader.readLine("  重新配置 LLM？(y/N): ");
+            if (again == null || !again.strip().toLowerCase().startsWith("y")) return;
+        }
+
+        List<Map<String, Object>> providers = fetchProviders();
+        if (providers.isEmpty()) { err(terminal, "provider 列表不可用（后端 /api/setup/providers 无响应）"); return; }
+        println(terminal, "  选择供应商:");
+        for (int i = 0; i < providers.size(); i++) {
+            var p = providers.get(i);
+            println(terminal, "   " + (i + 1) + ") " + str(p, "label")
+                + (str(p, "id").equals(currentProvider) ? "  ← 当前" : ""));
+        }
+        String pick = reader.readLine("  序号或 id [1]: ");
+        Map<String, Object> provider = providers.get(0);
+        if (pick != null && !pick.isBlank()) {
+            String v = pick.strip();
+            if (v.matches("\\d+")) {
+                int idx = Integer.parseInt(v);
+                if (idx >= 1 && idx <= providers.size()) provider = providers.get(idx - 1);
+            } else {
+                for (var p : providers) {
+                    if (str(p, "id").equalsIgnoreCase(v)) { provider = p; break; }
+                }
+            }
+        }
+        String pid = str(provider, "id");
+        String baseDef = str(provider, "baseUrl");
+        String base = reader.readLine("  Base URL"
+            + (baseDef.isBlank() ? "" : " [" + baseDef + "]") + ": ");
+        if (base == null || base.isBlank()) base = baseDef;
+        if (base.isBlank()) { err(terminal, "Base URL 不能为空"); return; }
+
+        String key;
+        try { key = readSecret(terminal, "  API Key（输入不回显，回车保留现值）: "); }
+        catch (Exception e) { key = null; }
+        boolean keyOptional = Boolean.TRUE.equals(provider.get("keyOptional"));
+        boolean providerChanged = !pid.equals(currentProvider) || !base.equals(currentBase);
+        if ((key == null || key.isBlank()) && !configured && !keyOptional) {
+            dim(terminal, "  未输入 key，跳过 LLM 配置（可稍后 /setup 重来）");
+            return;
+        }
+        if ((key == null || key.isBlank()) && configured && providerChanged && !keyOptional) {
+            err(terminal, "切换供应商/网关需要输入新 API Key（避免把旧 key 发到新网关）");
+            return;
+        }
+
+        List<String> models = probeModels(terminal, base, key);
+        String fastDef = str(provider, "fastModel");
+        String fast = chooseModel(terminal, models, fastDef, "fast");
+        if (fast.isBlank()) { dim(terminal, "  未选择模型，跳过"); return; }
+        String deepDef = str(provider, "deepModel");
+        if (deepDef.isBlank()) deepDef = fast;
+        String deep = chooseModel(terminal, models, deepDef, "deep");
+
+        var body = new LinkedHashMap<String, Object>();
+        body.put("providerId", pid);
+        body.put("baseUrl", base);
+        if (key != null && !key.isBlank()) body.put("apiKey", key.strip());
+        else if (!configured && keyOptional) body.put("apiKey", "local-no-key");
+        body.put("fastModel", fast);
+        body.put("deepModel", deep.isBlank() ? fast : deep);
+        try {
+            postJson("/api/setup/llm", body);
+        } catch (Exception e) {
+            err(terminal, "LLM 配置保存失败：" + e.getMessage());
+            return;
+        }
+        try {
+            var check = postJson("/api/setup/test", Map.of("target", "llm"));
+            if (Boolean.TRUE.equals(check.get("ok"))) {
+                println(terminal, GREEN + "  ✓ LLM 已配置并通过真实 chat 校验（"
+                    + check.get("detail") + "）" + R);
+            } else {
+                err(terminal, "LLM 已保存，但连通性校验失败：" + check.get("detail"));
+                dim(terminal, "  可重新 /setup 覆盖；手工改 config.toml/config.json 约 1s 内自动生效");
+            }
+        } catch (Exception e) {
+            dim(terminal, "  LLM 已保存；连通性校验请求失败：" + e.getMessage());
+        }
+    }
+
+    private List<Map<String, Object>> fetchProviders() {
+        try {
+            var m = Json.parse(getRaw("/api/setup/providers"));
+            if (m.get("providers") instanceof List<?> list) {
+                var out = new ArrayList<Map<String, Object>>();
+                for (Object o : list) {
+                    if (!(o instanceof Map<?, ?> raw)) continue;
+                    var item = new LinkedHashMap<String, Object>();
+                    raw.forEach((k, v) -> item.put(String.valueOf(k), v));
+                    out.add(item);
+                }
+                return out;
+            }
+        } catch (Exception ignored) {
+            // 端点不可用：返回空表，由调用方提示
+        }
+        return List.of();
+    }
+
+    private List<String> probeModels(Terminal terminal, String base, String key) {
+        var body = new LinkedHashMap<String, Object>();
+        body.put("baseUrl", base);
+        if (key != null && !key.isBlank()) body.put("apiKey", key.strip());
+        try {
+            var r = postJson("/api/setup/models", body);
+            var out = new ArrayList<String>();
+            if (r.get("models") instanceof List<?> list) {
+                for (Object o : list) {
+                    if (o != null && !String.valueOf(o).isBlank()) out.add(String.valueOf(o));
+                }
+            }
+            String err = str(r, "error");
+            if (!err.isBlank()) dim(terminal, "  模型列表探测失败（可手输）: " + err);
+            return out;
+        } catch (Exception e) {
+            dim(terminal, "  模型列表探测失败（可手输）: " + e.getMessage());
+            return List.of();
+        }
+    }
+
+    private String chooseModel(Terminal terminal, List<String> models, String def,
+                               String label) throws Exception {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            if (models.isEmpty()) {
+                String v = reader.readLine("  输入 " + label + " 模型名"
+                    + (def.isBlank() ? "" : " [" + def + "]") + ": ");
+                if (v == null || v.isBlank()) {
+                    if (!def.isBlank()) return def;
+                    dim(terminal, "  模型名不能为空");
+                    continue;
+                }
+                return v.strip();
+            }
+            int show = Math.min(models.size(), 20);
+            println(terminal, "  可选模型（" + label + "）:");
+            for (int i = 0; i < show; i++) {
+                println(terminal, "   " + (i + 1) + ") " + models.get(i));
+            }
+            String pick = reader.readLine("  选择 " + label + " 模型（序号/模型名"
+                + (def.isBlank() ? "" : "，回车用 " + def) + "）: ");
+            if (pick == null || pick.isBlank()) {
+                if (!def.isBlank()) return def;
+                return models.get(0);
+            }
+            pick = pick.strip();
+            if (pick.matches("\\d+")) {
+                int idx = Integer.parseInt(pick);
+                if (idx >= 1 && idx <= models.size()) return models.get(idx - 1);
+                dim(terminal, "  序号超出范围");
+                continue;
+            }
+            return pick;
+        }
+        return "";
+    }
+
+    /** Map<?,?> 的字符串取值（JSON 解析出来的嵌套对象类型是通配的）。 */
+    private static String strMap(Map<?, ?> m, String k) {
+        Object v = m != null ? m.get(k) : null;
+        return v != null ? String.valueOf(v) : "";
+    }
+
     private void statusCommand(Terminal terminal) throws Exception {
         Map<String, Object> st;
         try {
@@ -1847,7 +2012,9 @@ public final class TuiMain {
         header(terminal, "配置状态");
         Map<?, ?> llm = st.get("llm") instanceof Map<?, ?> m ? m : Map.of();
         println(terminal, "  LLM    : " + (Boolean.TRUE.equals(llm.get("configured"))
-            ? "已配置 " + llm.get("masked") + " · 网关 " + llm.get("baseUrl")
+            ? "已配置 " + llm.get("masked") + " · provider " + llm.get("providerId")
+                + " · " + llm.get("fastModel") + " / " + llm.get("deepModel")
+                + " · 网关 " + llm.get("baseUrl")
             : "未配置（对话/诊断会提示，其它功能照常）"));
 
         Map<?, ?> search = st.get("search") instanceof Map<?, ?> m ? m : Map.of();

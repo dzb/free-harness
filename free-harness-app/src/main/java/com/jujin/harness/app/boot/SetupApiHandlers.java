@@ -7,10 +7,11 @@ import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.symbol.SymbolSource;
 import com.jujin.harness.app.ops.AdminAuth;
-import com.jujin.harness.diagnosis.LlmCredentials;
+import com.jujin.harness.diagnosis.LlmRuntimeConfig;
 import com.jujin.harness.infra.web.SearchCredentials;
-import com.jujin.harness.kernel.AtomicWrite;
 import com.jujin.harness.kernel.DataLayout;
+import com.jujin.harness.kernel.config.ConfigFile;
+import com.jujin.harness.kernel.config.LlmProviders;
 import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.market.http.HttpClientFacade;
 import org.slf4j.Logger;
@@ -46,12 +47,12 @@ public final class SetupApiHandlers {
 
     /** GET /api/setup — 统一状态（脱敏）。 */
     public static final class Status implements RouteHandler {
-        private final LlmCredentials llm;
+        private final LlmRuntimeConfig llm;
         private final SearchCredentials search;
         private final SymbolSource symbols;
         private final AdminAuth admin;
 
-        public Status(@Inject LlmCredentials llm, @Inject SearchCredentials search,
+        public Status(@Inject LlmRuntimeConfig llm, @Inject SearchCredentials search,
                       @Inject SymbolSource symbols, @Inject AdminAuth admin) {
             this.llm = llm;
             this.search = search;
@@ -65,14 +66,18 @@ public final class SetupApiHandlers {
         }
     }
 
-    static Map<String, Object> buildStatus(LlmCredentials llm, SearchCredentials search,
+    static Map<String, Object> buildStatus(LlmRuntimeConfig llm, SearchCredentials search,
                                            SymbolSource symbols) {
         var llmMap = new LinkedHashMap<String, Object>();
         llmMap.put("configured", llm != null && llm.configured());
         llmMap.put("masked", llm != null ? llm.masked() : null);
         llmMap.put("baseUrl", llm != null ? llm.baseUrl() : null);
-        llmMap.put("fastModel", sym(symbols, "LLM_FAST_MODEL"));
-        llmMap.put("deepModel", sym(symbols, "LLM_DEEP_MODEL"));
+        llmMap.put("providerId", llm != null ? llm.providerId() : null);
+        llmMap.put("fastModel", llm != null ? llm.fastModel() : sym(symbols, "LLM_FAST_MODEL"));
+        llmMap.put("deepModel", llm != null ? llm.deepModel() : sym(symbols, "LLM_DEEP_MODEL"));
+        llmMap.put("thinkingModel", llm != null ? llm.thinkingModel() : "");
+        llmMap.put("thinkingMode", llm != null ? llm.thinkingMode() : "");
+        llmMap.put("thinkingEnabled", llm != null && llm.thinkingEnabled());
 
         var searchMap = new LinkedHashMap<String, Object>();
         searchMap.put("configured", search != null && search.configured());
@@ -111,14 +116,14 @@ public final class SetupApiHandlers {
 
     /** GET /api/setup/models — 探测 {base}/models；失败 → readonly:false。 */
     public static final class Models implements RouteHandler {
-        private final LlmCredentials llm;
+        private final LlmRuntimeConfig llm;
         private final HttpClientFacade http;
         private final AdminAuth admin;
         private volatile List<String> cached;
         private volatile long cachedAt;
         private static final long TTL_MS = 60_000;
 
-        public Models(@Inject LlmCredentials llm, @Inject HttpClientFacade http,
+        public Models(@Inject LlmRuntimeConfig llm, @Inject HttpClientFacade http,
                       @Inject AdminAuth admin) {
             this.llm = llm;
             this.http = http;
@@ -178,6 +183,97 @@ public final class SetupApiHandlers {
             // 解析失败按"拿不到模型列表"处理（UI 走可编辑输入框）
         }
         return out;
+    }
+
+    /** GET /api/setup/providers — 内置 LLM 供应商目录（只读）。 */
+    public static final class Providers implements RouteHandler {
+        private final AdminAuth admin;
+
+        public Providers(@Inject AdminAuth admin) { this.admin = admin; }
+
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!admin.require(ctx)) return;
+            var list = new ArrayList<Map<String, Object>>();
+            for (var p : LlmProviders.all()) {
+                var m = new LinkedHashMap<String, Object>();
+                m.put("id", p.id());
+                m.put("label", p.label());
+                m.put("baseUrl", p.baseUrl());
+                m.put("fastModel", p.fastModel());
+                m.put("deepModel", p.deepModel());
+                m.put("keyOptional", p.keyOptional());
+                m.put("docsUrl", p.docsUrl());
+                list.add(m);
+            }
+            ctx.sendJson(200, Map.of("providers", list));
+        }
+    }
+
+    /**
+     * POST /api/setup/models — 用“尚未保存”的 baseUrl/key 探测模型列表。
+     * TUI 在保存前选模型用；key 只在本次请求内使用，不落盘、不回显。
+     */
+    public static final class ModelsProbe implements RouteHandler {
+        private final LlmRuntimeConfig llm;
+        private final HttpClientFacade http;
+        private final AdminAuth admin;
+
+        public ModelsProbe(@Inject LlmRuntimeConfig llm, @Inject HttpClientFacade http,
+                           @Inject AdminAuth admin) {
+            this.llm = llm;
+            this.http = http;
+            this.admin = admin;
+        }
+
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!admin.requireStrict(ctx)) return;
+            String base = null;
+            String key = null;
+            try {
+                var body = JsonUtils.parseObject(ctx.bodyText());
+                if (body != null) {
+                    base = body.getString("baseUrl");
+                    key = body.getString("apiKey");
+                }
+            } catch (Exception ignored) {
+                // 空 body → 用当前运行时凭据
+            }
+            String url = base != null && !base.isBlank() ? base.strip()
+                : (llm != null ? llm.baseUrl() : null);
+            String credential = key != null && !key.isBlank() ? key.strip()
+                : (llm != null ? llm.apiKey() : null);
+            if (url == null || url.isBlank()) {
+                ctx.sendJson(200, Map.of("models", List.of(), "error", "baseUrl 为空"));
+                return;
+            }
+            if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                ctx.sendJson(200, Map.of("models", List.of(),
+                    "error", "baseUrl 必须以 http:// 或 https:// 开头"));
+                return;
+            }
+            String endpoint = url.replaceAll("/+$", "") + "/models";
+            try {
+                var builder = HttpRequest.newBuilder(URI.create(endpoint))
+                    .timeout(Duration.ofSeconds(8))
+                    .header("Accept", "application/json")
+                    .GET();
+                if (credential != null && !credential.isBlank()) {
+                    builder.header("Authorization", "Bearer " + credential);
+                }
+                var resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() / 100 != 2) {
+                    ctx.sendJson(200, Map.of("models", List.of(),
+                        "error", classify(resp.statusCode(), "GET /models")));
+                    return;
+                }
+                ctx.sendJson(200, Map.of("models", parseModelIds(resp.body())));
+            } catch (java.net.http.HttpTimeoutException e) {
+                ctx.sendJson(200, Map.of("models", List.of(), "error", "timeout"));
+            } catch (Exception e) {
+                ctx.sendJson(200, Map.of("models", List.of(),
+                    "error", "other: " + e.getMessage()));
+            }
+        }
     }
 
     /** POST /api/setup/search — 搜索凭据/后端链/联网开关；空串或 clear=true 清除。 */
@@ -261,19 +357,17 @@ public final class SetupApiHandlers {
             }
         }
 
-        /** 合并写回 config.json（保留其它键，原子写 0600）。 */
+        /** 合并写回当前生效的配置文件（config.toml 优先；保留其它键，原子写 0600）。 */
         private void persist(String apiKey, String baseUrl, String backends, Boolean enabled,
                              boolean clear, String domainsCsv) throws Exception {
-            Path file = DataLayout.configJson();
+            var active = ConfigFile.resolve(DataLayout.configDir());
             Map<String, Object> root = null;
             try {
-                if (file != null && Files.exists(file)) {
-                    var parsed = JsonUtils.parseObject(Files.readString(file));
-                    if (parsed != null) root = new LinkedHashMap<>(parsed.toMap());
-                }
+                root = new LinkedHashMap<>(ConfigFile.readTree(active));
             } catch (Exception e) {
-                if (file != null && Files.exists(file)) {
-                    Files.copy(file, file.resolveSibling("config.json.bak"),
+                if (active.exists()) {
+                    Files.copy(active.path(),
+                        active.path().resolveSibling(active.path().getFileName() + ".bak"),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 }
             }
@@ -305,13 +399,7 @@ public final class SetupApiHandlers {
                 else if (apiKey != null && !apiKey.isBlank()) effective = Boolean.TRUE;
             }
             if (effective != null) root.put("WEB_TOOLS_ENABLED", Boolean.toString(effective));
-            AtomicWrite.write(file, JsonUtils.toJson(root));
-            try {
-                Files.setPosixFilePermissions(file,
-                    java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
-            } catch (Exception ignored) {
-                // 非 POSIX 文件系统跳过
-            }
+            ConfigFile.write(active, root);
         }
     }
 
@@ -353,12 +441,12 @@ public final class SetupApiHandlers {
 
     /** POST /api/setup/test — 连通性自检；永不回显 key。 */
     public static final class Test implements RouteHandler {
-        private final LlmCredentials llm;
+        private final LlmRuntimeConfig llm;
         private final SearchCredentials search;
         private final HttpClientFacade http;
         private final AdminAuth admin;
 
-        public Test(@Inject LlmCredentials llm, @Inject SearchCredentials search,
+        public Test(@Inject LlmRuntimeConfig llm, @Inject SearchCredentials search,
                     @Inject HttpClientFacade http, @Inject AdminAuth admin) {
             this.llm = llm;
             this.search = search;
@@ -396,19 +484,51 @@ public final class SetupApiHandlers {
             }
         }
 
+        /**
+         * 真实最小 chat 请求（而不是 GET /models）：
+         * 它同时验证 baseUrl 路径、key、模型名与请求体兼容性；有些网关不代理 /models，
+         * 但 chat 才是实际使用路径。成功返回模型与延迟，失败把上游错误片段带回来。
+         */
         private Map<String, Object> probeLlm() throws Exception {
             if (llm == null || !llm.configured()) {
                 return Map.of("ok", false, "detail", "LLM 未配置：请在 /setup 配置 API Key");
             }
             String base = llm.baseUrl() != null && !llm.baseUrl().isBlank()
-                ? llm.baseUrl() : "https://api.deepseek.com/v1";
+                ? llm.baseUrl() : LlmRuntimeConfig.DEFAULT_BASE_URL;
+            String model = llm.fastModel();
+            var payload = new LinkedHashMap<String, Object>();
+            payload.put("model", model);
+            payload.put("messages", List.of(Map.of("role", "user", "content", "ping")));
+            payload.put("max_tokens", 8);
+            payload.put("stream", false);
+
             var resp = http.send(HttpRequest.newBuilder(
-                    URI.create(base.replaceAll("/+$", "") + "/models"))
-                .timeout(Duration.ofSeconds(10))
+                    URI.create(base.replaceAll("/+$", "") + "/chat/completions"))
+                .timeout(Duration.ofSeconds(20))
+                .header("Content-Type", "application/json")
                 .header("Authorization", "Bearer " + llm.apiKey())
-                .GET().build(), HttpResponse.BodyHandlers.ofString());
-            return verdict(resp.statusCode(), "GET /models");
+                .POST(HttpRequest.BodyPublishers.ofString(JsonUtils.toJson(payload)))
+                .build(), HttpResponse.BodyHandlers.ofString());
+
+            int status = resp.statusCode();
+            String body = resp.body() == null ? "" : resp.body();
+            if (status / 100 == 2) {
+                var root = JsonUtils.parseObject(body);
+                var choices = root != null ? root.getArray("choices") : null;
+                if (choices != null && choices.size() > 0) {
+                    return Map.of("ok", true,
+                        "detail", "200 · POST /chat/completions · " + model,
+                        "model", model);
+                }
+                return Map.of("ok", false,
+                    "detail", "200 但响应无 choices：" + snippet(body),
+                    "model", model);
+            }
+            return Map.of("ok", false,
+                "detail", explain(status, "POST /chat/completions", body),
+                "model", model);
         }
+
 
         private Map<String, Object> probeSearch() throws Exception {
             if (search == null || !search.configured()) {
@@ -451,10 +571,24 @@ public final class SetupApiHandlers {
     /** 错误分类（401 鉴权 / 404 端点不存在 / 429 限流 / 其余 other）。 */
     static String classify(int status, String what) {
         return switch (status) {
+            case 400 -> "400 请求不兼容（模型名/参数）";
             case 401, 403 -> "401 鉴权失败（key 无效或无权限）";
-            case 404 -> "404 端点不存在（网关可能不代理该接口）";
-            case 429 -> "429 限流，请稍后重试";
-            default -> "HTTP " + status + " · " + what;
+            case 404 -> "404 端点不存在（baseUrl 可能少/多写了路径）";
+            case 429 -> "429 限流或额度不足，请稍后重试";
+            default -> status / 100 == 5
+                ? "5xx 供应商服务异常 · " + what : "HTTP " + status + " · " + what;
         };
+    }
+
+    private static String snippet(String body) {
+        String s = body == null ? "" : body.strip();
+        return s.length() <= 240 ? s : s.substring(0, 240) + "…";
+    }
+
+    /** 分类 + 上游错误片段（截断；不包含请求 key）。 */
+    static String explain(int status, String what, String body) {
+        String reason = classify(status, what);
+        String s = snippet(body);
+        return s.isBlank() ? reason : reason + " · " + s;
     }
 }

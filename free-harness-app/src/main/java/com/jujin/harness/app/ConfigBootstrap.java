@@ -1,10 +1,8 @@
 package com.jujin.harness.app;
 
-import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.harness.kernel.config.ConfigFile;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
@@ -24,21 +22,20 @@ public final class ConfigBootstrap {
 
     private ConfigBootstrap() {}
 
-    /** {@code ~/.free-harness/config.json} — resolved per call so tests can redirect user.home. */
+    /** 当前生效的配置文件（config.toml 优先，回退 config.json）。 */
     private static Path configFile() {
-        return com.jujin.harness.kernel.DataLayout.configJson();
+        return ConfigFile.resolve(com.jujin.harness.kernel.DataLayout.configDir()).path();
     }
 
-    /** Read a top-level value from config.json, or null if absent/unreadable. */
+    /** Read a value from the active config file (flat dotted key), or null. */
     public static String get(String key) {
         try {
-            Path file = configFile();
-            if (Files.exists(file)) {
-                JsonObject obj = JsonUtils.parseObject(Files.readString(file));
-                if (obj != null) return obj.getString(key);
-            }
-        } catch (IOException ignored) {}
-        return null;
+            var active = ConfigFile.resolve(com.jujin.harness.kernel.DataLayout.configDir());
+            if (!active.exists()) return null;
+            return ConfigFile.readFlat(active).get(key);
+        } catch (IOException ignored) {
+            return null;
+        }
     }
 
     /** Resolve any key via cascade: sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json. */
