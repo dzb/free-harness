@@ -61,6 +61,8 @@ public final class BootModule implements ModuleEx {
         routes.add(Route.get("/api/settings/web", SetupApiHandlers.WebStatus.class));
         routes.add(Route.post("/api/settings/web", SetupApiHandlers.Search.class));
         routes.add(Route.post("/api/setup/test", SetupApiHandlers.Test.class));
+        routes.add(Route.get("/api/setup/providers", SetupApiHandlers.Providers.class));
+        routes.add(Route.post("/api/setup/models", SetupApiHandlers.ModelsProbe.class));
         routes.add(Route.get("/api/setup/web-probe", SetupApiHandlers.WebProbe.class));
         routes.add(Route.get("/api/setup/llm", LlmStatus.class));
         routes.add(Route.post("/api/setup/llm", LlmSave.class));
@@ -251,7 +253,7 @@ public final class BootModule implements ModuleEx {
         }
     }
 
-    /** POST /api/setup/llm — {apiKey, baseUrl?}；保存即热生效。 */
+    /** POST /api/setup/llm — {apiKey, baseUrl?, providerId?, fastModel?, deepModel?}；保存即热生效。 */
     public static final class LlmSave implements RouteHandler {
         private final LlmSetupService setup;
         private final AdminAuth admin;
@@ -267,7 +269,13 @@ public final class BootModule implements ModuleEx {
                 var body = JsonUtils.parseObject(ctx.bodyText());
                 String apiKey = body != null ? body.getString("apiKey") : null;
                 String baseUrl = body != null ? body.getString("baseUrl") : null;
-                ctx.sendJson(200, setup.save(apiKey, baseUrl));
+                String providerId = body != null ? body.getString("providerId") : null;
+                String fastModel = body != null ? body.getString("fastModel") : null;
+                String deepModel = body != null ? body.getString("deepModel") : null;
+                String thinkingModel = body != null ? body.getString("thinkingModel") : null;
+                String thinkingMode = body != null ? body.getString("thinkingMode") : null;
+                ctx.sendJson(200, setup.save(apiKey, baseUrl, providerId,
+                    fastModel, deepModel, thinkingModel, thinkingMode));
             } catch (IllegalArgumentException e) {
                 ctx.sendJson(400, Map.of("error", e.getMessage()));
             } catch (Exception e) {

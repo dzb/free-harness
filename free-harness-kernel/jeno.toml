@@ -11,6 +11,9 @@ max-depth = 8
 [repos.vendor]
 url = "../vendor"
 
+[deps]
+"freeway-commons" = "https://dzb.github.io/freeway/@2.0.2"
+
 [deps-dev]
 "org.junit.jupiter:junit-jupiter" = "6.1.3"
 

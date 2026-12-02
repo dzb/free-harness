@@ -9,7 +9,7 @@
 - **Owner:** `com.jujin8.freeway:free-harness-parent:0.1.8` (jeno multi-module)
 - **Backend entry:** `free-harness-app/.../AgentApp.main()` — IoC container with `AppModule` + `DbModule` + `DataModule` + `DiagnosisModule`（诊断编排）+ `BacktestModule`（评分/回测）+ `PortfolioModule`（账户/组合）+ `OpsModule`（工具面/检索/运维）+ `SchedulerModule` + `FlowModule` + `HttpModule`
 - **Frontend entry:** `free-harness-frontend/` — Vue 3 + Vite 8 + naive-ui + Pinia + vue-router
-- **Config:** `~/.free-harness/config.json`（经 `AppConfigLoader` 装配，`HARNESS_DATA_DIR` 可重定向）
+- **Config:** `~/.free-harness/config.toml`（优先）或 `config.json`（经 `AppConfigLoader` 装配，`HARNESS_DATA_DIR` 可重定向）
 
 ## Config
 
@@ -34,7 +34,7 @@ HARNESS_DATA_DIR                 # 用户级数据根（default ~/.free-harness�
 HARNESS_APP_DIR                  # app 级数据目录强制覆盖（压过启动自检）
 ```
 
-**Config provider = app entry point.** `AppConfigLoader`（`AgentApp.main` 经 `.config(...)` 接入）是唯一 provider：产出完整 `AppConfig`——合并 `~/.free-harness/config.json`（嵌套键摊平 + UPPER_SNAKE 别名）、框架级联（profiles → `FREEWAY_*` env → CLI）与 api-key 补全，再加**最低优先级 AppDefaultsProvider tier**（`freeway.db.*`/端口兜底——2026-11-19 F2 起**不再写全局系统属性**，JVM 零泄漏）。所有层经 `@Symbol`/注入消费容器配置，**没有任何层 import 配置类**（注：`AppConfigLoader` 引 `freeway.boot.internal.ConfigCascade` 是**唯一登记例外**——2.0.0 无公共 standard-cascade 工厂，check-structure.sh 第 6 项门禁豁免此一处）。解析级联在 `app/ConfigBootstrap`（`sysprop → FREEWAY_` sysprop → env → `FREEWAY_` env → config.json`），供 `AppConfigLoader` 与容器装配前的预检门（`AppModule`/`DiagnosisModule`/`AgentApp`）共用。运行时标定旋钮（`value.*`/`aigu.*`/`collect.*`）走 `market.CalibrationSettings` 单一读取面（有意 sysprop-only——`ParameterCalibrationService` 运行期全局改）。
+**Config provider = app entry point.** `AppConfigLoader`（`AgentApp.main` 经 `.config(...)` 接入）是唯一 provider：产出完整 `AppConfig`——合并 `~/.free-harness/config.toml`（优先）或 `config.json`（嵌套键摊平 + UPPER_SNAKE 别名）、框架级联（profiles → `FREEWAY_*` env → CLI）与 api-key 补全，再加**最低优先级 AppDefaultsProvider tier**（`freeway.db.*`/端口兜底——2026-11-19 F2 起**不再写全局系统属性**，JVM 零泄漏）。所有层经 `@Symbol`/注入消费容器配置，**没有任何层 import 配置类**（注：`AppConfigLoader` 引 `freeway.boot.internal.ConfigCascade` 是**唯一登记例外**——2.0.0 无公共 standard-cascade 工厂，check-structure.sh 第 6 项门禁豁免此一处）。解析级联在 `app/ConfigBootstrap`（`sysprop → FREEWAY_` sysprop → env → `FREEWAY_` env → config.toml/config.json`），供 `AppConfigLoader` 与容器装配前的预检门（`AppModule`/`DiagnosisModule`/`AgentApp`）共用。运行时标定旋钮（`value.*`/`aigu.*`/`collect.*`）走 `market.CalibrationSettings` 单一读取面（有意 sysprop-only——`ParameterCalibrationService` 运行期全局改）。
 
 ## Commands
 
@@ -301,7 +301,7 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
   `python3 scripts/tool_degraded_rate.py [--hours 24] [--dir <logs>]`（表格输出，legacy 单列不计率）。
 - **通知唯一出口 = `WebhookClient`**（企微 + Slack 双通道）：market/diagnosis 只发布 `NotificationEvent`，
   由 `EventStreamModule` 统一格式化发送；降级巡检直接调 `WebhookClient`。结构门禁第 7 项禁止绕过直连。
-- **No secrets in code.** All API keys and URLs via env vars or `~/.free-harness/config.json`.
+- **No secrets in code.** All API keys and URLs via env vars or `~/.free-harness/config.toml` / `config.json`.
 - **分支与 PR：合并即删（2026-11-24 固化）** — 一个 PR 一个分支；合并后本地 `git branch -d`，
   远端分支由仓库的「Automatically delete head branches」自动清理（已开启）。worker 用完的
   worktree 立刻 `git worktree remove`，不要跨任务复用同一个（`target/` 会累积到几百 MB）。

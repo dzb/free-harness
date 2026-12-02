@@ -196,45 +196,80 @@ public class HttpLlmClient implements LlmClient {
         Thread.sleep(ms);
     }
 
-    /** 凭据单一持有者（key/baseUrl 可运行时热更新，见 /api/setup/llm）。 */
-    private final LlmCredentials creds;
-    private final String model;
+    /** 运行时配置单一持有者（key/baseUrl/provider/模型/thinking 均可热更新）。 */
+    private final LlmRuntimeConfig creds;
+    /** 固定模型（测试/嵌入构造）；{@code null} 表示按 {@link #profile} 从运行时配置解析。 */
+    private final String fixedModel;
+    private final Profile profile;
     private final int maxTokens;
-    private final boolean thinking;
-    /** Sampling temperature; ignored when {@link #thinking} is enabled. */
+    private final boolean fixedThinking;
+    /** Sampling temperature; ignored when thinking is enabled. */
     private final double temperature;
     private final HttpClient http;
 
+    /** 当前生效模型：三档从运行时配置读（/setup 保存后即时生效）。 */
+    String model() {
+        if (profile == null) return fixedModel;
+        return switch (profile) {
+            case FAST -> creds.fastModel();
+            case DEEP -> creds.deepModel();
+            case THINKING -> creds.thinkingModel();
+        };
+    }
+
+    /** 当前是否发送 reasoning 参数（thinking 档 + 供应商支持）。 */
+    boolean thinkingEnabled() {
+        return profile == null ? fixedThinking : profile == Profile.THINKING && creds.thinkingEnabled();
+    }
+
     /** 配置指纹（网关+模型+预算+温度）——诊断缓存指纹消费，换配置必须换指纹。 */
     @Override public String identity() {
-        return creds.baseUrl() + "|" + model + "|" + maxTokens + "|" + thinking + "|" + temperature;
+        return creds.baseUrl() + "|" + model() + "|" + maxTokens + "|"
+            + thinkingEnabled() + "|" + temperature;
     }
 
     public HttpLlmClient(String apiKey, String baseUrl, String model, int maxTokens) {
-        this(new LlmCredentials(apiKey, baseUrl), model, maxTokens, false, DEFAULT_TEMPERATURE);
+        this(new LlmRuntimeConfig(apiKey, baseUrl, null, false), model, maxTokens, false, DEFAULT_TEMPERATURE);
     }
 
     /** 字符串参数兼容构造（测试/旧调用点）。 */
     HttpLlmClient(String apiKey, String baseUrl, String model, int maxTokens,
                   boolean thinking, double temperature) {
-        this(new LlmCredentials(apiKey, baseUrl), model, maxTokens, thinking, temperature);
+        this(new LlmRuntimeConfig(apiKey, baseUrl, null, false), model, maxTokens, thinking, temperature);
     }
 
     HttpLlmClient(
-        LlmCredentials creds,
+        LlmRuntimeConfig creds,
         String model, int maxTokens, boolean thinking
     ) {
         this(creds, model, maxTokens, thinking, DEFAULT_TEMPERATURE);
     }
 
     HttpLlmClient(
-        LlmCredentials creds,
+        LlmRuntimeConfig creds,
         String model, int maxTokens, boolean thinking, double temperature
     ) {
         this.creds = creds;
-        this.model = model;
+        this.fixedModel = model;
+        this.profile = null;
         this.maxTokens = maxTokens;
-        this.thinking = thinking;
+        this.fixedThinking = thinking;
+        this.temperature = temperature;
+        this.http = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(30))
+            .build();
+    }
+
+    /** 运行时档位构造：模型/thinking 每次请求从 {@link LlmRuntimeConfig} 解析。 */
+    HttpLlmClient(
+        LlmRuntimeConfig creds,
+        Profile profile, int maxTokens, double temperature
+    ) {
+        this.creds = creds;
+        this.fixedModel = null;
+        this.profile = profile;
+        this.maxTokens = maxTokens;
+        this.fixedThinking = false;
         this.temperature = temperature;
         this.http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(30))
@@ -549,7 +584,7 @@ public class HttpLlmClient implements LlmClient {
         if (content == null || content.isBlank()) {
             // 模型偶发空回包 — bounded single retry (token cost only on flake).
             // Other IOExceptions (HTTP errors, empty choices) fail fast by design.
-            LOG.debug("LLM empty content, retrying once (model={})", model);
+            LOG.debug("LLM empty content, retrying once (model={})", model());
             resp = callWithRetry(body);
             content = resp.getString("content");
             if (content == null || content.isBlank()) throw new IOException("LLM returned empty content");
@@ -598,7 +633,7 @@ public class HttpLlmClient implements LlmClient {
             Object pt = usage.get("prompt_tokens");
             Object ct = usage.get("completion_tokens");
             if (pt != null || ct != null) {
-                LOG.info("[token] model={} prompt={} completion={}", model, pt, ct);
+                LOG.info("[token] model={} prompt={} completion={}", model(), pt, ct);
                 long pv = pt instanceof Number n ? n.longValue() : 0;
                 long cv = ct instanceof Number n ? n.longValue() : 0;
                 TOKENS_PROMPT.addAndGet(pv);
@@ -617,7 +652,7 @@ public class HttpLlmClient implements LlmClient {
             // truncation into a fake green HOLD). Raise LLM_FAST_MAX_TOKENS or shorten
             // the expected output if this fires in production.
             throw new IOException("LLM output truncated at max_tokens=" + maxTokens
-                + " (model=" + model + ") — incomplete response rejected");
+                + " (model=" + model() + ") — incomplete response rejected");
         }
         return new Message(msg);
     }
@@ -795,10 +830,10 @@ public class HttpLlmClient implements LlmClient {
 
     private String buildBodyFinal(List<Map<String, Object>> messages) {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("model", model);
+        body.put("model", model());
         body.put("messages", messages);
         body.put("response_format", Map.of("type", "json_object"));
-        if (thinking) {
+        if (thinkingEnabled()) {
             body.put("thinking", Map.of("type", "enabled"));
             body.put("reasoning_effort", "high");
         } else {
@@ -815,7 +850,7 @@ public class HttpLlmClient implements LlmClient {
             return JsonUtils.toJson(body);
         } catch (RuntimeException e) {
             LOG.warn("buildBody stringify failed model={} msgCount={} msg0Len={} error={}",
-                model, messages.size(),
+                model(), messages.size(),
                 !messages.isEmpty() ? String.valueOf(messages.get(0).get("content")).length() : 0,
                 e.toString());
             throw e;
@@ -826,7 +861,7 @@ public class HttpLlmClient implements LlmClient {
     private Map<String, Object> buildBodyMapWithTools(List<Map<String, Object>> messages,
                                                       List<com.jujin.harness.agent.tool.ToolDef> tools) {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("model", model);
+        body.put("model", model());
         body.put("messages", messages);
         if (tools != null && !tools.isEmpty()) {
             var toolDefs = new ArrayList<Map<String, Object>>();
@@ -839,7 +874,7 @@ public class HttpLlmClient implements LlmClient {
         } else {
             body.put("response_format", Map.of("type", "json_object"));
         }
-        if (thinking) {
+        if (thinkingEnabled()) {
             body.put("thinking", Map.of("type", "enabled"));
             body.put("reasoning_effort", "high");
         } else {
@@ -854,7 +889,7 @@ public class HttpLlmClient implements LlmClient {
         String key = creds.apiKey();
         String masked = key != null && key.length() > 4
             ? "…" + key.substring(key.length() - 4) : "null";
-        return "HttpLlmClient{model='" + model + "', apiKey='" + masked + "'}";
+        return "HttpLlmClient{model='" + model() + "', apiKey='" + masked + "'}";
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -906,14 +941,13 @@ public class HttpLlmClient implements LlmClient {
     public static final class FastLlmClient extends HttpLlmClient {
         @Inject
         FastLlmClient(
-            LlmCredentials creds,
+            LlmRuntimeConfig creds,
             @Symbol("${LLM_FAST_MODEL:deepseek-v4-flash}") String model,
             @Symbol("${LLM_FAST_TEMPERATURE:0.4}") double temperature,
             @Symbol("${LLM_FAST_MAX_TOKENS:16384}") int maxTokens,
             @Symbol("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
         ) {
-            super(creds, resolveModel(model, Profile.FAST),
-                resolveMaxTokens(maxTokens, Profile.FAST), false, temperature);
+            super(creds, Profile.FAST, resolveMaxTokens(maxTokens, Profile.FAST), temperature);
             configureGate(maxConcurrency);
         }
     }
@@ -922,13 +956,12 @@ public class HttpLlmClient implements LlmClient {
     public static final class DeepLlmClient extends HttpLlmClient {
         @Inject
         DeepLlmClient(
-            LlmCredentials creds,
+            LlmRuntimeConfig creds,
             @Symbol("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model,
             @Symbol("${LLM_DEEP_MAX_TOKENS:16384}") int maxTokens,
             @Symbol("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
         ) {
-            super(creds, resolveModel(model, Profile.DEEP),
-                resolveMaxTokens(maxTokens, Profile.DEEP), false, DEFAULT_TEMPERATURE);
+            super(creds, Profile.DEEP, resolveMaxTokens(maxTokens, Profile.DEEP), DEFAULT_TEMPERATURE);
             configureGate(maxConcurrency);
         }
     }
@@ -937,13 +970,12 @@ public class HttpLlmClient implements LlmClient {
     public static final class ThinkingLlmClient extends HttpLlmClient {
         @Inject
         ThinkingLlmClient(
-            LlmCredentials creds,
+            LlmRuntimeConfig creds,
             @Symbol("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model,
             @Symbol("${LLM_THINKING_MAX_TOKENS:32768}") int maxTokens,
             @Symbol("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
         ) {
-            super(creds, resolveModel(model, Profile.THINKING),
-                resolveMaxTokens(maxTokens, Profile.THINKING), true, DEFAULT_TEMPERATURE);
+            super(creds, Profile.THINKING, resolveMaxTokens(maxTokens, Profile.THINKING), DEFAULT_TEMPERATURE);
             configureGate(maxConcurrency);
         }
     }

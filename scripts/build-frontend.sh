@@ -43,6 +43,9 @@ UBER=$(ls -1t free-harness-app/target/dist/free-harness-app-*-uber.jar | head -1
 # 原子替换：直接 cp 会截断同一 inode，正在运行的 JVM 随后按需读 jar 会踩到半个文件
 cp "$UBER" "$RELEASE_DIR/bin/.free-harness.jar.tmp"
 mv -f "$RELEASE_DIR/bin/.free-harness.jar.tmp" "$RELEASE_DIR/bin/free-harness.jar"
+# jeno uber jar 不写目录条目，而 Freeway 迁移扫描用 ClassLoader.getResources("db/migration/")：
+# 缺目录条目 → 扫描为空 → 已应用迁移被判“文件从 classpath 消失”，启动失败。
+python3 -I scripts/normalize-jar.py "$RELEASE_DIR/bin/free-harness.jar"
 
 echo "✅ 完成: $RELEASE_DIR/bin/free-harness.jar（前后端一体，约 $(du -h "$RELEASE_DIR/bin/free-harness.jar" | cut -f1)）"
 echo "   运行: ./$RELEASE_DIR/bin/free.sh        → TUI"
