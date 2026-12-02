@@ -66,7 +66,10 @@ class SsrfGuardTest {
     }
 
     @Test
-    void nonReservedIpv6Allowed() {
-        assertAllowed("http://[2001:db8::1]/x");  // 文档段但不在保留镜像集（DNS 可达才放行）
+    void ipv6ReservedRangesBlocked() {
+        assertBlocked("http://[fc00::1]/x");       // ULA
+        assertBlocked("http://[fd12:3456::1]/x");  // ULA
+        assertBlocked("http://[2001:db8::1]/x");   // 文档段
+        assertBlocked("http://[ff02::1]/x");       // 组播
     }
 }

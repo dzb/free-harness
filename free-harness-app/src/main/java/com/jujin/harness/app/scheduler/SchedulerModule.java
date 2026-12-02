@@ -406,14 +406,19 @@ public final class SchedulerModule implements ModuleEx {
     public static final class TriggerHandler implements com.jujin.freeway.http.route.RouteHandler {
         private final SchedulerAdmin admin;
         private final SchedulerState state;
+        private final com.jujin.harness.app.ops.AdminAuth auth;
 
         public TriggerHandler(@com.jujin.freeway.ioc.annotation.Inject SchedulerAdmin admin,
-                              @com.jujin.freeway.ioc.annotation.Inject SchedulerState state) {
+                              @com.jujin.freeway.ioc.annotation.Inject SchedulerState state,
+                              @com.jujin.freeway.ioc.annotation.Inject
+                              com.jujin.harness.app.ops.AdminAuth auth) {
             this.admin = admin;
             this.state = state;
+            this.auth = auth;
         }
 
         @Override public void handle(com.jujin.freeway.http.HttpExchange ctx) throws Exception {
+            if (!auth.require(ctx)) return;
             var name = ctx.pathVar("name").orElse("");
             if (name.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "missing task name"));

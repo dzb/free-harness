@@ -74,6 +74,12 @@ public final class SsrfGuard {
         // 6to4 2002::/16：IPv4 直接内嵌在 bytes 2-5
         if (isPrefix(b, 0, new int[]{0x20,0x02}))
             return matchesV4(new byte[]{b[2], b[3], b[4], b[5]});
+        // ULA fc00::/7（fc/fd）—— 内网地址，不可作为公网抓取目标
+        if ((b[0] & 0xFE) == 0xFC) return true;
+        // 文档段 2001:db8::/32 —— 不可路由，避免被当成公网字面量
+        if (isPrefix(b, 0, new int[]{0x20,0x01,0x0d,0xb8})) return true;
+        // 组播 ff00::/8
+        if ((b[0] & 0xFF) == 0xFF) return true;
         return false;
     }
 

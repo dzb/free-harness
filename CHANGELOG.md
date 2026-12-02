@@ -5,6 +5,19 @@
 
 ## 未发布 — 2026-11-30
 
+### 加固：批次 A（SSRF / 附件 / 端点 / 版本 / 假绿测试）
+
+- **SSRF**：补 `fc00::/7`（ULA）、`2001:db8::/32`、`ff00::/8`（组播）保留段；
+  原先文档段被测试显式放行，现改为拒绝。
+- **附件**：docx 解压后 `word/document.xml` 上限 20MB（防 zip bomb），PDF 上限 200 页；
+  超限返回明确“读取失败”而不是展开。
+- **端点鉴权**：`POST /api/scheduler/trigger/*` 与 `POST /api/tools/invoke` 接入现有
+  `AdminAuth`——配置 `HARNESS_ADMIN_TOKEN` 后，非 loopback 来源必须带 Bearer。
+- **版本单源**：前端 `package.json`/lock 对齐后端 0.1.8；`check-structure.sh` 新增
+  前后端/全模块版本一致性检查。
+- **假绿测试**：`CorsSnapshotTest` 改从 classpath 读配置；`RoleSpecTest` 从
+  `target/classes` 反推源码根，找不到源码根直接失败，不再静默 return。
+
 ### 修复/加固：P1（CSRF / HITL / 记忆审批 / 策略身份 / CI）
 
 - **CSRF 同源守卫**：新增 `CsrfFilter`，对 `/api/**` 的 POST/PUT/PATCH/DELETE 校验
