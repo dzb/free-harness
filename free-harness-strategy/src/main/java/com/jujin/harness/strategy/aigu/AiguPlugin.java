@@ -49,7 +49,7 @@ public final class AiguPlugin implements StrategyProvider {
     @Override public String benchmarkCode() { return "SH000906"; }
 
     @Override public TradingStrategy createStrategy() {
-        return new AiguStrategy(params, timing, klineStore);
+        return new AiguEngine(AiguPolicy.production(params), timing, klineStore);
     }
     @Override public double singleMaxPct() { return params.singleMaxPct(); }
     @Override public double cashBufferPct() { return params.cashBufferPct(); }
