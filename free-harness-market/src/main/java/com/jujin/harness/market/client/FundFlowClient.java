@@ -176,6 +176,8 @@ public final class FundFlowClient {
             String[] parts = sz.getString(0).split(",");
             if (parts.length >= 2) net = net.add(bd(parts[1]));
         }
+        // 2024-08-19 起北向每日净买入停止披露：该接口返回全 0，不能当成"净流入 0"展示。
+        if (net.compareTo(BigDecimal.ZERO) == 0) return null;
         // Convert from 元 to 亿
         return net.divide(new BigDecimal("100000000"), 2, RoundingMode.HALF_UP);
     }

@@ -934,7 +934,15 @@ public final class TuiMain {
         }
         flushTableBlock(t);
         int width = Math.max(20, terminalWidth(t) - 2);
-        for (String part : wrapProse(line, width)) println(t, "  " + md(part));
+        // 无行内标记的普通行沿用旧路径（少 ANSI、文本可 grep）；有 **/` 才走样式感知换行
+        if (!line.contains("**") && line.indexOf('`') < 0) {
+            for (String part : wrapProse(line, width)) println(t, "  " + md(part));
+            return;
+        }
+        boolean heading = line.strip().matches("^#{1,4}\\s+.*");
+        for (String part : wrapStyledMarkdown(line, width, heading)) {
+            println(t, "  " + part);
+        }
     }
 
     /** 表格块整块渲染（列宽按显示宽度对齐；分隔行只用于定对齐，不输出）。 */
@@ -1065,7 +1073,7 @@ public final class TuiMain {
             int linesPerRow = 1;
             for (int c = 0; c < ncols; c++) {
                 String raw = c < cells.size() ? cells.get(c) : "";
-                var chunks = wrapDisplay(raw, widths[c]);
+                var chunks = wrapStyledCell(raw, widths[c]);
                 if (chunks.isEmpty()) chunks = java.util.List.of("");
                 wrapped.add(chunks);
                 linesPerRow = Math.max(linesPerRow, chunks.size());
@@ -1074,8 +1082,7 @@ public final class TuiMain {
                 var styled = new java.util.ArrayList<String>(ncols);
                 for (int c = 0; c < ncols; c++) {
                     var chunks = wrapped.get(c);
-                    String raw = li < chunks.size() ? chunks.get(li) : "";
-                    styled.add(raw.isEmpty() ? "" : inline(raw));
+                    styled.add(li < chunks.size() ? chunks.get(li) : "");
                 }
                 String row = tableRowLine(styled, widths, al);
                 // 表头加粗（内容本身仍走 inline 的配色），数据行保持安静
@@ -1136,6 +1143,144 @@ public final class TuiMain {
         return Character.isIdeographic(cp)
             || (cp >= 0x3040 && cp <= 0x30FF)
             || "，。；：、！？）》】」』".indexOf(cp) >= 0;
+    }
+
+    // ── 行内 Markdown 感知换行 ─────────────────────────────
+    // 旧实现在原始文本上换行后再 inline()，粗体/代码跨行时标记会被切断（** 裸露）。
+    // 这里先把 **粗体** / `code` 解析成带样式的最小单元，再按显示宽度换行并逐行重新上色。
+
+    private static final int ST_PLAIN = 0;
+    private static final int ST_BOLD = 1;
+    private static final int ST_CODE = 2;
+
+    private record Segment(String text, int style) {}
+
+    private record Atom(String text, int style, int width, boolean breakAfter) {}
+
+    /** 解析行内 {@code **bold**} 与 {@code `code`}；未闭合的标记按普通文本保留。 */
+    private static java.util.List<Segment> parseSegments(String s) {
+        var out = new java.util.ArrayList<Segment>();
+        var plain = new StringBuilder();
+        for (int i = 0; i < s.length(); ) {
+            if (s.charAt(i) == '`') {
+                int end = s.indexOf('`', i + 1);
+                if (end > i + 1) {
+                    if (plain.length() > 0) { out.add(new Segment(plain.toString(), ST_PLAIN)); plain.setLength(0); }
+                    out.add(new Segment(s.substring(i + 1, end), ST_CODE));
+                    i = end + 1;
+                    continue;
+                }
+            }
+            if (s.startsWith("**", i)) {
+                int end = s.indexOf("**", i + 2);
+                if (end > i + 2) {
+                    if (plain.length() > 0) { out.add(new Segment(plain.toString(), ST_PLAIN)); plain.setLength(0); }
+                    out.add(new Segment(s.substring(i + 2, end), ST_BOLD));
+                    i = end + 2;
+                    continue;
+                }
+            }
+            plain.append(s.charAt(i));
+            i++;
+        }
+        if (plain.length() > 0) out.add(new Segment(plain.toString(), ST_PLAIN));
+        return out;
+    }
+
+    private static java.util.List<Atom> atoms(java.util.List<Segment> segments) {
+        var out = new java.util.ArrayList<Atom>();
+        for (var seg : segments) {
+            for (int i = 0; i < seg.text().length(); ) {
+                int cp = seg.text().codePointAt(i);
+                int cc = Character.charCount(cp);
+                String ch = seg.text().substring(i, i + cc);
+                out.add(new Atom(ch, seg.style(), displayWidth(ch),
+                    cp == ' ' || cp == '\t' || breakable(cp)));
+                i += cc;
+            }
+        }
+        return out;
+    }
+
+    private static java.util.List<java.util.List<Atom>> wrapAtoms(java.util.List<Atom> atoms, int width) {
+        if (atoms.isEmpty()) return java.util.List.of(java.util.List.of());
+        var lines = new java.util.ArrayList<java.util.List<Atom>>();
+        int start = 0;
+        while (start < atoms.size()) {
+            int w = 0, lastBreak = -1, i = start;
+            while (i < atoms.size()) {
+                Atom a = atoms.get(i);
+                if (w + a.width() > width && i > start) break;
+                w += a.width();
+                if (a.breakAfter()) lastBreak = i + 1;
+                i++;
+            }
+            int cut = i >= atoms.size() ? atoms.size() : (lastBreak > start ? lastBreak : i);
+            var line = new java.util.ArrayList<Atom>(atoms.subList(start, cut));
+            while (!line.isEmpty() && line.get(line.size() - 1).text().isBlank()) line.remove(line.size() - 1);
+            lines.add(line);
+            start = cut;
+            while (start < atoms.size() && atoms.get(start).text().isBlank()) start++;
+        }
+        return lines;
+    }
+
+    private static String styleCode(int style, boolean heading) {
+        return switch (style) {
+            case ST_BOLD -> "\u001b[1;38;5;255m";
+            case ST_CODE -> "\u001b[38;5;117m";
+            default -> heading ? "\u001b[1;38;5;110m" : "\u001b[38;5;250m";
+        };
+    }
+
+    private static String renderAtoms(java.util.List<Atom> line, boolean heading) {
+        var sb = new StringBuilder();
+        int current = -1;
+        for (Atom a : line) {
+            if (a.style() != current) {
+                sb.append(styleCode(a.style(), heading));
+                current = a.style();
+            }
+            sb.append(a.text());
+        }
+        return sb.append("\u001b[0m").toString();
+    }
+
+    /** 行内样式感知的换行（正文/标题/列表），返回已上色、可直接打印的行。 */
+    static java.util.List<String> wrapStyledMarkdown(String raw, int width, boolean heading) {
+        if (raw == null || raw.isEmpty()) return java.util.List.of("");
+        String text = heading ? raw.replaceFirst("^#+\\s*", "") : raw;
+        String prefix = "";
+        if (!heading) {
+            var m = java.util.regex.Pattern
+                .compile("^(\\s*(?:[-*+]|\\d+[.)])\\s+|\\s*>\\s?)").matcher(text);
+            if (m.find()) {
+                prefix = m.group(1);
+                text = text.substring(prefix.length());
+            }
+        }
+        int pw = displayWidth(prefix);
+        int avail = Math.max(8, width - pw);
+        var lines = wrapAtoms(atoms(parseSegments(text)), avail);
+        var out = new java.util.ArrayList<String>(lines.size());
+        for (int i = 0; i < lines.size(); i++) {
+            String body = renderAtoms(lines.get(i), heading);
+            out.add(i == 0 ? prefix + body : " ".repeat(pw) + body);
+        }
+        return out;
+    }
+
+    /** 表格单元格：不做列表/标题前缀识别，返回已上色、按宽度切好的片段。 */
+    static java.util.List<String> wrapStyledCell(String raw, int width) {
+        if (raw == null || raw.isEmpty()) return java.util.List.of("");
+        // 普通单元格走无样式快路径：少一堆 ANSI，表格文本保持可 grep/可复制
+        if (!raw.contains("**") && raw.indexOf('`') < 0) {
+            return wrapDisplay(raw, width);
+        }
+        var lines = wrapAtoms(atoms(parseSegments(raw)), Math.max(1, width));
+        var out = new java.util.ArrayList<String>(lines.size());
+        for (var line : lines) out.add(renderAtoms(line, false));
+        return out;
     }
 
     /**
