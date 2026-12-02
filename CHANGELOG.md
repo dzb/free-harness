@@ -87,6 +87,52 @@
 
 ## 未发布 — 2026-11-30
 
+### 加固：批次 A（SSRF / 附件 / 端点 / 版本 / 假绿测试）
+
+- **SSRF**：补 `fc00::/7`（ULA）、`2001:db8::/32`、`ff00::/8`（组播）保留段；
+  原先文档段被测试显式放行，现改为拒绝。
+- **附件**：docx 解压后 `word/document.xml` 上限 20MB（防 zip bomb），PDF 上限 200 页；
+  超限返回明确“读取失败”而不是展开。
+- **端点鉴权**：`POST /api/scheduler/trigger/*` 与 `POST /api/tools/invoke` 接入现有
+  `AdminAuth`——配置 `HARNESS_ADMIN_TOKEN` 后，非 loopback 来源必须带 Bearer。
+- **版本单源**：前端 `package.json`/lock 对齐后端 0.1.8；`check-structure.sh` 新增
+  前后端/全模块版本一致性检查。
+- **假绿测试**：`CorsSnapshotTest` 改从 classpath 读配置；`RoleSpecTest` 从
+  `target/classes` 反推源码根，找不到源码根直接失败，不再静默 return。
+- **前端产物门禁**：Vite chunk 哈希含环境差异，`diff -r` 会跨平台假红；改为
+  `build-info.json` 源码哈希 + 逻辑 chunk 集合校验（`scripts/check-frontend-artifacts.mjs`）。
+
+### 修复/加固：P1（CSRF / HITL / 记忆审批 / 策略身份 / CI）
+
+- **CSRF 同源守卫**：新增 `CsrfFilter`，对 `/api/**` 的 POST/PUT/PATCH/DELETE 校验
+  `Origin`/`Referer` 与 `Host` 同源；loopback 允许端口不同（Vite 开发代理），
+  `Origin: null` 与跨站来源 403。
+- **HITL 原子消费 + 会话归属**：`ChatHitlStore.take` 原子领取，双击/并发恢复只有一次成功；
+  `resume` 可带 `sessionId`，不匹配不消费他人挂起单；前端审批卡回传 sessionId。
+- **记忆写入需审批**：`memory_write` 不再 autoAllow（会注入后续 system prompt），
+  `memory_search` 仍只读免审。
+- **策略 id 严格解析**：插件 id 精确优先；未知 id 不再静默回落 VALUE，直接 fail-fast；
+  `MultiBacktestService` / `ParameterCalibrationService` 共用同一解析器。
+- **评分缓存身份**：缓存文件名加入 `ScoringProfile` 权重指纹；删除无指纹的 legacy 分数迁移
+  复用路径（宁可重算，不把旧排名带进新权重）。
+- **长尾工具目录尊重 deniedTools**：`tool_invoke` 不能再把被 AgentSpec 排除的工具重新暴露。
+- **CI/门禁**：frontend 产物一致性从只比 `index.html` 改为 `diff -r` 整树；
+  `check-structure.sh` 加 `set -e`，python/grep 自身失败不再静默判绿。
+
+### 修复：审计 P0（失败缓存 / 分页截断 / 复权混口径 / 回测联网）
+
+- **诊断失败不再冒充完成**：`DiagnosisResult.isFailed()` 识别 `pm_loop:failed`；账本新增
+  `status=ok|failed`；`findCached` / `existsToday` / `loadToday` 排除失败条目（失败仍落账供审计，
+  但不再锁死当日诊断、批量不再跳过）。
+- **腾讯 K 线禁止半截 replace**：分页途中全局熔断、服务端无进展、MAX_PAGES 耗尽均抛
+  `PartialFetchException`；回填 replace 前校验取数区间，起点变晚或终点变早一律拒绝，宁缺勿污染。
+- **复权口径硬不变量**：缺因子时不再把 raw 当 QFQ 返回；中间缺日按最近已知因子补齐，窗口首段
+  缺因子直接失败；存量 QFQ/HFQ 与请求口径不符抛错；批量查询去掉 `COALESCE(factor,1)`，
+  改为逐码补齐/整只剔除，避免批量与逐股两条路径口径分叉。
+- **回测期禁止联网补数**：新增 `BacktestContext`（进程级，覆盖批量虚拟线程），
+  `BacktestEngine.runPipelined` 全程进入离线态；`FactorEngine.compute` 在回测期不再调用
+  `FundamentalsRefreshService.ensureFresh`，同一区间回测不再因期间补数而漂移。
+
 ### 新增：宏观核心序列（CPI/PPI/PMI/GDP/M2）
 
 - 新增 `macro` 能力 / `get_macro`：东方财富核心宏观序列，市场级数据，不按股票、

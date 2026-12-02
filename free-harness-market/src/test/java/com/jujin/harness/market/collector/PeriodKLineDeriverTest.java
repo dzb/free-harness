@@ -46,7 +46,9 @@ class PeriodKLineDeriverTest {
 
     @BeforeAll
     static void setUp() {
-        String url = "jdbc:sqlite:/tmp/periods-" + System.nanoTime() + ".db?busy_timeout=10000";
+        String url = "jdbc:sqlite:" + java.nio.file.Path.of(
+            System.getProperty("java.io.tmpdir"), "periods-" + System.nanoTime() + ".db")
+            + "?busy_timeout=10000";
         db = Database.create(PoolConfig.defaults(url, "sa", ""));
         store = new KLineStore(db, new AdjustmentFactorStore(db));
     }

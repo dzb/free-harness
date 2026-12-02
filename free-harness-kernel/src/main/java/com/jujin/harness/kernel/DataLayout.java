@@ -211,6 +211,10 @@ public final class DataLayout {
             return WriteResult.NOT_WRITABLE;
         } catch (SecurityException e) {
             return WriteResult.NOT_WRITABLE;
+        } catch (java.nio.file.ReadOnlyFileSystemException e) {
+            // 只读文件系统（如 jrt:/、只读挂载）显式归不可写；该异常 message 常为 null，
+            // 不能依赖下面的字符串判定。
+            return WriteResult.NOT_WRITABLE;
         } catch (FileSystemException e) {
             // 只读挂载（Read-only file system）归不可写，其余 IO 故障归 IO_ERROR
             return String.valueOf(e.getMessage()).toLowerCase().contains("read-only")
@@ -324,7 +328,7 @@ public final class DataLayout {
     }
 
     /** 旧布局目录名（存在且是目录即判定为老用户）。 */
-    static Path legacyDir(String userHome) { return Path.of(userHome + "/.free-harness"); }
+    static Path legacyDir(String userHome) { return Path.of(userHome).resolve(".free-harness"); }
 
     private static volatile LayoutMode cachedMode;
     private static volatile String cachedModeKey;
@@ -388,9 +392,9 @@ public final class DataLayout {
         if (env != null && !env.isBlank()) return Path.of(env);
         Path legacy = legacyDir(userHome);
         if (Files.isDirectory(legacy)) return legacy;
-        String base = xdgDataHome != null && !xdgDataHome.isBlank()
-            ? xdgDataHome : userHome + "/.local/share";
-        return Path.of(base).resolve("free-harness");
+        Path base = xdgDataHome != null && !xdgDataHome.isBlank()
+            ? Path.of(xdgDataHome) : Path.of(userHome).resolve(".local/share");
+        return base.resolve("free-harness");
     }
 
     /**
@@ -419,9 +423,9 @@ public final class DataLayout {
         if (prop != null && !prop.isBlank()) return Path.of(prop);
         if (env != null && !env.isBlank()) return Path.of(env);
         if (mode == LayoutMode.LEGACY) return dataRoot;
-        String base = xdgConfigHome != null && !xdgConfigHome.isBlank()
-            ? xdgConfigHome : userHome + "/.config";
-        return Path.of(base).resolve("free-harness");
+        Path base = xdgConfigHome != null && !xdgConfigHome.isBlank()
+            ? Path.of(xdgConfigHome) : Path.of(userHome).resolve(".config");
+        return base.resolve("free-harness");
     }
 
     public static Path configJson() { return configDir().resolve("config.json"); }
@@ -569,9 +573,9 @@ public final class DataLayout {
         if (prop != null && !prop.isBlank()) return Path.of(prop);
         if (env != null && !env.isBlank()) return Path.of(env);
         if (mode == LayoutMode.LEGACY) return dataRoot.resolve("logs");
-        String base = xdgStateHome != null && !xdgStateHome.isBlank()
-            ? xdgStateHome : userHome + "/.local/state";
-        return Path.of(base).resolve("free-harness").resolve("logs");
+        Path base = xdgStateHome != null && !xdgStateHome.isBlank()
+            ? Path.of(xdgStateHome) : Path.of(userHome).resolve(".local/state");
+        return base.resolve("free-harness").resolve("logs");
     }
 
     /**
@@ -605,9 +609,9 @@ public final class DataLayout {
 
     /** XDG 规范下的 config.json 位置（仅供 {@link #shadowWarning} 比对）。 */
     static Path xdgConfigFile(String xdgConfigHome, String userHome) {
-        String base = xdgConfigHome != null && !xdgConfigHome.isBlank()
-            ? xdgConfigHome : userHome + "/.config";
-        return Path.of(base).resolve("free-harness").resolve("config.json");
+        Path base = xdgConfigHome != null && !xdgConfigHome.isBlank()
+            ? Path.of(xdgConfigHome) : Path.of(userHome).resolve(".config");
+        return base.resolve("free-harness").resolve("config.json");
     }
 
     /**

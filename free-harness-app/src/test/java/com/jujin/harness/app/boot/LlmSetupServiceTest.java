@@ -7,6 +7,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -36,8 +37,11 @@ class LlmSetupServiceTest {
         assertTrue(body.contains("https://gw.example/v1"));
         assertTrue(body.contains("OTHER_KEY"), "合并写回，不丢其它配置");
         assertTrue(body.contains("LLM_FAST_MODEL"));
-        assertEquals(PosixFilePermissions.fromString("rw-------"),
-            Files.getPosixFilePermissions(cfg), "配置文件权限必须 600");
+        // 600 权限只在 POSIX 文件系统可断言；Windows 无 POSIX 属性视图
+        if (Files.getFileAttributeView(cfg, PosixFileAttributeView.class) != null) {
+            assertEquals(PosixFilePermissions.fromString("rw-------"),
+                Files.getPosixFilePermissions(cfg), "配置文件权限必须 600");
+        }
     }
 
     @Test

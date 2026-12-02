@@ -63,7 +63,7 @@ cd free-harness-frontend && npm install && npm run dev  # frontend :3000, proxie
 **CI（`.github/workflows/ci.yml`）三个 job：**
 1. `structure` — `scripts/check-structure.sh` 静态检查（不需编译，秒级；检查项以脚本为准）
 2. `backend` — 安装 jeno 0.3.5 → `./build.sh --skip-tests` → `jeno test`（全模块 hermetic）
-3. `frontend` — `vue-tsc` + `eslint`（0 error）+ `vite build` + **dist↔resources 哈希一致**
+3. `frontend` — `vue-tsc` + `eslint`（0 error）+ `vite build` + **源码哈希/逻辑 chunk 一致**
 
 live 集（真实行情源 / LLM / 子进程）由 `HARNESS_LIVE=1 jeno test` 开启；未设时自动跳过。
 新增触网或启动子进程的测试**必须**贴 `@Tag("live")` 并带 `HARNESS_LIVE` 门控，否则会进 PR 门禁。
@@ -326,7 +326,9 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 
 **运行时护栏（不变量）：**
 - LLM 全局闸门 `LLM_MAX_CONCURRENCY`(4) + 退避；`DIAGNOSIS_TIMEOUT_MINUTES`(25) 整跑预算；SSE 断连→`ctx.stop()` 中止
-- collect/plan/trader/pm 失败或 stop → run 抛错不落缓存；诊断入口 `DiagnosisInFlight` 同 (market,code,style,mode) 409；组合回测 `BacktestGuard` single-flight + 开跑 `resetRunCaches()`
+- collect/plan/trader/pm 失败或 stop → run 抛错不落缓存；pm-loop 的兜底失败仍落账
+  （`status=failed`）但 `findCached`/`existsToday`/`loadToday` 一律排除，不冒充当日完成；
+  诊断入口 `DiagnosisInFlight` 同 (market,code,style,mode) 409；组合回测 `BacktestGuard` single-flight + 开跑 `resetRunCaches()`
 - 维护窗口 `MaintenanceGuard`（DataPack 导入）：进入时拒绝新工作单元、排空在途（30s 上限，
   `maintenance.drain.timeout.ms` 可覆盖）；导入走「临时目录解压 → integrity_check（file: URI 只读——
   sqlite-jdbc 对裸路径 `?mode=ro` 不剥查询串，实证建出字面空文件）→ 两级关池 → ATOMIC_MOVE
@@ -341,6 +343,21 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 - 调度任务 per-task 互斥（定时与手动 trigger 共用）+ **30s 墙钟 tick 判定**（`过点 && 今天没跑过`；休眠/挂起后醒来首拍即补跑，不再依赖 `ScheduledThreadPoolExecutor` 的 nanoTime 延迟——那是 `CLOCK_MONOTONIC`，休眠期间不前进）；状态文件原子写
 - 复权不变量：HFQ=raw×factor(t)/factor(t₀)；周/月线仅由日线派生（回补周一/月首+范围删旧自愈）
 - 长任务运维：`setsid` + 写 `~/.free-harness/logs/`——app 进程退出会带走同组子进程，`/tmp` 可能被系统重启清空
+
+**P1 安全/一致性（2026-12-01）：**
+- `CsrfFilter` 对 `/api/**` 写方法校验 `Origin`/`Referer` 与 `Host` 同源（loopback 允许端口不同，
+  兼容 Vite 代理）；无浏览器头的 curl/TUI 放行。
+- HITL：`ChatHitlStore.take` 原子消费，同一 `toolCallId` 只能恢复一次；`resume` 带 `sessionId`
+  时校验归属，前端审批卡已回传。
+- `memory_write` 走审批（会注入后续 system prompt），`memory_search` 只读免审。
+- 策略 id：插件 id 精确优先，未知 id fail-fast（不再静默回落 VALUE）；评分缓存文件名带
+  `ScoringProfile` 权重指纹，legacy 无指纹缓存不再迁移复用。
+- 长尾目录（`tool_search`/`tool_invoke`）尊重 `AgentSpec.deniedTools`，被排除工具不会经目录复活。
+- CI 产物一致性用 `build-info.json` 源码哈希 + 逻辑 chunk 集合（不比较跨平台 chunk 哈希）；
+  `check-structure.sh` 加 `set -e`，脚本自身的失败不再静默。
+- `POST /api/scheduler/trigger/*` 与 `POST /api/tools/invoke` 同受 `AdminAuth` 保护；
+  SSRF 拒绝 ULA/文档段/组播；附件 docx 解压上限 20MB、PDF 200 页。
+- 前后端版本单源（0.1.8），`check-structure.sh` 第 8 项校验；假绿测试不再静默跳过。
 
 **数据源与补数：**
 - 源恶化时的直补脚本驻 `scripts/`：`backfill_cn_kline_sina*.py`（新浪→sqlite NONE 口径，只补 `trade_date > db_max`；重叠区价格 0.1% 零容忍 + 逐股量纲手/股探测）与 `backfill_cn_index_sina.py`（指数，量纲 /100）。脚本统一经 `scripts/harness_layout.py` 解析库路径（与 Java `kernel.DataLayout` 同一套语义：`HARNESS_APP_DIR` 强制覆盖 → 部署态「安装目录有库优先，其次用户池，首启安装目录可写则自包含」/ 开发态恒 `$HARNESS_DATA_DIR/data`；脚本恒住仓库内 = 开发态，旧 `store/sqlite/*.db` 仅作只读回退并告警），**不要再写死路径** —— 2026-11-06~08 布局连改三版（`freeway.db`→`harness.db`→`<appDataDir>/market.db`），硬编码的 9 个脚本曾全部失效。补完必须 `POST /api/data/periods/rebuild` 重建周/月线（异步，GET 同路径轮询）

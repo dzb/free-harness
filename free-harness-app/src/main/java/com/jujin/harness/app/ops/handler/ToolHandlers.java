@@ -65,14 +65,18 @@ public final class ToolHandlers {
         private final AbilityRegistry abilities;
         private final com.jujin.harness.agent.tool.ToolRuntime toolRuntime;
         private final com.jujin.harness.agent.tool.PermissionEngine userRules;
+        private final com.jujin.harness.app.ops.AdminAuth auth;
         public Invoke(@Inject AbilityRegistry abilities,
                       @Inject com.jujin.harness.agent.tool.ToolRuntime toolRuntime,
-                      @Inject com.jujin.harness.agent.tool.PermissionEngine userRules) {
+                      @Inject com.jujin.harness.agent.tool.PermissionEngine userRules,
+                      @Inject com.jujin.harness.app.ops.AdminAuth auth) {
             this.abilities = abilities;
             this.toolRuntime = toolRuntime;
             this.userRules = userRules;
+            this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.require(ctx)) return;
             toolRuntime.resetRun();   // keep-alive 连接单线程——守卫/aborted 状态不得跨请求累积（审计 P1-5）
             var body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
             String tool = body != null ? body.getString("tool") : null;

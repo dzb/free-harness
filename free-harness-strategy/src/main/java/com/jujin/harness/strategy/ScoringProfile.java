@@ -39,11 +39,11 @@ public enum ScoringProfile {
         return factors.score(factorWeights);
     }
 
-    /** 根据 id 查找，支持别名。 */
-    public static ScoringProfile fromId(String id) {
-        if (id == null || id.isBlank()) return VALUE;
+    /** 根据 id 查找（严格版）：未知 id 返回 empty，调用方决定 fail-fast。 */
+    public static java.util.Optional<ScoringProfile> find(String id) {
+        if (id == null || id.isBlank()) return java.util.Optional.empty();
         var lower = id.toLowerCase().strip();
-        return switch (lower) {
+        return java.util.Optional.ofNullable(switch (lower) {
             case "trend", "momentum" -> MOMENTUM;
             case "growth", "garp"   -> GARP;
             case "valuecontrarian", "value" -> VALUE;
@@ -51,8 +51,37 @@ public enum ScoringProfile {
             default -> java.util.Arrays.stream(values())
                 .filter(s -> s.id.equals(lower))
                 .findFirst()
-                .orElse(VALUE);
-        };
+                .orElse(null);
+        });
+    }
+
+    /** 根据 id 查找，支持别名；未知 id 回落 VALUE（历史语义，策略 id 解析请用严格版）。 */
+    public static ScoringProfile fromId(String id) {
+        return find(id).orElse(VALUE);
+    }
+
+    /**
+     * 评分权重指纹 — 评分缓存文件名必须带上它，否则运行期改标定/权重后会命中旧排名。
+     * 只含本 profile 的权重（标定值在枚举初始化时已固化进权重）。
+     */
+    public String cacheFingerprint() {
+        return cacheFingerprint(id, factorWeights);
+    }
+
+    static String cacheFingerprint(String id, java.util.Map<Factor, Double> weights) {
+        var sb = new StringBuilder(id).append('|');
+        weights.entrySet().stream()
+            .sorted(java.util.Map.Entry.comparingByKey())
+            .forEach(e -> sb.append(e.getKey().name()).append('=').append(e.getValue()).append(';'));
+        try {
+            var digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            var hex = new StringBuilder();
+            for (int i = 0; i < 8; i++) hex.append(String.format("%02x", digest[i]));
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            return Integer.toHexString(sb.toString().hashCode());
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════

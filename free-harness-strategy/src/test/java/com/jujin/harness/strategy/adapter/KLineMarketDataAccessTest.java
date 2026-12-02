@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -26,9 +27,13 @@ class KLineMarketDataAccessTest {
     private static KLineStore store;
     private static KLineMarketDataAccess access;
 
+    @TempDir
+    static java.nio.file.Path tempDir;
+
     @BeforeAll
     static void setUp() {
-        String url = "jdbc:sqlite:/tmp/kmda-" + System.nanoTime() + ".db?busy_timeout=10000";
+        // 不用字面量 /tmp：Windows 无该路径，连接池 warm up 会直接失败
+        String url = "jdbc:sqlite:" + tempDir.resolve("kmda.db") + "?busy_timeout=10000";
         db = Database.create(PoolConfig.defaults(url, "sa", ""));
         store = new KLineStore(db, new AdjustmentFactorStore(db));
         access = new KLineMarketDataAccess(store, null, null, null);

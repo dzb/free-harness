@@ -20,6 +20,12 @@ class BacktestRunServiceStrategyIdTest {
     void aliasesStillFallBackToCanonicalProfile() {
         assertEquals("aigu", BacktestRunService.canonicalStrategyId("艾古", PLUGINS));
         assertEquals("momentum", BacktestRunService.canonicalStrategyId("trend", PLUGINS));
-        assertEquals("value", BacktestRunService.canonicalStrategyId("unknown", PLUGINS));
+    }
+
+    @Test
+    void unknownIdFailsFastInsteadOfSilentlyRunningValue() {
+        assertThrows(IllegalArgumentException.class,
+            () -> BacktestRunService.canonicalStrategyId("unknown", PLUGINS),
+            "未知策略 id 不得静默回落 VALUE");
     }
 }

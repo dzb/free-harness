@@ -29,7 +29,11 @@ async function respond(decision: 'allow' | 'deny') {
     const r = await fetch('/api/chat/hitl/respond', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ toolCallId: props.toolCallId, decision }),
+      body: JSON.stringify({
+        toolCallId: props.toolCallId,
+        decision,
+        sessionId: props.sessionId,
+      }),
     })
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
     const data = await r.json()

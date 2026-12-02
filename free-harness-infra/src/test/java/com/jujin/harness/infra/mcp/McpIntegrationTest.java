@@ -36,7 +36,7 @@ class McpIntegrationTest {
             "name", "fs",
             "command", "npx",
             "args", List.of("-y", "@mcp/fs"),
-            "env", Map.of("HOME", "/tmp"),
+            "env", Map.of("HOME", System.getProperty("java.io.tmpdir")),
             "enabled", true));
         assertEquals("fs", cfg.name());
         assertEquals(McpServerConfig.Transport.STDIO, cfg.transport());

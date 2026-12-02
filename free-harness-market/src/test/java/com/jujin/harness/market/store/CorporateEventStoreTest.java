@@ -35,7 +35,9 @@ class CorporateEventStoreTest {
 
     @BeforeAll
     static void setUp() {
-        String url = "jdbc:sqlite:/tmp/corp-" + System.nanoTime() + ".db?busy_timeout=10000";
+        String url = "jdbc:sqlite:" + java.nio.file.Path.of(
+            System.getProperty("java.io.tmpdir"), "corp-" + System.nanoTime() + ".db")
+            + "?busy_timeout=10000";
         db = Database.create(PoolConfig.defaults(url, "sa", ""));
         eventStore = new CorporateEventStore(db);
         factorStore = new AdjustmentFactorStore(db);

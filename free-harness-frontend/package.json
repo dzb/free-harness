@@ -1,11 +1,12 @@
 {
   "name": "free-harness-web",
   "private": true,
-  "version": "0.0.10",
+  "version": "0.1.8",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
+    "postbuild": "node ../scripts/write-build-info.mjs",
     "preview": "vite preview",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

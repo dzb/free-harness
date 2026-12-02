@@ -72,9 +72,6 @@ public interface TradingStrategy {
     /** 基本面保守可见延迟(天)。 */
     default int publishLagDays() { return 90; }
 
-    /** 兼容旧版分数缓存文件名前缀 (策略独有)。 */
-    default List<String> legacyScoreCacheFiles() { return List.of(); }
-
     /** 基本面门禁 — 全量入池前的质量/规模筛选。 */
     default boolean gatesPass(List<String> fundLines) { return true; }
 

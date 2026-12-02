@@ -9,7 +9,8 @@
 #   5) 业务日期用了本地时区            （LocalDate/LocalDateTime.now() 在非 CN 主机错日——A7 扩到全模块）
 #
 # 用法: ./scripts/check-structure.sh [--fix-hints]
-set -uo pipefail
+# -e：python/grep 自身失败时立即红，而不是输出空串被上层的 [ -n ] 判成"通过"
+set -euo pipefail
 cd "$(dirname "$0")/.."
 
 fail=0
@@ -141,6 +142,20 @@ if [ -n "$notify_bad" ]; then
   bad "存在绕过 WebhookClient 的通知直连:"
   printf '%s\n' "$notify_bad"
 else ok "通知发送唯一出口 = WebhookClient"; fi
+
+say "== 8. 版本单源 =="
+app_ver=$(grep -m1 '^version[[:space:]]*=' free-harness-app/jeno.toml | sed -E 's/.*"([^"]+)".*/\1/')
+fe_ver=$(grep -m1 '"version"' free-harness-frontend/package.json | sed -E 's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/')
+ver_bad=""
+[ "$app_ver" = "$fe_ver" ] || ver_bad="${ver_bad}frontend package.json=$fe_ver != app jeno.toml=$app_ver\n"
+for f in free-harness-*/jeno.toml; do
+  v=$(grep -m1 '^version[[:space:]]*=' "$f" | sed -E 's/.*"([^"]+)".*/\1/')
+  [ "$v" = "$app_ver" ] || ver_bad="${ver_bad}${f}=$v != app=$app_ver\n"
+done
+if [ -n "$ver_bad" ]; then
+  bad "版本不单源:"
+  printf '%b' "$ver_bad"
+else ok "前后端版本一致: $app_ver"; fi
 
 say ""
 if [ "$fail" -gt 0 ]; then

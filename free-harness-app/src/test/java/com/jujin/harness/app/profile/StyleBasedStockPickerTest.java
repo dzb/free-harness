@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.Test;
@@ -50,6 +51,15 @@ class StyleBasedStockPickerTest {
         accountStore.universeAdd(testStocks);
 
         picker = new StyleBasedStockPicker(accountStore, null);
+    }
+
+    @AfterEach
+    void closeDb() {
+        // Windows：@TempDir 删除前必须释放 SQLite 句柄，否则目录 EBUSY
+        if (accountStore != null) accountStore.closeAccountDbs();
+        if (db != null) db.close();
+        db = null;
+        accountStore = null;
     }
 
     @Test
@@ -245,19 +255,23 @@ class StyleBasedStockPickerTest {
         Database emptyDb = Database.create(PoolConfig.defaults(
             "jdbc:sqlite:" + emptyDir.resolve("empty.db") + "?busy_timeout=10000", "sa", ""));
         AccountStore emptyStore = new AccountStore(emptyDb, emptyDir, new AccountDbManager(emptyDir.resolve("store/sqlite/accounts")));
+        try {
+            StyleBasedStockPicker emptyPicker = new StyleBasedStockPicker(emptyStore, null);
 
-        StyleBasedStockPicker emptyPicker = new StyleBasedStockPicker(emptyStore, null);
+            InvestorProfile profile = createProfile(
+                RiskTolerance.BALANCED,
+                InvestmentHorizon.MEDIUM_TERM,
+                InvestmentStyle.TREND
+            );
 
-        InvestorProfile profile = createProfile(
-            RiskTolerance.BALANCED,
-            InvestmentHorizon.MEDIUM_TERM,
-            InvestmentStyle.TREND
-        );
+            List<StockRecommendation> recommendations = emptyPicker.recommend(profile, Market.CN, 5);
 
-        List<StockRecommendation> recommendations = emptyPicker.recommend(profile, Market.CN, 5);
-
-        // 空自选池应该返回空推荐或很少推荐
-        assertTrue(recommendations.size() <= 5, "Should return at most 5 recommendations");
+            // 空自选池应该返回空推荐或很少推荐
+            assertTrue(recommendations.size() <= 5, "Should return at most 5 recommendations");
+        } finally {
+            emptyStore.closeAccountDbs();
+            emptyDb.close();
+        }
     }
 
     @Test
