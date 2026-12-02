@@ -33,7 +33,9 @@ class AdjustmentFactorStoreTest {
 
     @BeforeAll
     static void setUp() {
-        String url = "jdbc:sqlite:/tmp/factor-" + System.nanoTime() + ".db?busy_timeout=10000";
+        String url = "jdbc:sqlite:" + java.nio.file.Path.of(
+            System.getProperty("java.io.tmpdir"), "factor-" + System.nanoTime() + ".db")
+            + "?busy_timeout=10000";
         db = Database.create(PoolConfig.defaults(url, "sa", ""));
         factorStore = new AdjustmentFactorStore(db);
         klineStore = new KLineStore(db, factorStore);
@@ -119,9 +121,29 @@ class AdjustmentFactorStoreTest {
     }
 
     @Test
-    void applyFactors_noFactorsReturnsOriginal() {
-        var out = AdjustmentFactorStore.applyFactors(rawBars(), List.of(), KLineStore.ADJUST_QFQ);
-        assertEquals(rawBars(), out);
+    void applyFactors_noFactorsThrowsInsteadOfReturningRaw() {
+        assertThrows(IllegalStateException.class,
+            () -> AdjustmentFactorStore.applyFactors(rawBars(), List.of(), KLineStore.ADJUST_QFQ),
+            "无因子时绝不能把 raw 当 QFQ 返回");
+    }
+
+    @Test
+    void applyFactors_fillsInteriorGapWithLastKnownFactorButRejectsLeadingGap() {
+        var bars = rawBars().subList(0, 3);
+        var factors = List.of(
+            new AdjustmentFactorStore.Factor(bars.get(0).date(), new BigDecimal("1")),
+            new AdjustmentFactorStore.Factor(bars.get(2).date(), new BigDecimal("0.5")));
+        var out = AdjustmentFactorStore.applyFactors(bars, factors, KLineStore.ADJUST_QFQ);
+        assertEquals(scale(bars.get(1).close()), out.get(1).close(),
+            "中间缺日应沿用最近已知因子（因子 1）");
+        assertEquals(scale(bars.get(2).close().multiply(new BigDecimal("0.5"))),
+            out.get(2).close(), "有因子日按因子缩放");
+
+        var onlyLater = List.of(
+            new AdjustmentFactorStore.Factor(bars.get(1).date(), BigDecimal.ONE));
+        assertThrows(IllegalStateException.class,
+            () -> AdjustmentFactorStore.applyFactors(bars, onlyLater, KLineStore.ADJUST_QFQ),
+            "窗口首段没有前置因子时必须失败，不能拿之后的因子倒推");
     }
 
     @Test
@@ -167,6 +189,30 @@ class AdjustmentFactorStoreTest {
             LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 5), KLineStore.ADJUST_QFQ);
         assertEquals(0, qfqBars.get(0).close().compareTo(out.get(0).close()));
         assertEquals(KLineStore.ADJUST_QFQ, out.get(0).adjust());
+    }
+
+    @Test
+    void klineStoreAdjustedQuery_rejectsStoredQfqWhenHfqRequested() {
+        String code = "600004";
+        var qfqBars = List.of(
+            new KLineStore.Bar(LocalDate.of(2026, 3, 2),
+                new BigDecimal("20"), new BigDecimal("20"), new BigDecimal("20"),
+                new BigDecimal("20"), 100L, BigDecimal.ZERO, KLineStore.ADJUST_QFQ));
+        klineStore.upsert(qfqBars, code, CN, KLineStore.Period.DAILY, KLineStore.ADJUST_QFQ);
+
+        assertThrows(IllegalStateException.class, () -> klineStore.query(code, CN,
+            KLineStore.Period.DAILY, LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 5),
+            KLineStore.ADJUST_HFQ), "存量 QFQ 不得冒充 HFQ 返回");
+    }
+
+    @Test
+    void klineStoreAdjustedQuery_throwsWhenRawHasNoFactors() {
+        String code = "600005";
+        klineStore.upsert(rawBars(), code, CN, KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
+
+        assertThrows(IllegalStateException.class, () -> klineStore.query(code, CN,
+            KLineStore.Period.DAILY, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 10),
+            KLineStore.ADJUST_QFQ), "无因子时禁止返回 raw 冒充 QFQ");
     }
 
     @Test

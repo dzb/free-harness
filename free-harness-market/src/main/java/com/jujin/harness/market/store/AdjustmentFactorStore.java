@@ -288,26 +288,41 @@ public final class AdjustmentFactorStore {
     public static List<KLineBar> applyFactors(List<? extends KLineBar> rawBars,
                                               List<Factor> factors, String adjust) {
         if (rawBars == null || rawBars.isEmpty()) return List.copyOf(rawBars);
-        if (factors == null || factors.isEmpty()) return List.copyOf(rawBars);
-        var factorByDate = new java.util.HashMap<LocalDate, BigDecimal>(factors.size());
-        for (var f : factors) factorByDate.put(f.tradeDate(), f.factor());
+        if (adjust == null || KLineStore.ADJUST_NONE.equals(adjust)) return List.copyOf(rawBars);
+        if (factors == null || factors.isEmpty()) {
+            // 没有因子就不存在"可用的复权序列"；返回 raw 并打 QFQ 标签正是历史事故的根因。
+            throw new IllegalStateException("复权因子缺失，无法计算 " + adjust + " 序列");
+        }
+        var factorByDate = new java.util.TreeMap<LocalDate, BigDecimal>();
+        for (var f : factors) {
+            if (f != null && f.factor() != null && f.factor().signum() > 0) {
+                factorByDate.put(f.tradeDate(), f.factor());
+            }
+        }
+        if (factorByDate.isEmpty()) {
+            throw new IllegalStateException("复权因子全为非法值，无法计算 " + adjust + " 序列");
+        }
         final boolean hfq = KLineStore.ADJUST_HFQ.equals(adjust);
         final BigDecimal baseline;
         if (hfq) {
-            baseline = factors.stream()
-                .min(java.util.Comparator.comparing(Factor::tradeDate))
-                .map(Factor::factor)
-                .filter(v -> v != null && v.signum() > 0)
-                .orElse(BigDecimal.ONE);
+            baseline = factorByDate.firstEntry().getValue();
         } else {
             baseline = BigDecimal.ONE;
         }
         var out = new ArrayList<KLineBar>(rawBars.size());
+        int filled = 0;
         for (var b : rawBars) {
             BigDecimal f = factorByDate.get(b.date());
             if (f == null) {
-                out.add(b); // 无因子降级原样
-                continue;
+                // 因子表缺日（采集缺口）：用最近已知因子补齐；若连前置因子都没有，
+                // 说明因子表未覆盖该段，不能拿之后的因子倒推 —— 直接失败。
+                var floor = factorByDate.floorEntry(b.date());
+                if (floor == null) {
+                    throw new IllegalStateException("复权因子表未覆盖 " + b.date()
+                        + "（首个因子日 " + factorByDate.firstKey() + "）");
+                }
+                f = floor.getValue();
+                filled++;
             }
             if (hfq) {
                 f = f.divide(baseline, 12, RoundingMode.HALF_UP);
@@ -316,6 +331,9 @@ public final class AdjustmentFactorStore {
                 scale(b.open().multiply(f)), scale(b.high().multiply(f)),
                 scale(b.low().multiply(f)), scale(b.close().multiply(f)),
                 b.volume(), b.amount(), adjust));
+        }
+        if (filled > 0) {
+            LOG.warn("复权因子缺日 {} 根（{}），已按最近已知因子补齐", filled, adjust);
         }
         return out;
     }
