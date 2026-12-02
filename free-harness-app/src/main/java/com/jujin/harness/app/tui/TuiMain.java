@@ -1116,6 +1116,11 @@ public final class TuiMain {
      * 超长英文单词按字符断，保证每段可见宽度 ≤ width。
      */
     static java.util.List<String> wrapDisplay(String text, int width) {
+        return wrapDisplay(text, width, false);
+    }
+
+    /** keepClosing=true：不把收尾标点（，。）】等）甩到下一行开头。 */
+    static java.util.List<String> wrapDisplay(String text, int width, boolean keepClosing) {
         var out = new java.util.ArrayList<String>();
         if (text == null || text.isEmpty()) { out.add(""); return out; }
         int w = Math.max(1, width);
@@ -1138,7 +1143,26 @@ public final class TuiMain {
             start = cut;
             while (start < text.length() && text.charAt(start) == ' ') start++;
         }
+        if (keepClosing) fixOrphanPunctuation(out);
         return out;
+    }
+
+    private static boolean isClosingPunct(int cp) {
+        return "，。；：、！？）》】」』".indexOf(cp) >= 0;
+    }
+
+    /** 把行首的收尾标点回贴到上一行（最多超宽 2 列，换取可读性）。 */
+    private static void fixOrphanPunctuation(java.util.List<String> lines) {
+        for (int i = 1; i < lines.size(); i++) {
+            while (!lines.get(i).isEmpty()) {
+                int cp = lines.get(i).codePointAt(0);
+                if (!isClosingPunct(cp)) break;
+                int cc = Character.charCount(cp);
+                lines.set(i - 1, lines.get(i - 1) + lines.get(i).substring(0, cc));
+                lines.set(i, lines.get(i).substring(cc));
+            }
+        }
+        lines.removeIf(String::isEmpty);
     }
 
     /** 可在其后换行的 CJK 字符/全角标点。 */
@@ -1205,7 +1229,8 @@ public final class TuiMain {
         return out;
     }
 
-    private static java.util.List<java.util.List<Atom>> wrapAtoms(java.util.List<Atom> atoms, int width) {
+    private static java.util.List<java.util.List<Atom>> wrapAtoms(java.util.List<Atom> atoms, int width,
+                                                                  boolean keepClosing) {
         if (atoms.isEmpty()) return java.util.List.of(java.util.List.of());
         var lines = new java.util.ArrayList<java.util.List<Atom>>();
         int start = 0;
@@ -1225,7 +1250,21 @@ public final class TuiMain {
             start = cut;
             while (start < atoms.size() && atoms.get(start).text().isBlank()) start++;
         }
+        if (keepClosing) fixOrphanAtoms(lines);
         return lines;
+    }
+
+    private static void fixOrphanAtoms(java.util.List<java.util.List<Atom>> lines) {
+        for (int i = 1; i < lines.size(); i++) {
+            while (!lines.get(i).isEmpty()) {
+                Atom first = lines.get(i).get(0);
+                int cp = first.text().codePointAt(0);
+                if (!isClosingPunct(cp)) break;
+                lines.get(i - 1).add(first);
+                lines.get(i).remove(0);
+            }
+        }
+        lines.removeIf(java.util.List::isEmpty);
     }
 
     private static String styleCode(int style, boolean heading) {
@@ -1264,7 +1303,7 @@ public final class TuiMain {
         }
         int pw = displayWidth(prefix);
         int avail = Math.max(8, width - pw);
-        var lines = wrapAtoms(atoms(parseSegments(text)), avail);
+        var lines = wrapAtoms(atoms(parseSegments(text)), avail, true);
         var out = new java.util.ArrayList<String>(lines.size());
         for (int i = 0; i < lines.size(); i++) {
             String body = renderAtoms(lines.get(i), heading);
@@ -1280,7 +1319,7 @@ public final class TuiMain {
         if (!raw.contains("**") && raw.indexOf('`') < 0) {
             return wrapDisplay(raw, width);
         }
-        var lines = wrapAtoms(atoms(parseSegments(raw)), Math.max(1, width));
+        var lines = wrapAtoms(atoms(parseSegments(raw)), Math.max(1, width), false);
         var out = new java.util.ArrayList<String>(lines.size());
         for (var line : lines) out.add(renderAtoms(line, false));
         return out;
@@ -1298,7 +1337,7 @@ public final class TuiMain {
         String rest = line.substring(prefix.length());
         int pw = displayWidth(prefix);
         int avail = Math.max(8, width - pw);
-        var chunks = wrapDisplay(rest, avail);
+        var chunks = wrapDisplay(rest, avail, true);
         var out = new java.util.ArrayList<String>(chunks.size());
         for (int i = 0; i < chunks.size(); i++) {
             out.add(i == 0 ? prefix + chunks.get(i) : " ".repeat(pw) + chunks.get(i));
@@ -1805,10 +1844,22 @@ public final class TuiMain {
     // ── 布局 ──
 
     private static void header(Terminal t, String title) {
+        int cols = terminalWidth(t);
+        // 窄终端：标题本身先按显示宽度换行，避免标题+分隔线硬折行
+        if (displayWidth(title) > Math.max(12, cols - 8)) {
+            for (String part : wrapProse(title, Math.max(8, cols - 4))) {
+                println(t, new AttributedStringBuilder()
+                    .append("  " + part, AttributedStyle.BOLD.foreground(110)).toAnsi());
+            }
+            println(t, new AttributedStringBuilder()
+                .append("  " + "─".repeat(Math.max(4, cols - 4)),
+                    AttributedStyle.DEFAULT.foreground(238)).toAnsi());
+            return;
+        }
         var b = new AttributedStringBuilder();
         b.append("\n  " + title, AttributedStyle.BOLD.foreground(110));
-        b.append("  " + "─".repeat(Math.max(4, 50 - displayWidth(title))),
-            AttributedStyle.DEFAULT.foreground(238));
+        int lineWidth = Math.max(4, Math.min(50, cols - 4) - displayWidth(title));
+        b.append("  " + "─".repeat(lineWidth), AttributedStyle.DEFAULT.foreground(238));
         t.writer().println(b.toAnsi());
     }
 
@@ -2440,37 +2491,67 @@ public final class TuiMain {
         header(terminal, code == null ? "两融 · 沪深两市（T+1）" : "两融 · " + code);
         Map<?, ?> latest = st.get("latest") instanceof Map<?, ?> m ? m : Map.of();
         if (latest.isEmpty()) { dim(terminal, "  源端暂无两融数据"); return; }
+        int W = terminalWidth(terminal);
+        String balance = fmtYi(dbl(latest.get("financingBalanceYi")));
+        String total = fmtYi(dbl(latest.get("totalBalanceYi")));
+        String net = signedYi(dbl(latest.get("financingNetYi")));
+        String date = strMap(latest, "date");
+        String pct = latest.get("financingBalancePct") != null
+            ? String.format("%.3f%%", dbl(latest.get("financingBalancePct"))) : null;
 
-        var b = new AttributedStringBuilder();
-        b.append("  融资余额 ", AttributedStyle.DEFAULT.foreground(245));
-        b.append(fmtYi(dbl(latest.get("financingBalanceYi"))), AttributedStyle.BOLD.foreground(255));
-        b.append(" 亿   两融余额 ", AttributedStyle.DEFAULT.foreground(245));
-        b.append(fmtYi(dbl(latest.get("totalBalanceYi"))), AttributedStyle.DEFAULT.foreground(250));
-        b.append(" 亿", AttributedStyle.DEFAULT.foreground(245));
-        if (latest.get("financingBalancePct") != null) {
-            b.append("   占流通 ", AttributedStyle.DEFAULT.foreground(245));
-            b.append(String.format("%.3f%%", dbl(latest.get("financingBalancePct"))),
-                AttributedStyle.DEFAULT.foreground(250));
+        if (W >= 44) {
+            var b1 = new AttributedStringBuilder();
+            b1.append("  融资余额 ", AttributedStyle.DEFAULT.foreground(245));
+            b1.append(balance, AttributedStyle.BOLD.foreground(255));
+            b1.append(" 亿   两融余额 ", AttributedStyle.DEFAULT.foreground(245));
+            b1.append(total, AttributedStyle.DEFAULT.foreground(250));
+            b1.append(" 亿", AttributedStyle.DEFAULT.foreground(245));
+            println(terminal, b1.toAnsi());
+            var b2 = new AttributedStringBuilder();
+            if (pct != null) {
+                b2.append("  占流通 " + pct + " · ", AttributedStyle.DEFAULT.foreground(245));
+            }
+            b2.append("当日净买入 ", AttributedStyle.DEFAULT.foreground(245));
+            b2.append(net, AttributedStyle.BOLD.foreground(dbl(latest.get("financingNetYi")) >= 0 ? 114 : 174));
+            b2.append(" 亿 · " + date, AttributedStyle.DEFAULT.foreground(245));
+            println(terminal, b2.toAnsi());
+        } else {
+            println(terminal, metricLine("融资余额", balance, "亿", 255, true));
+            println(terminal, metricLine("两融余额", total, "亿", 250, false));
+            if (pct != null) println(terminal, metricLine("占流通", pct, null, 250, false));
+            int netColor = dbl(latest.get("financingNetYi")) >= 0 ? 114 : 174;
+            if (W >= 40) {
+                println(terminal, metricLine("当日净买入", net, "亿 · " + date, netColor, true));
+            } else {
+                println(terminal, metricLine("当日净买入", net, "亿", netColor, true));
+                println(terminal, metricLine("日期", date, null, 245, false));
+            }
         }
-        println(terminal, b.toAnsi());
-        var n = new AttributedStringBuilder();
-        n.append("  当日融资净买入 ", AttributedStyle.DEFAULT.foreground(245));
-        n.append(signedYi(dbl(latest.get("financingNetYi"))),
-            AttributedStyle.BOLD.foreground(dbl(latest.get("financingNetYi")) >= 0 ? 114 : 174));
-        n.append(" 亿   日期 " + strMap(latest, "date"), AttributedStyle.DEFAULT.foreground(245));
-        println(terminal, n.toAnsi());
 
         Map<?, ?> change = st.get("change") instanceof Map<?, ?> m ? m : Map.of();
         if (!change.isEmpty()) {
-            var c = new AttributedStringBuilder();
-            c.append("  1日 ", AttributedStyle.DEFAULT.foreground(245));
-            c.append(signedYi(dbl(change.get("d1BalanceYi"))), AttributedStyle.DEFAULT.foreground(250));
-            c.append(" 亿 · 5日净买入 ", AttributedStyle.DEFAULT.foreground(245));
-            c.append(signedYi(dbl(change.get("d5NetYi"))), AttributedStyle.DEFAULT.foreground(250));
-            c.append(" 亿 · 10日净买入 ", AttributedStyle.DEFAULT.foreground(245));
-            c.append(signedYi(dbl(change.get("d10NetYi"))), AttributedStyle.DEFAULT.foreground(250));
-            c.append(" 亿", AttributedStyle.DEFAULT.foreground(245));
-            println(terminal, c.toAnsi());
+            String d1 = signedYi(dbl(change.get("d1BalanceYi")));
+            String d5 = signedYi(dbl(change.get("d5NetYi")));
+            String d10 = signedYi(dbl(change.get("d10NetYi")));
+            if (W >= 62) {
+                var c = new AttributedStringBuilder();
+                c.append("  1日 " + d1 + " 亿 · 5日净买入 " + d5 + " 亿 · 10日净买入 " + d10 + " 亿",
+                    AttributedStyle.DEFAULT.foreground(250));
+                println(terminal, c.toAnsi());
+            } else if (W >= 40) {
+                println(terminal, new AttributedStringBuilder()
+                    .append("  1日 " + d1 + " 亿 · 5日 " + d5 + " 亿",
+                        AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                println(terminal, new AttributedStringBuilder()
+                    .append("  10日 " + d10 + " 亿", AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+            } else {
+                println(terminal, new AttributedStringBuilder()
+                    .append("  1日 " + d1 + " 亿", AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                println(terminal, new AttributedStringBuilder()
+                    .append("  5日 " + d5 + " 亿", AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                println(terminal, new AttributedStringBuilder()
+                    .append("  10日 " + d10 + " 亿", AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+            }
         }
 
         @SuppressWarnings("unchecked")
@@ -2487,7 +2568,7 @@ public final class TuiMain {
             for (int i = points.size() - shown; i < points.size(); i++) {
                 maxAbs = Math.max(maxAbs, Math.abs(dbl(points.get(i).get("financingNetYi"))));
             }
-            int barWidth = Math.max(8, Math.min(26, terminalWidth(terminal) - 34));
+            int barWidth = Math.max(0, Math.min(26, W - 20));
             for (int i = points.size() - shown; i < points.size(); i++) {
                 var p = points.get(i);
                 double v = dbl(p.get("financingNetYi"));
@@ -2495,9 +2576,11 @@ public final class TuiMain {
                 row.append("  " + strMap(p, "date").substring(5), AttributedStyle.DEFAULT.foreground(245));
                 row.append(String.format(" %+8.2f  ", v),
                     AttributedStyle.DEFAULT.foreground(v >= 0 ? 114 : 174));
-                int len = maxAbs <= 0 ? 0 : (int) Math.round(Math.abs(v) / maxAbs * barWidth);
-                row.append("█".repeat(Math.max(v == 0 ? 0 : 1, len)),
-                    AttributedStyle.DEFAULT.foreground(v >= 0 ? 114 : 174));
+                if (barWidth > 0) {
+                    int len = maxAbs <= 0 ? 0 : (int) Math.round(Math.abs(v) / maxAbs * barWidth);
+                    row.append("█".repeat(Math.max(v == 0 ? 0 : 1, len)),
+                        AttributedStyle.DEFAULT.foreground(v >= 0 ? 114 : 174));
+                }
                 println(terminal, row.toAnsi());
             }
             if (points.size() >= 2) {
@@ -2505,16 +2588,35 @@ public final class TuiMain {
                 for (var p : points) spark.add(dbl(p.get("financingBalanceYi")));
                 double min = spark.stream().mapToDouble(Double::doubleValue).min().orElse(0);
                 double max = spark.stream().mapToDouble(Double::doubleValue).max().orElse(0);
-                println(terminal, new AttributedStringBuilder()
-                    .append("  余额趋势 " + sparkline(spark) + "  ",
-                        AttributedStyle.DEFAULT.foreground(250))
-                    .append(String.format("%.0f–%.0f 亿", min, max),
-                        AttributedStyle.DEFAULT.foreground(245)).toAnsi());
+                if (W >= 34) {
+                    int maxSpark = Math.max(4, Math.min(spark.size(), W - 22));
+                    var tail = spark.subList(spark.size() - maxSpark, spark.size());
+                    println(terminal, new AttributedStringBuilder()
+                        .append("  余额趋势 " + sparkline(tail) + "  ", AttributedStyle.DEFAULT.foreground(250))
+                        .append(String.format("%.0f–%.0f 亿", min, max),
+                            AttributedStyle.DEFAULT.foreground(245)).toAnsi());
+                } else {
+                    println(terminal, new AttributedStringBuilder()
+                        .append(String.format("  余额 %.0f→%.0f 亿", spark.get(0), spark.get(spark.size() - 1)),
+                            AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                }
             }
-            println(terminal, new AttributedStringBuilder()
-                .append("  口径：交易所 T+1 汇总；净买入=融资买入-融资偿还，余额变化含其他调整。",
-                    AttributedStyle.DEFAULT.foreground(245)).toAnsi());
+            for (String line : wrapStyledMarkdown(
+                "口径：交易所 T+1 汇总；净买入=融资买入-融资偿还，余额变化含其他调整。",
+                Math.max(16, W - 2), false)) {
+                println(terminal, "  " + line);
+            }
         }
+    }
+
+    private static String metricLine(String label, String value, String suffix,
+                                     int color, boolean bold) {
+        var b = new AttributedStringBuilder();
+        b.append("  " + label + " ", AttributedStyle.DEFAULT.foreground(245));
+        b.append(value, bold ? AttributedStyle.BOLD.foreground(color)
+            : AttributedStyle.DEFAULT.foreground(color));
+        if (suffix != null) b.append(" " + suffix, AttributedStyle.DEFAULT.foreground(245));
+        return b.toAnsi();
     }
 
     /** `/north [N]` — 北向成交额与 N 大活跃股（明确：净流入已停止披露）。 */
@@ -2528,23 +2630,47 @@ public final class TuiMain {
         try { st = Json.parse(getRaw("/api/northbound?top=" + top)); }
         catch (Exception e) { err(terminal, "北向数据不可读：" + e.getMessage()); return; }
         if (st.get("error") != null) { err(terminal, "北向数据不可用：" + st.get("error")); return; }
+        int W = terminalWidth(terminal);
         header(terminal, "北向 · 成交口径（沪股通+深股通）");
-        var warn = new AttributedStringBuilder();
-        warn.append("  ⚠ ", AttributedStyle.DEFAULT.foreground(179));
-        warn.append(str(st, "note"), AttributedStyle.DEFAULT.foreground(245));
-        println(terminal, warn.toAnsi());
+        String note = str(st, "note");
+        var noteLines = wrapStyledMarkdown(note, Math.max(16, W - 6), false);
+        for (int i = 0; i < noteLines.size(); i++) {
+            println(terminal, i == 0
+                ? "  ⚠ " + noteLines.get(i) : "    " + noteLines.get(i));
+        }
 
         Map<?, ?> turnover = st.get("turnover") instanceof Map<?, ?> m ? m : Map.of();
         if (!turnover.isEmpty()) {
-            var b = new AttributedStringBuilder();
-            b.append("  " + strMap(turnover, "date") + " 成交 ", AttributedStyle.DEFAULT.foreground(245));
-            b.append(fmtYi(dbl(turnover.get("totalYi"))) + " 亿", AttributedStyle.BOLD.foreground(255));
-            b.append("   沪 " + fmtYi(dbl(turnover.get("shYi")))
-                + " / 深 " + fmtYi(dbl(turnover.get("szYi"))) + " 亿",
-                AttributedStyle.DEFAULT.foreground(250));
-            b.append("   " + String.format("%,d", (long) dbl(turnover.get("totalDeals"))) + " 笔",
-                AttributedStyle.DEFAULT.foreground(245));
-            println(terminal, b.toAnsi());
+            String date = strMap(turnover, "date");
+            String total = fmtYi(dbl(turnover.get("totalYi")));
+            String sh = fmtYi(dbl(turnover.get("shYi")));
+            String sz = fmtYi(dbl(turnover.get("szYi")));
+            String deals = String.format("%,d", (long) dbl(turnover.get("totalDeals")));
+            if (W >= 56) {
+                var b = new AttributedStringBuilder();
+                b.append("  " + date + " 成交 ", AttributedStyle.DEFAULT.foreground(245));
+                b.append(total + " 亿", AttributedStyle.BOLD.foreground(255));
+                b.append("   沪 " + sh + " / 深 " + sz + " 亿", AttributedStyle.DEFAULT.foreground(250));
+                b.append("   " + deals + " 笔", AttributedStyle.DEFAULT.foreground(245));
+                println(terminal, b.toAnsi());
+            } else if (W >= 50) {
+                println(terminal, new AttributedStringBuilder()
+                    .append("  " + date + " 成交 ", AttributedStyle.DEFAULT.foreground(245))
+                    .append(total + " 亿", AttributedStyle.BOLD.foreground(255)).toAnsi());
+                println(terminal, new AttributedStringBuilder()
+                    .append("  沪 " + sh + " / 深 " + sz + " 亿 · " + deals + " 笔",
+                        AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+            } else {
+                println(terminal, new AttributedStringBuilder()
+                    .append("  " + date + " 成交 " + total + " 亿",
+                        AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                println(terminal, new AttributedStringBuilder()
+                    .append("  沪 " + sh + " 亿", AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                println(terminal, new AttributedStringBuilder()
+                    .append("  深 " + sz + " 亿", AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                println(terminal, new AttributedStringBuilder()
+                    .append("  " + deals + " 笔", AttributedStyle.DEFAULT.foreground(245)).toAnsi());
+            }
         }
         @SuppressWarnings("unchecked")
         var rows = st.get("top") instanceof List<?> l ? l : List.of();
@@ -2554,29 +2680,69 @@ public final class TuiMain {
                 .append("  活跃股（按成交额，亿）", AttributedStyle.DEFAULT.foreground(245)).toAnsi());
             double max = 0;
             for (Object o : rows) if (o instanceof Map<?, ?> m) max = Math.max(max, dbl(m.get("turnoverYi")));
-            int barWidth = Math.max(6, Math.min(20, terminalWidth(terminal) - 52));
             int i = 1;
             for (Object o : rows) {
                 if (!(o instanceof Map<?, ?> m)) continue;
                 double amt = dbl(m.get("turnoverYi"));
-                var b = new AttributedStringBuilder();
-                b.append(String.format("  %2d ", i++), AttributedStyle.DEFAULT.foreground(245));
-                b.append(padDisplay(strMap(m, "name"), 12), AttributedStyle.DEFAULT.foreground(250));
-                b.append(" " + strMap(m, "channel") + " ", AttributedStyle.DEFAULT.foreground(245));
-                b.append(String.format("%6.2f", amt), AttributedStyle.DEFAULT.foreground(250));
-                int len = max <= 0 ? 0 : (int) Math.round(amt / max * barWidth);
-                b.append("  " + "█".repeat(Math.max(amt > 0 ? 1 : 0, len)),
-                    AttributedStyle.DEFAULT.foreground(110));
-                if (m.get("mutualRatio") != null) {
-                    b.append(String.format("  占比 %.1f%%", dbl(m.get("mutualRatio"))),
-                        AttributedStyle.DEFAULT.foreground(245));
-                }
-                if (m.get("changePct") != null) {
-                    double ch = dbl(m.get("changePct"));
+                String name = strMap(m, "name");
+                String channel = strMap(m, "channel");
+                double ch = dbl(m.get("changePct"));
+                if (W >= 64) {
+                    int barWidth = Math.max(4, Math.min(20, W - 54));
+                    var b = new AttributedStringBuilder();
+                    b.append(String.format("  %2d ", i++), AttributedStyle.DEFAULT.foreground(245));
+                    b.append(padDisplay(name, 12), AttributedStyle.DEFAULT.foreground(250));
+                    b.append(" " + channel + " ", AttributedStyle.DEFAULT.foreground(245));
+                    b.append(String.format("%6.2f", amt), AttributedStyle.DEFAULT.foreground(250));
+                    int len = max <= 0 ? 0 : (int) Math.round(amt / max * barWidth);
+                    b.append("  " + "█".repeat(Math.max(amt > 0 ? 1 : 0, len)),
+                        AttributedStyle.DEFAULT.foreground(110));
+                    if (m.get("mutualRatio") != null) {
+                        b.append(String.format("  占比 %.1f%%", dbl(m.get("mutualRatio"))),
+                            AttributedStyle.DEFAULT.foreground(245));
+                    }
                     b.append(String.format("  %+.2f%%", ch),
                         AttributedStyle.DEFAULT.foreground(ch >= 0 ? 114 : 174));
+                    println(terminal, b.toAnsi());
+                } else if (W >= 40) {
+                    var b1 = new AttributedStringBuilder();
+                    b1.append(String.format("  %2d ", i++), AttributedStyle.DEFAULT.foreground(245));
+                    b1.append(name, AttributedStyle.DEFAULT.foreground(250));
+                    b1.append("  " + channel + "  " + String.format("%.2f", amt) + " 亿",
+                        AttributedStyle.DEFAULT.foreground(245));
+                    b1.append(String.format("  %+.2f%%", ch),
+                        AttributedStyle.DEFAULT.foreground(ch >= 0 ? 114 : 174));
+                    println(terminal, b1.toAnsi());
+                    int barWidth = Math.max(4, Math.min(16, W - 24));
+                    var b2 = new AttributedStringBuilder();
+                    int len = max <= 0 ? 0 : (int) Math.round(amt / max * barWidth);
+                    b2.append("      " + "█".repeat(Math.max(amt > 0 ? 1 : 0, len)),
+                        AttributedStyle.DEFAULT.foreground(110));
+                    if (m.get("mutualRatio") != null) {
+                        b2.append(String.format("  占比 %.1f%%", dbl(m.get("mutualRatio"))),
+                            AttributedStyle.DEFAULT.foreground(245));
+                    }
+                    println(terminal, b2.toAnsi());
+                } else {
+                    println(terminal, new AttributedStringBuilder()
+                        .append(String.format("  %2d ", i++) + name + " " + channel,
+                            AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                    println(terminal, new AttributedStringBuilder()
+                        .append("     " + String.format("%.2f", amt) + " 亿",
+                            AttributedStyle.DEFAULT.foreground(250))
+                        .append(String.format("  %+.2f%%", ch),
+                            AttributedStyle.DEFAULT.foreground(ch >= 0 ? 114 : 174)).toAnsi());
+                    int barWidth = Math.max(4, Math.min(12, W - 18));
+                    var b3 = new AttributedStringBuilder();
+                    int len = max <= 0 ? 0 : (int) Math.round(amt / max * barWidth);
+                    b3.append("     " + "█".repeat(Math.max(amt > 0 ? 1 : 0, len)),
+                        AttributedStyle.DEFAULT.foreground(110));
+                    if (m.get("mutualRatio") != null) {
+                        b3.append(String.format("  占比 %.1f%%", dbl(m.get("mutualRatio"))),
+                            AttributedStyle.DEFAULT.foreground(245));
+                    }
+                    println(terminal, b3.toAnsi());
                 }
-                println(terminal, b.toAnsi());
             }
         }
     }
