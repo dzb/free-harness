@@ -77,6 +77,55 @@ class JsonlDiagnosisStoreTest {
             "loadToday 只返回正式条目");
     }
 
+    @Test
+    void failedRunIsAuditedButNeverServedAsTodayCache() throws Exception {
+        String code = "600519";
+        var failed = new DiagnosisResult(code, "测试", TimeUtils.nowCn().toString(),
+            DiagnosisResult.Decision.HOLD, BigDecimal.ZERO, "PM 编排异常: timeout",
+            List.of(), "", "", "", "", BigDecimal.ZERO, null,
+            "", "", "", "", "", "pm-loop",
+            List.of(DiagnosisResult.FAILED_NODE_PM_LOOP), true);
+
+        store.save(failed, Market.CN, "value", "fp-failed");
+
+        assertEquals(1, historyLines(code), "失败结果仍应落账供审计");
+        assertTrue(store.findCached(code, Market.CN, "value", "fp-failed").isEmpty(),
+            "整跑失败不得被当日缓存命中");
+        assertFalse(store.existsToday(code, Market.CN, "value"),
+            "整跑失败不得算作今日已完成（批量不得跳过）");
+        assertTrue(store.loadToday(code, Market.CN, "value").isEmpty(),
+            "对话回显不得把失败当今日诊断");
+        // 审计面仍能看到这条记录（ALL scope 的历史列表），但 latest 不返回失败
+        assertEquals(1, store.loadRecent(code, Market.CN, "value", 10,
+            JsonlDiagnosisStore.DiagnosisScope.ALL).size(),
+            "失败记录应保留在历史账本中");
+        assertTrue(store.loadLatest(code, Market.CN, "value",
+            JsonlDiagnosisStore.DiagnosisScope.ALL).isEmpty(),
+            "latest 查询不得把失败当最新可用诊断");
+    }
+
+    @Test
+    void failedRunDoesNotBlockSameFingerprintSuccess() throws Exception {
+        String code = "600519";
+        String date = TimeUtils.nowCn().toString();
+        var failed = new DiagnosisResult(code, "测试", date,
+            DiagnosisResult.Decision.HOLD, BigDecimal.ZERO, "PM 编排异常",
+            List.of(), "", "", "", "", BigDecimal.ZERO, null,
+            "", "", "", "", "", "pm-loop",
+            List.of(DiagnosisResult.FAILED_NODE_PM_LOOP), true);
+        var success = new DiagnosisResult(code, "测试", date,
+            DiagnosisResult.Decision.HOLD, new BigDecimal("55"), "重跑成功",
+            List.of(), "", "", "", "", BigDecimal.ZERO, null,
+            "", "", "", "", "", "pm-loop", List.of(), false);
+
+        store.save(failed, Market.CN, "value", "fp-retry");
+        store.save(success, Market.CN, "value", "fp-retry");
+
+        assertEquals(2, historyLines(code), "失败后同指纹的成功重跑必须落账");
+        assertTrue(store.findCached(code, Market.CN, "value", "fp-retry", false).isPresent(),
+            "成功重跑应可被当日 quick 缓存命中");
+    }
+
     private java.nio.file.Path root() {
         return tmp.resolve("store").resolve("diagnosis");
     }

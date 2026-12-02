@@ -157,6 +157,9 @@ public final class JsonlDiagnosisStore {
                     || !style.equals(obj.getString("investStyle"))) {
                     return false;
                 }
+                // 失败条目不是"有效旧结论"：同一指纹的重跑成功必须能落盘，
+                // 否则失败会永远卡住当日账本（P0-1）。
+                if (isFailedJson(obj)) return false;
                 // 执行策略不同的记录互不去重（2026-11-16：PM loop 无指纹，
                 // 曾被当成"重复"吞掉，导致 quick 结果永不落盘）
                 // 历史记录无 orchestration 字段 = DAG（该字段 2026-11-16 才加）
@@ -246,6 +249,7 @@ public final class JsonlDiagnosisStore {
             m.put("failedNodes", String.join(",", r.failedNodes()));
         }
         m.put("degraded", r.degraded() ? "true" : "false");
+        m.put("status", r.isFailed() ? "failed" : "ok");
         if (fingerprint != null) {
             m.put("_fingerprint", fingerprint);
         }
@@ -282,6 +286,7 @@ public final class JsonlDiagnosisStore {
             m.put("failedNodes", String.join(",", r.failedNodes()));
         }
         m.put("degraded", r.degraded() ? "true" : "false");
+        m.put("status", r.isFailed() ? "failed" : "ok");
         if (fingerprint != null) {
             m.put("_fingerprint", fingerprint);
         }
@@ -304,7 +309,7 @@ public final class JsonlDiagnosisStore {
                                       "conceptTags", "analystReports",
                                       "keyFactor", "dissentRuling", "invalidation",
                                       "confidenceBasis", "failedNodes", "degraded",
-                                      "orchestration"}) {
+                                      "status", "orchestration"}) {
             String v = obj.getString(k);
             if (v != null && !v.isBlank()) m.put(k, v);
         }
@@ -379,7 +384,8 @@ public final class JsonlDiagnosisStore {
     /** 显式 scope 版本。 */
     public Optional<Map<String, Object>> loadLatest(String code, Market market, String investStyle,
                                                     DiagnosisScope scope) {
-        return loadLatestInternal(code, market, investStyle, false, scope == DiagnosisScope.FORMAL);
+        return loadLatestInternal(code, market, investStyle, false, scope == DiagnosisScope.FORMAL)
+            .filter(e -> !isFailedEntry(e));
     }
 
     /**
@@ -393,7 +399,8 @@ public final class JsonlDiagnosisStore {
      * 也落账本，但对话回显只认正式 DAG —— quick 不冒充正式诊断）。
      */
     public Optional<Map<String, Object>> loadToday(String code, Market market, String investStyle) {
-        return loadLatestInternal(code, market, investStyle, true, true);
+        return loadLatestInternal(code, market, investStyle, true, true)
+            .filter(e -> !isFailedEntry(e));
     }
 
     /**
@@ -460,11 +467,29 @@ public final class JsonlDiagnosisStore {
         if (latest.isEmpty()) return Optional.empty();
         Map<String, Object> entry = latest.get();
         if (!today.equals(entry.get("date"))) return Optional.empty();
+        // 整跑失败不是可用结论：仍留在账本供审计，但绝不当缓存返回（P0-1）
+        if (isFailedEntry(entry)) return Optional.empty();
         String cachedFp = (String) entry.get("_fingerprint");
         if (cachedFp != null && cachedFp.equals(fingerprint)) {
             return latest;
         }
         return Optional.empty();
+    }
+
+    /** 账本条目是否整跑失败（新条目看 status，旧条目回退 failedNodes 标记）。 */
+    private static boolean isFailedEntry(Map<String, Object> entry) {
+        Object status = entry.get("status");
+        if ("failed".equals(String.valueOf(status))) return true;
+        Object failed = entry.get("failedNodes");
+        return failed != null && String.valueOf(failed).contains(
+            com.jujin.harness.diagnosis.DiagnosisResult.FAILED_NODE_PM_LOOP);
+    }
+
+    private static boolean isFailedJson(JsonObject obj) {
+        if ("failed".equals(obj.getString("status"))) return true;
+        String failed = obj.getString("failedNodes");
+        return failed != null && failed.contains(
+            com.jujin.harness.diagnosis.DiagnosisResult.FAILED_NODE_PM_LOOP);
     }
 
     /** 不过滤 orchestration 的最近一条（quick 缓存查找用）。 */
@@ -490,6 +515,7 @@ public final class JsonlDiagnosisStore {
      */
     public boolean existsToday(String code, Market market, String investStyle) {
         return loadLatestInternal(code, market, investStyle, false, true)
+            .filter(e -> !isFailedEntry(e))
             .map(e -> TimeUtils.nowCn().toString().equals(e.get("date")))
             .orElse(false);
     }
