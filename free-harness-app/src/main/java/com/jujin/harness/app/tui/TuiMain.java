@@ -1684,8 +1684,9 @@ public final class TuiMain {
     private void renderResult(Map<String, Object> ev, Terminal terminal) {
         @SuppressWarnings("unchecked")
         var extra = ev.get("extra") != null ? (Map<String, Object>) ev.get("extra") : Map.<String, Object>of();
+        println(terminal, "");
         var b = new AttributedStringBuilder();
-        b.append("\n  ══ 诊断完成 ══", AttributedStyle.BOLD.foreground(114));
+        b.append("  ══ 诊断完成 ══", AttributedStyle.BOLD.foreground(114));
         boolean degraded = "true".equalsIgnoreCase(str(extra, "degraded"));
         if (degraded) b.append("  ⚠ 降级", AttributedStyle.BOLD.foreground(174));
         terminal.writer().println(b.toAnsi());
@@ -1856,8 +1857,9 @@ public final class TuiMain {
                     AttributedStyle.DEFAULT.foreground(238)).toAnsi());
             return;
         }
+        println(t, "");
         var b = new AttributedStringBuilder();
-        b.append("\n  " + title, AttributedStyle.BOLD.foreground(110));
+        b.append("  " + title, AttributedStyle.BOLD.foreground(110));
         int lineWidth = Math.max(4, Math.min(50, cols - 4) - displayWidth(title));
         b.append("  " + "─".repeat(lineWidth), AttributedStyle.DEFAULT.foreground(238));
         t.writer().println(b.toAnsi());
@@ -1965,8 +1967,9 @@ public final class TuiMain {
 
     private static void banner(Terminal t) {
         int width = Math.max(28, Math.min(52, terminalWidth(t) - 4));
+        println(t, "");
         var b = new AttributedStringBuilder();
-        b.append("\n  free-harness", AttributedStyle.BOLD.foreground(252));
+        b.append("  free-harness", AttributedStyle.BOLD.foreground(252));
         b.append("  ·  agent terminal\n", AttributedStyle.DEFAULT.foreground(245));
         b.append("  " + "─".repeat(width), AttributedStyle.DEFAULT.foreground(238));
         t.writer().println(b.toAnsi());
