@@ -38,6 +38,8 @@ public final class BootModule implements ModuleEx {
         b.bind(BootstrapService.class).to(BootstrapService.class);
         b.bind(BackgroundBackfillService.class).to(BackgroundBackfillService.class);
         b.bind(LlmSetupService.class).to(LlmSetupService.class);
+        b.bind(com.jujin.harness.app.tui.TuiSettingsService.class)
+            .to(com.jujin.harness.app.tui.TuiSettingsService.class);
         b.contribute(RuntimeHook.class)
             .addDeferred(SeedWatchlistHook.class)
             .afterIfPresent("data.warmup");
@@ -63,6 +65,8 @@ public final class BootModule implements ModuleEx {
         routes.add(Route.post("/api/setup/test", SetupApiHandlers.Test.class));
         routes.add(Route.get("/api/setup/providers", SetupApiHandlers.Providers.class));
         routes.add(Route.post("/api/setup/models", SetupApiHandlers.ModelsProbe.class));
+        routes.add(Route.get("/api/settings/tui", TuiSettingsGet.class));
+        routes.add(Route.post("/api/settings/tui", TuiSettingsSave.class));
         routes.add(Route.get("/api/setup/web-probe", SetupApiHandlers.WebProbe.class));
         routes.add(Route.get("/api/setup/llm", LlmStatus.class));
         routes.add(Route.post("/api/setup/llm", LlmSave.class));
@@ -278,6 +282,51 @@ public final class BootModule implements ModuleEx {
                     fastModel, deepModel, thinkingModel, thinkingMode));
             } catch (IllegalArgumentException e) {
                 ctx.sendJson(400, Map.of("error", e.getMessage()));
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", DataUtils.errorMessage(e)));
+            }
+        }
+    }
+
+    /** GET /api/settings/tui — TUI 偏好（当前只有工具轨迹展开开关）。 */
+    public static final class TuiSettingsGet implements RouteHandler {
+        private final com.jujin.harness.app.tui.TuiSettingsService settings;
+        private final AdminAuth admin;
+
+        public TuiSettingsGet(@Inject com.jujin.harness.app.tui.TuiSettingsService settings,
+                              @Inject AdminAuth admin) {
+            this.settings = settings;
+            this.admin = admin;
+        }
+
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!admin.require(ctx)) return;
+            ctx.sendJson(200, Map.of("traceExpanded", settings.traceExpanded()));
+        }
+    }
+
+    /** POST /api/settings/tui — {traceExpanded:boolean}；合并写回当前配置文件。 */
+    public static final class TuiSettingsSave implements RouteHandler {
+        private final com.jujin.harness.app.tui.TuiSettingsService settings;
+        private final AdminAuth admin;
+
+        public TuiSettingsSave(@Inject com.jujin.harness.app.tui.TuiSettingsService settings,
+                               @Inject AdminAuth admin) {
+            this.settings = settings;
+            this.admin = admin;
+        }
+
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!admin.requireStrict(ctx)) return;
+            try {
+                var body = JsonUtils.parseObject(ctx.bodyText());
+                Boolean expanded = body != null ? body.getBoolean("traceExpanded") : null;
+                if (expanded == null) {
+                    ctx.sendJson(400, Map.of("error", "traceExpanded 必填（true/false）"));
+                    return;
+                }
+                settings.setTraceExpanded(expanded);
+                ctx.sendJson(200, Map.of("traceExpanded", expanded, "applied", true));
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", DataUtils.errorMessage(e)));
             }

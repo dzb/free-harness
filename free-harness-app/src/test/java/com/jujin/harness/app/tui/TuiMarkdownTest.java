@@ -10,7 +10,7 @@ class TuiMarkdownTest {
     @Test
     void boldRendersWithSgr1AndRestoresBase() {
         String out = TuiMain.md("现价 **6.30 元**，破净状态");
-        assertTrue(out.contains("\u001b[1m6.30 元\u001b[22m"), out);
+        assertTrue(out.contains("\u001b[1;38;5;255m6.30 元\u001b[22;38;5;250m"), out);
         assertFalse(out.contains("**"), "粗体标记必须消除: " + out);
         assertTrue(out.contains("\u001b[38;5;250m"), "基础色 250 保留");
     }
@@ -20,14 +20,14 @@ class TuiMarkdownTest {
         String out = TuiMain.md("### 估值证据");
         assertTrue(out.contains("估值证据"), out);
         assertFalse(out.contains("###"), out);
-        assertTrue(out.contains("\u001b[38;5;81m"), "标题用青色");
+        assertTrue(out.contains("\u001b[1;38;5;110m"), "标题用柔和强调色");
     }
 
     @Test
     void codeSpanRendersCyanAndIsProtectedFromBold() {
         String out = TuiMain.md("调用 `get_valuation_history` 与 **结论**");
-        assertTrue(out.contains("\u001b[38;5;81mget_valuation_history\u001b[22m"), out);
-        assertTrue(out.contains("\u001b[1m结论\u001b[22m"), out);
+        assertTrue(out.contains("\u001b[38;5;117mget_valuation_history\u001b[22;38;5;250m"), out);
+        assertTrue(out.contains("\u001b[1;38;5;255m结论\u001b[22;38;5;250m"), out);
         assertFalse(out.contains("`"), out);
     }
 
@@ -42,7 +42,7 @@ class TuiMarkdownTest {
     void chineseBoldAdjacentToCjkWorks() {
         // 中文词边界：**结论** 前后无空格也必须渲染（常见 markdown 解析坑）
         String out = TuiMain.md("这是**重点结论**请看");
-        assertTrue(out.contains("\u001b[1m重点结论\u001b[22m"), out);
+        assertTrue(out.contains("\u001b[1;38;5;255m重点结论\u001b[22;38;5;250m"), out);
         assertFalse(out.contains("**"), out);
     }
 }

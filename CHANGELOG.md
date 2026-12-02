@@ -15,6 +15,16 @@
 - `/setup` 的 LLM/搜索写入跟随当前格式（TOML 激活时写 TOML），原子写 + 0600。
 - 新增 `dist/config.example.toml`。
 
+### TUI：工具轨迹默认折叠与视觉收敛
+
+- 工具调用/结果默认折叠：spinner 只显示当前工具与第几次调用，轮末打一行
+  `本轮工具调用 N 次：工具 ×次数 · /trace 查看详情`。
+- `/trace` 查看上一轮工具调用、结果与耗时；`/trace on|off` 切换之后的实时展开，
+  并持久化到当前配置文件（`TUI_TRACE_EXPANDED`，TOML/JSON 均支持）。
+- 工具结果对比度 238 → 250，诊断 reasoning 同步提亮；深色背景下不再看不清。
+- 配色收敛：标题柔和蓝、inline code 蓝青、粗体重点亮白；表格表头加粗、分隔线降噪；
+  回答与摘要之间留白，减少噪点、保留重点。
+
 ### Setup：供应商向导、模型热加载与真实连通性校验
 
 - 内置 provider 目录：DeepSeek / OpenAI / Moonshot / 智谱 / Qwen / SiliconFlow /

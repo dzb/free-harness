@@ -94,7 +94,7 @@ class TuiTableTest {
             "| **贵州茅台** | 正常 |");
         var rendered = TuiMain.renderTable(lines);
 
-        assertTrue(rendered.get(2).contains("\u001b[1m贵州茅台\u001b[22m"),
+        assertTrue(rendered.get(2).contains("\u001b[1;38;5;255m贵州茅台\u001b[22;38;5;250m"),
             "格子里 **粗体** 仍渲染: " + rendered.get(2));
         assertFalse(strip(rendered.get(2)).contains("**"), "粗体标记必须消除");
         // 宽度按可见文本算（4 汉字 = 8 列），不是按带 ** 的原文
