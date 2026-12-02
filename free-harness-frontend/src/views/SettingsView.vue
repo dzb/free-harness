@@ -1,13 +1,14 @@
 <template>
+  <div class="page page-narrow">
   <NSpace vertical :size="16">
     <NCard size="small" title="设置">
       <NSpace vertical :size="16" style="max-width:480px">
         <div>
-          <label style="display:block;font-size:13px;color:#888;margin-bottom:4px">默认诊股模式</label>
+          <label style="display:block;font-size:13px;color:var(--text-3);margin-bottom:4px">默认诊股模式</label>
           <NSelect v-model:value="uiStore.defaultDiagMode" :options="diagModeOptions" size="small" @update:value="saveDiagMode" />
         </div>
         <div>
-          <label style="display:block;font-size:13px;color:#888;margin-bottom:4px">投资风格（新建账户的缺省值）</label>
+          <label style="display:block;font-size:13px;color:var(--text-3);margin-bottom:4px">投资风格（新建账户的缺省值）</label>
           <NSelect v-model:value="uiStore.defaultInvestStyle" :options="investStyleOptions" size="small" @update:value="saveStyle" />
         </div>
       </NSpace>
@@ -22,12 +23,13 @@
         </NSpace>
       </template>
       <NDataTable size="small" :data="accountStore.accounts" :columns="columns" :max-height="320" />
-      <p style="font-size:12px;color:#888;margin:8px 0 0">
+      <p style="font-size:12px;color:var(--text-3);margin:8px 0 0">
         账户绑定投资风格：诊股/风险辩论/仓位上限均按账户风格执行；自选与持仓按账户隔离。
         点击行切换当前账户。
       </p>
     </NCard>
   </NSpace>
+  </div>
 </template>
 
 <script setup lang="ts">

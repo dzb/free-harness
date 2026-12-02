@@ -1,35 +1,11 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { darkTheme, lightTheme } from 'naive-ui'
-
-const warmLight = {
-  common: {
-    primaryColor: '#D4850A',
-    primaryColorHover: '#E8963E',
-    primaryColorPressed: '#B8730A',
-    primaryColorSuppl: '#F0C060',
-    infoColor: '#D4A24E',
-    successColor: '#7A9D54',
-    warningColor: '#D4850A',
-    errorColor: '#C0503C',
-    bodyColor: '#FFF8F2',
-    cardColor: '#FFFFFF',
-    popoverColor: '#FFFFFF',
-    inputColor: '#FFFBF7',
-    modalColor: '#FFFFFF',
-    tableColor: '#FFFDF9',
-    textColor1: '#3D2B14',
-    textColor2: '#5C4220',
-    textColor3: '#8B7355',
-    borderColor: '#333333',
-    dividerColor: '#F0E0D0',
-    closeColor: '#8B7355',
-    closeColorHover: '#5C4220',
-  },
-}
+import { darkOverrides, lightOverrides } from '../styles/theme'
 
 export const useUiStore = defineStore('ui', () => {
-  const isLight = ref(false)
+  const savedTheme = localStorage.getItem('fh-theme')
+  const isLight = ref(savedTheme === 'light')
 
   // 跨视图"问 Agent"上下文通道（frontend-agent-design §3 F3）：
   // 视图把当前状态摘要写入 draft，ChatView 挂载时预填输入框
@@ -45,18 +21,19 @@ export const useUiStore = defineStore('ui', () => {
     savedMode === 'full' || savedMode === 'light' ? savedMode : 'full'
   )
 
-  const currentTheme = computed(() =>
-    isLight.value ? Object.assign({}, lightTheme, warmLight) : darkTheme
-  )
+  const currentTheme = computed(() => (isLight.value ? lightTheme : darkTheme))
+  const themeOverrides = computed(() => (isLight.value ? lightOverrides : darkOverrides))
 
   function toggleTheme() {
     isLight.value = !isLight.value
+    localStorage.setItem('fh-theme', isLight.value ? 'light' : 'dark')
   }
 
   return {
     chatDraft, setChatDraft,
     isLight,
     currentTheme,
+    themeOverrides,
     toggleTheme,
     defaultInvestStyle,
     defaultDiagMode,

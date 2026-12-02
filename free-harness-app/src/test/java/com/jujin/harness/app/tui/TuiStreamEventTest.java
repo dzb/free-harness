@@ -75,6 +75,10 @@ class TuiStreamEventTest {
     // ── 假 SSE 流端到端（钉住"正文逐字出现 + 不重复渲染"）───────
 
     private static String runFakeStream(String... events) throws Exception {
+        return runFakeStream(false, events);
+    }
+
+    private static String runFakeStream(boolean traceExpanded, String... events) throws Exception {
         var out = new java.io.ByteArrayOutputStream();
         // 直接构造 DumbTerminal：走 TerminalBuilder 时 JLine 可能挑到 PosixPtyTerminal
         // （输出写进 pty 而不是我们给的 ByteArrayOutputStream，用例随机拿到空字符串；
@@ -84,6 +88,7 @@ class TuiStreamEventTest {
             java.nio.charset.StandardCharsets.UTF_8);
         try {
             var tui = new TuiMain("http://localhost");
+            tui.setTraceExpanded(traceExpanded);
             var body = new StringBuilder();
             for (String e : events) body.append("data: ").append(e).append('\n');
             tui.readChatStream(new java.io.BufferedReader(new java.io.StringReader(body.toString())),
@@ -114,7 +119,7 @@ class TuiStreamEventTest {
     }
 
     @Test
-    void toolBlocksAreVisible() throws Exception {
+    void toolBlocksCollapsedByDefaultWithSummary() throws Exception {
         String text = runFakeStream(
             "{\"status\":\"start\"}",
             "{\"status\":\"block_start\",\"index\":0,\"blockType\":\"tool_use\","
@@ -125,8 +130,28 @@ class TuiStreamEventTest {
             "{\"status\":\"block_delta\",\"index\":2,\"text\":\"答\"}",
             "{\"status\":\"result\",\"data\":{\"type\":\"TEXT\",\"text\":\"答\"}}");
 
-        assertTrue(text.contains("🔧 quote_kline 600519"), "工具调用可见: " + text);
-        assertTrue(text.contains("↳ +1.01%（42ms）"), "工具结果与耗时可见: " + text);
+        assertTrue(text.contains("本轮工具调用 1 次"), "折叠后仍有摘要: " + text);
+        assertTrue(text.contains("quote_kline ×1"), "摘要含工具分布: " + text);
+        assertTrue(text.contains("/trace 查看详情"), "给出展开入口: " + text);
+        assertFalse(text.contains("600519"), "默认不打印工具参数: " + text);
+        assertFalse(text.contains("↳ +1.01%"), "默认不打印工具结果: " + text);
+        assertEquals(1, count(text, "答"));
+    }
+
+    @Test
+    void toolBlocksExpandWhenTraceOn() throws Exception {
+        String text = runFakeStream(true,
+            "{\"status\":\"start\"}",
+            "{\"status\":\"block_start\",\"index\":0,\"blockType\":\"tool_use\","
+                + "\"tool\":\"quote_kline\",\"argsSummary\":\"600519\"}",
+            "{\"status\":\"block_start\",\"index\":1,\"blockType\":\"tool_result\","
+                + "\"tool\":\"quote_kline\",\"summary\":\"+1.01%\",\"elapsedMs\":42}",
+            "{\"status\":\"block_start\",\"index\":2,\"blockType\":\"text\"}",
+            "{\"status\":\"block_delta\",\"index\":2,\"text\":\"答\"}",
+            "{\"status\":\"result\",\"data\":{\"type\":\"TEXT\",\"text\":\"答\"}}");
+
+        assertTrue(text.contains("🔧 quote_kline 600519"), "展开后调用可见: " + text);
+        assertTrue(text.contains("↳ +1.01%（42ms）"), "展开后结果与耗时可见: " + text);
         assertTrue(text.indexOf("🔧") < text.indexOf("↳"), "顺序：调用先于结果");
         assertEquals(1, count(text, "答"));
     }
@@ -154,7 +179,8 @@ class TuiStreamEventTest {
             "{\"status\":\"result\",\"data\":{\"type\":\"TEXT\",\"text\":\"旧协议正文\"}}");
 
         assertEquals(1, count(text, "旧协议正文"), "旧 delta 仍逐字渲染且不重复: " + text);
-        assertTrue(text.contains("🔧 search 茅台"), "旧 tool 事件仍可见: " + text);
+        assertTrue(text.contains("search ×1"), "旧 tool 事件也进入折叠摘要: " + text);
+        assertFalse(text.contains("🔧 search 茅台"), "默认折叠不打印旧协议参数: " + text);
     }
 
     @Test

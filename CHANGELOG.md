@@ -3,6 +3,88 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## 未发布 — 2026-12-02
+
+### WebUI：整体视觉与体验打磨
+
+- 新增统一设计系统 `src/styles/theme.ts` + 全局语义色变量：深/浅双主题、统一
+  表面层级/边框/圆角/字体层级，Naive UI 组件与自定义样式共用同一口径；主题选择持久化。
+- 顶栏重构：品牌区、主导航、诊股控制组、右侧工具区分组；数据源健康在主题较多时
+  收敛为单个计数徽标，悬停查看明细。
+- 概览自选表重新分配列宽，6 位代码/涨跌/PE 不再截断；删除按钮低对比度、悬停变红。
+- 对话首轮开场白居中并给出快捷入口；会话改名/导出/清空/删除收进 `···` 菜单。
+- 设置、准备页、诊断面板、板块、批量、回测、Agent 统一表面层级与语义色，补齐加载/空态。
+- 修复设置页因缺少 `NDialogProvider` 导致整页白屏。
+- 修复「数据 ✓」仍调用已合并的 `resolve_data`：改用 `data_status` 的
+  `LOCAL_HIT/STALE/MISSING` 判断。
+- 准备页 LLM 表单按当前配置回填供应商/网关/fast/deep 模型，修正“已配置但表单全空”；
+  保存搜索不再清空正在编辑的 LLM 配置。
+- 批量页重复的「问 Agent 解读」按钮去重；行情请求加 20 秒超时、保留旧快照并提供重试。
+
+### 行情：批量报价不再同步拉远端财报
+
+- `/api/quotes/batch` 的 PE-TTM 补齐改为只读本地 `fin_data`（累计 EPS → 单季 → 滚动四季），
+  不再逐码同步请求东财 `computeTtmEps`。此前远端超时会把整批报价拖到 20 秒以上，
+  首页长期空白 + loading；修复后热请求约 0.2–0.5 秒。
+- 去掉 `FundamentalsClient` 中重复的限流 `acquire()`（同一处连续调用两次）。
+
+### 配置：TOML 支持与人工可读的 pretty JSON
+
+- 配置读写收敛到 kernel `ConfigFile`：同目录 `config.toml` 优先，回退 `config.json`；
+  两者同时存在时 TOML 生效并告警。JSON 一律 pretty 输出，TOML 按 Freeway 2.0.2
+  的 TOML 子集写表/标量（浮点以字符串输出）。
+- `AppConfigLoader` / `ConfigBootstrap` 改为读取当前生效的配置格式；嵌套键仍扁平化
+  并生成 `UPPER_SNAKE` 别名。
+- `/setup` 的 LLM/搜索写入跟随当前格式（TOML 激活时写 TOML），原子写 + 0600。
+- 新增 `dist/config.example.toml`。
+
+### 资金面：两融余额与北向成交额
+
+- 新增 `moneyflow` 能力 / 两个只读工具：
+  - `get_margin_data`：市场级融资余额、融资净买入、两融余额、融资余额占流通市值比，
+    以及最近 N 个交易日历史；给 `code` 时返回个股融资融券明细。数据源为东财
+    `RPTA_RZRQ_LSHJ`（市场汇总）/ `RPTA_WEB_RZRQ_GGMX`（个股），交易所 T+1 汇总。
+  - `get_northbound`：最近交易日北向成交总额（沪/深分列）与前 N 大活跃股成交额。
+    **明确不提供每日净流入**——沪深港交易所自 2024-08-19 起停止披露，工具返回
+    `netAvailable=false` 并带口径说明，不用成交额冒充方向。
+- 修复 `get_fund_flow` 把停披露后的北向净流入显示为 `0` 的问题：全部为 0 时返回空，
+  不再输出误导性的“净流入 0 亿”。
+- chat 核心工具面 56 → 58。
+- TUI 新增 `/margin [N] [code]`：融资余额/净买入/两融余额、净买入柱状图与余额趋势线；
+  `/north [N]`：北向成交额（沪/深分列）与 N 大活跃股成交额柱图，顶部固定标注净流入不可得。
+  两个面板都按终端宽度自适应：指标在窄屏拆行、柱宽/趋势线收缩，中文按显示宽度换行，
+  收尾标点不落行首；每行独立 SGR reset、不设背景色，深色终端不会跨行串色。
+
+### TUI：工具轨迹默认折叠与视觉收敛
+
+- 工具调用/结果默认折叠：spinner 只显示当前工具与第几次调用，轮末打一行
+  `本轮工具调用 N 次：工具 ×次数 · /trace 查看详情`。
+- `/trace` 查看上一轮工具调用、结果与耗时；`/trace on|off` 切换之后的实时展开，
+  并持久化到当前配置文件（`TUI_TRACE_EXPANDED`，TOML/JSON 均支持）。
+- 工具结果对比度 238 → 250，诊断 reasoning 同步提亮；深色背景下不再看不清。
+- 配色收敛：标题柔和蓝、inline code 蓝青、粗体重点亮白；表格表头加粗、分隔线降噪；
+  回答与摘要之间留白，减少噪点、保留重点。
+- 排版自适应：Markdown 表格按终端宽度收缩列宽并折行单元格（竖线保持对齐，CJK 2 列）；
+  长回答按显示宽度软换行，列表续行悬挂缩进，代码块不折行。
+- 行内 `**粗体**` / `` `code` `` 改为“先解析样式再换行”：粗体/代码跨行时每段重新上色，
+  不再出现 `**` 裸露；表格单元格内的粗体同样处理。
+- 输入：`Ctrl-J` 换行、`Enter` 发送；多行输入随内容增高，超出终端高度随光标滚动；
+  粘贴多行内容保持。
+
+### Setup：供应商向导、模型热加载与真实连通性校验
+
+- 内置 provider 目录：DeepSeek / OpenAI / Moonshot / 智谱 / Qwen / SiliconFlow /
+  OpenRouter / 小米 MiMo / Ollama / 自定义兼容端点；新增 `GET /api/setup/providers`。
+- TUI `/setup` 升级为向导：选供应商 → Base URL → Key → `/models` 探测/选择 fast/deep
+  模型 → 保存 → 真实 chat 请求校验；Web 设置页同步 provider/模型字段。
+- 新增 `POST /api/setup/models`：用尚未保存的 baseUrl/key 探测模型列表（key 不落盘）。
+- `LLM_FAST_MODEL`/`LLM_DEEP_MODEL`/`LLM_THINKING_MODEL`/`LLM_THINKING_MODE` 改为运行时
+  解析并跟随配置文件热加载，换供应商/模型不再需要重启。
+- `LLM_THINKING_MODE=auto` 仅对 DeepSeek/MiMo 发送 `thinking` 字段，避免其他兼容网关 400。
+- `POST /api/setup/test` 的 LLM 探针改为真实最小 `POST /chat/completions`，按
+  401/404/400/429/5xx/超时分类并带回上游错误片段。
+- 手工改 `config.toml/config.json` 约 1s 内自动生效（此前必须重启，表现为“key 已换仍 401”）。
+
 ## 未发布 — 2026-11-30
 
 ### 加固：批次 A（SSRF / 附件 / 端点 / 版本 / 假绿测试）

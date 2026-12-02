@@ -187,7 +187,9 @@ public final class MarketDataAbility implements Ability {
         // 始终注册：普通对话问「茅台最近资金流怎么样」时也要能用（code 可显式给，
         // 缺省取本轮绑定的代码——与 get_quote 的行为一致）。
         out.add(ToolDef.builder("get_fund_flow")
-            .description("获取 A 股结构化资金流（主力/北向等）；返回带 source/asOf/degraded/degradedReason。")
+            .description("获取 A 股个股主力资金流；返回带 source/asOf/degraded。"
+                + "北向每日净流入自 2024-08-19 起停止披露——市场北向成交额请用 get_northbound，"
+                + "两融余额/融资净买入请用 get_margin_data。")
             .param("code", "string", false, "6 位股票代码（缺省用本轮对话绑定的股票）")
             .readOnly()
             .executor(args -> {

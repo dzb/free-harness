@@ -1,6 +1,6 @@
 package com.jujin.harness.app.boot;
 
-import com.jujin.harness.diagnosis.LlmCredentials;
+import com.jujin.harness.diagnosis.LlmRuntimeConfig;
 import com.jujin.harness.infra.web.SearchCredentials;
 import org.junit.jupiter.api.Test;
 
@@ -16,7 +16,7 @@ class SetupApiHandlersTest {
 
     @Test
     void statusNeverLeaksFullKey() {
-        var llm = new LlmCredentials(SECRET, "https://api.deepseek.com/v1");
+        var llm = new LlmRuntimeConfig(SECRET, "https://api.deepseek.com/v1", null, false);
         var search = new SearchCredentials(SECRET, null, "deepseek,ddg", "true");
 
         String json = com.jujin.freeway.commons.json.JsonUtils.toJson(
@@ -75,7 +75,7 @@ class SetupApiHandlersTest {
 
     @Test
     void llmSectionShowsConfiguredAndMasked() {
-        var llm = new LlmCredentials(SECRET, "https://gw.example.com/v1");
+        var llm = new LlmRuntimeConfig(SECRET, "https://gw.example.com/v1", null, false);
         @SuppressWarnings("unchecked")
         var status = (Map<String, Object>) SetupApiHandlers.buildStatus(llm, null, null).get("llm");
         assertEquals(true, status.get("configured"));
@@ -97,12 +97,27 @@ class SetupApiHandlersTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void buildStatusIncludesRuntimeProviderAndModels() {
+        var llm = new LlmRuntimeConfig("sk-1234567890", "https://api.openai.com/v1", "openai",
+            "gpt-4.1-mini", "gpt-4.1", "", "off", null, false);
+        var map = (Map<String, Object>) SetupApiHandlers.buildStatus(llm, null, null).get("llm");
+        assertEquals("openai", map.get("providerId"));
+        assertEquals("gpt-4.1-mini", map.get("fastModel"));
+        assertEquals("gpt-4.1", map.get("deepModel"));
+        assertEquals("off", map.get("thinkingMode"));
+        assertEquals(Boolean.FALSE, map.get("thinkingEnabled"));
+        assertFalse(map.toString().contains("sk-1234567890"), "完整 key 绝不回显");
+    }
+
+    @Test
     void errorClassification() {
         assertEquals("401 鉴权失败（key 无效或无权限）", SetupApiHandlers.classify(401, "x"));
         assertEquals("401 鉴权失败（key 无效或无权限）", SetupApiHandlers.classify(403, "x"));
         assertTrue(SetupApiHandlers.classify(404, "x").contains("端点不存在"));
         assertTrue(SetupApiHandlers.classify(429, "x").contains("限流"));
-        assertTrue(SetupApiHandlers.classify(500, "x").startsWith("HTTP 500"));
+        assertTrue(SetupApiHandlers.classify(500, "x").contains("5xx"));
+        assertTrue(SetupApiHandlers.classify(400, "x").contains("请求不兼容"));
     }
 
     @Test

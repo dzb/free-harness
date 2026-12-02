@@ -20,9 +20,22 @@
             </NSpace>
           </div>
         </template>
-        <NDataTable :columns="quoteColumns" :data="marketStore.quotes" :loading="marketStore.loading"
-          size="small" :row-props="rp"
-          :row-class-name="rowCls" />
+        <div v-if="marketStore.quoteError" class="quote-error">
+          <span class="quote-error-text">{{ marketStore.quoteError }}</span>
+          <NButton size="tiny" text type="primary" :loading="marketStore.loading"
+            @click="marketStore.fetchQuotes()">重试</NButton>
+        </div>
+        <NDataTable v-if="marketStore.quotes.length || marketStore.loading"
+          class="quote-table"
+          :columns="quoteColumns" :data="marketStore.quotes" :loading="marketStore.loading"
+          size="small" :row-props="rp" :row-class-name="rowCls" />
+        <NEmpty v-else :description="marketStore.quoteError ? '行情暂不可用' : '暂无自选行情，在上方搜索代码添加'"
+          style="padding: 48px 20px">
+          <template #extra>
+            <NButton v-if="marketStore.quoteError" size="small" @click="marketStore.fetchQuotes()">重新加载</NButton>
+            <span v-else style="font-size:12px;color:var(--text-3)">也可以直接输入代码点「诊股」</span>
+          </template>
+        </NEmpty>
       </NCard>
     </div>
 
@@ -74,7 +87,7 @@
 
       <NCard v-if="selectedCode && diagStore.diagHistory.length" title="诊股历史" size="small" class="card-indicator">
         <template #header-extra>
-          <span style="font-size:11px;color:#666">点击行查看完整报告</span>
+          <span style="font-size:11px;color:var(--text-3)">点击行查看完整报告</span>
         </template>
         <NDataTable size="small" :data="diagStore.diagHistory" :columns="histColumns"
           :max-height="300" :row-props="historyRowProps" />
@@ -100,7 +113,7 @@
           <div v-if="memoryEntry.reflection && memoryEntry._expand" class="reflection-body">
             <pre class="reflection-text">{{ memoryEntry.reflection }}</pre>
           </div>
-          <div v-if="!memoryEntry.reflection && !memoryEntry.pending && memoryEntry._expand" class="reflection-body" style="color:#666">
+          <div v-if="!memoryEntry.reflection && !memoryEntry.pending && memoryEntry._expand" class="reflection-body" style="color:var(--text-3)">
             暂无反思内容
           </div>
         </div>
@@ -126,7 +139,7 @@
           <NDataTable size="small" :columns="batchColumns" :data="batchDisplay"
             :loading="batchLoading" :max-height="420" />
         </div>
-        <div v-if="batchSummary" style="margin-top:6px;font-size:12px;color:#888">
+        <div v-if="batchSummary" style="margin-top:8px;font-size:12px;color:var(--text-3)">
           全量评分共 {{ batchSummary.totalScored }} 只，每策略 Top 10 | 更新时间 {{ batchDate }}
         </div>
       </NCard>
@@ -150,7 +163,7 @@
           <div class="bt-metric"><span class="bt-label">回撤</span><span class="bt-val down">{{ fmtPct(btResult.metrics?.maxDrawdown) }}</span></div>
           <div class="bt-metric"><span class="bt-label">胜率</span><span class="bt-val">{{ fmtPct(btResult.metrics?.winRate) }}</span></div>
         </div>
-        <div v-if="btLoading" style="padding:20px;text-align:center;color:#888">回测计算中（约 1-2 分钟）...</div>
+        <div v-if="btLoading" style="padding:24px;text-align:center;color:var(--text-3)">回测计算中（约 1-2 分钟）...</div>
         <div v-if="btResult?.records?.length" style="margin-top:8px">
           <NDataTable size="small" :columns="btRecordColumns" :data="btRecordData" :max-height="200" />
         </div>
@@ -260,36 +273,29 @@ function onSearchSelect(code: string) {
 const mktLabel = computed(() => 'A股')
 
 // ── Quote columns ──
-const delCol: DataTableColumns<QuoteRow>[number] = { title: '', key: '_del', width: 22, render: (r) =>
-  h('span', { style: 'cursor:pointer;color:#d03050;font-size:12px;line-height:1',
+// 删除按钮默认隐藏，行悬停才显现——静态 10 个红叉会被误读成行情异常
+const delCol: DataTableColumns<QuoteRow>[number] = { title: '', key: '_del', width: 28, className: 'del-cell', render: (r) =>
+  h('span', { class: 'del-btn', title: '移出自选',
+    style: 'cursor:pointer;font-size:12px;line-height:1',
     innerHTML: '&#x2716;',
     onClick: (e: Event) => { e.stopPropagation(); marketStore.removeFromWatchlist(marketStore.activeMarket, r.code || r.ticker || '') } }) }
 
 const quoteColumns = computed<DataTableColumns<QuoteRow>>(() => {
   return [
     delCol,
-    { title: '代码', key: 'code', minWidth: 0 },
-    { title: '名称', key: 'name', width: 72, ellipsis: { tooltip: true } },
-    { title: '现价', key: 'curPrice', width: 76, render: (r: QuoteRow) => r.curPrice?.toFixed(2) },
-    { title: '涨跌%', key: 'changePct', width: 76, render: (r: QuoteRow) => {
+    { title: '代码', key: 'code', width: 72 },
+    { title: '名称', key: 'name', width: 78, ellipsis: { tooltip: true } },
+    { title: '现价', key: 'curPrice', width: 68, align: 'right', render: (r: QuoteRow) => r.curPrice?.toFixed(2) ?? '-' },
+    { title: '涨跌%', key: 'changePct', width: 74, align: 'right', render: (r: QuoteRow) => {
       const v = r.curPrice != null && r.lastClose != null
         ? ((r.curPrice - r.lastClose) / r.lastClose * 100) : null
       if (v == null) return '-'
-      const color = v > 0 ? '#d03050' : v < 0 ? '#18a058' : '#999'
-      return h('span', { style: { color, fontWeight: '500' } }, (v > 0 ? '+' : '') + v.toFixed(2) + '%')
+      const color = v > 0 ? 'var(--danger)' : v < 0 ? 'var(--success)' : 'var(--text-3)'
+      return h('span', { style: { color, fontWeight: '600' } }, (v > 0 ? '+' : '') + v.toFixed(2) + '%')
     }},
-    { title: 'PE', key: 'pe', width: 60, render: (r: QuoteRow) => {
+    { title: 'PE', key: 'pe', width: 62, align: 'right', render: (r: QuoteRow) => {
       const v = r.pe; if (v == null) return '-'
       return v < 0 ? Math.round(v) : v.toFixed(1)
-    }},
-    { title: 'PE(TTM)', key: 'peTtm', width: 68, render: (r: QuoteRow) => {
-      const v = r.peTtm; if (v == null) return '-'
-      return v < 0 ? Math.round(v) : v.toFixed(1)
-    }},
-    { title: 'PB', key: 'pb', width: 60, render: (r: QuoteRow) => r.pb?.toFixed(2) ?? '-' },
-    { title: '市值(亿)', key: 'totalValue', width: 72, align: 'right', render: (r: QuoteRow) => {
-      const v = r.totalValue; if (v == null) return '-'
-      return v.toFixed(0)
     }},
   ]
 })
@@ -434,12 +440,13 @@ const histColumns: DataTableColumns<DiagHistoryEntry> = [
   // 审计 2026-11-18-R2 A2：quick（pm-loop）落账但不冒充正式诊断——历史表显式标记类型
   { title: '类型', key: 'orchestration', width: 70, render: (r: DiagHistoryEntry) =>
     r.orchestration === 'pm-loop'
-      ? h('span', { style: 'color:#f0a020;font-size:11px' }, '快速')
-      : h('span', { style: 'color:#888;font-size:11px' }, 'DAG')
+      ? h('span', { style: 'color:var(--warning);font-size:11px' }, '快速')
+      : h('span', { style: 'color:var(--text-3);font-size:11px' }, 'DAG')
   },
   { title: '决策', key: 'decision', width: 90, render: (r: DiagHistoryEntry) => {
     const d = r.decision
-    const color = d === 'BUY' || d === 'OVERWEIGHT' ? '#ef5350' : d === 'SELL' || d === 'UNDERWEIGHT' ? '#26a69a' : '#888'
+    const color = d === 'BUY' || d === 'OVERWEIGHT' ? 'var(--danger)'
+      : d === 'SELL' || d === 'UNDERWEIGHT' ? 'var(--success)' : 'var(--text-3)'
     return h('span', { style: `color:${color};font-weight:600` }, decisionLabel(d))
   }},
   // 模板字面量：undefined 时与原 `undefined + '%'` 输出一致（"undefined%"）
@@ -466,3 +473,36 @@ onMounted(() => {
   if (route.query.backtest === 'true') showBacktest.value = true
 })
 </script>
+
+<style scoped>
+/* 行情失败提示：细条 + 可重试，不遮挡已有快照 */
+.quote-error {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 7px 12px; margin: 0 12px 8px;
+  background: var(--warning-soft); border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent);
+  border-radius: 8px;
+}
+.quote-error-text { font-size: 12px; color: var(--warning); line-height: 1.5; }
+/* 自选表列多且面板窄：收紧单元格内边距，保证 6 位代码和 PE 不被截断 */
+.quote-table :deep(.n-data-table-th),
+.quote-table :deep(.n-data-table-td) { padding-left: 8px !important; padding-right: 8px !important; }
+.quote-table :deep(.del-cell) { padding-left: 4px !important; padding-right: 2px !important; text-align: center; }
+:deep(.del-btn) { color: var(--text-3); opacity: .22; transition: opacity .12s ease, color .12s ease; }
+:deep(.n-data-table-tr:hover .del-btn) { opacity: .75; }
+:deep(.del-btn:hover) { color: var(--danger); opacity: 1; }
+/* 窄屏触控没有 hover：直接露出来，避免无法删除自选 */
+@media (hover: none) { :deep(.del-btn) { opacity: .55; } }
+.reflection-entry { padding: 2px 0; }
+.reflection-hdr { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; }
+.reflection-decision { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--surface-3); color: var(--text-2); }
+.reflection-decision.BUY { color: var(--danger); background: var(--danger-soft); }
+.reflection-decision.SELL { color: var(--success); background: var(--success-soft); }
+.reflection-date { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.reflection-return { font-weight: 600; font-variant-numeric: tabular-nums; }
+.reflection-return.up { color: var(--danger); }
+.reflection-return.down { color: var(--success); }
+.reflection-alpha { color: var(--text-3); font-size: 11px; }
+.reflection-pending { margin-top: 6px; font-size: 12px; color: var(--text-3); }
+.reflection-body { margin-top: 8px; }
+.reflection-text { margin: 0; white-space: pre-wrap; font-size: 12px; line-height: 1.7; color: var(--text-2); background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; max-height: 260px; overflow: auto; }
+</style>

@@ -1,4 +1,5 @@
 <template>
+  <div class="page page-narrow">
   <NCard size="small">
     <template #header>
       <div class="card-hdr">
@@ -19,7 +20,7 @@
       <div class="bt-metric"><span class="bt-label">回撤</span><span class="bt-val down">{{ fmtPct(btResult.metrics?.maxDrawdown) }}</span></div>
       <div class="bt-metric"><span class="bt-label">胜率</span><span class="bt-val">{{ fmtPct(btResult.metrics?.winRate) }}</span></div>
     </div>
-    <div v-if="btLoading" style="padding:20px;text-align:center;color:#888">回测计算中（约 1-2 分钟）...</div>
+    <div v-if="btLoading" style="padding:20px;text-align:center;color:var(--text-3)">回测计算中（约 1-2 分钟）...</div>
     <div v-if="btResult?.records?.length" style="margin-top:10px">
       <BacktestNavChart :records="btResult.records" :benchmark-code="btResult.config?.benchmarkCode" />
     </div>
@@ -27,6 +28,7 @@
       <NDataTable size="small" :columns="btPeriodColumns" :data="btPeriodData" :max-height="220" />
     </div>
   </NCard>
+  </div>
 </template>
 <script setup lang="ts">
 import { computed } from 'vue'
