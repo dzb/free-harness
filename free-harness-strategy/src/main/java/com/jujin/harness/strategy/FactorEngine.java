@@ -75,9 +75,16 @@ public final class FactorEngine {
 
     /** 算某股票在 asOf 时点的全部客观因子强度。 */
     public StockFactors compute(StockIdentity stock, LocalDate asOf) {
-        fundamentalsRefreshService.ensureFresh(stock.code());
+        if (shouldRefreshFundamentals() && fundamentalsRefreshService != null) {
+            fundamentalsRefreshService.ensureFresh(stock.code());
+        }
         var fundLines = finDataStore.queryHistory(stock.code(), asOf, 90, 16);
         return computeWithData(stock, asOf, null, fundLines);
+    }
+
+    /** 回测期（BacktestContext.offline）禁止任何联网补数；纯函数便于回归。 */
+    static boolean shouldRefreshFundamentals() {
+        return !com.jujin.harness.backtest.engine.BacktestContext.offline();
     }
 
     /** 使用预取的基本面数据（回测加速：避免门禁+因子计算重复查库）。 */
