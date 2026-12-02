@@ -57,6 +57,8 @@ public final class AiguEngine implements TradingStrategy {
     public static final String PHASE2_OVERHEAD_KEY = "aigu.phase2.overheadCaution";
     public static final String PHASE2_WEAK_REGIME_KEY = "aigu.phase2.weakRegimeMax";
     public static final String PHASE2_WEAK_TIMING_KEY = "aigu.phase2.weakTimingBelow";
+    public static final String TIMING_FLOOR_KEY = "aigu.timingFloor";
+    public static final String MIN_BREADTH_KEY = "aigu.minBreadth";
     public static final String WEAK_TIMING_HALF_KEY = "aigu.entry.weakTimingHalfBelow";
     public static final String REGIME0_RISK_KEY = "aigu.regime0.risk";
     public static final String REGIME0_TRAIL_KEY = "aigu.regime0.trailPct";
@@ -69,6 +71,7 @@ public final class AiguEngine implements TradingStrategy {
     public static final String RISK_BUDGET_SEVERE_SCALE_KEY = "aigu.riskbudget.severeScale";
 
     public static final String RESEARCH_EXIT_VETO_KEY = "aigu2.exitVeto";
+    public static final String SEGMENTED_TRIMS_KEY = "aigu.trims.enabled";
     public static final String RESEARCH_RISK_BUDGET_KEY = "aigu2.riskbudget.enabled";
     public static final String RESEARCH_RISK_WARN_DD_KEY = "aigu2.riskbudget.warnDrawdown";
     public static final String RESEARCH_RISK_SEVERE_DD_KEY = "aigu2.riskbudget.severeDrawdown";
@@ -275,10 +278,11 @@ public final class AiguEngine implements TradingStrategy {
             double ret = pos.returnPct();
             if (policy.researchFlow()) {
                 // aigu2 原顺序：先分段止盈，未触发时才看时间止损
-                if (ret >= 0.20 && trimmed60.add(pos.code())) {
+                if (policy.segmentedTakeProfit() && ret >= 0.20 && trimmed60.add(pos.code())) {
                     orders.add(new Order.Adjust(pos.code(), AdjustType.REDUCE, 0.5,
                         "AIGU2 分段止盈 +20%减半"));
-                } else if (ret >= 0.10 && trimmed30.add(pos.code())) {
+                } else if (policy.segmentedTakeProfit() && ret >= 0.10
+                        && trimmed30.add(pos.code())) {
                     orders.add(new Order.Adjust(pos.code(), AdjustType.REDUCE, 1.0 / 3,
                         "AIGU2 分段止盈 +10%减1/3"));
                 } else if (pos.holdingDays(date) > tp.maxHoldingCalendarDays()
@@ -293,12 +297,14 @@ public final class AiguEngine implements TradingStrategy {
                             + Math.round(ret * 1000) / 10.0 + "%"));
                     continue;
                 }
-                if (ret >= 0.20 && trimmed60.add(pos.code())) {
-                    orders.add(new Order.Adjust(pos.code(), AdjustType.REDUCE, 0.5,
-                        "分段止盈 +20%减半(累计锁定2/3)"));
-                } else if (ret >= 0.10 && trimmed30.add(pos.code())) {
-                    orders.add(new Order.Adjust(pos.code(), AdjustType.REDUCE, 1.0 / 3,
-                        "分段止盈 +10%减1/3锁定"));
+                if (policy.segmentedTakeProfit()) {
+                    if (ret >= 0.20 && trimmed60.add(pos.code())) {
+                        orders.add(new Order.Adjust(pos.code(), AdjustType.REDUCE, 0.5,
+                            "分段止盈 +20%减半(累计锁定2/3)"));
+                    } else if (ret >= 0.10 && trimmed30.add(pos.code())) {
+                        orders.add(new Order.Adjust(pos.code(), AdjustType.REDUCE, 1.0 / 3,
+                            "分段止盈 +10%减1/3锁定"));
+                    }
                 }
             }
         }
@@ -325,17 +331,17 @@ public final class AiguEngine implements TradingStrategy {
                                       AiguFramework fw, List<Order> orders,
                                       Set<String> heldCodes, Set<String> exited) {
         int triggeredBreadth = triggeredCount(date, todayRanked, tp.scanTopN(), fw);
-        if (snapshot.trendRegime() < 1 || snapshot.timingScore() < 40
+        if (snapshot.trendRegime() < 1 || snapshot.timingScore() < policy.timingFloor()
                 || !snapshot.fallback().benchmarkMa200Rising(date)) {
             LOG.info("门禁诊断@" + date + " 市况拦: regime=" + snapshot.trendRegime()
                 + " timing=" + Math.round(snapshot.timingScore())
                 + " ma200Rising=" + snapshot.fallback().benchmarkMa200Rising(date)
-                + " 触发广度=" + triggeredBreadth + "/" + MIN_TRIGGERED_CANDIDATES);
+                + " 触发广度=" + triggeredBreadth + "/" + policy.minTriggeredBreadth());
             return orders;
         }
-        if (triggeredBreadth < MIN_TRIGGERED_CANDIDATES) {
+        if (triggeredBreadth < policy.minTriggeredBreadth()) {
             LOG.info("门禁诊断@" + date + " 广度拦: regime=2 timing≥40"
-                + " 触发广度=" + triggeredBreadth + "/" + MIN_TRIGGERED_CANDIDATES);
+                + " 触发广度=" + triggeredBreadth + "/" + policy.minTriggeredBreadth());
             return orders;
         }
         int targetCount = Math.min(tp.holdCount(),
@@ -366,6 +372,7 @@ public final class AiguEngine implements TradingStrategy {
                 continue;
             }
             triggered++;
+            if (assessment.confidence() < policy.minSignalConfidence()) continue;
             double price = snapshot.price(s.code());
             if (price <= 0) continue;
             double baseScore = s.compositeFor(def.id());
@@ -406,16 +413,16 @@ public final class AiguEngine implements TradingStrategy {
                 etsConfidenceWeight());
             candidates.add(new Candidate(s, a, price, entryScore));
         }
-        if (snapshot.trendRegime() < 1 || snapshot.timingScore() < 40
+        if (snapshot.trendRegime() < 1 || snapshot.timingScore() < policy.timingFloor()
                 || !snapshot.fallback().benchmarkMa200Rising(date)) {
             LOG.info("AIGU2 门禁@" + date + " 市况拦: regime=" + snapshot.trendRegime()
                 + " timing=" + Math.round(snapshot.timingScore())
                 + " 广度=" + triggeredBreadth);
             return orders;
         }
-        if (triggeredBreadth < MIN_TRIGGERED_CANDIDATES) {
+        if (triggeredBreadth < policy.minTriggeredBreadth()) {
             LOG.info("AIGU2 门禁@" + date + " 广度拦: " + triggeredBreadth
-                + "/" + MIN_TRIGGERED_CANDIDATES);
+                + "/" + policy.minTriggeredBreadth());
             return orders;
         }
         int targetCount = Math.min(tp.holdCount(),

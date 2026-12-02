@@ -30,7 +30,13 @@ public record AiguTradeParams(
         // 12/0.07 为定稿值；-Daigu.holdCount/ -Daigu.firstEntryPct 仅供后续单变量扫描。
         int slots = Integer.getInteger("aigu.holdCount", 12);
         double first = com.jujin.harness.market.CalibrationSettings.num("aigu.firstEntryPct", 0.07);
-        return new AiguTradeParams(slots, 18, 10, first, 0.08, 0.15, 0.25, 60, 50);
+        double stop = com.jujin.harness.market.CalibrationSettings.num("aigu.stopLoss", 0.08);
+        double trail = com.jujin.harness.market.CalibrationSettings.num("aigu.trailing", 0.15);
+        double trailExit = com.jujin.harness.market.CalibrationSettings.num(
+            "aigu.trailingExit", 0.25);
+        int maxHold = com.jujin.harness.market.CalibrationSettings.intNum(
+            "aigu.maxHoldingDays", 60);
+        return new AiguTradeParams(slots, 18, 10, first, stop, trail, trailExit, maxHold, 50);
     }
 
     /** 组合级金字塔风控 — 艾古: 严格止损; 不做盈利金字塔(形态策略加仓=放大假信号伤害)。 */
