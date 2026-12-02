@@ -65,6 +65,24 @@ class TuiMarkdownTest {
     }
 
     @Test
+    void closingPunctuationDoesNotOrphanOnNextLine() {
+        var plain = TuiMain.wrapDisplay("北向 · 成交口径（沪股通+深股通）", 15, true);
+        for (int i = 1; i < plain.size(); i++) {
+            if (plain.get(i).isEmpty()) continue;
+            assertFalse("，。；：、！？）》】」』".indexOf(plain.get(i).charAt(0)) >= 0,
+                "行首不得是收尾标点: " + plain);
+        }
+        var styled = TuiMain.wrapStyledMarkdown(
+            "出；此处只有成交额（活跃度），不能据此判断资金方向。", 12, false);
+        for (int i = 1; i < styled.size(); i++) {
+            String visible = strip(styled.get(i));
+            assertFalse(visible.isEmpty()
+                || "，。；：、！？）》】」』".indexOf(visible.charAt(0)) >= 0,
+                "样式行首不得是收尾标点: " + styled);
+        }
+    }
+
+    @Test
     void codeSpanAcrossSoftWrapKeepsCodeColor() {
         var lines = TuiMain.wrapStyledMarkdown(
             "调用 `get_valuation_history_with_a_very_long_name` 查看历史", 16, false);
