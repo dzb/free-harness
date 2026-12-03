@@ -59,6 +59,9 @@ public final class AiguEngine implements TradingStrategy {
     public static final String PHASE2_WEAK_TIMING_KEY = "aigu.phase2.weakTimingBelow";
     public static final String TIMING_FLOOR_KEY = "aigu.timingFloor";
     public static final String MIN_BREADTH_KEY = "aigu.minBreadth";
+    public static final String CAPITULATION_R2_KEY = "aigu.capitulation.r2";
+    public static final String CAPITULATION_BREADTH_KEY = "aigu.capitulation.breadth";
+    public static final String CAPITULATION_SCAN_KEY = "aigu.capitulation.scanTopN";
     public static final String WEAK_TIMING_HALF_KEY = "aigu.entry.weakTimingHalfBelow";
     public static final String REGIME0_RISK_KEY = "aigu.regime0.risk";
     public static final String REGIME0_TRAIL_KEY = "aigu.regime0.trailPct";
@@ -331,18 +334,26 @@ public final class AiguEngine implements TradingStrategy {
                                       AiguFramework fw, List<Order> orders,
                                       Set<String> heldCodes, Set<String> exited) {
         int triggeredBreadth = triggeredCount(date, todayRanked, tp.scanTopN(), fw);
-        if (snapshot.trendRegime() < 1 || snapshot.timingScore() < policy.timingFloor()
-                || !snapshot.fallback().benchmarkMa200Rising(date)) {
+        boolean capitulation = policy.capitulationR2()
+            && snapshot.timingScore() < policy.timingFloor()
+            && triggeredBreadth >= policy.capitulationBreadth();
+        if (!capitulation && (snapshot.trendRegime() < 1
+                || snapshot.timingScore() < policy.timingFloor()
+                || !snapshot.fallback().benchmarkMa200Rising(date))) {
             LOG.info("门禁诊断@" + date + " 市况拦: regime=" + snapshot.trendRegime()
                 + " timing=" + Math.round(snapshot.timingScore())
                 + " ma200Rising=" + snapshot.fallback().benchmarkMa200Rising(date)
                 + " 触发广度=" + triggeredBreadth + "/" + policy.minTriggeredBreadth());
             return orders;
         }
-        if (triggeredBreadth < policy.minTriggeredBreadth()) {
+        if (!capitulation && triggeredBreadth < policy.minTriggeredBreadth()) {
             LOG.info("门禁诊断@" + date + " 广度拦: regime=2 timing≥40"
                 + " 触发广度=" + triggeredBreadth + "/" + policy.minTriggeredBreadth());
             return orders;
+        }
+        if (capitulation) {
+            LOG.info("投降式例外@" + date + " timing=" + Math.round(snapshot.timingScore())
+                + " breadth=" + triggeredBreadth + " 只放行 R2");
         }
         int targetCount = Math.min(tp.holdCount(),
             Math.max(timing.targetCount(snapshot.timingScore(),
@@ -351,11 +362,13 @@ public final class AiguEngine implements TradingStrategy {
             .filter(p -> !exited.contains(p.code())).count();
         if (slots <= 0) return orders;
         var candidates = new ArrayList<Candidate>();
+        int scanLimit = capitulation
+            ? Math.max(tp.scanTopN(), policy.capitulationScanTopN()) : tp.scanTopN();
         int scanned = 0, triggered = 0;
         var vetoHist = new TreeMap<String, Integer>();
         boolean diag = Boolean.getBoolean("aigu.diag");
         for (StockScore s : todayRanked) {
-            if (scanned >= tp.scanTopN()) break;
+            if (scanned >= scanLimit) break;
             if (heldCodes.contains(s.code()) || exited.contains(s.code())) continue;
             scanned++;
             List<KLineBar> bars = barsThrough(s.code(), date);
@@ -372,6 +385,7 @@ public final class AiguEngine implements TradingStrategy {
                 continue;
             }
             triggered++;
+            if (capitulation && !assessment.hasRule(AiguSignal.AiguRule.R2_BULL_REVERSAL)) continue;
             if (assessment.confidence() < policy.minSignalConfidence()) continue;
             double price = snapshot.price(s.code());
             if (price <= 0) continue;
