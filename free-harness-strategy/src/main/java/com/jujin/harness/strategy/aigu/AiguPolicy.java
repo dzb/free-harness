@@ -29,6 +29,9 @@ public record AiguPolicy(
     double phase2WeakTimingBelow,
     double timingFloor,                // 市况择时下限（默认 40）
     int minTriggeredBreadth,           // 触发广度下限（默认 5）
+    boolean capitulationR2,            // 研究开关：低 timing + 高 breadth 时只放行 R2
+    int capitulationBreadth,
+    int capitulationScanTopN,          // 危机例外单独放宽扫描深度（R2 常在 top50 之外）
     boolean regime0Risk,
     double regime0TrailPct,
     int regime0TimeStopDays,
@@ -61,6 +64,9 @@ public record AiguPolicy(
             CalibrationSettings.num(AiguEngine.PHASE2_WEAK_TIMING_KEY, 50),
             CalibrationSettings.num(AiguEngine.TIMING_FLOOR_KEY, 40),
             CalibrationSettings.intNum(AiguEngine.MIN_BREADTH_KEY, 5),
+            Boolean.parseBoolean(System.getProperty(AiguEngine.CAPITULATION_R2_KEY, "false")),
+            Integer.getInteger(AiguEngine.CAPITULATION_BREADTH_KEY, 20),
+            Integer.getInteger(AiguEngine.CAPITULATION_SCAN_KEY, 200),
             Boolean.parseBoolean(System.getProperty(AiguEngine.REGIME0_RISK_KEY, "false")),
             CalibrationSettings.num(AiguEngine.REGIME0_TRAIL_KEY, 0.05),
             CalibrationSettings.intNum(AiguEngine.REGIME0_TIMESTOP_KEY, 20),
@@ -90,7 +96,7 @@ public record AiguPolicy(
             true, false, false, true, true, true,
             false, 0,
             1, 50,
-            40, 5,
+            40, 5, false, 20, 200,
             false, 0.05, 20, 0.03,
             Boolean.parseBoolean(System.getProperty(AiguEngine.RESEARCH_RISK_BUDGET_KEY, "false")),
             CalibrationSettings.num(AiguEngine.RESEARCH_RISK_WARN_DD_KEY, 0.06),
