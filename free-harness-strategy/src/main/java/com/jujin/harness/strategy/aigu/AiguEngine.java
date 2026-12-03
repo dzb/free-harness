@@ -540,11 +540,17 @@ public final class AiguEngine implements TradingStrategy {
         var cached = barCache.get(code);
         if (cached == null || cached.isEmpty()
                 || cached.get(cached.size() - 1).date().isBefore(date.minusDays(7))) {
-            var fresh = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
-                date.minusDays(500), date.plusDays(10), KLineStore.ADJUST_QFQ);
-            if (fresh != null && !fresh.isEmpty()) {
-                barCache.put(code, fresh);
-                cached = fresh;
+            try {
+                var fresh = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
+                    date.minusDays(460), date.plusDays(10), KLineStore.ADJUST_QFQ);
+                if (fresh != null && !fresh.isEmpty()) {
+                    barCache.put(code, fresh);
+                    cached = fresh;
+                }
+            } catch (RuntimeException e) {
+                // 复权因子覆盖缺口（个股因子表晚于 K 线）——跳过该股，不终止整轮回测。
+                LOG.warning("AIGU 复权K线跳过 " + code + " @" + date + ": " + e.getMessage());
+                return null;
             }
         }
         if (cached == null) return null;

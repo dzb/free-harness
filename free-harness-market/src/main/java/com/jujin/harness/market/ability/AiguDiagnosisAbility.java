@@ -85,7 +85,7 @@ public final class AiguDiagnosisAbility implements Ability {
         List<KLineBar> bars;
         try {
             bars = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
-                asOf.minusDays(500), asOf.plusDays(1), KLineStore.ADJUST_QFQ);
+                asOf.minusDays(460), asOf.plusDays(1), KLineStore.ADJUST_QFQ);
         } catch (Exception e) {
             return code + " 读取日线失败: " + e.getMessage();
         }

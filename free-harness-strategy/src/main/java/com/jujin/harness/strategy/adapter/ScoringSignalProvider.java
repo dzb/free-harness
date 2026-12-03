@@ -325,6 +325,35 @@ public final class ScoringSignalProvider implements SignalProvider {
         return out;
     }
 
+    /** 当前策略的评分刷新间隔（交易日）。 */
+    public int scoreRefreshInterval() { return scoreRefreshInterval; }
+
+    /**
+     * 回测前预构建因子面板：普通单策略回测原本逐日 {@code ensurePanel}，每天重载
+     * 400 日全市场 K 线；这里改走滚动批量 {@link BatchFactorPipeline#ensurePanels}。
+     *
+     * <p>只预构建真正需要评分的日期（{@code scoreRefreshInterval}）；持仓每日重评时会逐日构建。
+     * 面板未启用/数据未定稿时返回 0，调用方仍可正常回测（回退实时路径）。
+     */
+    public int warmPanels(LocalDate start, LocalDate end) {
+        if (batchPipeline == null || !batchPipeline.panelEnabled() || start == null || end == null
+                || end.isBefore(start)) {
+            return 0;
+        }
+        int step = heldDailyScoring ? 1 : Math.max(1, scoreRefreshInterval);
+        var dates = new ArrayList<LocalDate>();
+        int tradingIndex = 0;
+        for (LocalDate d = start; !d.isAfter(end); d = d.plusDays(1)) {
+            if (!TradingCalendar.isTradingDay(d, Market.CN)) continue;
+            if (tradingIndex++ % step == 0) dates.add(d);
+        }
+        long t0 = System.nanoTime();
+        int built = batchPipeline.ensurePanels(dates, publishLagDays, null);
+        long ms = (System.nanoTime() - t0) / 1_000_000;
+        LOG.info("FactorPanel: warm {} scoring dates ({} built) in {}ms", dates.size(), built, ms);
+        return built;
+    }
+
     private static int tradingDaysBetween(LocalDate from, LocalDate to) {
         int count = 0;
         LocalDate d = from;

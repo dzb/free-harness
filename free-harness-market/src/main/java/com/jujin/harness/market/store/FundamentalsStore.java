@@ -232,6 +232,26 @@ public final class FundamentalsStore {
         }
     }
 
+    /**
+     * 全市场财报一次性装入内存（面板批处理用）——避免每个评分日对 5k 只股票各查一次。
+     *
+     * <p>返回按 code 分组、组内 report_date 降序；调用方必须仍按 asOf/lag 做时间过滤，
+     * 不能把全量历史直接喂给因子。
+     */
+    public Map<String, List<FinDataEntity>> loadAllRows() {
+        try {
+            var out = new java.util.LinkedHashMap<String, List<FinDataEntity>>();
+            for (var e : db.query("SELECT * FROM fin_data ORDER BY code, report_date DESC")
+                    .list(FinDataEntity.class)) {
+                out.computeIfAbsent(e.code(), k -> new java.util.ArrayList<>()).add(e);
+            }
+            return out;
+        } catch (Exception e) {
+            LOG.warn("FundamentalsStore loadAllRows failed: {}", e.getMessage());
+            return Map.of();
+        }
+    }
+
     /** 覆盖账本视图（一码一行）：最早/最新报告期 + 去重季报数。 */
     public record CoverageRow(String code, LocalDate firstDate, LocalDate lastDate, int quarters) {}
 
@@ -366,7 +386,7 @@ public final class FundamentalsStore {
     // Helpers
     // ═══════════════════════════════════════════════════════════════
 
-    private static String formatAsJsonl(FinDataEntity e) {
+    public static String formatAsJsonl(FinDataEntity e) {
         var sb = new StringBuilder(256);
         sb.append("{\"reportDate\":\"").append(e.reportDate()).append("\"");
         sb.append(",\"publishDate\":");
