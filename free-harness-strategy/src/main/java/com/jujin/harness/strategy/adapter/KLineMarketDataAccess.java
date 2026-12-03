@@ -16,6 +16,8 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * 默认市场数据实现 — 基于 KLineStore + SectorHeatService + TradingCalendar。
@@ -27,6 +29,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * 与个股 K 线彻底隔离。
  */
 public final class KLineMarketDataAccess implements MarketDataAccess {
+
+    private static final Logger LOG = LoggerFactory.getLogger(KLineMarketDataAccess.class);
 
     private final KLineStore klineStore;
     private final IndexKLineStore indexStore;
@@ -116,8 +120,8 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
         var bars = KLineCacheManager.get(code);
         if (bars == null || bars.isEmpty() || date.isBefore(bars.get(0).date())
             || date.isAfter(bars.get(bars.size() - 1).date())) {
-            bars = klineStore.query(code, market, KLineStore.Period.DAILY,
-                date.minusDays(500), date.plusDays(CACHE_AHEAD_DAYS), KLineStore.ADJUST_QFQ); // V2
+            bars = safeQuery(code, market, date.minusDays(460),
+                date.plusDays(CACHE_AHEAD_DAYS)); // V2
             if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
         }
         if (bars != null) {
@@ -140,7 +144,7 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
     // ── 内部 ──────────────────────────────────────────
 
     /**
-     * 缓存窗口前置缓冲（自然日）。逐日回测里缓存窗口 [date-500, date+缓冲] 只在缓冲耗尽时
+     * 缓存窗口前置缓冲（自然日）。逐日回测里缓存窗口 [date-460, date+缓冲] 只在缓冲耗尽时
      * 重取一次；旧值 10 天 → 2024 起点的长窗回测每 10 天就要对全市场重取一遍（实测每调仓日
      * 30~40s），buff 提到 120 天后重取次数降约 12 倍。
      */
@@ -148,22 +152,22 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
 
     private double getCachedClosePrice(String code, Market market, LocalDate date) {
         var bars = KLineCacheManager.get(code);
-        int lookback = 500;
+        int lookback = 460;
         if (bars == null) {
-            bars = klineStore.query(code, market, KLineStore.Period.DAILY,
-                date.minusDays(lookback), date.plusDays(CACHE_AHEAD_DAYS), KLineStore.ADJUST_QFQ); // V2
+            bars = safeQuery(code, market, date.minusDays(lookback),
+                date.plusDays(CACHE_AHEAD_DAYS)); // V2
             if (bars == null) return 0;
             KLineCacheManager.put(code, bars);
         }
         KLineBar first = bars.isEmpty() ? null : bars.get(0);
         KLineBar last = bars.isEmpty() ? null : bars.get(bars.size() - 1);
         if (first != null && date.isBefore(first.date())) {
-            bars = klineStore.query(code, market, KLineStore.Period.DAILY,
-                date.minusDays(lookback), date.plusDays(CACHE_AHEAD_DAYS), KLineStore.ADJUST_QFQ); // V2
+            bars = safeQuery(code, market, date.minusDays(lookback),
+                date.plusDays(CACHE_AHEAD_DAYS)); // V2
             if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
         } else if (last != null && date.isAfter(last.date())) {
-            bars = klineStore.query(code, market, KLineStore.Period.DAILY,
-                date.minusDays(lookback), date.plusDays(CACHE_AHEAD_DAYS), KLineStore.ADJUST_QFQ); // V2
+            bars = safeQuery(code, market, date.minusDays(lookback),
+                date.plusDays(CACHE_AHEAD_DAYS)); // V2
             if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
         }
         if (bars == null) return 0;
@@ -245,10 +249,23 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
                 && !cached.get(cached.size() - 1).date().isBefore(date)) {
             return truncateToDate(cached, date);
         }
-        var bars = klineStore.query(code, market, KLineStore.Period.DAILY,
-            date.minusDays(500), date, KLineStore.ADJUST_QFQ);
+        var bars = safeQuery(code, market, date.minusDays(460), date);
         if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
         return bars;
+    }
+
+    /**
+     * 单股复权查询容错：部分股票复权因子表晚于 K 线起点（数据覆盖缺口）。
+     * 一个缺口不应终止整轮回测；跳过该股并留 WARN，数据质量另由覆盖账本处理。
+     */
+    private List<KLineBar> safeQuery(String code, Market market, LocalDate from, LocalDate to) {
+        try {
+            return klineStore.query(code, market, KLineStore.Period.DAILY, from, to,
+                KLineStore.ADJUST_QFQ);
+        } catch (RuntimeException e) {
+            LOG.warn("复权K线跳过 {} [{},{}]: {}", code, from, to, e.getMessage());
+            return List.of();
+        }
     }
 
     /** 丢弃 date 之后的 bar（缓存列表按日期升序，后缀即全部未来行）。 */
