@@ -61,7 +61,7 @@ public final class AiguSignalStudy {
         try {
             var store = new KLineStore(db, new AdjustmentFactorStore(db));
             var bars = store.batchQuery(Market.CN, KLineStore.Period.DAILY,
-                opt.from.minusDays(600), opt.to.plusDays(40), KLineStore.ADJUST_QFQ);
+                opt.from.minusDays(460), opt.to.plusDays(40), KLineStore.ADJUST_QFQ);
             System.out.println("K线: codes=" + bars.stockCount() + " rows=" + bars.totalRows());
             run(opt, bars);
         } finally {
