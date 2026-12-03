@@ -24,6 +24,9 @@ class AiguPolicyPresetTest {
         assertEquals(40, p.timingFloor(), 1e-9);
         assertEquals(5, p.minTriggeredBreadth());
         assertEquals(0, p.minSignalConfidence(), 1e-9);
+        assertFalse(p.capitulationR2(), "危机 R2 例外默认关闭");
+        assertEquals(20, p.capitulationBreadth());
+        assertEquals(200, p.capitulationScanTopN());
     }
 
     @Test
