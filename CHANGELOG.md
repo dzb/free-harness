@@ -38,6 +38,16 @@
 - 2025-04 放宽 timing/breadth 门控会显著增加交易并亏损；记录见
   `docs/aigu-ablation-2026-12-03.md`。
 
+### 回测：因子面板预热与 OOS 可执行性
+
+- `BacktestRunService` 回测前按评分日预热因子面板，改走 `ensurePanels` 滚动 K 线窗口；
+  单日 panel build 从 **~82s 降到 ~0.5s**，544 个评分日预热约 **14min**。
+- `FundamentalsStore.loadAllRows()` 一次性装入 `fin_data`，面板按 asOf/lag 内存过滤，
+  去掉每股票每日一次 SQL。
+- 回看窗口 500→460 天，避开复权因子表起点；单股因子覆盖缺口改为跳过 + WARN，不再终止整轮回测。
+- 2022-10–2024-12 OOS：`aigu` / `aigu2` 均 **-2.31% / 2.57% DD / 26 笔**，与历史记录一致；
+  详见 `docs/backtest-panel-performance.md`。
+
 ### WebUI：整体视觉与体验打磨
 
 - 新增统一设计系统 `src/styles/theme.ts` + 全局语义色变量：深/浅双主题、统一

@@ -3,6 +3,7 @@ import com.jujin.harness.strategy.adapter.ScoringSignalProvider;
 import com.jujin.harness.strategy.policy.TradingStrategy;
 
 import com.jujin.harness.market.store.FundamentalsStore;
+import com.jujin.harness.market.store.FinDataEntity;
 import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
@@ -228,7 +229,7 @@ public final class BatchFactorPipeline {
             var codes = batch.codes().stream()
                 .filter(c -> stockInfoIndex.getIdentity(c, asOf) != null)
                 .toList();
-            var panel = buildPanel(codes, batch::forCode, asOf, publishLagDays);
+            var panel = buildPanel(codes, batch::forCode, asOf, publishLagDays, null);
             panelStore.save(panel);
             long ms = (System.nanoTime() - t0) / 1_000_000;
             FactorPanelMetrics.built(ms, panel.size());
@@ -257,6 +258,13 @@ public final class BatchFactorPipeline {
                             java.util.function.Consumer<LocalDate> onDate) {
         if (!panelStore.enabled() || dates == null || dates.isEmpty()) return 0;
         var ordered = dates.stream().distinct().sorted().toList();
+        // 一次性装载全市场财报；每个评分日按 asOf/lag 在内存过滤。否则 5k 只 × N 日
+        // 各查一次 fin_data，是面板构建的主要成本之一。
+        var allFundamentals = finDataStore.loadAllRows();
+        if (allFundamentals.isEmpty()) {
+            LOG.warn("FactorPanel: 基本面预加载为空 — 回退逐股查询");
+            allFundamentals = null;
+        }
         KLineWindow window = null;
         int built = 0;
         for (LocalDate d : ordered) {
@@ -288,7 +296,7 @@ public final class BatchFactorPipeline {
                 var codes = window.codes().stream()
                     .filter(c -> stockInfoIndex.getIdentity(c, d) != null)
                     .toList();
-                var panel = buildPanel(codes, window::bars, d, publishLagDays);
+                var panel = buildPanel(codes, window::bars, d, publishLagDays, allFundamentals);
                 panelStore.save(panel);
                 long ms = (System.nanoTime() - t0) / 1_000_000;
                 FactorPanelMetrics.built(ms, panel.size());
@@ -339,9 +347,26 @@ public final class BatchFactorPipeline {
      * <p>必须覆盖**所有** identity 可用的股票，不能只算当前策略过滤后的集合 —
      * 否则另一个策略命中面板时会缺行。
      */
+    /** 与 {@code FundamentalsStore.HISTORY_SQL} 相同的 asOf/lag/limit 口径，内存过滤。 */
+    private static List<String> historyLines(List<FinDataEntity> rows, LocalDate asOf, int lag) {
+        if (rows.isEmpty()) return List.of();
+        var cutoff = asOf.minusDays(lag);
+        var out = new ArrayList<String>(16);
+        for (var e : rows) {
+            boolean visible = e.publishDate() != null
+                ? !e.publishDate().isAfter(asOf)
+                : e.reportDate() != null && !e.reportDate().isAfter(cutoff);
+            if (!visible) continue;
+            out.add(FundamentalsStore.formatAsJsonl(e));
+            if (out.size() >= 16) break;
+        }
+        return out;
+    }
+
     private FactorPanel buildPanel(List<String> codes,
                                    java.util.function.Function<String, List<KLineBar>> barsOf,
-                                   LocalDate asOf, int lag) {
+                                   LocalDate asOf, int lag,
+                                   Map<String, List<FinDataEntity>> allFundamentals) {
         long t0 = System.nanoTime();
         var rows = new ConcurrentHashMap<String, FactorPanel.Row>();
         var failed = new java.util.concurrent.atomic.AtomicInteger();
@@ -356,7 +381,9 @@ public final class BatchFactorPipeline {
                         var bars = barsOf.apply(code);
                         if (bars.isEmpty()) return;
 
-                        var fundLines = finDataStore.queryHistory(code, asOf, lag, 16);
+                        var fundLines = allFundamentals == null
+                            ? finDataStore.queryHistory(code, asOf, lag, 16)
+                            : historyLines(allFundamentals.getOrDefault(code, List.of()), asOf, lag);
                         var stable = factorEngine.computeStable(id, asOf, bars, fundLines);
                         boolean has20 = bars.size() >= 20;
                         rows.put(code, new FactorPanel.Row(code, Map.copyOf(stable),
