@@ -40,6 +40,24 @@
 
 与 `docs/aigu-framework.md` §9.2.5 的历史记录完全一致；aigu 与 aigu2 仅订单文案前缀不同。
 
+## heldDailyScoring：544 → 109 个评分日
+
+`AiguPlugin` / `Aigu2Plugin` 明确声明 `withHeldDailyScoring(false)`（形态出场用周度缓存分），
+但 `BacktestRunService` 旧默认对非价值策略强制 `heldDailyScoring=1`，覆盖了插件配置。
+
+改为 **aigu/aigu2 默认尊重插件的 false**，显式传 `heldDailyScoring=1` 仍可覆盖：
+
+| 指标 | 每日重评 | 周度缓存分 |
+|---|---:|---:|
+| 评分日（544 交易日） | 544 | **109** |
+| 面板 warm 命中 | 106s | **13s** |
+| 2025Q1 aigu | 38s | **28s** |
+| 2022-10–2024-12 aigu OOS | — | **169s** |
+| 2022-10–2024-12 aigu2 OOS | — | **237s** |
+
+**行为对照**：Q1 与 2022–2024 OOS 的 metrics/orders/positions 均与旧默认**逐字段一致**
+（aigu OOS -2.31% / 2.57% DD / 26 笔；aigu2 相同）。因此这是纯性能优化，不需要改策略。
+
 ## 数据 caveat
 
 - 部分股票复权因子表存在起点晚于 K 线的情况（例如 K 线 2023、因子从 2024-01-15 开始）；
