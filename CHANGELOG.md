@@ -47,6 +47,8 @@
 - 回看窗口 500→460 天，避开复权因子表起点；单股因子覆盖缺口改为跳过 + WARN，不再终止整轮回测。
 - 2022-10–2024-12 OOS：`aigu` / `aigu2` 均 **-2.31% / 2.57% DD / 26 笔**，与历史记录一致；
   详见 `docs/backtest-panel-performance.md`。
+- aigu/aigu2 默认尊重插件的 `heldDailyScoring=false`（周度缓存分），评分日 **544→109**，
+  Q1/OOS 订单级结果不变；OOS 预热 106s→13s。
 
 ### WebUI：整体视觉与体验打磨
 

@@ -145,8 +145,12 @@ public final class BacktestRunService {
         }
 
         var config = new BacktestConfig(start, end, capital, descriptor.benchmarkCode(), warmupDays);
+        // aigu/aigu2 插件明确声明“持仓不每日重评”（形态出场用周度缓存分）；
+        // 旧默认对非价值策略强制 1，覆盖了插件配置。这里尊重插件默认，显式参数仍可覆盖。
+        int heldDefault = ("aigu".equals(canonical) || "aigu2".equals(canonical))
+            ? 0 : (valueStrategy ? 0 : 1);
         var provider = descriptor.createScoringProvider(tradingStrategy)
-            .withHeldDailyScoring(intV(p, "heldDailyScoring", valueStrategy ? 0 : 1) != 0)
+            .withHeldDailyScoring(intV(p, "heldDailyScoring", heldDefault) != 0)
             .withCounterStrikeBuyBack(!valueStrategy)
             .withWeeklyTrendConfirm(intV(p, "weeklyTrendConfirm",
                 "garp".equals(canonical) ? 1 : 0) != 0);
