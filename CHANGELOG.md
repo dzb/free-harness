@@ -29,6 +29,15 @@
 - 新增 `scripts/compare_backtests.py`：按 metrics/orders/positions/config 对比两份回测 JSON，
   供后续重构与策略改动做订单级回归。
 
+### 策略研究：消融 runner 与首批负结果（默认不变）
+
+- 新增 `scripts/ablation_runner.py`：独立重启应用跑 policy 变体，复用评分面板，保存
+  metrics/orders/attribution。
+- 2025Q1 筛查：仓位/排序/止损/止盈/时间止损/置信度过滤均未产生风险调整后 alpha；
+  `minBreadth=8/9` 的改善仅来自 2025-03-26 两笔入场，单事件、不晋级。
+- 2025-04 放宽 timing/breadth 门控会显著增加交易并亏损；记录见
+  `docs/aigu-ablation-2026-12-03.md`。
+
 ### WebUI：整体视觉与体验打磨
 
 - 新增统一设计系统 `src/styles/theme.ts` + 全局语义色变量：深/浅双主题、统一

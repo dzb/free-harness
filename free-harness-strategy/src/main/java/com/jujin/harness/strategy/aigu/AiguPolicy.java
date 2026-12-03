@@ -21,11 +21,14 @@ public record AiguPolicy(
     boolean momentumExit,              // aigu 的动量反转出场
     boolean lossPause,                 // aigu 的 3 连亏暂停
     boolean trimRetainHeld,            // aigu2 每日 retainAll；aigu 靠消失反推
+    boolean segmentedTakeProfit,       // +10%/+20% 分段减仓（右尾捕获的主要约束之一）
     boolean rankByAiguScore,           // aigu2 用 aiguScore，aigu 用 compositeFor
     boolean weakTimingHalf,            // aigu 的 40–50 弱择时首仓减半
     double weakTimingHalfBelow,
     int phase2WeakRegimeMax,
     double phase2WeakTimingBelow,
+    double timingFloor,                // 市况择时下限（默认 40）
+    int minTriggeredBreadth,           // 触发广度下限（默认 5）
     boolean regime0Risk,
     double regime0TrailPct,
     int regime0TimeStopDays,
@@ -49,11 +52,15 @@ public record AiguPolicy(
         var weak = phase2 ? AiguConfig.withOverheadCaution(base) : null;
         return new AiguPolicy(
             "aigu", params, base, weak,
-            false, true, true, false, false,
+            false, true, true, false,
+            Boolean.parseBoolean(System.getProperty(AiguEngine.SEGMENTED_TRIMS_KEY, "true")),
+            false,
             true,
             CalibrationSettings.num(AiguEngine.WEAK_TIMING_HALF_KEY, 0),
             Integer.getInteger(AiguEngine.PHASE2_WEAK_REGIME_KEY, 1),
             CalibrationSettings.num(AiguEngine.PHASE2_WEAK_TIMING_KEY, 50),
+            CalibrationSettings.num(AiguEngine.TIMING_FLOOR_KEY, 40),
+            CalibrationSettings.intNum(AiguEngine.MIN_BREADTH_KEY, 5),
             Boolean.parseBoolean(System.getProperty(AiguEngine.REGIME0_RISK_KEY, "false")),
             CalibrationSettings.num(AiguEngine.REGIME0_TRAIL_KEY, 0.05),
             CalibrationSettings.intNum(AiguEngine.REGIME0_TIMESTOP_KEY, 20),
@@ -64,7 +71,8 @@ public record AiguPolicy(
             CalibrationSettings.num(AiguEngine.RISK_BUDGET_WARN_SCALE_KEY, 0.5),
             CalibrationSettings.num(AiguEngine.RISK_BUDGET_SEVERE_SCALE_KEY, 0.25),
             base.filters().exitOnVeto(), base.filters().exitOnShort(),
-            false, 0,
+            false,
+            CalibrationSettings.num("aigu.minSignalConfidence", 0),
             "aigu");
     }
 
@@ -79,9 +87,10 @@ public record AiguPolicy(
             System.getProperty(AiguEngine.RESEARCH_EXIT_VETO_KEY, "false"));
         return new AiguPolicy(
             "aigu2", params, framework, null,
-            true, false, false, true, true,
+            true, false, false, true, true, true,
             false, 0,
             1, 50,
+            40, 5,
             false, 0.05, 20, 0.03,
             Boolean.parseBoolean(System.getProperty(AiguEngine.RESEARCH_RISK_BUDGET_KEY, "false")),
             CalibrationSettings.num(AiguEngine.RESEARCH_RISK_WARN_DD_KEY, 0.06),
