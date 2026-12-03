@@ -45,6 +45,8 @@ public record AiguPolicy(
     boolean frameworkExitShort,        // aigu：framework mode 的 exitOnShort
     boolean researchExitVeto,          // aigu2：仅出货日/空头逆击
     double minSignalConfidence,        // aigu2
+    java.util.Set<AiguSignal.AiguRule> allowedRules, // 空 = 全部
+    double ruleBonus,                  // R2/R8 排序加成（研究）
     String etsPrefix                   // aigu.* / aigu2.*
 ) {
 
@@ -79,6 +81,8 @@ public record AiguPolicy(
             base.filters().exitOnVeto(), base.filters().exitOnShort(),
             false,
             CalibrationSettings.num("aigu.minSignalConfidence", 0),
+            parseRules(System.getProperty(AiguEngine.ALLOWED_RULES_KEY, "")),
+            CalibrationSettings.num(AiguEngine.RULE_BONUS_KEY, 0),
             "aigu");
     }
 
@@ -104,7 +108,25 @@ public record AiguPolicy(
             CalibrationSettings.num(AiguEngine.RESEARCH_RISK_WARN_SCALE_KEY, 0.5),
             CalibrationSettings.num(AiguEngine.RESEARCH_RISK_SEVERE_SCALE_KEY, 0.25),
             false, false, exitVeto, p.minSignalConfidence(),
+            java.util.Set.of(), 0,
             "aigu2");
+    }
+
+    /** 兼容 r2/r8 简写；空串 = 不限制。 */
+    private static java.util.Set<AiguSignal.AiguRule> parseRules(String raw) {
+        if (raw == null || raw.isBlank()) return java.util.Set.of();
+        var out = java.util.EnumSet.noneOf(AiguSignal.AiguRule.class);
+        for (String part : raw.split(",")) {
+            String t = part.trim().toUpperCase();
+            if (t.isEmpty()) continue;
+            out.add(switch (t) {
+                case "R2" -> AiguSignal.AiguRule.R2_BULL_REVERSAL;
+                case "R4" -> AiguSignal.AiguRule.R4_DOUBLE_BOTTOM;
+                case "R8" -> AiguSignal.AiguRule.R8_HEALTHY_EXHAUST;
+                default -> AiguSignal.AiguRule.valueOf(t);
+            });
+        }
+        return java.util.Set.copyOf(out);
     }
 
     /** 兼容旧测试/诊断：aigu2 的框架配置。 */

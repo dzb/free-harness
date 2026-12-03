@@ -62,6 +62,8 @@ public final class AiguEngine implements TradingStrategy {
     public static final String CAPITULATION_R2_KEY = "aigu.capitulation.r2";
     public static final String CAPITULATION_BREADTH_KEY = "aigu.capitulation.breadth";
     public static final String CAPITULATION_SCAN_KEY = "aigu.capitulation.scanTopN";
+    public static final String ALLOWED_RULES_KEY = "aigu.rules";
+    public static final String RULE_BONUS_KEY = "aigu.ruleBonus";
     public static final String WEAK_TIMING_HALF_KEY = "aigu.entry.weakTimingHalfBelow";
     public static final String REGIME0_RISK_KEY = "aigu.regime0.risk";
     public static final String REGIME0_TRAIL_KEY = "aigu.regime0.trailPct";
@@ -385,6 +387,9 @@ public final class AiguEngine implements TradingStrategy {
                 continue;
             }
             triggered++;
+            if (!policy.allowedRules().isEmpty()
+                    && assessment.triggers().stream()
+                        .noneMatch(t -> policy.allowedRules().contains(t.rule()))) continue;
             if (capitulation && !assessment.hasRule(AiguSignal.AiguRule.R2_BULL_REVERSAL)) continue;
             if (assessment.confidence() < policy.minSignalConfidence()) continue;
             double price = snapshot.price(s.code());
@@ -393,6 +398,11 @@ public final class AiguEngine implements TradingStrategy {
             double entryTimingScore = composeEts(baseScore, assessment.entryTimingScore(),
                 etsRankWeight(),
                 etsConfidenceWeight());
+            if (policy.ruleBonus() != 0
+                    && (assessment.hasRule(AiguSignal.AiguRule.R2_BULL_REVERSAL)
+                        || assessment.hasRule(AiguSignal.AiguRule.R8_HEALTHY_EXHAUST))) {
+                entryTimingScore += policy.ruleBonus();
+            }
             candidates.add(new Candidate(s, assessment, price, entryTimingScore));
         }
         if (diag && candidates.isEmpty() && slots > 0) {
