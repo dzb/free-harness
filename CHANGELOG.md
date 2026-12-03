@@ -50,6 +50,14 @@
 - aigu/aigu2 默认尊重插件的 `heldDailyScoring=false`（周度缓存分），评分日 **544→109**，
   Q1/OOS 订单级结果不变；OOS 预热 106s→13s。
 
+### 策略研究：R2/R8 组合级对照
+
+- 新增 `aigu.rules` / `aigu.ruleBonus` / `aigu.scanTopN` 研究开关（默认不变）。
+- 2025Q1：R2-only scan500 +1.71% / 0.79% DD / Sharpe 2.19（baseline 1.57% / 6.21% / 0.39）。
+- 2022–2024 OOS：R2-only scan200 **+0.11% / 1.24% DD**（baseline -2.31% / 2.57%）；
+  scan500 为 -1.00%，扫描深度敏感，暂不晋级。
+- 详见 `docs/aigu-ablation-2026-12-03.md`。
+
 ### WebUI：整体视觉与体验打磨
 
 - 新增统一设计系统 `src/styles/theme.ts` + 全局语义色变量：深/浅双主题、统一
