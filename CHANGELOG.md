@@ -61,6 +61,16 @@
 - scan200 保留全部规则会放进低质量 R4（Q1 -0.83%），R2/R8 加成不改变入选集合。
 - 详见 `docs/aigu-ablation-2026-12-03.md`。
 
+### 因子横截面研究（新 alpha 源）
+
+- 新增 `scripts/factor_ic_study.py` / `factor_portfolio_study.py`。
+- 2022–2024 rank IC：STABILITY +0.039、DIVIDEND +0.032、CASH_QUALITY +0.024；
+  PB -0.088、PRICE52W -0.076、MOMENTUM -0.076、CHIP_PROFIT -0.069。
+- top20/top50 等权组合 2022–2024 **-11.22% / 36% DD**，仅略好于抽样基准 -13.78%，
+  不构成可交易 alpha；详见 `docs/factor-alpha-research.md`。
+- **修正**：`AiguSignalStudy` 早期误用个股 `000906` 当基准；已改 `kline_index/SH000906`，
+  “低 timing 投降式反转”结论作废。
+
 ### WebUI：整体视觉与体验打磨
 
 - 新增统一设计系统 `src/styles/theme.ts` + 全局语义色变量：深/浅双主题、统一
