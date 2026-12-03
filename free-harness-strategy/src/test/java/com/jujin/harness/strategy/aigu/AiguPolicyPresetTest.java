@@ -27,6 +27,9 @@ class AiguPolicyPresetTest {
         assertFalse(p.capitulationR2(), "危机 R2 例外默认关闭");
         assertEquals(20, p.capitulationBreadth());
         assertEquals(200, p.capitulationScanTopN());
+        assertTrue(p.allowedRules().isEmpty(), "默认不限规则");
+        assertEquals(0, p.ruleBonus(), 1e-9);
+        assertEquals(50, p.params().scanTopN());
     }
 
     @Test

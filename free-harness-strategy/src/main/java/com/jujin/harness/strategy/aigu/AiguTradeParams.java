@@ -36,7 +36,9 @@ public record AiguTradeParams(
             "aigu.trailingExit", 0.25);
         int maxHold = com.jujin.harness.market.CalibrationSettings.intNum(
             "aigu.maxHoldingDays", 60);
-        return new AiguTradeParams(slots, 18, 10, first, stop, trail, trailExit, maxHold, 50);
+        int scanTopN = Integer.getInteger("aigu.scanTopN", 50);
+        return new AiguTradeParams(slots, 18, 10, first, stop, trail, trailExit, maxHold,
+            scanTopN);
     }
 
     /** 组合级金字塔风控 — 艾古: 严格止损; 不做盈利金字塔(形态策略加仓=放大假信号伤害)。 */
