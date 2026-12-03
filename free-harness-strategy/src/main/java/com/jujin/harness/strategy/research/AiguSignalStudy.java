@@ -9,6 +9,7 @@ import com.jujin.harness.market.indicator.AiguConfig;
 import com.jujin.harness.market.indicator.AiguFramework;
 import com.jujin.harness.market.indicator.AiguSignal;
 import com.jujin.harness.market.store.AdjustmentFactorStore;
+import com.jujin.harness.market.store.IndexKLineStore;
 import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.strategy.TimingScoreUtil;
 
@@ -62,15 +63,19 @@ public final class AiguSignalStudy {
             var store = new KLineStore(db, new AdjustmentFactorStore(db));
             var bars = store.batchQuery(Market.CN, KLineStore.Period.DAILY,
                 opt.from.minusDays(460), opt.to.plusDays(40), KLineStore.ADJUST_QFQ);
-            System.out.println("K线: codes=" + bars.stockCount() + " rows=" + bars.totalRows());
-            run(opt, bars);
+            var index = new IndexKLineStore(db);
+            var benchmark = index.query(opt.benchmark, opt.from.minusDays(600),
+                opt.to.plusDays(40));
+            System.out.println("K线: codes=" + bars.stockCount() + " rows=" + bars.totalRows()
+                + " benchmark=" + opt.benchmark + " bars=" + benchmark.size());
+            run(opt, bars, benchmark);
         } finally {
             db.close();
         }
     }
 
-    private static void run(Options opt, KLineStore.BatchResult bars) throws IOException {
-        var benchmarkBars = bars.forCode(opt.benchmark);
+    private static void run(Options opt, KLineStore.BatchResult bars,
+                            List<KLineBar> benchmarkBars) throws IOException {
         if (benchmarkBars.isEmpty()) {
             throw new IllegalStateException("缺少基准 " + opt.benchmark);
         }
@@ -320,7 +325,7 @@ public final class AiguSignalStudy {
                 LocalDate.parse(m.getOrDefault("from", "2024-01-01")),
                 LocalDate.parse(m.getOrDefault("to", "2025-12-31")),
                 Integer.parseInt(m.getOrDefault("step", "5")),
-                m.getOrDefault("benchmark", "000906"),
+                m.getOrDefault("benchmark", "SH000906"),
                 Long.parseLong(m.getOrDefault("max-codes", "0")),
                 Path.of(m.getOrDefault("out", "runtime/research/aigu-signals.csv")));
         }
