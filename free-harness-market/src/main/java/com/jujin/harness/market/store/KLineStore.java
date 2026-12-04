@@ -316,6 +316,29 @@ public final class KLineStore {
         return result;
     }
 
+    /** 覆盖边界（可为空行）；DB 故障必须抛出，不能伪装成"无存量"——回填守卫依赖它。 */
+    public record CoverageBounds(Optional<LocalDate> earliest, Optional<LocalDate> latest) {}
+
+    /**
+     * 严格读取最早/最晚交易日：查询失败向上抛，不回退 empty。
+     * 回填是 replace 语义，读失败时把 empty 当"无数据"会直接删掉全史。
+     */
+    public CoverageBounds coverageBounds(String code, Market market, Period period) {
+        String sql = "SELECT MIN(trade_date) AS d0, MAX(trade_date) AS d1 FROM " + period.table
+            + " WHERE market = :market AND code = :code";
+        try {
+            var row = db.query(sql, market.name(), code).one(Row.class);
+            if (row.isEmpty()) {
+                return new CoverageBounds(Optional.empty(), Optional.empty());
+            }
+            return new CoverageBounds(
+                Optional.ofNullable(row.get().asLocalDate("d0")),
+                Optional.ofNullable(row.get().asLocalDate("d1")));
+        } catch (Exception e) {
+            throw new IllegalStateException("K线覆盖查询失败（" + market + ":" + code + "）", e);
+        }
+    }
+
     public Optional<LocalDate> earliestDate(String code, Market market, Period period) {
         var sql = "SELECT MIN(trade_date) AS d FROM " + period.table
                 + " WHERE market = :market AND code = :code";
