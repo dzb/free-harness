@@ -332,26 +332,46 @@ public final class ScoringSignalProvider implements SignalProvider {
      * 回测前预构建因子面板：普通单策略回测原本逐日 {@code ensurePanel}，每天重载
      * 400 日全市场 K 线；这里改走滚动批量 {@link BatchFactorPipeline#ensurePanels}。
      *
-     * <p>只预构建真正需要评分的日期（{@code scoreRefreshInterval}）；持仓每日重评时会逐日构建。
-     * 面板未启用/数据未定稿时返回 0，调用方仍可正常回测（回退实时路径）。
+     * <p>只预构建真正需要评分的日期。{@code evaluate} 的刷新条件是
+     * {@code tradingDaysBetween(prev, date) >= interval}（含首尾），因此下一次刷新
+     * 在 {@code index + interval - 1}，这里必须同口径；否则大部分评分日仍会懒构建。
+     * {@code heldDailyScoring} 的逐日重评走 FactorEngine，不消费面板，不能把预热步长改成 1。
+     *
+     * <p>面板未启用/构建失败时返回 0，调用方仍走实时路径；单日失败绝不让整轮回测失败。
      */
     public int warmPanels(LocalDate start, LocalDate end) {
         if (batchPipeline == null || !batchPipeline.panelEnabled() || start == null || end == null
                 || end.isBefore(start)) {
             return 0;
         }
-        int step = heldDailyScoring ? 1 : Math.max(1, scoreRefreshInterval);
+        var dates = warmDates(start, end, scoreRefreshInterval);
+        long t0 = System.nanoTime();
+        int built;
+        try {
+            built = batchPipeline.ensurePanels(dates, publishLagDays, null);
+        } catch (RuntimeException e) {
+            LOG.warn("FactorPanel: warm failed after partial build — 回退实时路径: {}",
+                e.getMessage());
+            return 0;
+        }
+        long ms = (System.nanoTime() - t0) / 1_000_000;
+        LOG.info("FactorPanel: warm {} scoring dates ({} built) in {}ms", dates.size(), built, ms);
+        return built;
+    }
+
+    /**
+     * 预热日期与 {@link #evaluate} 的刷新口径对齐：区间计数含首尾，故步长
+     * {@code interval - 1}。包可见便于单测直接验证，不启动回测。
+     */
+    static List<LocalDate> warmDates(LocalDate start, LocalDate end, int interval) {
+        int step = Math.max(1, interval - 1);
         var dates = new ArrayList<LocalDate>();
         int tradingIndex = 0;
         for (LocalDate d = start; !d.isAfter(end); d = d.plusDays(1)) {
             if (!TradingCalendar.isTradingDay(d, Market.CN)) continue;
             if (tradingIndex++ % step == 0) dates.add(d);
         }
-        long t0 = System.nanoTime();
-        int built = batchPipeline.ensurePanels(dates, publishLagDays, null);
-        long ms = (System.nanoTime() - t0) / 1_000_000;
-        LOG.info("FactorPanel: warm {} scoring dates ({} built) in {}ms", dates.size(), built, ms);
-        return built;
+        return dates;
     }
 
     private static int tradingDaysBetween(LocalDate from, LocalDate to) {
