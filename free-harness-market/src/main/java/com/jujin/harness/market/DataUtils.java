@@ -93,7 +93,9 @@ public final class DataUtils {
      * 静默覆写/污染存储目录，重启后表现为"数据丢了"）。
      */
     public static boolean isSafeId(String s) {
-        return s != null && s.matches("[A-Za-z0-9._\\-]{1,64}");
+        // "." / ".." 的字符集虽合法，但作为目录组件会逃出预期根目录，必须显式拒绝。
+        return s != null && !".".equals(s) && !"..".equals(s)
+            && s.matches("[A-Za-z0-9._\\-]{1,64}");
     }
 
     /**

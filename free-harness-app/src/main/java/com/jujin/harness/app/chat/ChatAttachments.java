@@ -53,9 +53,13 @@ public final class ChatAttachments {
         this.root = persistDir != null ? persistDir.resolve("attachments") : null;
     }
 
-    /** 指定用户附件目录（惰性建目录）。 */
+    /** 指定用户附件目录（惰性建目录；规范化后必须仍在 attachments 根内）。 */
     private Path userDir(String userId) throws java.io.IOException {
-        Path dir = root.resolve(ChatSessionStore.safeName(userId));
+        Path base = root.toAbsolutePath().normalize();
+        Path dir = base.resolve(ChatSessionStore.safeName(userId)).normalize();
+        if (!dir.startsWith(base) || dir.equals(base)) {
+            throw new IllegalArgumentException("非法用户目录: " + userId);
+        }
         Files.createDirectories(dir);
         return dir;
     }
