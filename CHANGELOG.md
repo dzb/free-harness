@@ -68,6 +68,9 @@
   PB -0.088、PRICE52W -0.076、MOMENTUM -0.076、CHIP_PROFIT -0.069。
 - top20/top50 等权组合 2022–2024 **-11.22% / 36% DD**，仅略好于抽样基准 -13.78%，
   不构成可交易 alpha；详见 `docs/factor-alpha-research.md`。
+- 行业/市值中性 IC：STABILITY +0.040（IR 0.84）、PB -0.094（IR -1.09），IC 不是行业/小市值假象。
+- 行业中性 + MA200：2022–2024 top50 +15.96% vs 纯择时 +13.16%；2025 +0.98% vs +1.77%，
+  无稳定超额，不接入策略。
 - **修正**：`AiguSignalStudy` 早期误用个股 `000906` 当基准；已改 `kline_index/SH000906`，
   “低 timing 投降式反转”结论作废。
 
