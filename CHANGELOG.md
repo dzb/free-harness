@@ -69,7 +69,7 @@
   fail-fast；去掉 `fromId` 兜底描述。
 - 新增 `SECURITY.md`：本地优先威胁模型、loopback/Admin token、CSRF/HITL、敏感数据、
   私下漏洞报告；AGENTS 插件计数 4→5。
-- 版本单源已在前序完成（0.1.8）；`LICENSE` 待确认（不擅自选择许可证）。
+- 版本单源已在前序完成（0.1.8）；**决定暂不加 LICENSE**（private 仓库，默认保留所有权利）。
 
 ### 另类数据覆盖审计（2026-12-04）
 
