@@ -2,7 +2,7 @@
 
 **AI-powered A-share stock analysis platform with LLM diagnosis, quantitative strategies, and portfolio backtesting.** Stack: Java 25+ (Freeway IoC), Vue 3 + Vite 8 + TS frontend。入口为 Web 前端与 TUI 终端客户端；脚本化走 HTTP API。
 
-> 本文件只描述**现状**。版本变更史见 [CHANGELOG.md](CHANGELOG.md)，数据布局细则见 [STORAGE.md](STORAGE.md)。构建工具 = **jeno 0.3.5**；运行于 **freeway 2.0.2**（jeno 仓库 `https://dzb.github.io/freeway/`。2.0.0 的适配面：HttpContext→HttpExchange、Row asXxx 访问器、JsonUtils.toJson、FlowEngine.run、Contribution.addDeferred、ErrorMapper/HealthResult 契约、EventBus 频道词汇 publishEvent/subscribeEvent、StaticResourceMount.withRouteFallback；2.0.1–2.0.2 详见 freeway CHANGELOG）。
+> 本文件只描述**现状**。版本变更史见 [CHANGELOG.md](CHANGELOG.md)，数据布局细则见 [STORAGE.md](STORAGE.md)。构建工具 = **jeno 0.3.7**；运行于 **freeway 2.0.2**（jeno 仓库 `https://dzb.github.io/freeway/`。2.0.0 的适配面：HttpContext→HttpExchange、Row asXxx 访问器、JsonUtils.toJson、FlowEngine.run、Contribution.addDeferred、ErrorMapper/HealthResult 契约、EventBus 频道词汇 publishEvent/subscribeEvent、StaticResourceMount.withRouteFallback；2.0.1–2.0.2 详见 freeway CHANGELOG）。
 
 ## Project
 
@@ -64,7 +64,7 @@ python3 scripts/walk_forward.py --start 2024-01-01 --end 2025-12-31 --test-days 
 
 **CI（`.github/workflows/ci.yml`）三个 job：**
 1. `structure` — `scripts/check-structure.sh` 静态检查（不需编译，秒级；检查项以脚本为准）
-2. `backend` — 安装 jeno 0.3.5 → `./build.sh --skip-tests` → `jeno test`（全模块 hermetic）
+2. `backend` — 安装 jeno 0.3.7 → `./build.sh --skip-tests` → `jeno test`（全模块 hermetic）
 3. `frontend` — `vue-tsc` + `eslint`（0 error）+ `vite build` + **源码哈希/逻辑 chunk 一致**
 
 live 集（真实行情源 / LLM / 子进程）由 `HARNESS_LIVE=1 jeno test` 开启；未设时自动跳过。
