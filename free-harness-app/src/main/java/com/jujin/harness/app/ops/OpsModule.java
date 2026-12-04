@@ -60,6 +60,7 @@ public final class OpsModule implements ModuleEx {
 
         var infoRoutes = b.contribute(Route.class);
         infoRoutes.add(Route.get("/api/runtime/description", Description.class));
+        infoRoutes.add(Route.get("/api/runtime/build-info", BuildInfoRoute.class));
         infoRoutes.add(Route.get("/api/routes", Routes.class));
         infoRoutes.add(Route.get("/api/roles", Roles.class));
 
@@ -105,6 +106,15 @@ public final class OpsModule implements ModuleEx {
         public Description(@com.jujin.freeway.ioc.annotation.Inject RuntimeInfoService info) { this.info = info; }
         @Override public void handle(com.jujin.freeway.http.HttpExchange ctx) throws Exception {
             ctx.sendJson(200, info.appDescription());
+        }
+    }
+
+    /** GET /api/runtime/build-info — 版本/commit/分支/构建时间/脏标记。 */
+    public static final class BuildInfoRoute implements com.jujin.freeway.http.route.RouteHandler {
+        private final RuntimeInfoService info;
+        public BuildInfoRoute(@com.jujin.freeway.ioc.annotation.Inject RuntimeInfoService info) { this.info = info; }
+        @Override public void handle(com.jujin.freeway.http.HttpExchange ctx) throws Exception {
+            ctx.sendJson(200, info.buildInfo());
         }
     }
 
