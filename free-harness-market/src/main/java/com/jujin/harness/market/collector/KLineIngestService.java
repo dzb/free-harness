@@ -25,8 +25,8 @@ import java.util.Map;
  *   <tr><th>维度</th><th>采集</th><th>回填</th></tr>
  *   <tr><td>写入方式</td><td>upsert（增量）</td><td>replace（整段重写）</td></tr>
  *   <tr><td>0 行语义</td><td>容忍</td><td>失败（"假 done"防护，审计 6.1）</td></tr>
- *   <tr><td>存量 qfq</td><td>先按 qfq:raw 比生成每日因子</td><td>不比对（回填走全史）</td></tr>
- *   <tr><td>周/月派生</td><td>提交后全史重派生</td><td>不派生（由 weekly/monthly phase 负责）</td></tr>
+ *   <tr><td>存量 qfq</td><td>先按 qfq:raw 比生成每日因子</td><td>同左：切换必须生成全史因子，失败则不删旧数据</td></tr>
+ *   <tr><td>周/月派生</td><td>提交后全史重派生</td><td>同左：切换删除三周期后必须立即重建</td></tr>
  * </table>
  *
  * <p>两条不变量（必须保持）：
@@ -45,8 +45,8 @@ public final class KLineIngestService {
      *
      * @param replaceNotUpsert     true = replace（整段重写，回填）；false = upsert（增量，采集）
      * @param failOnZeroRows       写入 0 行是否视为失败（回填 true）
-     * @param derivePeriods        提交后是否全史重派生周/月线（采集 true）
-     * @param generateRatioFactors 存量 qfq 切换前是否按 qfq:raw 比生成每日因子（采集 true）
+     * @param derivePeriods        非切换路径是否派生周/月线；切换路径强制派生
+     * @param generateRatioFactors 保留兼容位；切换路径强制生成因子（安全不变量）
      */
     public record Options(boolean replaceNotUpsert, boolean failOnZeroRows,
                           boolean derivePeriods, boolean generateRatioFactors) {
@@ -114,19 +114,25 @@ public final class KLineIngestService {
         boolean hasQfq = repo.hasAdjust(code, Market.CN, KLineStore.Period.DAILY,
             KLineStore.ADJUST_QFQ);
 
-        // ① qfq → raw 切换前：按重叠窗口比值生成每日因子（否则历史复权链断裂）
-        if (hasQfq && opts.generateRatioFactors() && factors != null) {
+        // ① qfq → raw 切换前：按重叠窗口比值生成每日因子（否则历史复权链断裂）。
+        // 这是安全不变量，不随 collect/backfill 的 Options 关闭：因子生成失败时
+        // 绝不能继续删除存量 QFQ（否则该股历史永久失去复权链）。
+        if (hasQfq) {
+            if (factors == null) {
+                throw new IllegalStateException("QFQ→raw 切换缺少因子写入出口: " + code);
+            }
             try {
                 var qfqBars = repo.query(code, Market.CN, KLineStore.Period.DAILY,
                     DataCollector.klineHistorySince(), TimeUtils.nowCn());
                 var fs = AdjustmentFactorStore.factorsFromRatio(qfqBars, rawBars);
-                if (!fs.isEmpty()) {
-                    LOG.info("KlineIngest {}: generated {} daily factors from existing qfq",
-                        code, fs.size());
-                    factors.upsertRatioFactors(code, fs);
+                if (fs.isEmpty()) {
+                    throw new IllegalStateException("QFQ 与 raw 无重叠日期，无法生成因子");
                 }
+                LOG.info("KlineIngest {}: generated {} daily factors from existing qfq",
+                    code, fs.size());
+                factors.upsertRatioFactors(code, fs);
             } catch (Exception e) {
-                LOG.warn("Factor generation failed for {}: {}", code, e.getMessage());
+                throw new IllegalStateException("QFQ→raw 因子生成失败，拒绝删除存量: " + code, e);
             }
         }
 
@@ -147,14 +153,17 @@ public final class KLineIngestService {
             }
         });
 
-        // ③ 周/月派生（存量被删时必需）
-        if (hasQfq && opts.derivePeriods()) {
-            PeriodKLineDeriver.derive(repo, code, DataCollector.klineHistorySince(),
+        // ③ 周/月派生：切换路径强制（三周期刚被删除）；普通路径尊重 Options。
+        if (hasQfq || opts.derivePeriods()) {
+            int derived = PeriodKLineDeriver.derive(repo, code, DataCollector.klineHistorySince(),
                 TimeUtils.nowCn());
+            if (hasQfq && derived == 0) {
+                LOG.warn("KlineIngest {}: qfq→raw 后周/月线未派生（日线可能不足）", code);
+            }
         }
 
-        // ④ 因子同步（提交后；采集只对新股票 spawn，判定留调用方）
-        if (!hasQfq && factors != null) factors.syncMissing(code, rawBars);
+        // ④ 因子同步（提交后；切换路径已生成全史因子，仍补一次缺口）
+        if (factors != null) factors.syncMissing(code, rawBars);
         return written[0];
     }
 
