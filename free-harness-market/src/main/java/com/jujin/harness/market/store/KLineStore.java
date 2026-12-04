@@ -316,6 +316,17 @@ public final class KLineStore {
         return result;
     }
 
+    /** 复权因子全市场覆盖起点；无因子返回 empty，查询失败抛错（回测启动校验用）。 */
+    public Optional<LocalDate> factorCoverageStart() {
+        try {
+            var row = db.query("SELECT MIN(trade_date) AS d FROM "
+                + AdjustmentFactorStore.TABLE).one(Row.class);
+            return row.flatMap(r -> Optional.ofNullable(r.asLocalDate("d")));
+        } catch (Exception e) {
+            throw new IllegalStateException("复权因子覆盖查询失败", e);
+        }
+    }
+
     /** 覆盖边界（可为空行）；DB 故障必须抛出，不能伪装成"无存量"——回填守卫依赖它。 */
     public record CoverageBounds(Optional<LocalDate> earliest, Optional<LocalDate> latest) {}
 
@@ -785,6 +796,15 @@ public final class KLineStore {
                     minFactor.merge(r.asString("code"), f, BigDecimal::min);
                 }
             }
+            // 存量非 NONE（QFQ/HFQ）行不能与因子再乘：这会把 QFQ 价二次复权。
+            // 批量复权路径只接受 raw 行；任何非 NONE 代码整只剔除（安全优先）。
+            var nonRaw = new HashSet<String>();
+            for (var r : rows) {
+                String stored = r.asString("adjust");
+                if (stored != null && !stored.isBlank() && !ADJUST_NONE.equals(stored)) {
+                    nonRaw.add(r.asString("code"));
+                }
+            }
             // 因子缺日的批量处理：窗口内缺失用最近已知因子补齐；窗口首段就缺（无前置因子）
             // 的代码整只剔除，绝不把 raw 当复权值混进同一个序列。
             var prevFactor = new HashMap<String, BigDecimal>();
@@ -792,6 +812,7 @@ public final class KLineStore {
             int filled = 0;
             for (var r : rows) {
                 var code = r.asString("code");
+                if (nonRaw.contains(code)) continue;
                 var factor = r.asBigDecimal("adj_factor");
                 if (factor == null || factor.signum() <= 0) {
                     factor = prevFactor.get(code);
@@ -819,6 +840,11 @@ public final class KLineStore {
                 if (isValidBar(bar)) {
                     byCode.computeIfAbsent(code, k -> new ArrayList<>()).add(bar);
                 }
+            }
+            if (!nonRaw.isEmpty()) {
+                LOG.warn("KLineStore batch {} 含非 NONE 存量行，剔除 {} 只（避免二次复权）",
+                    adjust, nonRaw.size());
+                byCode.keySet().removeAll(nonRaw);
             }
             if (!missing.isEmpty()) {
                 LOG.warn("KLineStore batch {} 因子窗口首段缺失，剔除 {} 只（避免 raw/复权混口径）: {}",

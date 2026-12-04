@@ -62,6 +62,11 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
         this.benchmarkCode = IndexCode.normalize(benchmarkCode);
     }
 
+    /** 复权因子覆盖起点 — 回测启动前校验，避免因子缺口被吞成"空宇宙"。 */
+    public java.util.Optional<LocalDate> factorCoverageStart() {
+        return klineStore.factorCoverageStart();
+    }
+
     /** 每轮回测开跑前由引擎调用：丢弃全部派生缓存，跨运行零残留。 */
     @Override
     public void resetRunCaches() {
