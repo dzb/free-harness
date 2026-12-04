@@ -12,6 +12,7 @@
   （version / commit / branch / builtAt / dirty / javaVersion），由 app 的 `BuildInfo` 读取；
   新增 `GET /api/runtime/build-info`。
 - 本地直接 `jeno build` 没有生成资源时回退 `dev`，不阻断启动；生成文件已加入 `.gitignore`。
+- 构建工具升级 **jeno 0.3.7**（0.3.5 → 0.3.7）；`jeno doctor`、9 模块 build、1569 测试通过。
 
 ### 批次 B：前向宇宙快照 + 滚动 OOS 评测
 
