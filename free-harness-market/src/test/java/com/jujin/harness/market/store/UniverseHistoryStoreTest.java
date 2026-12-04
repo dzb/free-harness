@@ -65,15 +65,23 @@ class UniverseHistoryStoreTest {
 
     @Test
     void nearestSnapshotNotFutureAndCoverageExplained() {
+        store.snapshot(D1, names("600519", "贵州茅台"));
         store.snapshot(D2, names("600519", "贵州茅台"));
         var snap = store.latestOnOrBefore(D2.plusDays(10)).orElseThrow();
         assertEquals(D2, snap.date(), "只能取 <= asOf 的最近快照");
 
-        var covered = store.coverage(D2, D2.plusDays(30));
+        var covered = store.coverage(D1, D2);
         assertEquals(UniverseCoverage.Status.COVERED, covered.status());
-        assertEquals(D2, covered.firstSnapshot());
+        assertEquals(D1, covered.firstSnapshot());
+        assertEquals(D2, covered.lastSnapshot());
 
-        var partial = store.coverage(D1, D2.plusDays(30));
+        var stale = store.coverage(D2, D2.plusDays(30));
+        assertEquals(UniverseCoverage.Status.PARTIAL, stale.status(),
+            "末快照未覆盖到 end 不能报 COVERED");
+        assertTrue(stale.note().contains("未覆盖") || stale.note().contains("断档"),
+            stale.note());
+
+        var partial = store.coverage(D1.minusDays(1), D2);
         assertEquals(UniverseCoverage.Status.PARTIAL, partial.status());
         assertTrue(partial.note().contains("幸存者偏差"), partial.note());
     }

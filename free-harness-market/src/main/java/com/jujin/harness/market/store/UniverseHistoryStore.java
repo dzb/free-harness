@@ -119,16 +119,41 @@ public final class UniverseHistoryStore {
         return v == null ? Optional.empty() : Optional.of(LocalDate.parse(v));
     }
 
-    /** 回测区间覆盖度：首快照 <= start 才是 COVERED。 */
+    /**
+     * 回测区间覆盖度：首快照 <= start、末快照 >= end，且区间内每个交易日都有快照
+     * 才是 COVERED。只满足一部分（含断档）一律 PARTIAL，不能把过期/断档快照
+     * 说成覆盖整个区间。
+     */
     public UniverseCoverage coverage(LocalDate start, LocalDate end) {
         var first = firstSnapshotDate();
         var last = lastSnapshotDate();
         if (first.isEmpty()) {
             return UniverseCoverage.compute(UniverseCoverage.Status.NONE, null, null, start, end);
         }
-        var status = !first.get().isAfter(start)
-            ? UniverseCoverage.Status.COVERED
-            : UniverseCoverage.Status.PARTIAL;
+        boolean complete = !first.get().isAfter(start)
+            && last.isPresent() && !last.get().isBefore(end)
+            && missingTradingDays(start, end).isEmpty();
+        var status = complete ? UniverseCoverage.Status.COVERED : UniverseCoverage.Status.PARTIAL;
         return UniverseCoverage.compute(status, first.get(), last.orElse(null), start, end);
+    }
+
+    /** 区间内没有快照的交易日（用于识别断档；查询失败向上抛，由 coverage 归 UNKNOWN）。 */
+    private java.util.List<LocalDate> missingTradingDays(LocalDate start, LocalDate end) {
+        var covered = new java.util.HashSet<LocalDate>();
+        var rows = db.query("SELECT DISTINCT trade_date FROM universe_history"
+                + " WHERE trade_date BETWEEN ? AND ?", start.toString(), end.toString())
+            .list(Row.class);
+        for (Row r : rows) {
+            var d = r.asLocalDate("trade_date");
+            if (d != null) covered.add(d);
+        }
+        var missing = new java.util.ArrayList<LocalDate>();
+        for (LocalDate d = start; !d.isAfter(end); d = d.plusDays(1)) {
+            if (com.jujin.harness.market.TradingCalendar.isTradingDay(d,
+                    com.jujin.harness.market.Market.CN) && !covered.contains(d)) {
+                missing.add(d);
+            }
+        }
+        return missing;
     }
 }
