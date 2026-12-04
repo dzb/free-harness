@@ -82,27 +82,27 @@ meta-sha256 = "a9053a57115869488d2bcefd8bed77f6cd9ccc0e472fb8039545c2a45bf55534"
 depth = 3
 [[artifacts]]
 id = "free-harness-agent"
-version = "0.1.8"
+version = "0.1.9"
 source = "local:../vendor"
-url = "file:///Users/dzb/Projects/free-harness/vendor/free-harness-agent/0.1.8/free-harness-agent-0.1.8.jar"
-sha256 = "f576693a335b45a1c2a4aa1c91458d0232055f1b58214d7d89009e9da37e57a9"
-meta-sha256 = "cf429f2ba601961e2c00dea7c86927f8720667dbfc2cf74f4d6336f2e87c7a89"
+url = "file:///C:/Users/dzb/Projects/free-harness/vendor/free-harness-agent/0.1.9/free-harness-agent-0.1.9.jar"
+sha256 = "fa81975d4f9eb5567d36d7fb554801d8f9afe78bf40e56bac9c3c891f4b9242e"
+meta-sha256 = "ea4fa829b37d338e65dfdb42fb4c1a4eaf34af8ba607c45daac626ecc2d6f231"
 depth = 2
 [[artifacts]]
 id = "free-harness-kernel"
-version = "0.1.8"
+version = "0.1.9"
 source = "local:../vendor"
-url = "file:///Users/dzb/Projects/free-harness/vendor/free-harness-kernel/0.1.8/free-harness-kernel-0.1.8.jar"
-sha256 = "d27666be38296673da984e5b84b22a34cd2fe9d61a70d156fba0373866ce5e01"
-meta-sha256 = "662153430db88885901eb05fb3ce421ea082af24f4442cd16e16663427dcf466"
+url = "file:///C:/Users/dzb/Projects/free-harness/vendor/free-harness-kernel/0.1.9/free-harness-kernel-0.1.9.jar"
+sha256 = "e73983609e20adac851aaede32c2c6055ea3778fac2fb30135c23606713686ed"
+meta-sha256 = "bb3f955b4a59ca938c521d2517aa785e0dbb9d5986748a051d1a3839dbf8f279"
 depth = 1
 [[artifacts]]
 id = "free-harness-market"
-version = "0.1.8"
+version = "0.1.9"
 source = "local:../vendor"
-url = "file:///Users/dzb/Projects/free-harness/vendor/free-harness-market/0.1.8/free-harness-market-0.1.8.jar"
-sha256 = "60446b6f06e07346e6e94d95d6aa0ae45b4e37494290329203dc167e655741a1"
-meta-sha256 = "5909c26b132049b8249dac1bb496edca96429c9661c862b7298c7c4e987deb30"
+url = "file:///C:/Users/dzb/Projects/free-harness/vendor/free-harness-market/0.1.9/free-harness-market-0.1.9.jar"
+sha256 = "3f727ac7cc9f108c4a49d486199685056bb34c464685937054c04277f99658cb"
+meta-sha256 = "9092c1d56e29ebb1423aa2746d779aafe69ab7e469703880ffeb88510453bc88"
 depth = 1
 [[artifacts]]
 id = "freeway-boot"

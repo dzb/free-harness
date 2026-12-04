@@ -40,3 +40,6 @@ jeno.ws.toml
 build-logs/
 
 runtime/
+
+# 构建时生成（scripts/write-java-build-info.sh）
+free-harness-app/src/main/resources/build-info.properties

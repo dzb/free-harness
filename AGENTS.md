@@ -6,7 +6,7 @@
 
 ## Project
 
-- **Owner:** `com.jujin8.freeway:free-harness-parent:0.1.8` (jeno multi-module)
+- **Owner:** `com.jujin8.freeway:free-harness-parent:0.1.9` (jeno multi-module)
 - **Backend entry:** `free-harness-app/.../AgentApp.main()` — IoC container with `AppModule` + `DbModule` + `DataModule` + `DiagnosisModule`（诊断编排）+ `BacktestModule`（评分/回测）+ `PortfolioModule`（账户/组合）+ `OpsModule`（工具面/检索/运维）+ `SchedulerModule` + `FlowModule` + `HttpModule`
 - **Frontend entry:** `free-harness-frontend/` — Vue 3 + Vite 8 + naive-ui + Pinia + vue-router
 - **Config:** `~/.free-harness/config.toml`（优先）或 `config.json`（经 `AppConfigLoader` 装配，`HARNESS_DATA_DIR` 可重定向）
@@ -55,7 +55,7 @@ python3 scripts/walk_forward.py --start 2024-01-01 --end 2025-12-31 --test-days 
                                           # 固定配置滚动 OOS 评测（不拟合参数；读 runtime/http.port）
 ```
 
-**构建模型：** 模块间依赖以 jeno 原生坐标解析——本仓模块写 `vendor:0.1.8`（本地仓库由 `build.sh`
+**构建模型：** 模块间依赖以 jeno 原生坐标解析——本仓模块写 `vendor:0.1.9`（本地仓库由 `build.sh`
 按依赖序发布），freeway 写**绝对 source** `https://dzb.github.io/freeway/@2.0.2`（jeno 0.3.5 起
 描述符可携带 absolute native source，框架无需镜像进 vendor）。`vendor/` 与 `jeno.ws.toml` 都是本机
 文件、不入库。日常在仓库根跑 `jeno build`/`jeno test` 时，workspace 用兄弟模块的 `target/classes`
@@ -251,7 +251,7 @@ free-harness-app/src/main/java/com/jujin/harness/
 - **诊断（DiagnosisModule）**：`GET /api/analysis/{code}`、`/{code}/stream`（SSE）、`/{code}/history`、`/{code}/report`；批量 `/api/analysis/batch/{market}`；`/api/diagnosis/search`（FTS）
 - **批量评分与回测（DiagnosisModule）**：`/api/batch/{run,status,recommendations}`；`POST /api/backtest/run`、`GET /api/backtest/latest`、`/api/backtest/jobs`（+`/{id}` 凭据跨重启）、`/api/backtest/calibrate`（列表与提交）、`GET /api/calibration/proposals[?status=]` + `POST .../{id}/decide`（标定提案审批）
 - **组合与记忆（DiagnosisModule）**：`/api/portfolio`（+`POST /api/portfolio/execute`——真金白银 interlock：缓存命中一律 409 拒绝执行，成交只吃本次新鲜计算的 full DAG 结论，用旧结论须显式 rerun 刷新，审计 2026-11-18 A3 确认为有意设计）、`/api/memory`（+`/{code}`、`/{code}/reflect`）、`/api/invalidations`、`/api/compare`、`/api/pulse/{code}`、`/api/sentiment/{market}`、`/api/search`、`/api/dag`、`/api/analysis/stats|health`、`/api/health/all`、`/api/heartbeat/status`（心跳观测面）、`/api/memory/stats`（长期记忆观测面——`/api/memory` 家族是 DiagnosisMemory 诊股复盘）
-- **对话与画像（AppModule）**：`POST /api/chat`、`GET /api/chat/stream`（对话 SSE：start→tool×N 实时→result，形状与 POST 同）、`GET /api/chat/history`（`?sessionId=` 附消息流；响应含 current）、`POST /api/chat/attachment`（附件上传）、`POST /api/chat/session/{new,switch,rename,truncate}`（多会话生命周期/编辑重发截断）、`/api/chat/session`（DELETE）、`POST /api/chat/hitl/respond`（审批恢复）、`/api/profile`（GET/PUT）、`GET /api/metrics`、`GET /api/events/stream`（SSE）、`/api/admin/{export,import}-datapack`、`GET /api/runtime/description`、`GET /api/routes`（路由身份清单）、`GET /api/roles`（诊断角色目录）
+- **对话与画像（AppModule）**：`POST /api/chat`、`GET /api/chat/stream`（对话 SSE：start→tool×N 实时→result，形状与 POST 同）、`GET /api/chat/history`（`?sessionId=` 附消息流；响应含 current）、`POST /api/chat/attachment`（附件上传）、`POST /api/chat/session/{new,switch,rename,truncate}`（多会话生命周期/编辑重发截断）、`/api/chat/session`（DELETE）、`POST /api/chat/hitl/respond`（审批恢复）、`/api/profile`（GET/PUT）、`GET /api/metrics`、`GET /api/events/stream`（SSE）、`/api/admin/{export,import}-datapack`、`GET /api/runtime/description`、`GET /api/runtime/build-info`（version/commit/branch/builtAt/dirty）、`GET /api/routes`（路由身份清单）、`GET /api/roles`（诊断角色目录）
 - 基础设施：`GET /healthz`（HealthFilter 聚合各 HealthCheck）
 
 ## Storage
@@ -359,7 +359,7 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
   `check-structure.sh` 加 `set -e`，脚本自身的失败不再静默。
 - `POST /api/scheduler/trigger/*` 与 `POST /api/tools/invoke` 同受 `AdminAuth` 保护；
   SSRF 拒绝 ULA/文档段/组播；附件 docx 解压上限 20MB、PDF 200 页。
-- 前后端版本单源（0.1.8），`check-structure.sh` 第 8 项校验；假绿测试不再静默跳过。
+- 前后端版本单源（0.1.9），`check-structure.sh` 第 8 项校验；假绿测试不再静默跳过。
 
 **批次 B（2026-12-02）：**
 - `universe_history(trade_date, code, name, is_st)` 前向快照：启动自举/盘前/收盘采集后写入；

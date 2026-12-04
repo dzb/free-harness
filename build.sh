@@ -15,12 +15,20 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 JENO="${JENO:-$HOME/.jeno/bin/jeno}"
+if [ ! -x "$JENO" ] && [ -f "$JENO.cmd" ]; then JENO="$JENO.cmd"; fi
 VENDOR="$ROOT/vendor"
+VENDOR_ARG="$VENDOR"
+if command -v cygpath >/dev/null 2>&1; then
+  VENDOR_ARG="$(cygpath -w "$VENDOR")"
+fi
 MODULES="free-harness-kernel free-harness-testkit free-harness-agent free-harness-market free-harness-infra free-harness-backtest free-harness-strategy free-harness-diagnosis free-harness-app"
 RUN_TESTS=1
 [ "${1:-}" = "--skip-tests" ] && RUN_TESTS=0
 
 mkdir -p "$VENDOR"
+
+# 后端构建标记（build-info.properties，构建产物、已 gitignore）
+bash "$ROOT/scripts/write-java-build-info.sh"
 
 for m in $MODULES; do
   echo "==> $m"
@@ -30,7 +38,7 @@ for m in $MODULES; do
     if [ "$RUN_TESTS" = 1 ] && [ "$m" != "free-harness-app" ]; then "$JENO" test; fi
     "$JENO" package
     if [ "$m" != "free-harness-app" ]; then
-      "$JENO" publish "local:$VENDOR"
+      "$JENO" publish "local:$VENDOR_ARG"
     fi
   )
 done
