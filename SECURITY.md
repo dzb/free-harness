@@ -42,6 +42,11 @@ vulnerability），或私下联系维护者。请提供：
 - 只安装可信的 MCP server/策略插件；插件是启动期可信扩展，拥有进程权限。
 - 发现数据目录权限异常时，先停止服务再修权限，不要用 `chmod 777`。
 
+## License
+
+本仓库当前**没有 LICENSE 文件**，默认保留所有权利（All rights reserved）。未获得明确书面许可，
+不得复制、修改、分发或用于商业用途。若未来需要开源/对外授权，再单独添加 LICENSE。
+
 ## Dependency / supply chain
 
 - 第三方依赖由 jeno 按锁定坐标解析；升级依赖走正常 PR + CI。
