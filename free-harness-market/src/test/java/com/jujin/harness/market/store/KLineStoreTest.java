@@ -23,6 +23,7 @@ class KLineStoreTest {
 
     private static Database db;
     private static KLineStore store;
+    private static AdjustmentFactorStore factors;
 
     @BeforeAll
     static void setUp() {
@@ -30,7 +31,8 @@ class KLineStoreTest {
             System.getProperty("java.io.tmpdir"), "kline-" + System.nanoTime() + ".db")
             + "?busy_timeout=10000";
         db = Database.create(PoolConfig.defaults(url, "sa", ""));
-        store = new KLineStore(db, new AdjustmentFactorStore(db));
+        factors = new AdjustmentFactorStore(db);
+        store = new KLineStore(db, factors);
     }
 
     @AfterAll
@@ -106,6 +108,27 @@ class KLineStoreTest {
         store.upsert(List.of(w), "600519", Market.CN, KLineStore.Period.MONTHLY);
         assertEquals(1, store.count("600519", Market.CN, KLineStore.Period.WEEKLY));
         assertEquals(1, store.count("600519", Market.CN, KLineStore.Period.MONTHLY));
+    }
+
+    @Test
+    void adjustedBatchExcludesStoredQfqRows() {
+        String code = "002919";
+        var raw = new ArrayList<KLineBar>();
+        for (int i = 1; i <= 5; i++) {
+            raw.add(bar(LocalDate.of(2024, 1, i)));
+        }
+        store.upsert(raw, code, Market.CN, KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
+        // 历史脏行：同一代码存在 QFQ 存量行；批量复权绝不能把它再乘一次因子
+        store.upsert(List.of(bar(LocalDate.of(2024, 1, 6))), code, Market.CN,
+            KLineStore.Period.DAILY, KLineStore.ADJUST_QFQ);
+        factors.upsertFactors(code, Market.CN, List.of(
+            new AdjustmentFactorStore.Factor(LocalDate.of(2024, 1, 1),
+                new BigDecimal("2"))));
+
+        var batch = store.batchQuery(Market.CN, KLineStore.Period.DAILY,
+            LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 10), KLineStore.ADJUST_QFQ);
+        assertFalse(batch.codes().contains(code),
+            "含 QFQ 存量行的代码必须整只剔除，不能二次复权");
     }
 
     @Test

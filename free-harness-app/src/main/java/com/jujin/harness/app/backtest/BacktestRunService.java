@@ -119,6 +119,27 @@ public final class BacktestRunService {
             .map(com.jujin.harness.backtest.plugin.StrategyPlugin::id).toList());
     }
 
+    /**
+     * 回测启动校验复权因子覆盖：Aigu 取 460 天、批量面板取 400 天。
+     * 起点回看早于因子覆盖起点时，缺失因子会被各路径吞成"无数据"，回测会
+     * 静默完成成空/次新宇宙；这里直接 400，给出可操作的 start 下限。
+     */
+    private void validateFactorCoverage(LocalDate start, int warmupDays) {
+        if (marketData == null) return;
+        var first = marketData.factorCoverageStart().orElse(null);
+        if (first == null) {
+            throw new IllegalArgumentException(
+                "本地没有复权因子数据，无法回测；请先运行 ensure_data 或全量补数");
+        }
+        int lookback = 460 + Math.max(0, warmupDays);
+        LocalDate required = start.minusDays(lookback);
+        if (required.isBefore(first)) {
+            throw new IllegalArgumentException("回测起点 " + start + " 需要回看 " + lookback
+                + " 天（到 " + required + "），早于复权因子覆盖起点 " + first
+                + "；请把 start 调到 " + first.plusDays(lookback) + " 之后");
+        }
+    }
+
     public BacktestResult execute(Map<String, Object> p) throws Exception {
         String strategyId = str(p, "strategy", "momentum");
         // 插件 id 精确命中优先（aigu2 这类新策略不能先被评分别名归并成 aigu）；
@@ -134,6 +155,7 @@ public final class BacktestRunService {
         LocalDate end = LocalDate.parse(str(p, "end", com.jujin.harness.market.TimeUtils.nowCn().toString()));
         double capital = dbl(p, "capital", 1_000_000);
         int warmupDays = intV(p, "warmupDays", 0);
+        validateFactorCoverage(start, warmupDays);
 
         // 策略构造收敛到插件: 宿主只按规范 id 取插件, 不直接 new 具体策略
         var descriptor = (StrategyProvider) registry.require(canonical);
