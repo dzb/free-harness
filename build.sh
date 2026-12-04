@@ -4,7 +4,7 @@
 # 为什么需要脚本：模块间依赖以 jeno 原生坐标解析，而解析发生在 workspace 的本地
 # target/classes 替换之前——全新克隆的 vendor/ 为空，第一个消费兄弟模块的模块
 # 就 lock 不了。freeway 是跨仓库依赖，写绝对 source（https://dzb.github.io/freeway/@2.0.2），
-# 不需要镜像（jeno 0.3.5 起描述符可携带 absolute native source）。
+# 不需要镜像（jeno 0.3.5+ 描述符可携带 absolute native source）。
 #
 # 日常开发不需要它：仓库根的 jeno.ws.toml（本机文件）让根目录的 `jeno build`/`jeno test`
 # 一次覆盖全部模块，彼此用兄弟模块的 target/classes。
