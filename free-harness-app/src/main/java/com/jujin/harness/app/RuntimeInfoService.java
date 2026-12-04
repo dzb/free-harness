@@ -43,6 +43,11 @@ public final class RuntimeInfoService {
         return requireRuntime().describe();
     }
 
+    /** 构建来源标记：version/commit/branch/builtAt/dirty/javaVersion。 */
+    public BuildInfo buildInfo() {
+        return BuildInfo.current();
+    }
+
 
     /** 已注册路由身份（method+path，声明序）。 */
     public List<RouteIndex.RouteDescription> routes() {

@@ -139,3 +139,14 @@ curl -s "$BASE/api/data/backfill/progress"
   一个请求都不发。
 - **全市场 force 补齐**：19 分钟量级（5533 只），中途可能因限流提前中止本轮留待下一轮，
   这是设计行为，不是失败。
+
+## 运行时/构建
+
+| 接口 | 用途 |
+|---|---|
+| `GET /api/runtime/description` | 运行状态/profiles/配置键名/容器组合（不含配置值） |
+| `GET /api/runtime/build-info` | 构建标记：version/commit/branch/builtAt/dirty/javaVersion |
+| `GET /api/routes` | 已注册路由身份 |
+| `GET /api/roles` | 诊断角色目录 |
+
+`build-info` 由 `build.sh` 在构建时写入；本地直接 `jeno build` 没有该资源时回退 `dev`。

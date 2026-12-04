@@ -3,7 +3,15 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
-## 未发布 — 2026-12-02
+## 0.1.9 — 2026-12-04
+
+### 构建来源标记 + 版本升级
+
+- 全模块与前端版本升级到 **0.1.9**（`jeno.toml` / `package.json` / lock / vendor 坐标）。
+- `build.sh` 在构建前生成 `free-harness-app/src/main/resources/build-info.properties`
+  （version / commit / branch / builtAt / dirty / javaVersion），由 app 的 `BuildInfo` 读取；
+  新增 `GET /api/runtime/build-info`。
+- 本地直接 `jeno build` 没有生成资源时回退 `dev`，不阻断启动；生成文件已加入 `.gitignore`。
 
 ### 批次 B：前向宇宙快照 + 滚动 OOS 评测
 
