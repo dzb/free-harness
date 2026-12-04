@@ -2,6 +2,7 @@ package com.jujin.harness.app;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -32,5 +33,27 @@ class CsrfFilterTest {
     void defaultPortsNormalized() {
         assertTrue(CsrfFilter.sameOrigin("https://example.com", "example.com:443"));
         assertTrue(CsrfFilter.sameOrigin("http://example.com:80", "example.com"));
+    }
+
+    @Test
+    void ipv6LoopbackHostWithPortIsAccepted() {
+        assertTrue(CsrfFilter.sameOrigin("http://[::1]:8080", "[::1]:8080"));
+        assertTrue(CsrfFilter.sameOrigin("http://[::1]:3000", "[::1]:8080"),
+            "loopback 不同端口（Vite 代理）应放行");
+        assertTrue(CsrfFilter.sameOrigin("http://[::1]:8080", "[::1]:9090"),
+            "同为 loopback，端口不同仍放行");
+    }
+
+    @Test
+    void encodedPathIsRecognizedAsApi() {
+        assertEquals("/api/chat", CsrfFilter.normalizedPath("/%61pi/chat"));
+        assertEquals("/%zzpi/chat", CsrfFilter.normalizedPath("/%zzpi/chat"),
+            "非法编码不尝试猜测");
+        assertTrue(CsrfFilter.normalizedPath("/%61pi/chat").startsWith("/api/"));
+    }
+
+    @Test
+    void pathDecodeDoesNotTurnPlusIntoSpace() {
+        assertEquals("/a+b", CsrfFilter.normalizedPath("/a+b"));
     }
 }

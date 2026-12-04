@@ -120,6 +120,35 @@ class AgentAppSmokeTest {
                 "必须是 JSON 错误体而不是 index.html: " + unknown.body());
             assertFalse(unknown.body().contains("<!doctype html"),
                 "绝不能回 SPA 的 HTML: " + unknown.body());
+
+            // CSRF：百分号编码路径不得绕过（/%61pi/... 会被路由解码成 /api/...）
+            HttpResponse<String> encoded = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/%61pi/setup/test"))
+                .header("Origin", "https://evil.example")
+                .POST(HttpRequest.BodyPublishers.ofString("{}"))
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(403, encoded.statusCode(), "编码路径必须被 CSRF 拦截: " + encoded.body());
+
+            // CSRF：有副作用的 GET（chat stream）带跨站 Referer 必须拒绝
+            HttpResponse<String> crossGet = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/chat/stream?message=x"))
+                .header("Referer", "https://evil.example/")
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(403, crossGet.statusCode(), "跨站 GET 必须被拦截: " + crossGet.body());
+
+            // CSRF：无 Referer 的跨站 img（Sec-Fetch-Site: cross-site）也必须拒绝
+            HttpResponse<String> crossFetch = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/chat/stream?message=x"))
+                .header("Sec-Fetch-Site", "cross-site")
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(403, crossFetch.statusCode(), "Sec-Fetch-Site 跨站必须被拦截");
+
+            // 同源浏览器 GET 正常；curl/TUI 无头 GET 也保持放行
+            HttpResponse<String> sameOrigin = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/routes"))
+                .header("Referer", "http://127.0.0.1:" + port + "/")
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, sameOrigin.statusCode(), "同源 GET 不应被拦截");
         } finally {
             app.close();   // 完整停机路径：scheduler exec / FlowDriver executor / 缓存 hook
         }
