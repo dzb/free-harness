@@ -61,6 +61,16 @@
 - scan200 保留全部规则会放进低质量 R4（Q1 -0.83%），R2/R8 加成不改变入选集合。
 - 详见 `docs/aigu-ablation-2026-12-03.md`。
 
+### 发布治理：文档漂移 + SECURITY（2026-12-04）
+
+- `docs/strategy-design.md` 重写为当前五插件 + 单 `AiguEngine`/preset 架构；
+  删除 `ScoringProfile definition()`、旧 `fa` CLI、FileChannel 等过时内容。
+- `docs/strategy-plugin.md` 更新为五插件、`StrategyProvider` 当前契约、插件 id 精确优先/
+  fail-fast；去掉 `fromId` 兜底描述。
+- 新增 `SECURITY.md`：本地优先威胁模型、loopback/Admin token、CSRF/HITL、敏感数据、
+  私下漏洞报告；AGENTS 插件计数 4→5。
+- 版本单源已在前序完成（0.1.8）；`LICENSE` 待确认（不擅自选择许可证）。
+
 ### 另类数据覆盖审计（2026-12-04）
 
 - 资金流/公告/研报/板块历史均不足：无 moneyflow 表/缓存，`documents` 仅 5 行，
