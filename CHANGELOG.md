@@ -5,6 +5,20 @@
 
 ## 0.1.9 — 2026-12-04
 
+### 审计修复（2026-12-05）
+
+- CSRF：路径先按段解码并参考路由模板，堵住 `/%61pi/...` 绕过；GET 也纳入同源校验，
+  增加 `Sec-Fetch-Site` 跨站拒绝与 IPv6 Host 解析；补真实 HttpServer 集成测试。
+- 附件：`DataUtils.isSafeId` 拒绝 `.` / `..`，附件目录规范化后必须仍在 `attachments/` 内，
+  防止 `userId=..` 越界滚动删除 sessions 文件。
+- 回填：覆盖守卫查询失败改为 fail-closed；腾讯/hithink/QFQ 全史路径统一守卫；
+  QFQ→raw 切换强制先生成全史因子、成功后立即派生周/月线，因子失败不删旧数据。
+- 回测：启动校验因子覆盖起点，覆盖不足直接 400；批量复权拒绝 QFQ/HFQ 存量行，
+  避免二次复权；`warmPanels` 步进对齐评分日并在失败时回退实时路径。
+- 策略默认：`heldDailyScoring` 由插件声明，显式参数才覆盖；标定入口同步。
+- 宇宙覆盖度：COVERED 需首末快照覆盖区间且每个交易日有快照；`/api/admin/factor-panel/*`
+  接入 AdminAuth。构建链升级 jeno 0.3.7 并重建前端资源/归一化 jar。
+
 ### 构建来源标记 + 版本升级
 
 - 全模块与前端版本升级到 **0.1.9**（`jeno.toml` / `package.json` / lock / vendor 坐标）。

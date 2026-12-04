@@ -16,6 +16,21 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 JENO="${JENO:-$HOME/.jeno/bin/jeno}"
 if [ ! -x "$JENO" ] && [ -f "$JENO.cmd" ]; then JENO="$JENO.cmd"; fi
+REQUIRED_JENO="0.3.7"
+JENO_VERSION="$("$JENO" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
+version_ge() {
+  local IFS=.
+  local a b c x y z
+  read -r a b c <<< "$1"
+  read -r x y z <<< "$2"
+  (( a > x || (a == x && b > y) || (a == x && b == y && c >= z) ))
+}
+if [ -z "$JENO_VERSION" ] || ! version_ge "$JENO_VERSION" "$REQUIRED_JENO"; then
+  echo "需要 jeno >= $REQUIRED_JENO（当前: ${JENO_VERSION:-未找到}）" >&2
+  echo "安装: curl -fsSL https://github.com/dzb/jeno-cargo/releases/download/v${REQUIRED_JENO}/install.sh | bash" >&2
+  exit 1
+fi
+echo "==> jeno $JENO_VERSION (required >= $REQUIRED_JENO)"
 VENDOR="$ROOT/vendor"
 VENDOR_ARG="$VENDOR"
 if command -v cygpath >/dev/null 2>&1; then
