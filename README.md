@@ -17,7 +17,7 @@ SQLite；行情/财务等外部数据源经限流采集（腾讯/新浪/东财/�
 
 ## 技术栈
 
-Java 25 + Freeway IoC（jeno 多模块，jeno 0.3.5）· SQLite（WAL）· Vue 3 + Vite 8（Web）· JLine 3（TUI）
+Java 25 + Freeway IoC（jeno 多模块，jeno 0.3.7）· SQLite（WAL）· Vue 3 + Vite 8（Web）· JLine 3（TUI）
 
 模块：`free-harness-agent`（域无关 agent 框架）· `free-harness-market`（行情/存储/共享原语）·
 `free-harness-infra`（web 检索/MCP/长期记忆）· `free-harness-strategy`（评分与策略插件）·
@@ -27,7 +27,7 @@ Java 25 + Freeway IoC（jeno 多模块，jeno 0.3.5）· SQLite（WAL）· Vue 3
 ## 构建与运行
 
 ```bash
-# 前置：JDK 25 + jeno 0.3.5（curl -fsSL https://github.com/dzb/jeno-cargo/releases/download/v0.3.5/install.sh | bash）
+# 前置：JDK 25 + jeno 0.3.7（curl -fsSL https://github.com/dzb/jeno-cargo/releases/download/v0.3.7/install.sh | bash）
 ./build.sh                                    # 冷启动：构建全部模块并发布兄弟模块到 vendor/
 jeno build                                    # 日常：workspace 内全模块编译（先 jeno init --ws 一次）
 jeno test                                     # 全模块测试（live 集用 HARNESS_LIVE=1 开启）

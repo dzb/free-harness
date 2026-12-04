@@ -43,9 +43,9 @@ jobs:
       - name: Install minisign (jeno release signature)
         run: sudo apt-get update && sudo apt-get install -y minisign
 
-      - name: Install jeno 0.3.5
+      - name: Install jeno 0.3.7
         run: |
-          curl -fsSL https://github.com/dzb/jeno-cargo/releases/download/v0.3.5/install.sh | bash
+          curl -fsSL https://github.com/dzb/jeno-cargo/releases/download/v0.3.7/install.sh | bash
           echo "$HOME/.jeno/bin" >> "$GITHUB_PATH"
 
       # 冷启动：按依赖序 lock/build/package/publish 本仓模块到 vendor/。
