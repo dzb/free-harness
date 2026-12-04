@@ -413,5 +413,6 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 - `docs/aigu-ablation-2026-12-03.md` — aigu 消融记录：runner、2025Q1/2025-04 负结果与 breadth 单事件 caveat
 - `docs/backtest-panel-performance.md` — 因子面板预热/基本面预载/复权回看窗口与 2022–2024 OOS 结果
 - `docs/factor-alpha-research.md` — 横截面因子 IC 与 top-N 组合研究（含基准修正）
+- `docs/alt-data-coverage.md` — 资金流/公告/研报/板块历史的覆盖审计与 B 可行性结论
 - `docs/factor-panel-design.md` — 因子面板设计（多策略回测/调权复用，稳定因子与门禁快照）
 - `docs/aigu-theory-standard.md` / `aigu-pattern-standard.md` — aigu 策略触发链、门禁与回测标定记录

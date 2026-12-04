@@ -61,6 +61,13 @@
 - scan200 保留全部规则会放进低质量 R4（Q1 -0.83%），R2/R8 加成不改变入选集合。
 - 详见 `docs/aigu-ablation-2026-12-03.md`。
 
+### 另类数据覆盖审计（2026-12-04）
+
+- 资金流/公告/研报/板块历史均不足：无 moneyflow 表/缓存，`documents` 仅 5 行，
+  `research_reports` 0 行，板块/概念只有当前静态标签。
+- 唯一有历史覆盖的是 `corporate_events`（57,930 行，分红/送转/配股，仅 ex_date）。
+- 结论：B 的资金流/事件/行业扩散暂不可回测；详见 `docs/alt-data-coverage.md`。
+
 ### 因子横截面研究（新 alpha 源）
 
 - 新增 `scripts/factor_ic_study.py` / `factor_portfolio_study.py`。
