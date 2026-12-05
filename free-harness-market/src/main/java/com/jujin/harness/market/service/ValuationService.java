@@ -188,16 +188,7 @@ public final class ValuationService {
             LocalDate eff = rows.get(i).publishDate() != null
                 ? rows.get(i).publishDate()
                 : rows.get(i).reportDate().plusDays(90);
-            // 送转折算：披露之后发生的扩股，旧口径 EPS ÷ 扩股倍数
-            BigDecimal factor = BigDecimal.ONE;
-            for (var a : actions) {
-                if (a.exDate() != null && a.perShareExpand() != null
-                        && a.exDate().isAfter(eff))
-                    factor = factor.add(a.perShareExpand());
-            }
-            if (factor.signum() > 1)
-                ttm = ttm.divide(factor, 4, RoundingMode.HALF_UP);
-            out.add(new DatedEps(eff, ttm));
+            out.add(new DatedEps(eff, adjustForExpansions(ttm, eff, actions)));
         }
         out.sort(Comparator.comparing(DatedEps::effectiveFrom));
         return out;
@@ -209,14 +200,7 @@ public final class ValuationService {
         for (var r : rows) {
             if (r.bps() == null) continue;
             LocalDate eff = r.publishDate() != null ? r.publishDate() : r.reportDate().plusDays(90);
-            BigDecimal factor = BigDecimal.ONE;
-            for (var a : actions) {
-                if (a.exDate() != null && a.perShareExpand() != null && a.exDate().isAfter(eff))
-                    factor = factor.add(a.perShareExpand());
-            }
-            BigDecimal v = factor.signum() > 1
-                ? r.bps().divide(factor, 4, RoundingMode.HALF_UP) : r.bps();
-            out.add(new DatedEps(eff, v));
+            out.add(new DatedEps(eff, adjustForExpansions(r.bps(), eff, actions)));
         }
         out.sort(Comparator.comparing(DatedEps::effectiveFrom));
         return out;
@@ -225,6 +209,21 @@ public final class ValuationService {
     /** 最新 TTM（含亏损）；PE 是否适用由调用方按 signum 判断，不能回退旧正值。 */
     private static BigDecimal latestTtm(List<DatedEps> series) {
         return series.isEmpty() ? null : series.get(series.size() - 1).value();
+    }
+
+    /** 披露后每 10 送转 X 股 → 每股扩为 1+X；多次事件必须连乘，不能相加。 */
+    static BigDecimal adjustForExpansions(BigDecimal value, LocalDate effective,
+                                          List<CorpAction> actions) {
+        if (value == null || effective == null || actions == null) return value;
+        BigDecimal factor = BigDecimal.ONE;
+        for (var a : actions) {
+            if (a.exDate() != null && a.perShareExpand() != null
+                    && a.exDate().isAfter(effective)) {
+                factor = factor.multiply(BigDecimal.ONE.add(a.perShareExpand()));
+            }
+        }
+        return factor.compareTo(BigDecimal.ONE) > 0
+            ? value.divide(factor, 4, RoundingMode.HALF_UP) : value;
     }
 
     private static BigDecimal latestBps(List<DatedEps> series) {
