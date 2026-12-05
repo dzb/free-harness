@@ -350,8 +350,11 @@ public final class ChatAgent {
         // 当日已有「正式诊断」才回显——历史结论（上周/上月）必须重新分析，
         // 不能当成今天的结果（loadLatest 是"最近一次"语义，见 loadToday 注释）
         // 同日报表只回显“没有新材料”的追问；带附件重问必须重跑，不能拿旧报告冒充。
+        // 显式账户请求一律不复用同日正式报告：正式报告没有账户归属字段，
+        // 切换账户后复用会把 A 的结论展示给 B（审计 P3 #21）。无账户的 TUI 保留回显。
         boolean hasNewMaterial = attachments != null && !attachments.isEmpty();
-        Optional<Map<String, Object>> existing = hasNewMaterial
+        boolean explicitAccount = requestAccount.get() != null && !requestAccount.get().isBlank();
+        Optional<Map<String, Object>> existing = hasNewMaterial || explicitAccount
             ? Optional.empty() : diagnosisStore.loadToday(code, market, "trend");
         if (existing.isPresent()) {
             Map<String, Object> diag = existing.get();
