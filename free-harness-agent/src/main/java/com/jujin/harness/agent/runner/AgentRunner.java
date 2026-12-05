@@ -493,6 +493,13 @@ public final class AgentRunner {
                     if (content == null || content.isBlank()) break;   // 空回复按耗尽处理走强制收尾
                     StopReason reason = gaveUp ? StopReason.GAVE_UP_SUBGOAL
                         : criteriaNudged ? StopReason.CRITERIA_MET : StopReason.ANSWERED;
+                    // 慢模型可能在一次 turn() 内越过墙钟；返回时再核一次，不能把超时
+                    // 回答继续记成正常 ANSWERED（审计 PR #151 #15）。
+                    boolean deadlineExpired = budget.deadlineMs() > 0
+                        && System.currentTimeMillis() - t0 > budget.deadlineMs();
+                    if (deadlineExpired && reason == StopReason.ANSWERED) {
+                        reason = StopReason.BUDGET_EXHAUSTED;
+                    }
                     if (reason == StopReason.ANSWERED && turn == budget.maxTurns()) {
                         recordAnsweredOnFinalTurn(sourceOf(opts));   // 靠收尾指令勉强答完
                     }

@@ -178,6 +178,28 @@ class AgentRunnerTest {
     }
 
     @Test
+    void slowAnswerPastDeadlineIsNotReportedAnswered() throws Exception {
+        var slow = new TurnChat() {
+            @Override public TurnReply turn(List<Map<String, Object>> messages, List<ToolDef> tools)
+                    throws java.io.IOException, InterruptedException {
+                Thread.sleep(120);
+                return reply("done");
+            }
+            @Override public JsonObject structured(String systemPrompt, String userMessage) {
+                return JsonUtils.parseObject("{}");
+            }
+        };
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(slow, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()),
+            new AgentRunner.RunBudget(3, 300_000, 50));
+        var r = runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+        assertEquals(AgentRunner.StopReason.BUDGET_EXHAUSTED, r.reason());
+        assertEquals("done", r.answer());
+    }
+
+    @Test
     void toolCallExecutesViaRuntimeThenAnswers() throws Exception {
         var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), AgentRunner.RunBudget.of(4));
         c.chat.turns.add(toolTurn("c1", "t1", "茅台"));
