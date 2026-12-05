@@ -41,6 +41,8 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
     private final Map<LocalDate, MarketSnapshot> snapshotCache = new ConcurrentHashMap<>();
     // 空 K 线缓存只重试一次/股/轮：容忍瞬时空结果，又不把缺口打成逐日全量查询。
     private final Set<String> emptyCacheRetried = ConcurrentHashMap.newKeySet();
+    // 执行/NAV 用 raw；量价判定继续用 KLineCacheManager 的 QFQ 缓存。
+    private final Map<String, List<KLineBar>> executionCache = new ConcurrentHashMap<>();
 
     /** 基准指数的 K 线缓存（实例级，随 snapshot 日期刷新）。 */
     private List<KLineBar> benchmarkBars;
@@ -80,6 +82,7 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
     public void resetRunCaches() {
         snapshotCache.clear();
         emptyCacheRetried.clear();
+        executionCache.clear();
         KLineCacheManager.clear();
         benchmarkBars = null;
         benchmarkBarsDate = null;
@@ -131,12 +134,12 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
     @Override
     public OptionalDouble openPrice(String code, Market market, LocalDate date) {
         // 先查缓存, 确保缓存覆盖目标日期(类似 getCachedClosePrice 的越界重载)
-        var bars = KLineCacheManager.get(code);
+        var bars = executionCache.get(code);
         if (bars == null || bars.isEmpty() || date.isBefore(bars.get(0).date())
             || date.isAfter(bars.get(bars.size() - 1).date())) {
-            bars = safeQuery(code, market, date.minusDays(460),
-                date.plusDays(CACHE_AHEAD_DAYS)); // V2
-            if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
+            bars = rawQuery(code, market, date.minusDays(460),
+                date.plusDays(CACHE_AHEAD_DAYS)); // 执行/NAV 用 raw，QFQ 只用于信号
+            if (bars != null && !bars.isEmpty()) executionCache.put(code, bars);
         }
         if (bars != null) {
             for (var b : bars) {
@@ -165,32 +168,32 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
     private static final int CACHE_AHEAD_DAYS = 120;
 
     private double getCachedClosePrice(String code, Market market, LocalDate date) {
-        var bars = KLineCacheManager.get(code);
+        var bars = executionCache.get(code);
         int lookback = 460;
         if (bars == null) {
-            bars = safeQuery(code, market, date.minusDays(lookback),
-                date.plusDays(CACHE_AHEAD_DAYS)); // V2
+            bars = rawQuery(code, market, date.minusDays(lookback),
+                date.plusDays(CACHE_AHEAD_DAYS)); // 执行/NAV 用 raw，QFQ 只用于信号
             if (bars == null) return 0;
-            KLineCacheManager.put(code, bars);
+            executionCache.put(code, bars);
         } else if (bars.isEmpty() && emptyCacheRetried.add(code)) {
             // 首轮空结果可能来自瞬时缺口；重试一次，失败后保持负缓存避免逐日打库。
-            var retried = safeQuery(code, market, date.minusDays(lookback),
+            var retried = rawQuery(code, market, date.minusDays(lookback),
                 date.plusDays(CACHE_AHEAD_DAYS));
             if (retried != null && !retried.isEmpty()) {
                 bars = retried;
-                KLineCacheManager.put(code, bars);
+                executionCache.put(code, bars);
             }
         }
         KLineBar first = bars.isEmpty() ? null : bars.get(0);
         KLineBar last = bars.isEmpty() ? null : bars.get(bars.size() - 1);
         if (first != null && date.isBefore(first.date())) {
-            bars = safeQuery(code, market, date.minusDays(lookback),
-                date.plusDays(CACHE_AHEAD_DAYS)); // V2
-            if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
+            bars = rawQuery(code, market, date.minusDays(lookback),
+                date.plusDays(CACHE_AHEAD_DAYS)); // 执行/NAV 用 raw
+            if (bars != null && !bars.isEmpty()) executionCache.put(code, bars);
         } else if (last != null && date.isAfter(last.date())) {
-            bars = safeQuery(code, market, date.minusDays(lookback),
-                date.plusDays(CACHE_AHEAD_DAYS)); // V2
-            if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
+            bars = rawQuery(code, market, date.minusDays(lookback),
+                date.plusDays(CACHE_AHEAD_DAYS)); // 执行/NAV 用 raw
+            if (bars != null && !bars.isEmpty()) executionCache.put(code, bars);
         }
         if (bars == null) return 0;
         for (var b : bars) {
@@ -277,7 +280,16 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
     }
 
     /**
-     * 单股复权查询容错：部分股票复权因子表晚于 K 线起点（数据覆盖缺口）。
+     * 执行/NAV 的原始价 — 不能用前复权绝对价模拟历史成交：
+     * 拆股后 QFQ 价只有 raw 的一半，会让历史现金/手数凭空可买。
+     */
+    private List<KLineBar> rawQuery(String code, Market market, LocalDate from, LocalDate to) {
+        return klineStore.query(code, market, KLineStore.Period.DAILY, from, to,
+            KLineStore.ADJUST_NONE);
+    }
+
+    /**
+     * 量价判定用的 QFQ 查询容错：部分股票复权因子表晚于 K 线起点（数据覆盖缺口）。
      * 一个缺口不应终止整轮回测；跳过该股并留 WARN，数据质量另由覆盖账本处理。
      */
     private List<KLineBar> safeQuery(String code, Market market, LocalDate from, LocalDate to) {

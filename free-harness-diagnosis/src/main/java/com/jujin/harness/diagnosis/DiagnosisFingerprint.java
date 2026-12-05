@@ -73,9 +73,20 @@ public final class DiagnosisFingerprint {
     public Optional<String> fingerprint(String code, Market market, InvestStyleProfile style,
                                          String mode, String dagJson,
                                          int debateRounds, int riskRounds) {
+        return fingerprint(code, market, style, mode, dagJson, debateRounds, riskRounds, "");
+    }
+
+    /**
+     * 带请求上下文的指纹：附件正文、图片清单和账户必须参与，否则同日换材料/换账户
+     * 会命中旧结论（审计 2026-12-05 #02）。
+     */
+    public Optional<String> fingerprint(String code, Market market, InvestStyleProfile style,
+                                         String mode, String dagJson, int debateRounds,
+                                         int riskRounds, String requestContext) {
         String logic = logicHash(style, mode, dagJson, debateRounds, riskRounds);
         if (logic == null) return Optional.empty();
-        String data = dataFingerprint(code, market);
+        String data = dataFingerprint(code, market)
+            + "|ctx:" + sha256(requestContext == null ? "" : requestContext);
         return Optional.of(sha256(logic + "|" + data));
     }
 
@@ -187,7 +198,7 @@ public final class DiagnosisFingerprint {
         return c.isPresent() ? c : i;
     }
 
-    static String sha256(String input) {
+    public static String sha256(String input) {
         try {
             var md = MessageDigest.getInstance("SHA-256");
             byte[] hash = md.digest(input.getBytes(StandardCharsets.UTF_8));

@@ -121,6 +121,15 @@ public final class InvalidationLedger {
                 continue;
             }
             if (level.signum() <= 0) continue;
+            // 百分数/财务指标不是股价；"连续两日"也不是单日穿越，交给语义复核。
+            String tail = text.substring(m.end()).stripLeading();
+            if (tail.startsWith("%") || tail.startsWith("％")) continue;
+            int clauseStart = lastClauseBreak(text, m.start());
+            String clause = text.substring(clauseStart, Math.min(text.length(), m.end() + 8));
+            if (clause.contains("连续") || clause.contains("盘中")
+                || FINANCIAL_METRIC.matcher(text.substring(clauseStart, m.start())).find()) {
+                continue;
+            }
             boolean below = switch (verb) {
                 case "跌破", "低于", "下破", "失守" -> true;
                 case "站上", "站稳", "突破", "升破", "高于" -> false;
@@ -135,6 +144,20 @@ public final class InvalidationLedger {
             }
         }
         return firstBelow != null ? firstBelow : firstAbove;
+    }
+
+    private static final java.util.regex.Pattern FINANCIAL_METRIC =
+        java.util.regex.Pattern.compile(
+            "毛利率|净利率|营收|收入|净利|利润|ROE|EPS|PE|PB|负债率|现金流|股息率|收益率"
+                + "|增长率|同比|环比|评分|仓位|占比|比例|市占率");
+
+    /** 当前分句起点 — 同一句里“毛利率…，股价跌破…”不能因为前半句而误伤后半句。 */
+    private static int lastClauseBreak(String text, int before) {
+        for (int i = before - 1; i >= 0; i--) {
+            char c = text.charAt(i);
+            if (c == '，' || c == ',' || c == '；' || c == ';' || c == '。') return i + 1;
+        }
+        return Math.max(0, before - 20);
     }
 
     record PriceCondition(String direction, BigDecimal level) {}

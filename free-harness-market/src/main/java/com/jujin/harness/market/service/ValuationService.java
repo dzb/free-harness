@@ -92,10 +92,10 @@ public final class ValuationService {
         var monthEnds = monthEndPrices(code, years);
 
         BigDecimal peNow = null, pbNow = null;
+        BigDecimal currentEps = latestTtm(ttmSeries);
         if (price != null) {
-            BigDecimal eps = latestTtm(ttmSeries);
-            if (eps != null && eps.signum() > 0)
-                peNow = price.divide(eps, 2, RoundingMode.HALF_UP);
+            if (currentEps != null && currentEps.signum() > 0)
+                peNow = price.divide(currentEps, 2, RoundingMode.HALF_UP);
             BigDecimal bps = latestBps(bpsSeries);
             if (bps != null && bps.signum() > 0)
                 pbNow = price.divide(bps, 2, RoundingMode.HALF_UP);
@@ -125,7 +125,8 @@ public final class ValuationService {
             peNow, pePct, pePct != null ? range(peSeries(monthEnds, ttmSeries)) : null,
             pbNow, pbPct, pbPct != null ? range(pbSeries(monthEnds, bpsSeries)) : null,
             divYield, divCount,
-            monthEnds.size(), note(rows.size(), ttmSeries.size(), actions.size()));
+            monthEnds.size(), note(rows.size(), ttmSeries.size(), actions.size(),
+                currentEps != null && currentEps.signum() <= 0));
     }
 
     public record Valuation(
@@ -135,11 +136,13 @@ public final class ValuationService {
         BigDecimal dividendYield, int dividendCount12m,
         int samplePoints, String note) { }
 
-    private static String note(int reportCount, int ttmCount, int actionCount) {
+    private static String note(int reportCount, int ttmCount, int actionCount,
+                               boolean currentTtmNonPositive) {
         var sb = new StringBuilder();
         if (reportCount == 0) sb.append("本地无财报序列（fin_data 未采集）");
         else if (ttmCount < 8) sb.append("财报历史不足 2 年，分位参考性有限（").append(ttmCount).append(" 个 TTM 点）");
         else sb.append("口径：本地财报×前复权价，已校正送转摊薄；未计回购/增发/派息对 BPS 的侵蚀");
+        if (currentTtmNonPositive) sb.append("；最新 TTM EPS≤0，当前 PE 不适用");
         if (actionCount > 0) sb.append("；除权记录 ").append(actionCount).append(" 条");
         return sb.toString();
     }
@@ -185,16 +188,7 @@ public final class ValuationService {
             LocalDate eff = rows.get(i).publishDate() != null
                 ? rows.get(i).publishDate()
                 : rows.get(i).reportDate().plusDays(90);
-            // 送转折算：披露之后发生的扩股，旧口径 EPS ÷ 扩股倍数
-            BigDecimal factor = BigDecimal.ONE;
-            for (var a : actions) {
-                if (a.exDate() != null && a.perShareExpand() != null
-                        && a.exDate().isAfter(eff))
-                    factor = factor.add(a.perShareExpand());
-            }
-            if (factor.signum() > 1)
-                ttm = ttm.divide(factor, 4, RoundingMode.HALF_UP);
-            out.add(new DatedEps(eff, ttm));
+            out.add(new DatedEps(eff, adjustForExpansions(ttm, eff, actions)));
         }
         out.sort(Comparator.comparing(DatedEps::effectiveFrom));
         return out;
@@ -206,23 +200,30 @@ public final class ValuationService {
         for (var r : rows) {
             if (r.bps() == null) continue;
             LocalDate eff = r.publishDate() != null ? r.publishDate() : r.reportDate().plusDays(90);
-            BigDecimal factor = BigDecimal.ONE;
-            for (var a : actions) {
-                if (a.exDate() != null && a.perShareExpand() != null && a.exDate().isAfter(eff))
-                    factor = factor.add(a.perShareExpand());
-            }
-            BigDecimal v = factor.signum() > 1
-                ? r.bps().divide(factor, 4, RoundingMode.HALF_UP) : r.bps();
-            out.add(new DatedEps(eff, v));
+            out.add(new DatedEps(eff, adjustForExpansions(r.bps(), eff, actions)));
         }
         out.sort(Comparator.comparing(DatedEps::effectiveFrom));
         return out;
     }
 
+    /** 最新 TTM（含亏损）；PE 是否适用由调用方按 signum 判断，不能回退旧正值。 */
     private static BigDecimal latestTtm(List<DatedEps> series) {
-        for (int i = series.size() - 1; i >= 0; i--)
-            if (series.get(i).value().signum() > 0) return series.get(i).value();
-        return null;
+        return series.isEmpty() ? null : series.get(series.size() - 1).value();
+    }
+
+    /** 披露后每 10 送转 X 股 → 每股扩为 1+X；多次事件必须连乘，不能相加。 */
+    static BigDecimal adjustForExpansions(BigDecimal value, LocalDate effective,
+                                          List<CorpAction> actions) {
+        if (value == null || effective == null || actions == null) return value;
+        BigDecimal factor = BigDecimal.ONE;
+        for (var a : actions) {
+            if (a.exDate() != null && a.perShareExpand() != null
+                    && a.exDate().isAfter(effective)) {
+                factor = factor.multiply(BigDecimal.ONE.add(a.perShareExpand()));
+            }
+        }
+        return factor.compareTo(BigDecimal.ONE) > 0
+            ? value.divide(factor, 4, RoundingMode.HALF_UP) : value;
     }
 
     private static BigDecimal latestBps(List<DatedEps> series) {

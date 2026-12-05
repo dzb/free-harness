@@ -112,7 +112,7 @@ public final class ParameterCalibrationService {
         String id = "cal-" + Long.toHexString(System.currentTimeMillis());
         Thread.ofVirtual().name("calibration-" + id).start(() -> {
             try {
-                var report = calibrate(strategyId, start, end, capital, grid);
+                var report = calibrate(strategyId, start, end, capital, grid, id);
                 reports.put(id, report);
             } catch (Exception e) {
                 LOG.error("标定 {} 失败: {}", id, e.getMessage(), e);
@@ -149,6 +149,14 @@ public final class ParameterCalibrationService {
      */
     public CalibrationReport calibrate(String strategyId, String start, String end,
                                        double capital, Map<String, List<String>> grid) throws Exception {
+        return calibrate(strategyId, start, end, capital, grid,
+            "cal-" + Long.toHexString(System.currentTimeMillis()));
+    }
+
+    /** 单次标定主体 — 提交/同步入口共用同一个 id，磁盘与内存报告不会分叉。 */
+    private CalibrationReport calibrate(String strategyId, String start, String end,
+                                        double capital, Map<String, List<String>> grid,
+                                        String id) throws Exception {
         if (running) throw new IllegalStateException("标定已在运行中");
         if (grid == null || grid.isEmpty()) throw new IllegalArgumentException("grid 为空");
         var knobs = new ArrayList<>(grid.entrySet());
@@ -158,7 +166,6 @@ public final class ParameterCalibrationService {
 
         if (!BacktestGuard.begin()) throw new IllegalStateException("回测正在运行 — 标定需要独占引擎");
         running = true;
-        String id = "cal-" + Long.toHexString(System.currentTimeMillis());
         long t0 = System.currentTimeMillis();
         // 备份将被改动的系统属性，跑完恢复（进程级副作用必须复原）
         var backup = new LinkedHashMap<String, String>();

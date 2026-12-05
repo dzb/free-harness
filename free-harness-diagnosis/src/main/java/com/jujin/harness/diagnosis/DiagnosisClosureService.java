@@ -40,6 +40,13 @@ public final class DiagnosisClosureService {
     public InvalidationLedger.Ticket closeOut(String code, String name, String investStyle,
                                                String decision, int confidence,
                                                String invalidation) {
+        return closeOut(code, name, investStyle, decision, confidence, invalidation, null);
+    }
+
+    /** 带账户的收尾 — 自动预警必须落回发起诊断的账户，不能写默认账户。 */
+    public InvalidationLedger.Ticket closeOut(String code, String name, String investStyle,
+                                               String decision, int confidence,
+                                               String invalidation, String accountId) {
         try {
             var ticket = tracker.record(code, name, investStyle, decision, confidence,
                 invalidation, HORIZON_DAYS).orElse(null);
@@ -49,7 +56,9 @@ public final class DiagnosisClosureService {
             }
             if ("price".equals(ticket.conditionType()) && alerts != null) {
                 // 预警方向语义：失效条件"跌破 X" → 股价低于 X 时提醒（below）
-                alerts.add(code, name != null ? name : code, ticket.priceLevel(),
+                alerts.add(accountId != null && !accountId.isBlank()
+                        ? accountId : com.jujin.harness.market.store.AccountStore.DEFAULT_ID,
+                    code, name != null ? name : code, ticket.priceLevel(),
                     ticket.direction() != null ? ticket.direction() : "below");
                 LOG.info("诊断闭环 {}: 验证单 #{} + 价格预警 {} {}", code, ticket.id(),
                     ticket.direction(), ticket.priceLevel());

@@ -24,8 +24,6 @@ public final class ValuePlugin implements StrategyProvider {
     private final BatchFactorPipeline batchPipeline;
     private final SectorRSService sectorRSService;
 
-    private final ValueParams params = ValueParams.defaults();
-
     @Inject
     public ValuePlugin(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
                        KLineStore klineStore, FundamentalsStore finDataStore,
@@ -45,10 +43,12 @@ public final class ValuePlugin implements StrategyProvider {
     @Override public String benchmarkCode() { return "SH000906"; }
 
     @Override public TradingStrategy createStrategy() {
-        return new ValueStrategy(params, sectorRSService, klineStore);
+        // 参数按 run 读取：标定窗口会改 value.* 系统属性，注入期快照会让
+        // 每一格都拿到同一套参数（审计 2026-12-05 #12）。
+        return new ValueStrategy(ValueParams.defaults(), sectorRSService, klineStore);
     }
-    @Override public double singleMaxPct() { return params.trade().singleMaxPct(); }
-    @Override public double cashBufferPct() { return params.trade().cashBufferPct(); }
+    @Override public double singleMaxPct() { return ValueParams.defaults().trade().singleMaxPct(); }
+    @Override public double cashBufferPct() { return ValueParams.defaults().trade().cashBufferPct(); }
     @Override public boolean contrarian() { return true; }
     @Override public BacktestPortfolio.PyramidParams pyramid() {
         // 垒砖模型（-Dvalue.model=brick）: 关闭 -8%/峰值回撤类止损止盈 —
@@ -58,7 +58,7 @@ public final class ValuePlugin implements StrategyProvider {
             return new BacktestPortfolio.PyramidParams(1, 1.0, 5, 4, 0.001,
                 1.0, 0.95, 0.99, 0.0);
         }
-        return params.trade().pyramid();
+        return ValueParams.defaults().trade().pyramid();
     }
 
     @Override

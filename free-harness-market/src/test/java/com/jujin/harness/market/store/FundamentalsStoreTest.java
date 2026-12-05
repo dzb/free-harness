@@ -31,6 +31,13 @@ class FundamentalsStoreTest {
             1.0, 6.0, 40.0, 1.5, 2.0, 500.0, 300.0);
     }
 
+    private static FundamentalsClient.FinIndicator indPublishedEps(
+            String reportDate, String publishDate, double eps) {
+        return new FundamentalsClient.FinIndicator(reportDate, publishDate, "季报",
+            100.0, 10.0, 10.0, 12.0, 30.0, 15.0, 10.0, 3.0,
+            eps, 6.0, 40.0, 1.5, 2.0, 500.0, 300.0);
+    }
+
     @BeforeAll
     static void setUp() {
         String url = "jdbc:sqlite:" + java.nio.file.Path.of(
@@ -58,6 +65,17 @@ class FundamentalsStoreTest {
         String early = store.query("600519", LocalDate.of(2024, 10, 1));
         assertFalse(early.contains("ROE:13"), "出版滞后期内不应看到 09-30 报表");
         assertTrue(early.contains("ROE:12"));
+    }
+
+    @Test
+    void restatementKeepsHistoricalDisclosure() {
+        store.upsert("600003", List.of(indPublishedEps("2024-09-30", "2024-10-15", 1.0)));
+        store.upsert("600003", List.of(indPublishedEps("2024-09-30", "2024-11-20", 2.0)));
+
+        assertTrue(store.query("600003", LocalDate.of(2024, 10, 20)).contains("EPS:1"),
+            "更正公告前应看到原披露值");
+        assertTrue(store.query("600003", LocalDate.of(2024, 11, 25)).contains("EPS:2"),
+            "更正公告后应看到新值");
     }
 
     @Test

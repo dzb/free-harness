@@ -1,6 +1,7 @@
 package com.jujin.harness.app.chat;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -46,12 +47,15 @@ public final class IntentClassifier {
         Map<String, Object> entities = new HashMap<>();
 
         // 0. 提取股票名称或代码（统一入口）
-        String stockCode = extractStockCode(normalized);
+        var stockCodes = extractStockCodes(normalized);
+        String stockCode = stockCodes.isEmpty() ? null : stockCodes.get(0);
+        if (stockCodes.size() > 1) entities.put("codes", List.copyOf(stockCodes));
         if (stockCode == null) {
             // 尝试解析中文股票名称
             String nameCode = resolveChineseStockName(normalized);
             if (nameCode != null) {
                 stockCode = nameCode;
+                stockCodes = List.of(nameCode);
                 entities.put("nameResolved", true);
             }
         }
@@ -113,6 +117,11 @@ public final class IntentClassifier {
         boolean bareCode = stockCode != null && !nameResolved
             && stockCode.matches("\\d{6}");
         boolean explicitDiagnosis = isDiagnosisIntent(normalized);
+        // 多标的比较不能塞进单票诊断流——那会把问题、第二个标的和输出要求一起丢掉。
+        // 交给 agent 工具循环保留原问，可同时取多家公司数据。
+        if (stockCodes.size() > 1 && (bareCode || explicitDiagnosis)) {
+            return new Classification(Intent.CHAT, 0.8, entities);
+        }
         if (bareCode || explicitDiagnosis) {
             if (stockCode != null) {
                 entities.put("code", stockCode);
@@ -202,12 +211,12 @@ public final class IntentClassifier {
     /**
      * 提取股票代码（6位数字或美股代码）
      */
-    private String extractStockCode(String message) {
+    /** 提取全部 6 位代码（去重保序），多标的比较不再只留第一个。 */
+    private java.util.List<String> extractStockCodes(String message) {
         Matcher matcher = STOCK_CODE_PATTERN.matcher(message);
-        if (matcher.find()) {
-            return matcher.group(0);
-        }
-        return null;
+        var codes = new java.util.LinkedHashSet<String>();
+        while (matcher.find()) codes.add(matcher.group(0));
+        return java.util.List.copyOf(codes);
     }
 
     /**
