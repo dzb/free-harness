@@ -26,6 +26,8 @@
   ablation_runner 使用独立 runtime 目录，不碰运行中服务。
 - 评分缓存文件名加入数据修订号；前端产物门禁覆盖 index/public/二进制资产；
   发行脚本校验 tag/版本/归一化 jar，安全文档补 XDG 与 GET 防护说明。
+- 因子面板跨批复权：batchQuery 用批前最近因子续接，gap 批次首行缺因子不再整只丢失。
+- 回测结果新增 `factorCoverage`（expected/covered/缺失样例），逐股因子覆盖不足显式提示。
 
 ### 构建来源标记 + 版本升级
 
