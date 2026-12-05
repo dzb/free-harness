@@ -54,6 +54,7 @@
 - #22 `portfolio_trades` 分存 `research_decision` 与实际 BUY/SELL，旧库自动补列。
 - #23 AgentRunner 单轮模型调用按剩余墙钟限时并取消 worker。
 - #24 因子覆盖取消 5 日容差，窗口内逐日缺口显式报 PARTIAL。
+- #25 实时身份改用当前索引的上市/退市状态，历史 asOf 仍用历史快照；移除固定 7 天阈值。
 
 ### P2 审计复核（PR #151，2026-12-05）
 
