@@ -42,6 +42,8 @@ public final class ChatAttachments {
     static final int MAX_DOCX_XML_BYTES = 20_000_000;
     /** PDF 页数上限——超长 PDF 不进入文本抽取。 */
     static final int MAX_PDF_PAGES = 200;
+    /** PDF 抽取文本上限——防高压缩流在 PDFTextStripper 内拼成 GB 级字符串。 */
+    static final int MAX_PDF_TEXT_CHARS = 1_000_000;
 
     /** kind: image | document */
     public record Attachment(String id, String name, String mime, String kind, Path path, long size) {}
@@ -167,8 +169,22 @@ public final class ChatAttachments {
             if (doc.getNumberOfPages() > MAX_PDF_PAGES) {
                 throw new java.io.IOException("PDF 页数超过上限 " + MAX_PDF_PAGES);
             }
-            var stripper = new PDFTextStripper();
-            return stripper.getText(doc);
+            return new LimitedPdfStripper().getText(doc);
+        }
+    }
+
+    /** PDFTextStripper 默认把全文拼进 StringWriter；这里在写入阶段就截断。 */
+    private static final class LimitedPdfStripper extends PDFTextStripper {
+        private int chars;
+
+        @Override
+        protected void writeString(String text) throws java.io.IOException {
+            if (text == null) return;
+            if (text.length() > MAX_PDF_TEXT_CHARS - chars) {
+                throw new java.io.IOException("PDF 提取文本超过上限 " + MAX_PDF_TEXT_CHARS);
+            }
+            chars += text.length();
+            super.writeString(text);
         }
     }
 
