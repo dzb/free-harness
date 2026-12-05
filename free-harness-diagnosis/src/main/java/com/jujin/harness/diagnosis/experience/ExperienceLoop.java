@@ -128,10 +128,17 @@ public final class ExperienceLoop {
             || (bearish && rawReturn >= CONTRADICTION_THRESHOLD);
     }
 
-    private double parseReturn(String raw) {
+    static double parseReturn(String raw) {
         if (raw == null || raw.isBlank()) return 0;
-        try { return Double.parseDouble(raw.replace("%", "").trim()); }
-        catch (NumberFormatException e) { return 0; }
+        String s = raw.trim();
+        boolean percent = s.endsWith("%") || s.endsWith("％");
+        try {
+            double v = Double.parseDouble(s.replace("%", "").replace("％", "").trim());
+            // PastEntry 存的是 "-0.5%"；阈值按小数比较，必须 /100，不能把 -0.5 当 -50%。
+            return percent ? v / 100.0 : v;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 
     /** fast model 把单次矛盾提炼成可复用规律；失败降级为模板文本（不丢经验）。 */
