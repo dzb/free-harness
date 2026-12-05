@@ -128,10 +128,17 @@ public final class ExperienceLoop {
             || (bearish && rawReturn >= CONTRADICTION_THRESHOLD);
     }
 
-    private double parseReturn(String raw) {
+    static double parseReturn(String raw) {
         if (raw == null || raw.isBlank()) return 0;
-        try { return Double.parseDouble(raw.replace("%", "").trim()); }
-        catch (NumberFormatException e) { return 0; }
+        String s = raw.trim();
+        boolean percent = s.endsWith("%") || s.endsWith("％");
+        try {
+            double v = Double.parseDouble(s.replace("%", "").replace("％", "").trim());
+            // PastEntry 存的是 "-0.5%"；阈值按小数比较，必须 /100，不能把 -0.5 当 -50%。
+            return percent ? v / 100.0 : v;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 
     /** fast model 把单次矛盾提炼成可复用规律；失败降级为模板文本（不丢经验）。 */
@@ -190,11 +197,10 @@ public final class ExperienceLoop {
         for (var t : tracker.pending(TICKET_BATCH)) {
             try {
                 if ("price".equals(t.conditionType()) && t.priceLevel() != null) {
-                    BigDecimal close = latestClose(t.code());
-                    if (close == null) continue;   // 无行情（停牌/未采集）→ 下次再看
-                    if (priceConditionMet(t, close)) {
+                    BigDecimal hitClose = invalidatedClose(t);
+                    if (hitClose != null) {
                         settleAndMemorialize(t, "invalidated",
-                            "价格条件应验: close=" + close + " vs level=" + t.priceLevel());
+                            "价格条件应验: close=" + hitClose + " vs level=" + t.priceLevel());
                         settled++;
                     } else if (isDue(t, today)) {
                         if (tracker.settle(t.id(), "held",
@@ -233,11 +239,26 @@ public final class ExperienceLoop {
         catch (Exception e) { return false; }
     }
 
-    /** 最新收盘价（RAW 口径——失效条件按真实成交价判定，不随复权口径漂移）。 */
-    private BigDecimal latestClose(String code) {
-        var bars = klines.query(code, com.jujin.harness.market.TimeUtils.nowCn().minusDays(14), com.jujin.harness.market.TimeUtils.nowCn(),
-            KLineStore.ADJUST_NONE);
-        return bars.isEmpty() ? null : bars.get(bars.size() - 1).close();
+    /**
+     * 建单以来是否任一日收盘触发阈值（RAW 口径）。
+     * 只看最新一根会让“中途跌破后反弹”漏判，最后还以 held 记成判断正确。
+     */
+    private BigDecimal invalidatedClose(InvalidationLedger.Ticket t) {
+        LocalDate today = com.jujin.harness.market.TimeUtils.nowCn();
+        LocalDate from = today.minusDays(14);
+        if (t.createdAt() != null && t.createdAt().length() >= 10) {
+            try { from = LocalDate.parse(t.createdAt().substring(0, 10)); }
+            catch (Exception ignored) { }
+        }
+        var bars = klines.query(t.code(), from, today, KLineStore.ADJUST_NONE);
+        if (bars.isEmpty()) return null;
+        for (var b : bars) {
+            if (!b.date().isBefore(from) && b.close() != null
+                    && priceConditionMet(t, b.close())) {
+                return b.close();
+            }
+        }
+        return null;
     }
 
     /** 语义型失效条件判定 — fail-soft（返回 null = 本轮不结算）。 */

@@ -156,7 +156,7 @@ public final class AccountTradingService {
                 var lotsAfter = withLot(codeLots,
                     new AccountStore.Lot(0, code, result.tickerName(), shares, currentPrice));
                 trade = new Trade(TimeUtils.nowCn().toString(), code, result.tickerName(),
-                    result.decision(), targetPct, currentPrice, shares, fee, result.reasoning());
+                    Decision.BUY, targetPct, currentPrice, shares, fee, result.reasoning());
                 recordTx(accountId, trade, lotsAfter, allLots, newCash);
                 LOG.info("Portfolio[{}]: BUY {} {}股 @{} 目标仓位{}% 费用={} 余额={}",
                     accountId, code, shares, currentPrice, targetPct, fee,
@@ -174,7 +174,7 @@ public final class AccountTradingService {
                 BigDecimal newCash = cash.add(proceeds);
                 var lotsAfter = reduceFifo(new ArrayList<>(codeLots), shares);
                 trade = new Trade(TimeUtils.nowCn().toString(), code, result.tickerName(),
-                    result.decision(), targetPct, currentPrice, shares, fee, result.reasoning());
+                    Decision.SELL, targetPct, currentPrice, shares, fee, result.reasoning());
                 recordTx(accountId, trade, lotsAfter, allLots, newCash);
                 LOG.info("Portfolio[{}]: SELL {} {}股 @{} 目标仓位{}% 费用={} 余额={}",
                     accountId, code, shares, currentPrice, targetPct, fee,
@@ -252,8 +252,8 @@ public final class AccountTradingService {
         int shares = Math.min(rawShares, totalShares);
         // T+1：当日该股买入的股数不可卖（按当日成交记录核算，无需 lot 日期字段）
         String today = TimeUtils.nowCn().toString();
-        int boughtToday = accounts.trades(accountId, 500).stream()
-            .filter(t -> today.equals(t.date()) && code.equals(t.code()))
+        int boughtToday = accounts.tradesOn(accountId, today).stream()
+            .filter(t -> code.equals(t.code()))
             .filter(t -> "BUY".equals(t.decision()) || "OVERWEIGHT".equals(t.decision()))
             .mapToInt(AccountStore.TradeRow::shares).sum();
         int sellable = Math.max(0, totalShares - boughtToday);

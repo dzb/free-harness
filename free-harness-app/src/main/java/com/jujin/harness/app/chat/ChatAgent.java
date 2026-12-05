@@ -38,6 +38,8 @@ import org.slf4j.LoggerFactory;
 public final class ChatAgent {
 
     private static final Logger LOG = LoggerFactory.getLogger(ChatAgent.class);
+    /** 当前请求的显式账户；null 时回退 userId→account 映射。 */
+    private final ThreadLocal<String> requestAccount = new ThreadLocal<>();
 
     private final IntentClassifier intentClassifier;
     private final ProfileGuidanceAgent profileGuidanceAgent;
@@ -174,6 +176,23 @@ public final class ChatAgent {
      */
     public ChatResponse chat(String userId, String userMessage, ChatListener listener,
                              String sessionIdOverride, java.util.List<String> attachmentIds) {
+        return chat(userId, userMessage, listener, sessionIdOverride, attachmentIds, null);
+    }
+
+    /** 带显式账户的入口：Web 活动账户与工具/诊断共用同一账户。 */
+    public ChatResponse chat(String userId, String userMessage, ChatListener listener,
+                             String sessionIdOverride, java.util.List<String> attachmentIds,
+                             String accountId) {
+        requestAccount.set(accountId == null || accountId.isBlank() ? null : accountId.strip());
+        try {
+            return chatInternal(userId, userMessage, listener, sessionIdOverride, attachmentIds);
+        } finally {
+            requestAccount.remove();
+        }
+    }
+
+    private ChatResponse chatInternal(String userId, String userMessage, ChatListener listener,
+                                      String sessionIdOverride, java.util.List<String> attachmentIds) {
         String sessionId;
         if (sessionIdOverride != null && !sessionIdOverride.isBlank()) {
             sessionId = chatMemory.useSession(userId, sessionIdOverride);
@@ -330,7 +349,10 @@ public final class ChatAgent {
 
         // 当日已有「正式诊断」才回显——历史结论（上周/上月）必须重新分析，
         // 不能当成今天的结果（loadLatest 是"最近一次"语义，见 loadToday 注释）
-        Optional<Map<String, Object>> existing = diagnosisStore.loadToday(code, market, "trend");
+        // 同日报表只回显“没有新材料”的追问；带附件重问必须重跑，不能拿旧报告冒充。
+        boolean hasNewMaterial = attachments != null && !attachments.isEmpty();
+        Optional<Map<String, Object>> existing = hasNewMaterial
+            ? Optional.empty() : diagnosisStore.loadToday(code, market, "trend");
         if (existing.isPresent()) {
             Map<String, Object> diag = existing.get();
             String report = formatDiagnosisResultFromMap(code, diag);
@@ -368,7 +390,7 @@ public final class ChatAgent {
             .map(p -> p.style() != null ? p.style().name() : "value").orElse("value");
         var outcome = diagnosisRunService.run(new com.jujin.harness.app.diagnosis.DiagnosisRunService.Request(
             market, code, com.jujin.harness.diagnosis.InvestStyleProfile.of(styleName),
-            "pm-loop", SessionConsolidator.accountOf(userId), null,
+            "pm-loop", effectiveAccount(userId), null,
             docText.isEmpty() ? null : docText.toString(), true,
             imageDataUrls.isEmpty() ? null : imageDataUrls,
             listener == null ? null : use -> {
@@ -389,6 +411,13 @@ public final class ChatAgent {
             : "\n💡 需要正式诊断（含投资计划/仓位/复盘跟踪）请回复「深度诊断 " + code + "」";
         return ChatResponse.text("📊 " + code + " 的快速分析：\n\n" + body + degradedNote);
 
+    }
+
+    /** 显式账户优先，未传时保持旧 userId→account 映射。 */
+    private String effectiveAccount(String userId) {
+        String explicit = requestAccount.get();
+        return explicit != null && !explicit.isBlank()
+            ? explicit : SessionConsolidator.accountOf(userId);
     }
 
     /** 用户是否明确要正式诊断（深度/完整/出报告/带计划）——否则走 PM 编排。 */
@@ -569,6 +598,13 @@ public final class ChatAgent {
             catch (Exception e) { LOG.debug("DataFetchSnapshot 建立失败（忽略）: {}", e.getMessage()); }
         }
 
+        // 账户上下文必须在解析工具面之前绑定：PortfolioAbility/BriefAbility 在
+        // tools(run) 时读取 account，晚绑定会让工具仍走 default。
+        String userId = chatMemory.userIdOf(sessionId);
+        String account = effectiveAccount(userId);
+        run.put("account", account);
+        run.put("userId", userId);
+
         ToolFace face = abilities.resolve(SPEC, Ability.Bindings.of(run));
         if (face.tools().isEmpty()) {
             return ChatResponse.text("您好！我是智能选股助手，可以帮您：\n" +
@@ -578,12 +614,7 @@ public final class ChatAgent {
         }
 
         try {
-            // 账户域贯通（memory-design §2.1，审计 P1-4）：userId→account 唯一映射，
-            // 注入与 memory 工具绑定共用同一账户——读写两端一致
-            String userId = chatMemory.userIdOf(sessionId);
-            String account = SessionConsolidator.accountOf(userId);
-            run.put("account", account);
-            run.put("userId", userId);   // 账户域绑定（画像以记忆快照注入；get_profile 属长尾工具）
+            // userId/account 已在解析工具面前绑定；此处只做记忆注入。
             // 记忆上下文（前缀稳定纪律，cindy 三层装配 context 层）：会话首注入时
             // 快照（只含账户级策展索引），此后整个会话复用——system 前缀不再随轮漂移；
             // query 相关召回走 memory_search 工具按需取（工具面内）。
@@ -707,6 +738,14 @@ public final class ChatAgent {
                 CHAT_MAX_TURNS, 300_000, 15 * 60_000L));
     }
 
+    /** 只有 web 工具**实际成功**过才允许写“已联网核验”；失败/空结果不算。 */
+    static boolean hasSuccessfulWebTool(
+            java.util.List<com.jujin.harness.agent.runner.AgentRunner.ToolUse> trace) {
+        return trace != null && trace.stream().anyMatch(t ->
+            t.tool() != null && t.tool().startsWith("web_")
+                && t.status() == com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status.OK);
+    }
+
     /** 循环结果 → 用户回复（按 StopReason 分支 + 联网核验标注 + 回答提取保持旧行为）。 */
     private ChatResponse chatReply(com.jujin.harness.agent.runner.AgentRunner.RunReport r,
                                    String prefix, String sessionId) {
@@ -719,7 +758,7 @@ public final class ChatAgent {
                 + "您可以输入股票代码进行诊断，或说\"帮我设置投资画像\"。");
         }
         String reply = extractReplyText(r.answer());
-        if (r.toolsUsed().stream().anyMatch(n -> n.startsWith("web_"))) {
+        if (hasSuccessfulWebTool(r.toolTrace())) {
             reply += "\n\n\ud83d\udd0d 以上信息已经联网核验。";
         }
         // ── 块序列（block delta）：把本轮工具轨迹织进 assistant 消息，
@@ -884,10 +923,13 @@ public final class ChatAgent {
             // 轮次 3：会话在挂起后可能被删除——userIdOf 返回 null 时落 default 账户
             // （ChatAgent.DEFAULT_USER_ID 口径），记忆注入不串账户
             String resumeUser = chatMemory.userIdOf(pend.sessionId());
-            String memCtx2 = memorySnapshotCtx(pend.sessionId(),
-                resumeUser != null
+            Object boundAccount = pend.run() != null ? pend.run().get("account") : null;
+            String resumeAccount = boundAccount instanceof String a ? a : null;
+            if (resumeAccount == null || resumeAccount.isBlank())
+                resumeAccount = resumeUser != null
                     ? SessionConsolidator.accountOf(resumeUser)
-                    : SessionConsolidator.accountOf(null));
+                    : SessionConsolidator.accountOf(null);
+            String memCtx2 = memorySnapshotCtx(pend.sessionId(), resumeAccount);
             var preamble2 = com.jujin.harness.agent.prompt.PromptSections.assemble(chatPrompt(),
                 new com.jujin.harness.agent.prompt.PromptSections.Section("memory", 90,
                     memCtx2.isBlank() ? null
@@ -897,7 +939,10 @@ public final class ChatAgent {
                     null, null, "chat").withToolDirectory(),
                 messages, e.scratchpad, carried, e.toolTrace, e.gaveUp);
             String prefix = allow ? "\ud83d\udcdd 已按你的批准执行 " + pend.toolName() + "。\n\n" : "";
-            return chatReply(report, prefix, pend.sessionId());
+            var resumed = chatReply(report, prefix, pend.sessionId());
+            if (resumed.text() != null)
+                chatMemory.addMessage(pend.sessionId(), ChatMessage.assistant(resumed.text()));
+            return resumed;
         } catch (com.jujin.harness.agent.runner.AgentRunner.Suspended e2) {
             // 续跑中再次挂起 — 更新恢复态
             hitlStore.put(new ChatHitlStore.Pending(

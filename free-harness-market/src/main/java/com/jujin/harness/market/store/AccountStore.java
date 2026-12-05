@@ -508,6 +508,19 @@ public final class AccountStore {
         return out;
     }
 
+    /** 当日全部成交（不截断最近 N 笔）— T+1 可卖数量必须看全量买入。 */
+    public List<TradeRow> tradesOn(String accountId, String date) {
+        List<TradeRow> out = new ArrayList<>();
+        for (TradeEntity e : adb(accountId).query(
+                "SELECT trade_date, code, name, decision, position, price, shares, fee, reason "
+                + "FROM portfolio_trades WHERE trade_date = ? ORDER BY id",
+                date).list(TradeEntity.class))
+            out.add(new TradeRow(e.tradeDate(), e.code(), e.name(), e.decision(),
+                e.position(), new BigDecimal(e.price()), e.shares(),
+                new BigDecimal(e.fee()), e.reason()));
+        return out;
+    }
+
     public BigDecimal cashOf(String accountId) {
         Account a = account(accountId);
         return a != null ? a.cash() : BigDecimal.ZERO;

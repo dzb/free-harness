@@ -47,7 +47,7 @@ public final class DiagnosisMemory {
     ) {}
 
     /** Outcome of a resolved decision. */
-    public record Outcome(double rawReturn, double alphaReturn, int holdingDays, String reflection) {}
+    public record Outcome(double rawReturn, Double alphaReturn, int holdingDays, String reflection) {}
 
     public DiagnosisMemory(@Symbol("${MEMORY_MAX_ENTRIES:50}") int maxEntries) {
         this.maxEntries = maxEntries;
@@ -164,7 +164,8 @@ public final class DiagnosisMemory {
         var old = cache.get(MemoryFileIO.key(ticker, investStyle));
         if (old == null || !old.pending()) return;
         String rawFmt = String.format("%+.1f%%", outcome.rawReturn() * 100);
-        String alphaFmt = String.format("%+.1f%%", outcome.alphaReturn() * 100);
+        String alphaFmt = outcome.alphaReturn() != null
+            ? String.format("%+.1f%%", outcome.alphaReturn() * 100) : "N/A";
         var resolved = new PastEntry(
             old.ticker(), investStyle, old.market(), old.date(), old.decision(),
             old.confidence(), old.position(), old.reasoning(),

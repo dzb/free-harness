@@ -15,6 +15,22 @@ class ChatSpecTest {
     }
 
     @Test
+    void onlySuccessfulWebToolCountsAsVerified() {
+        var ok = new com.jujin.harness.agent.runner.AgentRunner.ToolUse(
+            "web_search", "", "结果", 10,
+            com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status.OK);
+        var failed = new com.jujin.harness.agent.runner.AgentRunner.ToolUse(
+            "web_fetch", "", "Error: timeout", 10,
+            com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status.FAILED);
+        var local = new com.jujin.harness.agent.runner.AgentRunner.ToolUse(
+            "get_quote", "", "12.3", 10,
+            com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status.OK);
+        assertTrue(ChatAgent.hasSuccessfulWebTool(java.util.List.of(ok, local)));
+        assertFalse(ChatAgent.hasSuccessfulWebTool(java.util.List.of(failed, local)));
+        assertFalse(ChatAgent.hasSuccessfulWebTool(java.util.List.of()));
+    }
+
+    @Test
     void chatToolFaceIncludesRunDiagnosis() {
         assertTrue(ChatAgent.SPEC.abilityIds().contains("diagnosis-run"),
             "chat 必须能发起新诊断: " + ChatAgent.SPEC.abilityIds());

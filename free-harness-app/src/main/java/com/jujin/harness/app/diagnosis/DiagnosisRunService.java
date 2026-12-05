@@ -150,7 +150,12 @@ public final class DiagnosisRunService {
     public Optional<String> fingerprint(Request req) {
         String dagJson = graph.getDagJson();
         if (dagJson == null) return Optional.empty();
+        String context = "account=" + (req.account() == null ? "" : req.account())
+            + "|attachment=" + com.jujin.harness.diagnosis.DiagnosisFingerprint.sha256(
+                req.attachmentText() == null ? "" : req.attachmentText())
+            + "|images=" + com.jujin.harness.diagnosis.DiagnosisFingerprint.sha256(
+                req.imageDataUrls() == null ? "" : String.join(",", req.imageDataUrls()));
         return freshness.fingerprint(req.code(), req.market(), req.style(), req.mode(), dagJson,
-            graph.debateRounds(), graph.riskRounds());
+            graph.debateRounds(), graph.riskRounds(), context);
     }
 }

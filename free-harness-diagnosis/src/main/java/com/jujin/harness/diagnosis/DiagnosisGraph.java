@@ -121,6 +121,7 @@ public final class DiagnosisGraph {
     @Inject private AnalystHotMoney hotMoneyAnalyst;
     @Inject private ResearchManager researchManager;
     @Inject private com.jujin.harness.diagnosis.DiagnosisClosureService diagnosisCloser;
+    @Inject private com.jujin.harness.market.store.IndexKLineStore indexRepo;
     @Inject private com.jujin.harness.infra.memory.MemoryStore memoryStore;
     @Inject private DebateBullBear debateManager;
     @Inject private DebateRisk riskDebate;
@@ -177,7 +178,8 @@ public final class DiagnosisGraph {
 
         double rawReturn = priceNow.subtract(priceThen)
             .divide(priceThen, 4, RoundingMode.HALF_UP).doubleValue();
-        double alphaReturn = rawReturn - fetchBenchmarkReturn(market, decisionDate);
+        Double benchmarkReturn = fetchBenchmarkReturn(market, decisionDate);
+        Double alphaReturn = benchmarkReturn == null ? null : rawReturn - benchmarkReturn;
         int holdingDays = (int) ChronoUnit.DAYS.between(decisionDate, com.jujin.harness.market.TimeUtils.nowCn());
 
         String style = investStyle != null ? investStyle : pending.investStyle();
@@ -202,22 +204,29 @@ public final class DiagnosisGraph {
     /** Fetch close price closest to (and on or before) the given date. */
     private BigDecimal fetchPriceAtDate(String code, Market market, LocalDate date) {
         try {
-            var bars = klineRepo.query(code, market, date.minusDays(5), date.plusDays(1));
+            var bars = klineRepo.query(code, market, date.minusDays(5), date);
             return !bars.isEmpty() ? bars.get(bars.size() - 1).close() : null;
         } catch (Exception e) { return null; }
     }
 
-    /** Market benchmark return over the same period. Falls back to 0 if benchmark data unavailable. */
-    private double fetchBenchmarkReturn(Market market, LocalDate fromDate) {
-        String benchCode = "000300";   // 沪深300 作为唯一市场的基准
+    /** Market benchmark return over the same period; null = benchmark unavailable (not zero). */
+    private Double fetchBenchmarkReturn(Market market, LocalDate fromDate) {
+        if (indexRepo == null) return null;   // 指数库未注入（单测/旧装配）→ 未知
+        String benchCode = com.jujin.harness.market.IndexCode.HS300;
         try {
-            BigDecimal thenPrice = fetchPriceAtDate(benchCode, market, fromDate);
-            BigDecimal nowPrice = fetchCurrentPrice(benchCode, market);
-            if (thenPrice == null || nowPrice == null || thenPrice.signum() == 0) return 0;
+            LocalDate today = com.jujin.harness.market.TimeUtils.nowCn();
+            var bars = indexRepo.query(benchCode, fromDate.minusDays(5), today);
+            if (bars.isEmpty()) return null;
+            BigDecimal thenPrice = null, nowPrice = null;
+            for (var b : bars) {
+                if (!b.date().isAfter(fromDate)) thenPrice = b.close();
+                nowPrice = b.close();
+            }
+            if (thenPrice == null || nowPrice == null || thenPrice.signum() == 0) return null;
             return nowPrice.subtract(thenPrice).divide(thenPrice, 4, RoundingMode.HALF_UP).doubleValue();
         } catch (Exception e) {
             LOG.debug("Benchmark unavailable for {}: {}", market, e.getMessage());
-            return 0;
+            return null;
         }
     }
 
@@ -729,7 +738,7 @@ public final class DiagnosisGraph {
 
     /** Generate LLM reflection on a past decision given the actual outcome. */
     private String generateReflection(DiagnosisMemory.PastEntry e,
-                                       double raw, double alpha, int days,
+                                       double raw, Double alpha, int days,
                                        String prevReflection, String investStyle) {
         try {
             String styleNote = investStyle != null
@@ -760,7 +769,7 @@ public final class DiagnosisGraph {
                   "llm_reflection_continuity": "<how this connects to previous reflection, or '' if first time>"
                 }
                 %sStock: %s | Decision: %s | Original confidence: %d%%
-                Outcome after %d days: raw %+.1f%% | alpha %+.1f%%
+                Outcome after %d days: raw %+.1f%% | alpha %s
 
                 Original reasoning (thesis + analyst reports):
                 %s
@@ -768,7 +777,7 @@ public final class DiagnosisGraph {
                 Analyst reports at decision time:
                 %s
                 %s
-                """, com.jujin.harness.diagnosis.prompt.RoleSpec.openingZh("交易复盘分析员，审视自己过去的决策（结果已知）"), styleNote, e.ticker(), e.decision(), e.confidence(), days, raw * 100, alpha * 100,
+                """, com.jujin.harness.diagnosis.prompt.RoleSpec.openingZh("交易复盘分析员，审视自己过去的决策（结果已知）"), styleNote, e.ticker(), e.decision(), e.confidence(), days, raw * 100, alpha == null ? "N/A" : String.format("%+.1f%%", alpha * 100),
                 e.reasoning() != null && e.reasoning().length() > 500
                     ? e.reasoning().substring(0, 500) + "..." : e.reasoning(),
                 e.reportsJson() != null ? e.reportsJson() : "(no analyst reports)",
@@ -782,7 +791,7 @@ public final class DiagnosisGraph {
             String continuity = NodeOutput.nv(r, DiagnosisKeys.LLM_REFLECTION_CONTINUITY, "");
             return String.format("""
                 方向判断: %s
-                收益: raw %+.1f%% | alpha %+.1f%% | 持仓 %d天
+                收益: raw %+.1f%% | alpha %s | 持仓 %d天
 
                 === 逐条验证 ===
                 %s
@@ -792,7 +801,7 @@ public final class DiagnosisGraph {
 
                 置信度调整: %s 点
                 %s
-                """, verdict, raw * 100, alpha * 100, days, breakdown, lessons, delta,
+                """, verdict, raw * 100, alpha == null ? "N/A" : String.format("%+.1f%%", alpha * 100), days, breakdown, lessons, delta,
                 continuity.isBlank() ? "" : "\n=== 与上次反思的关联 ===\n" + continuity);
         } catch (Exception ex) {
             return "反思生成失败: " + ex.getMessage();
@@ -977,7 +986,7 @@ public final class DiagnosisGraph {
                     result.tickerName(), activeStyle.id(),
                     result.decision() != null ? result.decision().name() : "HOLD",
                     result.confidence() != null ? result.confidence().intValue() : 0,
-                    result.invalidation());
+                    result.invalidation(), ctx.getAs(DiagnosisKeys.ACCOUNT_ID));
             }
             // 路线 B 记忆机制：诊断完成后自动写 stock 认知 + digest 摘要
             if (result != null && memoryStore != null) {

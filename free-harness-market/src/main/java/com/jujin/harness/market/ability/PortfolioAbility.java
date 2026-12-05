@@ -105,7 +105,8 @@ public final class PortfolioAbility implements Ability {
     @Override
     public List<ToolDef> tools(Bindings run) {
         var out = new ArrayList<ToolDef>();
-        String acct = AccountStore.DEFAULT_ID;
+        String bound = run != null ? run.get("account", String.class) : null;
+        String acct = bound != null && !bound.isBlank() ? bound : AccountStore.DEFAULT_ID;
 
         out.add(ToolDef.builder("get_portfolio")
             .description("查询当前持仓（各股数量/成本）、现金余额与最近成交记录。")
@@ -293,6 +294,8 @@ public final class PortfolioAbility implements Ability {
         double invested = 0;
         var returns = new LinkedHashMap<String, Map<String, Double>>();
         var industries = new LinkedHashMap<String, Double>();
+        // 同一股票可能有多笔 FIFO 批次；风险指标必须按股票汇总，不能按批次加权。
+        var stockMarketValue = new LinkedHashMap<String, Double>();
         for (var lot : lots) {
             var bars = riskSource.bars(lot.code(), from, today);
             Double close = null;
@@ -310,6 +313,7 @@ public final class PortfolioAbility implements Ability {
             }
             double mv = close != null ? close * lot.shares() : 0;
             invested += mv;
+            stockMarketValue.merge(lot.code(), mv, Double::sum);
             var p = new LinkedHashMap<String, Object>();
             p.put("code", lot.code());
             p.put("name", lot.name());
@@ -330,26 +334,29 @@ public final class PortfolioAbility implements Ability {
         double cashValue = cash != null ? cash.doubleValue() : 0;
         double total = invested + cashValue;
 
-        var weights = new ArrayList<Double>();
+        var stockWeightsPct = new LinkedHashMap<String, Double>();
+        double investedFinal = invested;
+        stockMarketValue.forEach((code, mv) ->
+            stockWeightsPct.put(code, investedFinal > 0 ? mv / investedFinal * 100 : 0));
         for (var p : positions) {
             double mv = ((Number) p.get("marketValue")).doubleValue();
-            double w = invested > 0 ? mv / invested * 100 : 0;
-            p.put("weightPct", round(w));
-            weights.add(w);
+            p.put("weightPct", round(invested > 0 ? mv / invested * 100 : 0));
         }
-        weights.sort(Double::compareTo);
-        double top1 = weights.isEmpty() ? 0 : weights.get(weights.size() - 1);
+        var stockWeights = new ArrayList<>(stockWeightsPct.values());
+        stockWeights.sort(Double::compareTo);
+        double top1 = stockWeights.isEmpty() ? 0 : stockWeights.get(stockWeights.size() - 1);
         double top3 = 0;
-        for (int i = weights.size() - 1; i >= Math.max(0, weights.size() - 3); i--) top3 += weights.get(i);
+        for (int i = stockWeights.size() - 1; i >= Math.max(0, stockWeights.size() - 3); i--)
+            top3 += stockWeights.get(i);
         double hhi = 0;
-        for (double w : weights) hhi += (w / 100) * (w / 100);
+        for (double w : stockWeights) hhi += (w / 100) * (w / 100);
 
         var industryPct = new LinkedHashMap<String, Object>();
         double investedTotal = invested;
         industries.forEach((k, v) -> industryPct.put(k,
             round(investedTotal > 0 ? v / investedTotal * 100 : 0)));
 
-        var daily = weightedDailyReturns(returns, positions);
+        var daily = weightedDailyReturns(returns, stockWeightsPct);
         var out = new LinkedHashMap<String, Object>();
         out.put("account", account);
         out.put("asOf", today.toString());
@@ -367,12 +374,7 @@ public final class PortfolioAbility implements Ability {
     }
 
     private static Map<String, Double> weightedDailyReturns(
-            Map<String, Map<String, Double>> returns, List<Map<String, Object>> positions) {
-        var weights = new LinkedHashMap<String, Double>();
-        for (var p : positions) {
-            weights.put(String.valueOf(p.get("code")),
-                ((Number) p.get("weightPct")).doubleValue() / 100.0);
-        }
+            Map<String, Map<String, Double>> returns, Map<String, Double> stockWeightsPct) {
         var dates = new HashSet<String>();
         returns.values().forEach(m -> dates.addAll(m.keySet()));
         var sorted = new ArrayList<>(dates);
@@ -385,8 +387,9 @@ public final class PortfolioAbility implements Ability {
             double wsum = 0;
             for (var e : returns.entrySet()) {
                 Double r = e.getValue().get(d);
-                Double w = weights.get(e.getKey());
+                Double w = stockWeightsPct.get(e.getKey());
                 if (r == null || w == null) continue;
+                w /= 100.0;
                 sum += r * w;
                 wsum += w;
             }
