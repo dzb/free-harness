@@ -55,6 +55,39 @@ class PortfolioRiskTest {
     }
 
     @Test
+    void splittingOneStockIntoBatchesDoesNotChangeRisk() throws Exception {
+        var single = List.of(
+            new AccountStore.Lot(1, "600519", "贵州茅台", 100, new BigDecimal("1000")),
+            new AccountStore.Lot(2, "000858", "五粮液", 1000, new BigDecimal("100")));
+        var split = List.of(
+            new AccountStore.Lot(1, "600519", "贵州茅台", 50, new BigDecimal("500")),
+            new AccountStore.Lot(2, "600519", "贵州茅台", 50, new BigDecimal("1500")),
+            new AccountStore.Lot(3, "000858", "五粮液", 1000, new BigDecimal("100")));
+
+        var a = riskAbility(single);
+        var b = riskAbility(split);
+        var ma = JsonUtils.parseObject(tool(a).execute(JsonUtils.parseObject("{}")));
+        var mb = JsonUtils.parseObject(tool(b).execute(JsonUtils.parseObject("{}")));
+        assertEquals(0.50, ma.getObject("concentration").getDouble("hhi"), 1e-9);
+        assertEquals(0.50, mb.getObject("concentration").getDouble("hhi"), 1e-9);
+        assertEquals(ma.getDouble("volatility60dPct"), mb.getDouble("volatility60dPct"), 1e-9);
+        assertEquals(ma.getDouble("maxDrawdown60dPct"), mb.getDouble("maxDrawdown60dPct"), 1e-9);
+    }
+
+    private static PortfolioAbility riskAbility(List<AccountStore.Lot> lots) {
+        return PortfolioAbility.withRiskSource(new PortfolioAbility.RiskSource() {
+            @Override public List<AccountStore.Lot> holdings(String account) { return lots; }
+            @Override public BigDecimal cash(String account) { return BigDecimal.ZERO; }
+            @Override public List<KLineBar> bars(String code, LocalDate from, LocalDate to) {
+                return "600519".equals(code)
+                    ? List.of(bar("2026-01-05", 1000), bar("2026-01-06", 1100))
+                    : List.of(bar("2026-01-05", 100), bar("2026-01-06", 110));
+            }
+            @Override public String industry(String code) { return "白酒"; }
+        });
+    }
+
+    @Test
     void emptyPortfolioReportsZero() throws Exception {
         var a = PortfolioAbility.withRiskSource(new PortfolioAbility.RiskSource() {
             @Override public List<AccountStore.Lot> holdings(String account) { return List.of(); }
