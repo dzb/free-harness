@@ -10,7 +10,9 @@
       --test-days 120 --step-days 120
   python3 scripts/walk_forward.py --start ... --end ... --print-windows  # 只打印切分
 
-输出：每个窗口的收益/回撤/Sharpe/超额与 universeCoverage，以及滚动复合收益。
+输出：每个窗口的收益/回撤/Sharpe/超额与 universeCoverage。只有窗口
+非重叠、连续且全部成功时才输出跨窗复合收益；重叠/有缺口/有失败窗一律不输出，
+避免把同一天行情重复计入期间收益。
 需要应用已启动（读取 runtime/http.port；也可 --base-url）。
 """
 from __future__ import annotations
@@ -51,6 +53,37 @@ def split_windows(start: date, end: date, test_days: int, step_days: int):
             break
         cur = cur + timedelta(days=step_days)
     return out
+
+
+def window_relation(windows):
+    """窗口关系：contiguous/overlapping/gapped/empty（含端点，闭区间）。"""
+    if not windows:
+        return "empty"
+    for (_, prev_end), (cur_start, _) in zip(windows, windows[1:]):
+        if cur_start <= prev_end:
+            return "overlapping"
+        if cur_start > prev_end + timedelta(days=1):
+            return "gapped"
+    return "contiguous"
+
+
+def compounded_window_return(windows, ok, relation):
+    """仅非重叠连续完整窗口可连乘；否则返回 (None, 原因)。"""
+    if relation == "overlapping":
+        return None, "窗口重叠，连乘会重复计算共享交易日的行情"
+    if relation == "gapped":
+        return None, "窗口之间有缺口，连乘不是该区间的连续收益"
+    if relation == "empty":
+        return None, "无窗口"
+    if len(ok) != len(windows):
+        return None, "存在失败窗口，无法构成完整区间"
+    acc = 1.0
+    for r in ok:
+        v = r["metrics"].get("totalReturn")
+        if not isinstance(v, (int, float)):
+            return None, "存在缺失 totalReturn 的窗口"
+        acc *= (1.0 + float(v))
+    return round(acc - 1.0, 4), "窗口连续且全部成功；按逐窗全额再投资连乘"
 
 
 def post_backtest(base: str, strategy: str, start: date, end: date,
@@ -145,14 +178,13 @@ def main() -> int:
             print(f"    FAILED: {r.get('error')}", file=sys.stderr)
 
     ok = [r for r in results if r["status"] == "ok"]
-    compounded = None
-    if ok:
-        acc = 1.0
-        for r in ok:
-            v = r["metrics"].get("totalReturn")
-            if isinstance(v, (int, float)):
-                acc *= (1.0 + float(v))
-        compounded = round(acc - 1.0, 4)
+    relation = window_relation(windows)
+    compounded, compounded_note = compounded_window_return(windows, ok, relation)
+    if relation == "contiguous" and len(ok) == len(windows):
+        # 首窗/末窗必须覆盖请求区间；切窗逻辑本身保证，这里防御异常输入。
+        if windows and (windows[0][0] != start or windows[-1][1] != end):
+            compounded = None
+            compounded_note = "窗口未覆盖完整请求区间"
     summary = {
         "strategy": args.strategy,
         "config": {"start": start.isoformat(), "end": end.isoformat(),
@@ -162,7 +194,9 @@ def main() -> int:
         "windows": len(windows),
         "ok": len(ok),
         "failed": len(windows) - len(ok),
+        "windowRelation": relation,
         "compoundedReturnAcrossWindows": compounded,
+        "compoundedReturnNote": compounded_note,
         "results": results,
     }
     text = json.dumps(summary, ensure_ascii=False, indent=2)
@@ -170,7 +204,9 @@ def main() -> int:
         data_root() / "outputs" / f"walk_forward_{args.strategy}_{start}_{end}.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text + "\n", encoding="utf-8")
-    print(f"✅ {len(ok)}/{len(windows)} windows; compounded={compounded}; -> {out}")
+    shown = compounded if compounded is not None else "N/A"
+    print(f"✅ {len(ok)}/{len(windows)} windows; compounded={shown}"
+          f" ({compounded_note}); -> {out}")
     return 0 if not summary["failed"] else 1
 
 
