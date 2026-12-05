@@ -46,6 +46,8 @@ public final class McpClientProvider {
     /** 连接失败后的冷却时间戳（指数退避：失败次数 × 2^attempt 秒，上限 60s）。 */
     private volatile long connectBackoffUntilMs;
     private int connectFailures;
+    /** loopback 固定目标代理；远程 MCP transport 每次连接一个。 */
+    private volatile PinnedProxy pinnedProxy;
 
     public McpClientProvider(McpServerConfig config) {
         this.config = config;
@@ -74,6 +76,7 @@ public final class McpClientProvider {
             connectFailures++;
             long backoff = Math.min(1000L * (1L << Math.min(connectFailures, 6)), 60_000);
             connectBackoffUntilMs = System.currentTimeMillis() + backoff;
+            closeProxy();
             LOG.warn("MCP server [{}] connect failed (attempt {}): {} — backoff {}ms",
                 config.name(), connectFailures, e.getMessage(), backoff);
             return false;
@@ -83,14 +86,21 @@ public final class McpClientProvider {
     }
 
     private void connect() {
-        // 轮次 7 审计 #2：远程 url 型连接期 SSRF 校验（addServer 允许持久化，
-        // 连接拦截——DNS 解析失败/内网地址一律拒绝）
-        if (config.url() != null && !config.url().isBlank()) {
+        // 远程 URL 只解析一次：SDK 的 HttpClient 走 loopback 固定目标代理，
+        // 代理只连这个 IP，避免 SDK 内部再次 DNS 解析造成 rebinding TOCTOU。
+        if (config.url() != null && !config.url().isBlank()
+            && config.transport() != McpServerConfig.Transport.STDIO) {
             try {
-                com.jujin.harness.infra.web.SsrfGuard.assertPublicUrl(config.url());
+                var target = com.jujin.harness.infra.web.SsrfGuard.resolvePublic(config.url());
+                pinnedProxy = PinnedProxy.start(target);
             } catch (com.jujin.harness.infra.web.SsrfGuard.SsrfException e) {
                 throw new IllegalArgumentException("MCP server url SSRF 拦截: " + e.getMessage(), e);
+            } catch (java.io.IOException e) {
+                throw new IllegalArgumentException("MCP server 固定目标代理启动失败: " + e.getMessage(), e);
             }
+        }
+        if (config.transport() != McpServerConfig.Transport.STDIO && pinnedProxy == null) {
+            throw new IllegalArgumentException("远程 MCP transport 需要固定目标代理（url 为空？）");
         }
         McpSyncClient c = switch (config.transport()) {
             case STDIO -> McpClient.sync(new StdioClientTransport(ServerParameters
@@ -101,12 +111,16 @@ public final class McpClientProvider {
                 .requestTimeout(java.time.Duration.ofSeconds(30))
                 .clientInfo(new McpSchema.Implementation("free-harness", "0.1.7"))
                 .build();
-            case SSE -> McpClient.sync(HttpClientSseClientTransport.builder(config.url()).build())
+            case SSE -> McpClient.sync(HttpClientSseClientTransport.builder(config.url())
+                    .customizeClient(b -> b.proxy(pinnedProxy.selector()))
+                    .build())
                 .requestTimeout(java.time.Duration.ofSeconds(30))
                 .clientInfo(new McpSchema.Implementation("free-harness", "0.1.7"))
                 .build();
             case STREAMABLE -> McpClient.sync(HttpClientStreamableHttpTransport
-                    .builder(config.url()).build())
+                    .builder(config.url())
+                    .customizeClient(b -> b.proxy(pinnedProxy.selector()))
+                    .build())
                 .requestTimeout(java.time.Duration.ofSeconds(30))
                 .clientInfo(new McpSchema.Implementation("free-harness", "0.1.7"))
                 .build();
@@ -128,7 +142,14 @@ public final class McpClientProvider {
             try { client.close(); } catch (Exception ignored) {}
             client = null;
         }
+        closeProxy();
         initialized = false;
+    }
+
+    private void closeProxy() {
+        var p = pinnedProxy;
+        pinnedProxy = null;
+        if (p != null) p.close();
     }
 
     private void reconnect() {
