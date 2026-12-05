@@ -175,30 +175,40 @@ TUI 聊天使用 `local` 用户，服务端将其映射到默认账户，可与 
 
 **复核结论（2026-12-05）：** 5 项全部逐项核验，无遗漏。#21–#25 均已修复并有回归/代码证据。复核方式为全量 `jeno test`（1603 通过）、结构检查，以及审计复验脚本两项 `PASS`；P3 修复没有引入新的未登记项。
 
+**闭环证据：** `ChatSpecTest`（#21 三态）、`AccountTradingServiceTest`（#22 评级分存）、`AgentRunnerTest`（#23 慢模型超时）、`KLineStoreTest`（#24 逐日覆盖）、`StockInfoIndexTest`（#25 上市状态）。五项均已写入对应提交，当前 `main` 无未闭环 P3。
+
 
 ### 21 · P3 · 同日无附件、仅切换账户仍复用正式报告
 
 **确认。** 真。`ChatAgent.handleDiagnosis` 只在 `attachments` 非空时跳过同日正式报告；无附件时仍执行 `loadToday(code, market, "trend")`，该查询没有账户或当前样式参数。账户 B 对同一代码发起普通诊股时，可能先看到账户 A 当天生成的正式报告。 [ChatAgent L353–355](https://github.com/dzb/free-harness/blob/9fadfa82/free-harness-app/src/main/java/com/jujin/harness/app/chat/ChatAgent.java#L353-L355)
 
-**影响与验收。** 需要为报告增加账户/样式可见性键，或仅在“无账户上下文且无新材料”时回显。验收：A、B 两账户同日对同一代码分别问诊，B 不应看到 A 的报告；无账户的 TUI 仍可按既有策略复用。
+**修复与复核。** 已抽成 `shouldReuseSameDayReport(hasNewMaterial, explicitAccount)`：有新材料或显式账户都不复用；Web POST/SSE 均带显式账户，TUI 无账户仍保留回显。`ChatSpecTest` 覆盖三态。**原验收转为回归项：** A、B 两账户同日问同一代码，B 不再看到 A 的报告。
+
+**影响与验收。** 原修复方案要求为报告增加账户/样式可见性键，或仅在“无账户上下文且无新材料”时回显；当前采用后者。
 
 ### 22 · P3 · 研究评级未与成交方向分存
 
 **确认。** 真。`AccountTradingService` 现在把买入/卖出动作写成 `BUY`/`SELL`，解决了 T+1 方向判断；但 `Trade` 记录只保留实际方向、目标仓位和文字理由，原研究评级（如 `UNDERWEIGHT`）不再有独立字段。 [AccountTradingService L159](https://github.com/dzb/free-harness/blob/9fadfa82/free-harness-app/src/main/java/com/jujin/harness/app/portfolio/AccountTradingService.java#L159) · [AccountTradingService L177](https://github.com/dzb/free-harness/blob/9fadfa82/free-harness-app/src/main/java/com/jujin/harness/app/portfolio/AccountTradingService.java#L177)
 
-**影响与验收。** 交易回执能正确算 T+1，但复盘无法结构化比较“研究评级 → 目标仓位 → 实际动作”。建议增加 `researchDecision`/`targetWeight`/`executionSide` 三个字段。验收：同一笔 `UNDERWEIGHT / 5%` 买入记录同时保留评级、目标仓位和 BUY 方向。
+**修复与复核。** `portfolio_trades` 已增加 `research_decision`，实际 `BUY`/`SELL` 与研究评级分存；旧库由 `AccountDbManager` 自动补列；API 回执同时返回 `trade` 与研究评级。`AccountTradingServiceTest` 覆盖 `UNDERWEIGHT / 5% → BUY` 的记录。**原验收转为回归项：** 研究评级、目标仓位和实际方向可同时回读。
+
+**影响与验收。** 交易回执已能同时表达研究评级、目标仓位和实际动作。
 
 ### 23 · P3 · 墙钟只修正返回标签，不取消在途模型调用
 
 **确认。** 真。`AgentRunner` 在 `llm.turn()` 返回后才检查 deadline，超时回答会标为 `BUDGET_EXHAUSTED`，但已发出的 HTTP/流式调用没有取消信号。慢模型仍可能长时间占用线程和连接。 [AgentRunner L503–505](https://github.com/dzb/free-harness/blob/9fadfa82/free-harness-agent/src/main/java/com/jujin/harness/agent/runner/AgentRunner.java#L503-L505)
 
-**影响与验收。** 需要把 deadline 传入 LLM 流/HTTP 请求并支持取消，或在外层设置硬超时。验收：可控慢模型在 deadline 后停止读取并释放连接；报告原因为超时，已取得的部分结果可回读。
+**修复与复核。** `AgentRunner.callTurn` 将单轮模型调用放入虚拟线程，按剩余 deadline `Future.get`；超时 `cancel(true)` 并返回 `BUDGET_EXHAUSTED`，调用方不再等待迟到回答。`AgentRunnerTest` 的慢模型用例覆盖该路径。底层 HTTP 若忽略中断，daemon worker 仍可能延迟释放，已在状态表注明。**原验收转为回归项：** 超时报告原因、取消 worker；连接释放取决于传输实现。
+
+**影响与验收。** 原修复方案要求把 deadline 传入 LLM 流/HTTP 请求并支持取消；当前在 AgentRunner 层完成限时取消。
 
 ### 24 · P3 · 因子覆盖允许窗口内 5 个交易日缺口
 
 **确认。** 真。覆盖判定使用 `fDays >= Math.max(1, kDays - 5)`，窗口内最多 5 个交易日没有因子仍算覆盖；极端停牌或因子源对齐差异可能被高估为完整。 [KLineStore L383](https://github.com/dzb/free-harness/blob/9fadfa82/free-harness-market/src/main/java/com/jujin/harness/market/store/KLineStore.java#L383)
 
-**影响与验收。** 当前口径适合容忍节假日/停牌对齐误差，但不能证明逐日因子齐全。验收：给出 `coveredDays/totalDays`、最大连续缺口和缺口日期样例；长停牌股票应显示 PARTIAL，而不是只返回一个布尔覆盖标记。
+**修复与复核。** `KLineStore.factorCoverage` 已改为 `fDays >= kDays`，移除 5 日容差；窗口内任何缺失交易日都会使该股成为 PARTIAL。`KLineStoreTest` 覆盖零因子与逐日齐全两种情况。**原验收转为回归项：** 长停牌/因子缺口股票必须显示 PARTIAL。
+
+**影响与验收。** 原口径的 5 日容差已移除；仍建议后续增加 `coveredDays/totalDays` 和最大连续缺口明细。
 
 ### 25 · P3 · 宇宙快照回退阈值固定为 7 天
 
