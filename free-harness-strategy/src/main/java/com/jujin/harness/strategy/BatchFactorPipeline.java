@@ -134,7 +134,8 @@ public final class BatchFactorPipeline {
         for (String code : allCodes) {
             var id = stockInfoIndex.getIdentity(code, asOf);
             if (id == null) continue;
-            if (def == ScoringProfile.VALUE && UniverseFilter.isBseCode(code)) {
+            if ((def == ScoringProfile.VALUE || def == ScoringProfile.AIGU)
+                    && UniverseFilter.isBseCode(code)) {
                 bseExcluded++;
                 continue;
             }
@@ -424,7 +425,7 @@ public final class BatchFactorPipeline {
         for (var row : panel.rows().values()) {
             var id = stockInfoIndex.getIdentity(row.code(), asOf);
             if (id == null) continue;
-            if (def == ScoringProfile.VALUE && row.bse()) continue;
+            if ((def == ScoringProfile.VALUE || def == ScoringProfile.AIGU) && row.bse()) continue;
             if (row.st() || !row.liquid()) continue;
 
             boolean gate = switch (def) {

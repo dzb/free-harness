@@ -54,11 +54,16 @@ public final class QuoteHandlers {
             // minusDays(bars) 只有 ~68% 是交易日，bars=250 实得 ~170 根。放宽自然日
             // 窗口（×2 覆盖节假日/长假）后按交易日裁到 bars 根。
             var today = LocalDate.now(TimeUtils.CN_ZONE);
-            var all = repo.query(code, today.minusDays((long) bars * 2), today,
-                adj != null && !adj.isBlank() ? adj : KLineStore.ADJUST_QFQ); // V2 默认前复权
-            var trimmed = all.size() > bars
-                ? all.subList(all.size() - bars, all.size()) : all;
-            ctx.sendJson(200, trimmed);
+            try {
+                var all = repo.query(code, today.minusDays((long) bars * 2), today,
+                    adj != null && !adj.isBlank() ? adj : KLineStore.ADJUST_QFQ); // V2 默认前复权
+                var trimmed = all.size() > bars
+                    ? all.subList(all.size() - bars, all.size()) : all;
+                ctx.sendJson(200, trimmed);
+            } catch (KLineStore.FactorCoverageException e) {
+                ctx.sendJson(503, Map.of("error", e.getMessage(),
+                    "condition", "factor_coverage"));
+            }
         }
     }
 
@@ -68,9 +73,14 @@ public final class QuoteHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             String code = pathVar(ctx, "code");
             int days = intParam(ctx, "days", 120);
-            var bars = repo.query(code, com.jujin.harness.market.TimeUtils.nowCn().minusDays(days), com.jujin.harness.market.TimeUtils.nowCn(),
-                KLineStore.ADJUST_QFQ); // V2
-            ctx.sendJson(200, IndicatorService.compute(pathVar(ctx, "name"), bars));
+            try {
+                var bars = repo.query(code, com.jujin.harness.market.TimeUtils.nowCn().minusDays(days),
+                    com.jujin.harness.market.TimeUtils.nowCn(), KLineStore.ADJUST_QFQ); // V2
+                ctx.sendJson(200, IndicatorService.compute(pathVar(ctx, "name"), bars));
+            } catch (KLineStore.FactorCoverageException e) {
+                ctx.sendJson(503, Map.of("error", e.getMessage(),
+                    "condition", "factor_coverage"));
+            }
         }
     }
 

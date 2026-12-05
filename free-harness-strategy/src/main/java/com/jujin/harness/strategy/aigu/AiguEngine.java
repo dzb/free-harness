@@ -394,7 +394,7 @@ public final class AiguEngine implements TradingStrategy {
             if (assessment.confidence() < policy.minSignalConfidence()) continue;
             double price = snapshot.price(s.code());
             if (price <= 0) continue;
-            double baseScore = s.compositeFor(def.id());
+            double baseScore = rankingScore(s);
             double entryTimingScore = composeEts(baseScore, assessment.entryTimingScore(),
                 etsRankWeight(),
                 etsConfidenceWeight());
@@ -432,7 +432,7 @@ public final class AiguEngine implements TradingStrategy {
             if (a.confidence() < policy.minSignalConfidence()) continue;
             double price = snapshot.price(s.code());
             if (price <= 0) continue;
-            double entryScore = composeEts(s.aiguScore(), a.confidence(),
+            double entryScore = composeEts(rankingScore(s), a.confidence(),
                 etsRankWeight(),
                 etsConfidenceWeight());
             candidates.add(new Candidate(s, a, price, entryScore));
@@ -506,6 +506,11 @@ public final class AiguEngine implements TradingStrategy {
         return triggered;
     }
 
+    /** 排序分数：aigu2 用 aiguScore，aigu 用 compositeFor；由 policy 显式决定。 */
+    private double rankingScore(StockScore s) {
+        return policy.rankByAiguScore() ? s.aiguScore() : s.compositeFor(def.id());
+    }
+
     private record Candidate(StockScore score, AiguAssessment assessment,
                              double price, double entryScore) {}
 
@@ -557,7 +562,7 @@ public final class AiguEngine implements TradingStrategy {
                     barCache.put(code, fresh);
                     cached = fresh;
                 }
-            } catch (RuntimeException e) {
+            } catch (KLineStore.FactorCoverageException e) {
                 // 复权因子覆盖缺口（个股因子表晚于 K 线）——跳过该股，不终止整轮回测。
                 LOG.warning("AIGU 复权K线跳过 " + code + " @" + date + ": " + e.getMessage());
                 return null;

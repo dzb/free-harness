@@ -111,6 +111,16 @@ class KLineStoreTest {
     }
 
     @Test
+    void missingFactorUsesDedicatedCoverageException() {
+        String code = "601398";
+        store.upsert(List.of(bar(LocalDate.of(2024, 4, 1))), code, Market.CN,
+            KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
+        assertThrows(KLineStore.FactorCoverageException.class,
+            () -> store.query(code, Market.CN, KLineStore.Period.DAILY,
+                LocalDate.of(2024, 4, 1), LocalDate.of(2024, 4, 2), KLineStore.ADJUST_QFQ));
+    }
+
+    @Test
     void adjustedBatchCarriesFactorAcrossWindowGap() {
         String code = "600036";
         store.upsert(List.of(bar(LocalDate.of(2024, 2, 10)),
