@@ -199,6 +199,15 @@ public final class BacktestRunService {
             result = result.withUniverseCoverage(
                 universe.coverage(config.startDate(), config.endDate()));
         }
+        if (marketData != null) {
+            var factorCoverage = marketData.factorCoverage(
+                config.startDate(), config.endDate());
+            result = result.withFactorCoverage(factorCoverage);
+            if (factorCoverage.status() == com.jujin.harness.market.service.FactorCoverage.Status.PARTIAL) {
+                LOG.warn("回测逐股因子覆盖不足: {} missing sample={}",
+                    factorCoverage.note(), factorCoverage.missingSample());
+            }
+        }
         return result;
     }
 

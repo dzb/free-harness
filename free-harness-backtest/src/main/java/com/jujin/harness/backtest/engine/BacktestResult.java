@@ -2,6 +2,7 @@ package com.jujin.harness.backtest.engine;
 import com.jujin.harness.backtest.portfolio.DailyRecord;
 import com.jujin.harness.backtest.report.BacktestAttribution;
 import com.jujin.harness.backtest.report.BacktestMetrics;
+import com.jujin.harness.market.service.FactorCoverage;
 import com.jujin.harness.market.service.UniverseCoverage;
 
 import java.util.LinkedHashMap;
@@ -17,25 +18,42 @@ public record BacktestResult(
     List<DailyRecord>    records,            // 逐日记录
     BacktestMetrics      metrics,            // 汇总指标
     BacktestAttribution  attribution,        // 个股盈亏归因
-    UniverseCoverage     universeCoverage    // 宇宙覆盖度（ST/成分时点偏差）
+    UniverseCoverage     universeCoverage,   // 宇宙覆盖度（ST/成分时点偏差）
+    FactorCoverage       factorCoverage      // 逐股复权因子覆盖（缺股偏差）
 ) {
     /** 兼容旧 4 参构造（无归因/无覆盖度）。 */
     public BacktestResult(BacktestConfig config, String strategyId,
                           List<DailyRecord> records, BacktestMetrics metrics) {
-        this(config, strategyId, records, metrics, BacktestAttribution.EMPTY, UniverseCoverage.UNKNOWN);
+        this(config, strategyId, records, metrics, BacktestAttribution.EMPTY,
+            UniverseCoverage.UNKNOWN, FactorCoverage.UNKNOWN);
     }
 
     /** 兼容旧 5 参构造（无覆盖度）。 */
     public BacktestResult(BacktestConfig config, String strategyId,
                           List<DailyRecord> records, BacktestMetrics metrics,
                           BacktestAttribution attribution) {
-        this(config, strategyId, records, metrics, attribution, UniverseCoverage.UNKNOWN);
+        this(config, strategyId, records, metrics, attribution,
+            UniverseCoverage.UNKNOWN, FactorCoverage.UNKNOWN);
+    }
+
+    /** 兼容 6 参构造（无逐股因子覆盖）。 */
+    public BacktestResult(BacktestConfig config, String strategyId,
+                          List<DailyRecord> records, BacktestMetrics metrics,
+                          BacktestAttribution attribution, UniverseCoverage universeCoverage) {
+        this(config, strategyId, records, metrics, attribution, universeCoverage,
+            FactorCoverage.UNKNOWN);
     }
 
     /** 附加宇宙覆盖度（引擎不依赖 history store；由 app 层执行后标注）。 */
     public BacktestResult withUniverseCoverage(UniverseCoverage coverage) {
         return new BacktestResult(config, strategyId, records, metrics, attribution,
-            coverage != null ? coverage : UniverseCoverage.UNKNOWN);
+            coverage != null ? coverage : UniverseCoverage.UNKNOWN, factorCoverage);
+    }
+
+    /** 附加逐股因子覆盖提示。 */
+    public BacktestResult withFactorCoverage(FactorCoverage coverage) {
+        return new BacktestResult(config, strategyId, records, metrics, attribution,
+            universeCoverage, coverage != null ? coverage : FactorCoverage.UNKNOWN);
     }
 
     public Map<String, Object> toJson() {
@@ -45,6 +63,7 @@ public record BacktestResult(
         m.put("metrics", metrics.toJson());
         m.put("attribution", attribution.toJson());
         m.put("universeCoverage", universeCoverage.toJson());
+        m.put("factorCoverage", factorCoverage.toJson());
         m.put("records", records.stream().map(r -> r.toJson(config.initialCapital())).toList());
         return m;
     }

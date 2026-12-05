@@ -67,6 +67,12 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
         return klineStore.factorCoverageStart();
     }
 
+    /** 逐股因子覆盖 — 随回测结果返回，提示哪些股票会被跳过/剔除。 */
+    public com.jujin.harness.market.service.FactorCoverage factorCoverage(
+            LocalDate start, LocalDate end) {
+        return klineStore.factorCoverage(start, 460);
+    }
+
     /** 每轮回测开跑前由引擎调用：丢弃全部派生缓存，跨运行零残留。 */
     @Override
     public void resetRunCaches() {

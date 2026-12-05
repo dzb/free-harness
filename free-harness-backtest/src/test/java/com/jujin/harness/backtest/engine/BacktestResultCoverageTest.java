@@ -1,6 +1,7 @@
 package com.jujin.harness.backtest.engine;
 
 import com.jujin.harness.backtest.report.BacktestMetrics;
+import com.jujin.harness.market.service.FactorCoverage;
 import com.jujin.harness.market.service.UniverseCoverage;
 import org.junit.jupiter.api.Test;
 
@@ -22,10 +23,27 @@ class BacktestResultCoverageTest {
             BacktestConfig.standard(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 12, 31)),
             "aigu", List.of(), METRICS);
         assertEquals(UniverseCoverage.Status.UNKNOWN, r.universeCoverage().status());
+        assertEquals(FactorCoverage.Status.UNKNOWN, r.factorCoverage().status());
         var json = r.toJson();
         @SuppressWarnings("unchecked")
         var cov = (Map<String, Object>) json.get("universeCoverage");
         assertEquals("UNKNOWN", cov.get("status"));
+        @SuppressWarnings("unchecked")
+        var fc = (Map<String, Object>) json.get("factorCoverage");
+        assertEquals("UNKNOWN", fc.get("status"));
+    }
+
+    @Test
+    void factorCoverageSurvivesSerialization() {
+        var fc = FactorCoverage.of(100, 97, List.of("600000", "600001", "600002"));
+        var r = new BacktestResult(
+            BacktestConfig.standard(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 12, 31)),
+            "aigu", List.of(), METRICS).withFactorCoverage(fc);
+        @SuppressWarnings("unchecked")
+        var json = (Map<String, Object>) r.toJson().get("factorCoverage");
+        assertEquals("PARTIAL", json.get("status"));
+        assertEquals(97, json.get("covered"));
+        assertEquals(List.of("600000", "600001", "600002"), json.get("missingSample"));
     }
 
     @Test
