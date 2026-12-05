@@ -10,17 +10,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class StockInfoIndexTest {
 
     @Test
-    void staleSnapshotFallsBackOnlyForLiveAsOf() {
+    void liveAsOfUsesCurrentListingStateNotSnapshotAge() {
         LocalDate today = LocalDate.of(2026, 12, 5);
-        LocalDate oldSnapshot = LocalDate.of(2024, 1, 2);
 
-        assertTrue(StockInfoIndex.shouldFallbackToCurrent(oldSnapshot, today, today),
-            "实时评分不能用两年前的成员快照");
-        assertTrue(StockInfoIndex.shouldFallbackToCurrent(oldSnapshot, today.minusDays(1), today),
-            "准实时 asOf 同样回退");
-        assertFalse(StockInfoIndex.shouldFallbackToCurrent(oldSnapshot, today.minusDays(30), today),
+        assertTrue(StockInfoIndex.useCurrentIndexForLive(today, today, true),
+            "实时评分用当前索引：新上市纳入、退市不复活");
+        assertTrue(StockInfoIndex.useCurrentIndexForLive(today.minusDays(1), today, true),
+            "准实时 asOf 同样看当前上市状态");
+        assertFalse(StockInfoIndex.useCurrentIndexForLive(today.minusDays(30), today, true),
             "历史回测仍用历史快照，避免未来函数");
-        assertFalse(StockInfoIndex.shouldFallbackToCurrent(today.minusDays(3), today, today),
-            "7 天内的快照足够新");
+        assertFalse(StockInfoIndex.useCurrentIndexForLive(today, today, false),
+            "当前索引不可用时退回历史快照");
     }
 }
