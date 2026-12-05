@@ -14,7 +14,13 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-JAR="${1:-$(ls -1t "$ROOT"/free-harness-app/target/dist/free-harness-app-*-uber.jar 2>/dev/null | head -1)}"
+# 默认用 build-frontend.sh 已归一化的发行 jar；raw uber jar 缺目录条目，
+# 不能直接用于迁移扫描（见 AGENTS「发行物」）。
+JAR="${1:-$ROOT/dist/bin/free-harness.jar}"
+if [ ! -f "$JAR" ]; then
+  JAR="$(ls -1t "$ROOT"/free-harness-app/target/dist/free-harness-app-*-uber.jar 2>/dev/null | head -1)"
+  echo "⚠ 未找到 dist/bin/free-harness.jar，使用未归一化 uber jar；建议先运行 scripts/build-frontend.sh" >&2
+fi
 [ -f "$JAR" ] || { echo "jar 不存在: $JAR（先 ./build.sh 或 scripts/build-frontend.sh）" >&2; exit 1; }
 
 SB="$(mktemp -d "${TMPDIR:-/tmp}/fh-smoke.XXXXXX")"

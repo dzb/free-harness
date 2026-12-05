@@ -143,6 +143,8 @@ public final class BatchAnalyzeAbility implements Ability {
                 for (var row : store.loadRecent(code, Market.CN, null, 10, scope)) {
                     if (!today.equals(String.valueOf(row.get("date")))) continue;
                     if (quick && !"pm-loop".equals(row.get("orchestration"))) continue;
+                    // 整跑失败仍留在账本供审计，但不能算“今日已完成”。
+                    if (isFailed(row)) continue;
                     return true;
                 }
             } catch (Exception ignored) {
@@ -150,6 +152,13 @@ public final class BatchAnalyzeAbility implements Ability {
             }
             return false;
         };
+    }
+
+    /** 账本条目是否整跑失败（status 或旧 failedNodes 标记）。 */
+    private static boolean isFailed(java.util.Map<String, Object> row) {
+        if ("failed".equals(String.valueOf(row.get("status")))) return true;
+        Object failed = row.get("failedNodes");
+        return failed != null && String.valueOf(failed).contains("pm_loop:failed");
     }
 
     /** 跳过口径（返回里如实标注）：quick 批次看 pm-loop 条目，其余看正式诊断。 */
