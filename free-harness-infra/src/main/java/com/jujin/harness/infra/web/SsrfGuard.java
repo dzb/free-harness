@@ -26,8 +26,19 @@ public final class SsrfGuard {
         {"203.0.113.0", "24"}, {"224.0.0.0", "4"}, {"240.0.0.0", "4"},
     };
 
-    /** 解析后逐 IP 校验（解析到内网 IP 的公网域名同样拒绝——防 DNS rebinding 的最小形态）。 */
+    /**
+     * 解析结果：调用方必须连接 {@link #address()}，不能再用原 URL 让 HttpClient 重新解析，
+     * 否则校验与连接之间可被 DNS rebinding 换掉目标 IP。
+     */
+    public record Target(java.net.URI uri, String host, InetAddress address) {}
+
+    /** 解析并校验；分两次解析的调用方应改用 {@link #resolvePublic} 并固定地址。 */
     public static void assertPublicUrl(String url) throws SsrfException {
+        resolvePublic(url);
+    }
+
+    /** 解析公网 URL 并返回一个已校验、可直接固定连接的地址。 */
+    public static Target resolvePublic(String url) throws SsrfException {
         java.net.URI uri;
         try {
             uri = java.net.URI.create(url);
@@ -52,6 +63,7 @@ public final class SsrfGuard {
         for (InetAddress addr : addrs) {
             if (isReserved(addr)) throw new SsrfException("保留地址被拒绝: " + addr.getHostAddress());
         }
+        return new Target(uri, host, addrs[0]);
     }
 
     static boolean isReserved(InetAddress addr) {

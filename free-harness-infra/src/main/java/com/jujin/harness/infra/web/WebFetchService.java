@@ -42,7 +42,8 @@ public final class WebFetchService {
      * 内容统一截断到 {@link #MAX_CHARS}。
      */
     public FetchResult fetch(String url, long timeoutMs) throws Exception {
-        SsrfGuard.assertPublicUrl(url);  // 双通道共用 URL 白名单语义：内网/保留段一律拒绝
+        // 只解析一次：本地直连必须固定这个 IP，不能让 HttpClient 再解析一次（DNS rebinding）。
+        var target = SsrfGuard.resolvePublic(url);  // 双通道共用 URL 白名单语义
         if (deepseekApiKey != null) {
             try {
                 return fetchViaDeepSeek(url, timeoutMs);
@@ -52,7 +53,7 @@ public final class WebFetchService {
                 LOG.warn("deepseek fetch failed, falling back to direct: {} ({})", e.getMessage(), url);
             }
         }
-        return fetchDirect(url, timeoutMs);
+        return fetchDirect(target, timeoutMs);
     }
 
     /** DeepSeek 服务端抓取：返回 markdown 正文，无 SSRF 暴露面。 */
@@ -76,25 +77,21 @@ public final class WebFetchService {
             truncate(stripTrailingReplacement(content)), content.length(), "deepseek-fetch", false);
     }
 
-    /** 本地直连兜底：SSRF 校验 + 体积上限 + HTML→文本。 */
-    private FetchResult fetchDirect(String url, long timeoutMs) throws Exception {
-        var req = java.net.http.HttpRequest.newBuilder()
-            .uri(java.net.URI.create(url))
-            .timeout(java.time.Duration.ofMillis(Math.max(1_000, timeoutMs)))
-            .header("User-Agent", com.jujin.harness.market.DataUtils.UA)
-            .GET()
-            .build();
-        var resp = http.send(req, java.net.http.HttpResponse.BodyHandlers.ofByteArray());
-        if (resp.statusCode() != 200) throw new IllegalStateException("HTTP " + resp.statusCode());
+    /** 本地直连兜底：固定 IP（防 DNS rebinding）+ 体积上限 + HTML→文本。 */
+    private FetchResult fetchDirect(SsrfGuard.Target target, long timeoutMs) throws Exception {
+        int timeout = (int) Math.max(1_000, timeoutMs);
+        var resp = PinnedHttpFetcher.get(target, timeout, MAX_RESPONSE_BYTES);
+        String url = target.uri().toString();
+        if (resp.status() != 200) throw new IllegalStateException("HTTP " + resp.status());
         byte[] raw = resp.body();
         if (raw.length > MAX_RESPONSE_BYTES) throw new IllegalStateException("响应超 5MB 上限");
 
-        String contentType = resp.headers().firstValue("content-type").orElse("");
+        String contentType = resp.header("content-type") == null ? "" : resp.header("content-type");
         // 2026-11-22 实机：部分站点（mem.gov.cn）无视 Accept-Encoding 一律回 gzip，且不给
         // Content-Encoding —— 压缩字节被当文本解码成垃圾，启发式还会把它"救"成 GB18030。
         // 解压只在本服务内做，不改 HttpClientFacade（market 的大量客户端共用它）。
         var body = maybeDecompress(raw,
-            resp.headers().firstValue("content-encoding").orElse(""));
+            resp.header("content-encoding") == null ? "" : resp.header("content-encoding"));
         if (body.data().length > MAX_RESPONSE_BYTES) {
             throw new IllegalStateException("解压后超 5MB 上限");
         }
