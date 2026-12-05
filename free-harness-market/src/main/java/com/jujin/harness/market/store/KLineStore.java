@@ -37,6 +37,15 @@ import org.slf4j.LoggerFactory;
  */
 public final class KLineStore {
 
+    /**
+     * 复权因子覆盖不足（数据质量，不是 DB 故障）。消费方可以跳过该股；
+     * DB/事务异常仍走普通运行时异常，不能被当成"无数据"静默吞掉。
+     */
+    public static final class FactorCoverageException extends IllegalStateException {
+        public FactorCoverageException(String message) { super(message); }
+        public FactorCoverageException(String message, Throwable cause) { super(message, cause); }
+    }
+
     private static final Logger LOG = LoggerFactory.getLogger(KLineStore.class);
     /** 查询失败计数（健康检查/指标暴露；A10：区分空数据与后端故障）。 */
     private static final java.util.concurrent.atomic.AtomicLong QUERY_FAILURES =
@@ -204,7 +213,7 @@ public final class KLineStore {
         if (ADJUST_QFQ.equals(stored) || ADJUST_HFQ.equals(stored)) {
             if (stored.equals(adjust)) return bars; // 存量已是所请求口径 — 直读
             // 存量 QFQ 不能冒充 HFQ（反之亦然）：口径转换必须有因子表参与，不能静默返回另一种口径。
-            throw new IllegalStateException("K线存量口径 " + stored + " 与请求口径 " + adjust
+            throw new FactorCoverageException("K线存量口径 " + stored + " 与请求口径 " + adjust
                 + " 不一致（" + market + ":" + code + "）");
         }
         // 存储为 raw — 用因子表本地计算（复权价 = raw × factor）
@@ -216,7 +225,12 @@ public final class KLineStore {
             LOG.warn("KLineStore adjusted query failed for {}:{}: {}", market, code, e.getMessage());
             throw new IllegalStateException("复权因子查询失败（" + market + ":" + code + "）", e);
         }
-        return AdjustmentFactorStore.applyFactors(bars, factors, adjust);
+        try {
+            return AdjustmentFactorStore.applyFactors(bars, factors, adjust);
+        } catch (IllegalStateException e) {
+            throw new FactorCoverageException("复权序列不可用（" + market + ":" + code + "）: "
+                + e.getMessage(), e);
+        }
     }
 
     private List<KLineBar> queryRaw(String code, Market market, Period period,
