@@ -9,11 +9,25 @@ if [ -z "$VERSION" ]; then
   echo "用法: scripts/build-release.sh v0.2.0"
   exit 1
 fi
+APP_VERSION="$(grep -m1 '^version[[:space:]]*=' free-harness-app/jeno.toml \
+  | sed -E 's/.*"([^"]+)".*/\1/')"
+FE_VERSION="$(node -p "require('./free-harness-frontend/package.json').version")"
+if [ "$VERSION" != "v$APP_VERSION" ] || [ "$APP_VERSION" != "$FE_VERSION" ]; then
+  echo "版本不一致：参数=$VERSION app=$APP_VERSION frontend=$FE_VERSION" >&2
+  echo "请用 v$APP_VERSION 作为发布 tag，或先统一版本号" >&2
+  exit 1
+fi
 
 echo "[1/4] 前端构建..."
 ./scripts/build-frontend.sh
 
-echo "[2/4] 组装发行包（dist/ 模板 + uber jar）..."
+echo "[2/4] 组装发行包（dist/ 模板 + 归一化 uber jar）..."
+JAR="dist/bin/free-harness.jar"
+[ -f "$JAR" ] || { echo "缺少 $JAR" >&2; exit 1; }
+unzip -p "$JAR" build-info.properties | grep -q "^version=$APP_VERSION$" \
+  || { echo "$JAR 的 build-info 版本不是 $APP_VERSION" >&2; exit 1; }
+unzip -l "$JAR" | grep -q 'db/migration/$' \
+  || { echo "$JAR 缺 db/migration 目录条目（未 normalize？）" >&2; exit 1; }
 STAGE="free-harness-app/target/release-stage"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/free-harness/bin"

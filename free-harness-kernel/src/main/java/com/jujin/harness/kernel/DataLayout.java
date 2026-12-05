@@ -30,7 +30,8 @@ import java.nio.file.attribute.PosixFileAttributeView;
  *   ├── sessions/                      # 对话会话落盘（sess_*.json + {userId}.session）
  *   ├── diagnosis/                     # 诊断历史 JSONL + search.db FTS 索引
  *   ├── outputs/                       # 实验产物（可再生）
- *   ├── runtime/                       # port/pid/progress/限流状态（易失）
+ *   ├── runtime/                       # 持久运行时状态（boot/水位线/调度/限流）
+ *   │                                  # port/pid 放 ephemeralDir（XDG_RUNTIME_DIR 或 runtime/）
  *   └── logs/
  * </pre>
  *
