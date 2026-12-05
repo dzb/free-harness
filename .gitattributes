@@ -1,0 +1,21 @@
+# 仓库统一 LF：避免 Windows/macOS 编辑器把同一文件反复改行尾。
+* text=auto eol=lf
+
+# 二进制资源不得做文本换行转换
+*.jar binary
+*.class binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.db binary
+*.sqlite binary
