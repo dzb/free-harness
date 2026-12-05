@@ -20,6 +20,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.List;
@@ -55,6 +57,8 @@ public final class StockInfoIndex {
 
     /** 内存索引 — 全量股票列表。 */
     private final List<CoreEntry> entries = new CopyOnWriteArrayList<>();
+    /** code → CoreEntry；逐码时空查询从 O(n) 降为 O(1)。加载完成后构建。 */
+    private volatile Map<String, CoreEntry> byCode = Map.of();
     /** code → "fullPinyin|initials"  如 "guizhoumaotai|gzmt"。 */
     private final ConcurrentHashMap<String, String> pinyinCache = new ConcurrentHashMap<>();
     /** 防止 API 失败后反复重试。 */
@@ -98,7 +102,10 @@ public final class StockInfoIndex {
         if (fetchAttempted) return; // API already failed this session, don't retry
         if (Files.exists(cacheFile)) {
             loadStocksJsonl();
-            if (!entries.isEmpty()) return; // loaded from cache
+            if (!entries.isEmpty()) { // loaded from cache
+                rebuildByCode();
+                return;
+            }
         }
         // Cache miss — fetch from remote
         fetchFromEastMoney();
@@ -108,6 +115,7 @@ public final class StockInfoIndex {
                 TickerResolver.cache(e.name, e.code);
                 pinyinCache.put(e.code, toPinyin(e.name));
             }
+            rebuildByCode();
         } else {
             fetchAttempted = true;
             LOG.warn("Stock index is empty — search disabled until next restart");
@@ -120,13 +128,10 @@ public final class StockInfoIndex {
      */
     public StockInfo getCore(StockIdentity stock) {
         ensureLoaded();
-        for (var e : entries) {
-            if (e.code.equals(stock.code())) {
-                var identity = StockIdentity.of(e.code, e.name, e.market);
-                return StockInfo.fromIdentity(identity, e.area);
-            }
-        }
-        return null;
+        var e = findEntry(stock.code());
+        if (e == null) return null;
+        var identity = StockIdentity.of(e.code, e.name, e.market);
+        return StockInfo.fromIdentity(identity, e.area);
     }
 
     /**
@@ -136,11 +141,24 @@ public final class StockInfoIndex {
      */
     public StockIdentity getIdentity(String code) {
         ensureLoaded();
-        for (var e : entries) {
-            if (e.code.equals(code))
-                return StockIdentity.of(e.code, e.name, e.market);
+        var e = findEntry(code);
+        return e == null ? null : StockIdentity.of(e.code, e.name, e.market);
+    }
+
+    private CoreEntry findEntry(String code) {
+        if (code == null) return null;
+        var map = byCode;
+        if (map.isEmpty() && !entries.isEmpty()) {
+            rebuildByCode();
+            map = byCode;
         }
-        return null;
+        return map.get(code);
+    }
+
+    private synchronized void rebuildByCode() {
+        var map = new HashMap<String, CoreEntry>(entries.size());
+        for (var e : entries) map.put(e.code, e);
+        byCode = Map.copyOf(map);
     }
 
     /**
