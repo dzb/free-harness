@@ -21,6 +21,11 @@
 - SSRF：web_fetch 本地直连固定 DNS 解析结果（自建固定 IP HTTP 客户端），
   不再把 URL 交给 HttpClient 二次解析；PDF 抽取在写入阶段设 100 万字符上限。
 - HITL：`/api/chat/hitl/respond` 强制 `sessionId` 归属校验，TUI 同步回传。
+- 批量诊断：失败的 quick/pm-loop 记录不再算“今日已诊”，可正常重跑。
+- 研究脚本：统一 legacy/XDG 数据根、ephemeral port 与 FactorPanel 修订号；
+  ablation_runner 使用独立 runtime 目录，不碰运行中服务。
+- 评分缓存文件名加入数据修订号；前端产物门禁覆盖 index/public/二进制资产；
+  发行脚本校验 tag/版本/归一化 jar，安全文档补 XDG 与 GET 防护说明。
 
 ### 构建来源标记 + 版本升级
 
