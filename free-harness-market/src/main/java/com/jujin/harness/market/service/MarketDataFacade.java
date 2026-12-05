@@ -102,8 +102,15 @@ public final class MarketDataFacade {
 
         try {
             int fetched = fetchAndStoreKLine(code, market, period);
-            if (fetched > 0)
+            if (fetched > 0) {
                 bars = klineStore.query(code, market, period, from, to, KLineStore.ADJUST_QFQ); // V2
+            } else {
+                LocalDate last = bars == null || bars.isEmpty()
+                    ? null : bars.get(bars.size() - 1).date();
+                LOG.warn("K-line refresh returned 0 for {} {} (local bars={}, last={})"
+                    + " — returning local data", code, period,
+                    bars == null ? 0 : bars.size(), last);
+            }
         } catch (Exception e) {
             LOG.warn("Failed to refresh K-line for {}: {}", code, e.getMessage());
         }
