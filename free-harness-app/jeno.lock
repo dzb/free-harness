@@ -93,7 +93,7 @@ id = "free-harness-agent"
 version = "0.1.10"
 source = "local:../vendor"
 url = "file:../vendor/free-harness-agent/0.1.10/free-harness-agent-0.1.10.jar"
-sha256 = "2d6dbe4e239a3a7fe3b10c88ccc3bbf5ef3b360c68b857a8f23c8dfa0a2b2372"
+sha256 = "6267fb9cae2a013e69ecf7815f2a87d977986081124ae055ee4f7cccbf81f5d3"
 meta-sha256 = "7ef81e34af0611976386fc16658c67535b199353e1246009eb9e74019427c3ee"
 depth = 1
 [[artifacts]]
@@ -109,7 +109,7 @@ id = "free-harness-diagnosis"
 version = "0.1.10"
 source = "local:../vendor"
 url = "file:../vendor/free-harness-diagnosis/0.1.10/free-harness-diagnosis-0.1.10.jar"
-sha256 = "c9fe992a21deaca480eb63a24ef1190b95275a7764346c39f88b0462836dacad"
+sha256 = "a49bfcac4c667ab0873df9f8570514bb6fca2e230480c59e0274ed9b70113e2e"
 meta-sha256 = "8fc2c3e29d43337c75eaaa02d8f8fb8f36e64ba2a5ca94d7a6acfa029fb537e1"
 depth = 1
 [[artifacts]]
