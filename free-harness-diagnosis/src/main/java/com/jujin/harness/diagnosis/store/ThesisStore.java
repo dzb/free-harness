@@ -42,8 +42,12 @@ public final class ThesisStore {
     public synchronized Map<String, Object> save(Map<String, Object> fields) {
         String code = str(fields.get("code"));
         if (code == null || code.isBlank()) throw new IllegalArgumentException("code required");
-        int next = latest(code).map(m -> asInt(m.get("revision")) + 1).orElse(1);
-        var rec = new LinkedHashMap<String, Object>(fields);
+        var previous = latest(code);
+        int next = previous.map(m -> asInt(m.get("revision")) + 1).orElse(1);
+        // 部分更新：先继承上一版，否则省略字段会被清空、已结案条目会被重新激活。
+        var rec = new LinkedHashMap<String, Object>();
+        previous.ifPresent(rec::putAll);
+        rec.putAll(fields);
         rec.put("code", code);
         rec.put("revision", next);
         String now = Instant.now().toString();
