@@ -46,6 +46,11 @@ public final class KLineStore {
         public FactorCoverageException(String message, Throwable cause) { super(message, cause); }
     }
 
+    /** 存量 K 线口径与请求口径不一致（数据完整性错误，不能当作缺因子跳过）。 */
+    public static final class AdjustmentMismatchException extends IllegalStateException {
+        public AdjustmentMismatchException(String message) { super(message); }
+    }
+
     private static final Logger LOG = LoggerFactory.getLogger(KLineStore.class);
     /** 查询失败计数（健康检查/指标暴露；A10：区分空数据与后端故障）。 */
     private static final java.util.concurrent.atomic.AtomicLong QUERY_FAILURES =
@@ -213,7 +218,7 @@ public final class KLineStore {
         if (ADJUST_QFQ.equals(stored) || ADJUST_HFQ.equals(stored)) {
             if (stored.equals(adjust)) return bars; // 存量已是所请求口径 — 直读
             // 存量 QFQ 不能冒充 HFQ（反之亦然）：口径转换必须有因子表参与，不能静默返回另一种口径。
-            throw new FactorCoverageException("K线存量口径 " + stored + " 与请求口径 " + adjust
+            throw new AdjustmentMismatchException("K线存量口径 " + stored + " 与请求口径 " + adjust
                 + " 不一致（" + market + ":" + code + "）");
         }
         // 存储为 raw — 用因子表本地计算（复权价 = raw × factor）
