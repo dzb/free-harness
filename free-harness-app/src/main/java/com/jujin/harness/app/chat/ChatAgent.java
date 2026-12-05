@@ -707,6 +707,14 @@ public final class ChatAgent {
                 CHAT_MAX_TURNS, 300_000, 15 * 60_000L));
     }
 
+    /** 只有 web 工具**实际成功**过才允许写“已联网核验”；失败/空结果不算。 */
+    static boolean hasSuccessfulWebTool(
+            java.util.List<com.jujin.harness.agent.runner.AgentRunner.ToolUse> trace) {
+        return trace != null && trace.stream().anyMatch(t ->
+            t.tool() != null && t.tool().startsWith("web_")
+                && t.status() == com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status.OK);
+    }
+
     /** 循环结果 → 用户回复（按 StopReason 分支 + 联网核验标注 + 回答提取保持旧行为）。 */
     private ChatResponse chatReply(com.jujin.harness.agent.runner.AgentRunner.RunReport r,
                                    String prefix, String sessionId) {
@@ -719,7 +727,7 @@ public final class ChatAgent {
                 + "您可以输入股票代码进行诊断，或说\"帮我设置投资画像\"。");
         }
         String reply = extractReplyText(r.answer());
-        if (r.toolsUsed().stream().anyMatch(n -> n.startsWith("web_"))) {
+        if (hasSuccessfulWebTool(r.toolTrace())) {
             reply += "\n\n\ud83d\udd0d 以上信息已经联网核验。";
         }
         // ── 块序列（block delta）：把本轮工具轨迹织进 assistant 消息，
