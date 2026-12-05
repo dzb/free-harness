@@ -157,6 +157,22 @@ if [ -n "$ver_bad" ]; then
   printf '%b' "$ver_bad"
 else ok "前后端版本一致: $app_ver"; fi
 
+say "== 9. jeno.lock 本地路径可移植 =="
+lock_bad=$(grep -nE '^url = "file:(//|/|[A-Za-z]:)' free-harness-*/jeno.lock 2>/dev/null || true)
+if [ -n "$lock_bad" ]; then
+  bad "jeno.lock 含绝对本机路径（跨机器不可复现）:"
+  printf '%s\n' "$lock_bad"
+else ok "jeno.lock 本地 artifact 使用相对路径"; fi
+
+say "== 10. 文本文件统一 LF =="
+crlf_bad=$(git grep --cached -Il $'\r' -- \
+  '*.java' '*.md' '*.sh' '*.html' '*.toml' '*.yml' '*.yaml' '*.json' \
+  '*.css' '*.ts' '*.vue' '*.js' '*.xml' '*.properties' 2>/dev/null || true)
+if [ -n "$crlf_bad" ]; then
+  bad "以下文件仍含 CRLF/CR（请按 .gitattributes 统一为 LF）:"
+  printf '%s\n' "$crlf_bad"
+else ok "文本文件行尾统一为 LF"; fi
+
 say ""
 if [ "$fail" -gt 0 ]; then
   say "结构检查失败：$fail 项"
