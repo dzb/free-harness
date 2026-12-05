@@ -39,6 +39,8 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
 
     // 回测生命周期缓存: date → snapshot (实例级，轻量)
     private final Map<LocalDate, MarketSnapshot> snapshotCache = new ConcurrentHashMap<>();
+    // 空 K 线缓存只重试一次/股/轮：容忍瞬时空结果，又不把缺口打成逐日全量查询。
+    private final Set<String> emptyCacheRetried = ConcurrentHashMap.newKeySet();
 
     /** 基准指数的 K 线缓存（实例级，随 snapshot 日期刷新）。 */
     private List<KLineBar> benchmarkBars;
@@ -77,6 +79,7 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
     @Override
     public void resetRunCaches() {
         snapshotCache.clear();
+        emptyCacheRetried.clear();
         KLineCacheManager.clear();
         benchmarkBars = null;
         benchmarkBarsDate = null;
@@ -169,6 +172,14 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
                 date.plusDays(CACHE_AHEAD_DAYS)); // V2
             if (bars == null) return 0;
             KLineCacheManager.put(code, bars);
+        } else if (bars.isEmpty() && emptyCacheRetried.add(code)) {
+            // 首轮空结果可能来自瞬时缺口；重试一次，失败后保持负缓存避免逐日打库。
+            var retried = safeQuery(code, market, date.minusDays(lookback),
+                date.plusDays(CACHE_AHEAD_DAYS));
+            if (retried != null && !retried.isEmpty()) {
+                bars = retried;
+                KLineCacheManager.put(code, bars);
+            }
         }
         KLineBar first = bars.isEmpty() ? null : bars.get(0);
         KLineBar last = bars.isEmpty() ? null : bars.get(bars.size() - 1);
