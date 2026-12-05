@@ -273,7 +273,8 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
         try {
             return klineStore.query(code, market, KLineStore.Period.DAILY, from, to,
                 KLineStore.ADJUST_QFQ);
-        } catch (RuntimeException e) {
+        } catch (KLineStore.FactorCoverageException e) {
+            // 单股因子覆盖缺口可跳过；DB/事务故障必须上抛，不能缓存成空 K 线。
             LOG.warn("复权K线跳过 {} [{},{}]: {}", code, from, to, e.getMessage());
             return List.of();
         }
