@@ -16,9 +16,15 @@ public final class FactorPanelHandlers {
     /** POST /api/admin/factor-panel/build?from=&to=&lag=90 — 异步预构建。 */
     public static final class Build implements RouteHandler {
         private final FactorPanelBuildService service;
-        public Build(@Inject FactorPanelBuildService service) { this.service = service; }
+        private final com.jujin.harness.app.ops.AdminAuth auth;
+        public Build(@Inject FactorPanelBuildService service,
+                     @Inject com.jujin.harness.app.ops.AdminAuth auth) {
+            this.service = service;
+            this.auth = auth;
+        }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.require(ctx)) return;
             try {
                 String from = ctx.queryParam("from").orElse(null);
                 String to = ctx.queryParam("to").orElse(null);
@@ -43,9 +49,15 @@ public final class FactorPanelHandlers {
     /** GET /api/admin/factor-panel/build/progress — 当前/最近一次构建状态。 */
     public static final class Progress implements RouteHandler {
         private final FactorPanelBuildService service;
-        public Progress(@Inject FactorPanelBuildService service) { this.service = service; }
+        private final com.jujin.harness.app.ops.AdminAuth auth;
+        public Progress(@Inject FactorPanelBuildService service,
+                        @Inject com.jujin.harness.app.ops.AdminAuth auth) {
+            this.service = service;
+            this.auth = auth;
+        }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.require(ctx)) return;
             var job = service.current();
             ctx.sendJson(200, job != null ? job.toJson() : Map.of("job", null));
         }
@@ -54,9 +66,15 @@ public final class FactorPanelHandlers {
     /** GET /api/admin/factor-panel/status?lag=90 — 面板覆盖/占用/版本。 */
     public static final class Status implements RouteHandler {
         private final FactorPanelBuildService service;
-        public Status(@Inject FactorPanelBuildService service) { this.service = service; }
+        private final com.jujin.harness.app.ops.AdminAuth auth;
+        public Status(@Inject FactorPanelBuildService service,
+                      @Inject com.jujin.harness.app.ops.AdminAuth auth) {
+            this.service = service;
+            this.auth = auth;
+        }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.require(ctx)) return;
             try {
                 ctx.sendJson(200, service.status(intParam(ctx, "lag", 90)));
             } catch (Exception e) {
@@ -68,9 +86,15 @@ public final class FactorPanelHandlers {
     /** POST /api/admin/factor-panel/invalidate — 递增数据修订号，旧面板立即失效。 */
     public static final class Invalidate implements RouteHandler {
         private final FactorPanelBuildService service;
-        public Invalidate(@Inject FactorPanelBuildService service) { this.service = service; }
+        private final com.jujin.harness.app.ops.AdminAuth auth;
+        public Invalidate(@Inject FactorPanelBuildService service,
+                          @Inject com.jujin.harness.app.ops.AdminAuth auth) {
+            this.service = service;
+            this.auth = auth;
+        }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.require(ctx)) return;
             try {
                 ctx.sendJson(200, service.invalidate());
             } catch (IllegalStateException busy) {

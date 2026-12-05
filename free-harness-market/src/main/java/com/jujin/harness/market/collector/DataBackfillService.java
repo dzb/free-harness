@@ -1456,6 +1456,7 @@ public final class DataBackfillService {
         var from = com.jujin.harness.kernel.CollectSettings.klineEarliest();
         var bars = tickflowBars(code, from, com.jujin.harness.market.TimeUtils.nowCn());
         if (bars.isEmpty()) return 0;
+        guardFullReplace(code, bars);
         LocalDate first = tickflowFirstDate(code);
         int written = ingestDeepBars(code, bars, com.jujin.harness.market.normalize.Sources.TICKFLOW);
         int count = klineStore.recordCount(code, Market.CN, KLineStore.Period.DAILY);
@@ -1538,6 +1539,7 @@ public final class DataBackfillService {
             }
             return 0;
         }
+        guardFullReplace(code, bars);
         int written = ingestDeepBars(code, bars,
             com.jujin.harness.market.normalize.Sources.EASTMONEY);
         int count = klineStore.recordCount(code, Market.CN, KLineStore.Period.DAILY);
@@ -1873,6 +1875,8 @@ public final class DataBackfillService {
                     amount, KLineStore.ADJUST_NONE));
             }
             if (merged.isEmpty()) return false;
+            // hithink 同样是全史 replace：必须与腾讯路径共用覆盖收缩/读失败守卫。
+            guardFullReplace(code, merged);
             // 同花顺 volume/turnover 单位未核实（spec=UNKNOWN）→ 宁缺勿错，拒绝入市，
             // 继续走其它兜底（Sina/TickFlow/适配器链）
             var normalized = com.jujin.harness.market.normalize.BarNormalizer.normalize(
@@ -1884,17 +1888,33 @@ public final class DataBackfillService {
                 return false;
             }
             merged = new ArrayList<>(normalized.bars());
-            if (klineStore.replace(merged, code, Market.CN, KLineStore.Period.DAILY,
-                    KLineStore.ADJUST_NONE) == 0) {
-                throw new IllegalStateException("hithink wrote 0 rows for " + code);
+            if (hasQfqBasis(code)) {
+                // QFQ 存量：必须走统一 ingest 事务（先生成因子，再删三周期并派生），
+                // 不能只 replace 日线——否则周/月线残留旧 QFQ，因子链也断。
+                var res = ingestService().ingestNormalized(code, merged,
+                    KLineIngestService.Options.backfill(),
+                    com.jujin.harness.market.normalize.Sources.HITHINK);
+                normalizerRejected += res.rejected();
+                if (res.written() == 0) {
+                    throw new IllegalStateException("hithink wrote 0 rows for " + code);
+                }
+            } else {
+                if (klineStore.replace(merged, code, Market.CN, KLineStore.Period.DAILY,
+                        KLineStore.ADJUST_NONE) == 0) {
+                    throw new IllegalStateException("hithink wrote 0 rows for " + code);
+                }
+                PeriodKLineDeriver.derive(klineStore, code, DataCollector.klineHistorySince(),
+                    com.jujin.harness.market.TimeUtils.nowCn());
+                if (factorSyncService != null) {
+                    List<KLineBar> rawForFactors = merged;
+                    Thread.ofVirtual().name("factor-sync-hithink-" + code).start(
+                        () -> factorSyncService.syncFromHithinkRatio(code, rawForFactors));
+                }
             }
             LOG.info("hithink deepened {}: {} raw bars", code, merged.size());
-            if (factorSyncService != null) {
-                List<KLineBar> rawForFactors = merged;
-                Thread.ofVirtual().name("factor-sync-hithink-" + code).start(
-                    () -> factorSyncService.syncFromHithinkRatio(code, rawForFactors));
-            }
             return true;
+        } catch (CoverageShrinkException e) {
+            throw e;
         } catch (Exception e) {
             LOG.debug("hithink K-line deepen failed for {}: {}", code, e.getMessage());
             return false;
@@ -1957,30 +1977,48 @@ public final class DataBackfillService {
             || (existingLast.isPresent() && fetchedLast.isBefore(existingLast.get()));
     }
 
+    /** 全史整段替换的覆盖收缩守卫。读失败/收缩都 fail-closed，不允许继续 walk replace。 */
+    public static final class CoverageShrinkException extends RuntimeException {
+        CoverageShrinkException(String message) { super(message); }
+    }
+
+    /**
+     * 所有整段替换路径写前统一调用。查询失败由 {@link KLineStore#coverageBounds}
+     * 抛错，绝不把"读不到"当成"无存量"放行。
+     */
+    private void guardFullReplace(String code, List<KLineBar> bars) {
+        if (bars == null || bars.isEmpty()) return;
+        LocalDate fetchedFirst = null, fetchedLast = null;
+        for (KLineBar b : bars) {
+            if (b == null || b.date() == null) continue;
+            if (fetchedFirst == null || b.date().isBefore(fetchedFirst)) fetchedFirst = b.date();
+            if (fetchedLast == null || b.date().isAfter(fetchedLast)) fetchedLast = b.date();
+        }
+        if (fetchedFirst == null) return;
+        var bounds = klineStore.coverageBounds(code, Market.CN, KLineStore.Period.DAILY);
+        if (wouldShrinkCoverage(fetchedFirst, fetchedLast, bounds.earliest(), bounds.latest())) {
+            throw new CoverageShrinkException("取数区间 " + fetchedFirst + "~" + fetchedLast
+                + " 比存量 " + bounds.earliest().orElse(null) + "~" + bounds.latest().orElse(null)
+                + " 更窄 — 拒绝 replace（" + code + "）");
+        }
+    }
+
     private boolean tryTencentKLine(String code) {
         if (TencentKLineClient.isBlocked()) return false;
         try {
             // V2: 腾讯 day(raw) + 复权因子表（与 DataCollector 同源同口径）
             var bars = tencentKLineClient.fetchDay(code, DataCollector.klineHistorySince(), com.jujin.harness.market.TimeUtils.nowCn());
             if (bars == null || bars.isEmpty()) return false;
-            // 覆盖收缩保护：回填是 replace 语义（整段重写），若取数窗口比存量更窄，
-            // 直接放弃本次回填而不是把历史截断。正常首屏无数据/新股的 earliest 不会晚于存量。
-            var existingEarliest = klineStore.earliestDate(code, Market.CN, KLineStore.Period.DAILY);
-            var existingLatest = klineStore.latestDate(code, Market.CN, KLineStore.Period.DAILY);
-            var fetchedEarliest = bars.get(0).date();
-            var fetchedLatest = bars.get(bars.size() - 1).date();
-            if (wouldShrinkCoverage(fetchedEarliest, fetchedLatest, existingEarliest, existingLatest)) {
-                LOG.warn("Tencent backfill {} 取数区间 {}~{} 比存量 {}~{} 更窄 — 拒绝 replace 以保护历史",
-                    code, fetchedEarliest, fetchedLatest,
-                    existingEarliest.orElse(null), existingLatest.orElse(null));
-                return false;
-            }
+            // 覆盖收缩保护：回填是 replace 语义（整段重写），读失败或窗口变窄都必须停止。
+            guardFullReplace(code, bars);
             // qfq day 接口无成交额 → 与存量 amount 合并（保留旧值）
             var merged = KLineIngestService.mergeAmounts(bars,
                 klineStore.amountMap(code, Market.CN, KLineStore.Period.DAILY));
             // 口径切换 + 整段重写（回填语义：replace + 0 行即失败），单事务见 KLineIngestService
             ingestService().ingestRaw(code, merged, KLineIngestService.Options.backfill());
             return true;
+        } catch (CoverageShrinkException e) {
+            throw e;
         } catch (Exception e) {
             LOG.debug("Tencent K-line failed for {}: {}", code, e.getMessage());
         }

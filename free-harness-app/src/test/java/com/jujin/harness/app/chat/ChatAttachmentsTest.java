@@ -65,6 +65,21 @@ class ChatAttachmentsTest {
     }
 
     @Test
+    void dotDotUserIdCannotEscapeAttachments() throws Exception {
+        var s = store();
+        Path sessions = dir.resolve("sessions");
+        Files.createDirectories(sessions);
+        Path victim = sessions.resolve("victim.session");
+        Files.writeString(victim, "must-not-be-deleted");
+
+        assertThrows(IllegalArgumentException.class,
+            () -> s.save("..", "x.txt", "text/plain", b64("x")),
+            "userId=.. 必须在入口被拒绝");
+        assertTrue(Files.exists(victim), "不得进入 sessions 根目录执行滚动删除");
+        assertFalse(Files.exists(dir.resolve("attachments")), "不得创建越界目录");
+    }
+
+    @Test
     void oversizeUploadRejected() {
         var s = store();
         char[] big = new char[ChatAttachments.MAX_BASE64_CHARS + 1];

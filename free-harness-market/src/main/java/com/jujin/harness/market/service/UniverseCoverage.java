@@ -35,15 +35,22 @@ public record UniverseCoverage(
 
     public static UniverseCoverage compute(Status status, LocalDate first, LocalDate last,
                                            LocalDate start, LocalDate end) {
-        return new UniverseCoverage(status, first, last, noteOf(status, first, start, end));
+        return new UniverseCoverage(status, first, last, noteOf(status, first, last, start, end));
     }
 
-    private static String noteOf(Status status, LocalDate first, LocalDate start, LocalDate end) {
+    private static String noteOf(Status status, LocalDate first, LocalDate last,
+                                 LocalDate start, LocalDate end) {
         return switch (status) {
             case COVERED -> "universe_history 覆盖 " + start + "→" + end
-                + "（首快照 " + first + "）；ST/名称按时点，候选集仍为当前索引";
-            case PARTIAL -> "universe_history 自 " + first + " 起，回测前段 "
-                + start + "→" + first.minusDays(1) + " 仍用当前名称，存在幸存者偏差";
+                + "（首快照 " + first + "，末快照 " + last + "）；ST/名称按时点，候选集仍为当前索引";
+            case PARTIAL -> {
+                if (first != null && first.isAfter(start))
+                    yield "universe_history 自 " + first + " 起，回测前段 "
+                        + start + "→" + first.minusDays(1) + " 仍用当前名称，存在幸存者偏差";
+                yield "universe_history 末快照 " + last + " 未覆盖回测后段 "
+                    + (last != null ? last.plusDays(1) : start) + "→" + end
+                    + "，或快照有断档；后段仍用当前名称/成分";
+            }
             case NONE -> "无 universe_history 快照，回测使用当前名称/成分，存在幸存者偏差";
             case UNKNOWN -> "universe_history 不可用，未评估幸存者偏差";
         };

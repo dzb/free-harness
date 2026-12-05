@@ -119,6 +119,27 @@ public final class BacktestRunService {
             .map(com.jujin.harness.backtest.plugin.StrategyPlugin::id).toList());
     }
 
+    /**
+     * 回测启动校验复权因子覆盖：Aigu 取 460 天、批量面板取 400 天。
+     * 起点回看早于因子覆盖起点时，缺失因子会被各路径吞成"无数据"，回测会
+     * 静默完成成空/次新宇宙；这里直接 400，给出可操作的 start 下限。
+     */
+    private void validateFactorCoverage(LocalDate start, int warmupDays) {
+        if (marketData == null) return;
+        var first = marketData.factorCoverageStart().orElse(null);
+        if (first == null) {
+            throw new IllegalArgumentException(
+                "本地没有复权因子数据，无法回测；请先运行 ensure_data 或全量补数");
+        }
+        int lookback = 460 + Math.max(0, warmupDays);
+        LocalDate required = start.minusDays(lookback);
+        if (required.isBefore(first)) {
+            throw new IllegalArgumentException("回测起点 " + start + " 需要回看 " + lookback
+                + " 天（到 " + required + "），早于复权因子覆盖起点 " + first
+                + "；请把 start 调到 " + first.plusDays(lookback) + " 之后");
+        }
+    }
+
     public BacktestResult execute(Map<String, Object> p) throws Exception {
         String strategyId = str(p, "strategy", "momentum");
         // 插件 id 精确命中优先（aigu2 这类新策略不能先被评分别名归并成 aigu）；
@@ -134,6 +155,7 @@ public final class BacktestRunService {
         LocalDate end = LocalDate.parse(str(p, "end", com.jujin.harness.market.TimeUtils.nowCn().toString()));
         double capital = dbl(p, "capital", 1_000_000);
         int warmupDays = intV(p, "warmupDays", 0);
+        validateFactorCoverage(start, warmupDays);
 
         // 策略构造收敛到插件: 宿主只按规范 id 取插件, 不直接 new 具体策略
         var descriptor = (StrategyProvider) registry.require(canonical);
@@ -145,13 +167,12 @@ public final class BacktestRunService {
         }
 
         var config = new BacktestConfig(start, end, capital, descriptor.benchmarkCode(), warmupDays);
-        // aigu/aigu2 插件明确声明“持仓不每日重评”（形态出场用周度缓存分）；
-        // 旧默认对非价值策略强制 1，覆盖了插件配置。这里尊重插件默认，显式参数仍可覆盖。
-        int heldDefault = ("aigu".equals(canonical) || "aigu2".equals(canonical))
-            ? 0 : (valueStrategy ? 0 : 1);
-        var provider = descriptor.createScoringProvider(tradingStrategy)
-            .withHeldDailyScoring(intV(p, "heldDailyScoring", heldDefault) != 0)
-            .withCounterStrikeBuyBack(!valueStrategy)
+        // 插件声明自己的 heldDailyScoring 默认（value/aigu/aigu2=false，动量/成长=true）；
+        // 宿主只在请求显式给出时覆盖，避免把插件默认悄悄改成另一种行为。
+        Integer explicitHeld = intOrNull(p, "heldDailyScoring");
+        var provider = descriptor.createScoringProvider(tradingStrategy);
+        if (explicitHeld != null) provider.withHeldDailyScoring(explicitHeld != 0);
+        provider.withCounterStrikeBuyBack(!valueStrategy)
             .withWeeklyTrendConfirm(intV(p, "weeklyTrendConfirm",
                 "garp".equals(canonical) ? 1 : 0) != 0);
         // 单策略回测此前逐日 ensurePanel，重载 400 日全市场；改为回测前滚动批量预构建。
@@ -387,6 +408,15 @@ public final class BacktestRunService {
         if (v instanceof Number n) return n.intValue();
         try { return v != null ? Integer.parseInt(String.valueOf(v)) : def; }
         catch (NumberFormatException e) { return def; }
+    }
+
+    /** 可选整数：缺省/空串返回 null（用于“插件默认优先、显式参数覆盖”的旋钮）。 */
+    private static Integer intOrNull(Map<String, Object> p, String k) {
+        Object v = p != null ? p.get(k) : null;
+        if (v == null || String.valueOf(v).isBlank()) return null;
+        if (v instanceof Number n) return n.intValue();
+        try { return Integer.parseInt(String.valueOf(v)); }
+        catch (NumberFormatException e) { return null; }
     }
 
     private static double dbl(Map<String, Object> p, String k, double def) {

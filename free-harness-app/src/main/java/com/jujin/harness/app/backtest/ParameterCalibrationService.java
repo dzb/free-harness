@@ -222,8 +222,8 @@ public final class ParameterCalibrationService {
         var tradingStrategy = descriptor.createStrategy();
         var config = new BacktestConfig(LocalDate.parse(start), LocalDate.parse(end),
             capital, descriptor.benchmarkCode(), 0);
+        // 与 BacktestRunService 同口径：heldDailyScoring 由插件声明，标定不得强制覆盖。
         var provider = descriptor.createScoringProvider(tradingStrategy)
-            .withHeldDailyScoring(!valueStrategy)
             .withCounterStrikeBuyBack(!valueStrategy)
             .withWeeklyTrendConfirm("garp".equals(canonical));
         var portfolio = new BacktestPortfolio(config.initialCapital(),
