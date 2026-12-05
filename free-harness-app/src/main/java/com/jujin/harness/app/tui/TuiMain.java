@@ -81,6 +81,7 @@ public final class TuiMain {
     /** /setup 需要掩码输入 API Key（main 建好 reader 后赋值）。 */
     private LineReader reader;
     private String pendingCallId;
+    private String pendingSessionId;
     private String pendingToolName;
     private int toolCount;
     /** 工具调用是否实时展开（默认折叠；/trace on|off 切换）。 */
@@ -1550,6 +1551,7 @@ public final class TuiMain {
         switch (type) {
             case "APPROVAL_REQUEST" -> {
                 pendingCallId = str(resp, "toolCallId");
+                pendingSessionId = str(resp, "sessionId");
                 pendingToolName = str(resp, "toolName");
                 var b = new AttributedStringBuilder();
                 b.append("  ⏸ 需要批准: ", AttributedStyle.DEFAULT.foreground(179));
@@ -1574,9 +1576,12 @@ public final class TuiMain {
 
     private void respondPending(boolean allow, Terminal terminal) throws Exception {
         String callId = pendingCallId;
+        String sessionId = pendingSessionId == null ? "" : pendingSessionId;
         pendingCallId = null;
+        pendingSessionId = null;
         Map<String, Object> resp = postJson("/api/chat/hitl/respond",
-            Map.of("toolCallId", callId, "decision", allow ? "allow" : "deny"));
+            Map.of("toolCallId", callId, "decision", allow ? "allow" : "deny",
+                "sessionId", sessionId));
         String reply = str(resp, "text");
         var b = new AttributedStringBuilder();
         b.append("  " + (allow ? "✓ 已批准 · " : "✗ 已拒绝 · "),

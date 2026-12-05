@@ -149,6 +149,16 @@ class AgentAppSmokeTest {
                 .header("Referer", "http://127.0.0.1:" + port + "/")
                 .GET().build(), HttpResponse.BodyHandlers.ofString());
             assertEquals(200, sameOrigin.statusCode(), "同源 GET 不应被拦截");
+
+            // HITL 审批必须绑定 sessionId，不能靠“知道 toolCallId”跨会话批准
+            HttpResponse<String> hitlNoSession = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/chat/hitl/respond"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                    "{\"toolCallId\":\"call-x\",\"decision\":\"allow\"}"))
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(400, hitlNoSession.statusCode(),
+                "缺少 sessionId 的 HITL 审批必须 400: " + hitlNoSession.body());
         } finally {
             app.close();   // 完整停机路径：scheduler exec / FlowDriver executor / 缓存 hook
         }

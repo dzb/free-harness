@@ -396,6 +396,11 @@ public final class ChatHandlers {
                 ctx.sendJson(400, Map.of("error", "toolCallId 与 decision 必填"));
                 return;
             }
+            if (sessionId == null || sessionId.isBlank()) {
+                ctx.sendJson(400, Map.of("error", "sessionId 必填（审批必须绑定发起会话）"));
+                return;
+            }
+            if (!HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
             ChatAgent.ChatResponse response = chatAgent.resume(toolCallId, decision, sessionId);
             if (response == null) {
                 ctx.sendJson(404, Map.of("error", "挂起单不存在或已过期: " + toolCallId));
