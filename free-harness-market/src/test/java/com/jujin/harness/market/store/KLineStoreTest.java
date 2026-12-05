@@ -132,6 +132,16 @@ class KLineStoreTest {
     }
 
     @Test
+    void storedAdjustMismatchUsesDedicatedIntegrityException() {
+        String code = "601288";
+        store.upsert(List.of(bar(LocalDate.of(2024, 5, 6))), code, Market.CN,
+            KLineStore.Period.DAILY, KLineStore.ADJUST_QFQ);
+        assertThrows(KLineStore.AdjustmentMismatchException.class,
+            () -> store.query(code, Market.CN, KLineStore.Period.DAILY,
+                LocalDate.of(2024, 5, 6), LocalDate.of(2024, 5, 7), KLineStore.ADJUST_HFQ));
+    }
+
+    @Test
     void missingFactorUsesDedicatedCoverageException() {
         String code = "601398";
         store.upsert(List.of(bar(LocalDate.of(2024, 4, 1))), code, Market.CN,
