@@ -557,7 +557,7 @@ public final class AiguEngine implements TradingStrategy {
                     barCache.put(code, fresh);
                     cached = fresh;
                 }
-            } catch (RuntimeException e) {
+            } catch (KLineStore.FactorCoverageException e) {
                 // 复权因子覆盖缺口（个股因子表晚于 K 线）——跳过该股，不终止整轮回测。
                 LOG.warning("AIGU 复权K线跳过 " + code + " @" + date + ": " + e.getMessage());
                 return null;
