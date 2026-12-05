@@ -390,10 +390,14 @@ public final class ScoringSignalProvider implements SignalProvider {
 
     private List<StockScore> computeScoresAsOf(LocalDate asOf) {
         var sid = strategy.strategyId();
-        // 权重指纹进文件名：运行期改标定/权重后不会命中旧排名（P1）
+        // 权重指纹 + 数据修订号进文件名：改标定/权重或回填/导入 bump 数据修订后，
+        // 都不能命中旧排名（只带权重指纹会把新 K 线/财报与旧评分混用）。
         var profileFp = ScoringProfile.fromId(sid).cacheFingerprint();
+        var dataRev = com.jujin.harness.kernel.FactorPanelRevision.current(
+            com.jujin.harness.kernel.DataLayout.runtimeDir());
         Path cacheFile = SCORE_CACHE_DIR.resolve(
-            sid + "_" + SCORE_CACHE_VERSION + "_" + profileFp + "_" + asOf + ".jsonl");
+            sid + "_" + SCORE_CACHE_VERSION + "_" + profileFp + "_" + dataRev + "_" + asOf
+                + ".jsonl");
 
         // 1. 持久化缓存优先: 历史日期评分永不变化, 直接复用避免全市场重算
         if (Files.exists(cacheFile)) {
