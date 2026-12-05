@@ -495,6 +495,9 @@ public final class BacktestPortfolio {
             pos.shares() + newShares, newAvgCost,
             pos.entryDate(), pos.availableDate(), price,
             pos.initialShares(), pos.monitoringCost(), pos.peakPrice());
+        // 新 Position 的 addCount 从 0 开始；必须继承旧计数再 +1，
+        // 否则每次加仓后都显示第 1 次，addMax 永远拦不住。
+        for (int i = 0; i < pos.addCount(); i++) updated.bumpAddCount();
         updated.bumpAddCount();
         holdings.put(pos.code(), updated);
         cash -= (invest + fee);
