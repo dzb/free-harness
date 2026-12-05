@@ -455,6 +455,46 @@ public final class AgentRunner {
         }
     }
 
+    /** 单轮模型调用带墙钟：超时取消 worker，避免慢模型把整轮无限拖住。 */
+    private TurnChat.TurnReply callTurn(List<Map<String, Object>> messages,
+                                        List<ToolDef> tools, Options opts,
+                                        long turnStart, RunBudget budget)
+            throws IOException, InterruptedException, DeadlineExceeded {
+        if (budget.deadlineMs() <= 0) {
+            return (opts != null && opts.deltaObserver() != null)
+                ? llm.turn(messages, tools, opts.deltaObserver())
+                : llm.turn(messages, tools);
+        }
+        long remaining = budget.deadlineMs() - (System.currentTimeMillis() - turnStart);
+        if (remaining <= 0) throw new DeadlineExceeded();
+        var task = new java.util.concurrent.FutureTask<TurnChat.TurnReply>(() -> {
+            try {
+                return (opts != null && opts.deltaObserver() != null)
+                    ? llm.turn(messages, tools, opts.deltaObserver())
+                    : llm.turn(messages, tools);
+            } catch (IOException | InterruptedException e) {
+                throw new java.util.concurrent.ExecutionException(e);
+            }
+        });
+        Thread.ofVirtual().name("agent-turn").start(task);
+        try {
+            return task.get(remaining, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            task.cancel(true);   // interrupt HTTP/stream; daemon worker may finish late
+            throw new DeadlineExceeded();
+        } catch (java.util.concurrent.ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof IOException io) throw io;
+            if (cause instanceof InterruptedException ie) throw ie;
+            if (cause instanceof RuntimeException re) throw re;
+            throw new IOException(cause);
+        }
+    }
+
+    private static final class DeadlineExceeded extends Exception {
+        DeadlineExceeded() { super("agent turn exceeded wall-clock deadline"); }
+    }
+
     private RunReport driveOnce(AgentSpec spec, AbilityRegistry.ToolFace face,
                                 AbilityRegistry.ToolFace directoryFace, List<ToolDef> tools,
                                 List<Map<String, Object>> messages, String scratchpad0,
@@ -488,9 +528,13 @@ public final class AgentRunner {
                     ledgerAtTraceSize = toolTrace.size();
                 }
                 var turnTools = finalTurn ? List.<ToolDef>of() : tools;
-                var reply = (opts != null && opts.deltaObserver() != null)
-                    ? llm.turn(messages, turnTools, opts.deltaObserver())
-                    : llm.turn(messages, turnTools);
+                TurnChat.TurnReply reply;
+                try {
+                    reply = callTurn(messages, turnTools, opts, t0, budget);
+                } catch (DeadlineExceeded de) {
+                    return new RunReport(null, scratchpad, StopReason.BUDGET_EXHAUSTED, turn,
+                        List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
+                }
                 if (reply.usage() != null) lastUsage = reply.usage();
 
                 if (reply.toolCalls().isEmpty()) {
