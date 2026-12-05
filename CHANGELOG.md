@@ -37,6 +37,9 @@
 - 策略：aigu/aigu2 交易参数与 TimingPolicy 按 run 读取，标定旋钮不再被注入期快照冻结。
 - WebUI：回测页展示逐股因子覆盖不足（covered/expected + 缺失样例）。
 - 数据质量：因子覆盖查询同时检查窗口内逐日缺口；kline/factor 分开聚合，避免大库 JOIN 超时。
+- 宇宙快照：实时/准实时评分遇超过 7 天的成员快照回退当前索引并 WARN；历史回测仍用历史快照。
+- 数据完整性：K 线存量复权口径与请求不一致改为独立 `AdjustmentMismatchException`，
+  不再被回测当缺因子跳过；K线/指标 API 返回 409。
 
 ### 构建来源标记 + 版本升级
 
