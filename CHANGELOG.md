@@ -32,6 +32,8 @@
   不再被缓存成空 K 线；K线/指标 API 对覆盖缺口返回 503。
 - 策略：接通 `rankByAiguScore` policy；aigu 批量/面板路径同步排除北交所；
   AiguSignalStudy 末端不足完整 horizon 的样本不再冒充 fwd5/10/20。
+- 安全：SSRF 守卫补 IPv4-compatible IPv6（`::169.254.x.x` 等），公网字面量仍放行。
+- 数据质量：指标工具与面板构建失败显式提示；面板行失败超 10% 记 WARN。
 
 ### 构建来源标记 + 版本升级
 
