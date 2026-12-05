@@ -214,6 +214,23 @@ class AgentRunnerTest {
     }
 
     @Test
+    void longToolResultKeepsFullDetailForHistory() throws Exception {
+        var chat = new ScriptedChat();
+        var longTool = ToolDef.builder("t1").description("d").readOnly()
+            .executor(args -> "X".repeat(3000)).build();
+        var registry = new AbilityRegistry(List.of(ability(longTool)));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(4));
+        chat.turns.add(toolTurn("c1", "t1", "q"));
+        chat.turns.add(reply("done"));
+        var r = runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+        var use = r.toolTrace().get(0);
+        assertEquals(3000, use.fullResult().length(), "全文供 ChatBlockStore 落 sidecar");
+        assertTrue(use.resultSummary().length() <= 201, "轨迹摘要仍保持精简（≤200 + 省略号）");
+    }
+
+    @Test
     void scratchpadCapturedFromNotesTool() throws Exception {
         var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), AgentRunner.RunBudget.of(4));
         c.chat.turns.add(new TurnChat.TurnReply(null,
