@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from factor_ic_study import data_root, load_bars, panel_files, pearson, rankdata  # noqa: E402
+from harness_layout import factor_panel_dir  # noqa: E402
 
 
 def load_industry() -> dict[str, str]:
@@ -65,7 +66,7 @@ def main() -> int:
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
     start, end = date.fromisoformat(args.start), date.fromisoformat(args.end)
-    root = data_root() / "outputs" / "factor-panel" / "v1" / "lag90" / "r2"
+    root = factor_panel_dir()
     bars = load_bars(data_root() / "data" / "market.db", start, end)
     industry = load_industry()
     print(f"codes={len(bars)} industry={len(industry)}", file=sys.stderr)
