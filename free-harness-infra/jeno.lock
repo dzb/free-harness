@@ -101,7 +101,7 @@ id = "free-harness-market"
 version = "0.1.9"
 source = "local:../vendor"
 url = "file:../vendor/free-harness-market/0.1.9/free-harness-market-0.1.9.jar"
-sha256 = "05b5b278977209948b61db5ab1b2bd54a0b8b3bdef31b887be3d20298ea35eaf"
+sha256 = "c84d9b94963680c2c03b99ccfb04590dbcbbf59428795fa7de11f4ebb48e0b72"
 meta-sha256 = "9092c1d56e29ebb1423aa2746d779aafe69ab7e469703880ffeb88510453bc88"
 depth = 1
 [[artifacts]]
