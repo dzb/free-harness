@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -41,14 +40,10 @@ export function packageVersion() {
   return JSON.parse(fs.readFileSync(path.join(FRONTEND, 'package.json'), 'utf8')).version
 }
 
+/**
+ * 前端产物元数据。故意不含 commit：提交进 repo 的 build-info.json 天生指向
+ * 生成它的父提交，放进产物只会给出误导性的来源标记；后端 build-info 才带 commit。
+ */
 export function buildInfo() {
-  let commit = 'unknown'
-  try {
-    commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
-      cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim()
-  } catch {
-    // 无 git 的打包环境：commit 仅作诊断，不参与一致性判定
-  }
-  return { version: packageVersion(), sourceHash: sourceHash(), commit }
+  return { version: packageVersion(), sourceHash: sourceHash() }
 }

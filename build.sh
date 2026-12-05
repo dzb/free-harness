@@ -42,7 +42,11 @@ RUN_TESTS=1
 
 mkdir -p "$VENDOR"
 
-# 后端构建标记（build-info.properties，构建产物、已 gitignore）
+# 后端构建标记（build-info.properties，构建产物、已 gitignore）。
+# 打包后删除，避免后续直接 `jeno package` 把上一次构建的旧 stamp 打进 jar。
+STAMP_FILE="$ROOT/free-harness-app/src/main/resources/build-info.properties"
+cleanup_stamp() { rm -f "$STAMP_FILE"; }
+trap cleanup_stamp EXIT
 bash "$ROOT/scripts/write-java-build-info.sh"
 
 for m in $MODULES; do
