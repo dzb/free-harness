@@ -14,21 +14,14 @@ import bisect
 import gzip
 import json
 import math
-import os
 import sqlite3
 import sys
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
 
-
-def data_root() -> Path:
-    explicit = os.environ.get("HARNESS_DATA_DIR")
-    if explicit:
-        return Path(explicit)
-    xdg = os.environ.get("XDG_DATA_HOME")
-    base = Path(xdg) if xdg else Path.home() / ".local" / "share"
-    return base / "free-harness"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from harness_layout import data_root, factor_panel_dir  # noqa: E402
 
 
 def load_bars(db: Path, start: date, end: date):
@@ -105,8 +98,7 @@ def main() -> int:
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
     start, end = date.fromisoformat(args.start), date.fromisoformat(args.end)
-    root = Path(args.panel_dir) if args.panel_dir else (
-        data_root() / "outputs" / "factor-panel" / "v1" / "lag90" / "r2")
+    root = Path(args.panel_dir) if args.panel_dir else factor_panel_dir()
     db = data_root() / "data" / "market.db"
     print(f"panel={root}\ndb={db}", file=sys.stderr)
     bars = load_bars(db, start, end)

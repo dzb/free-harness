@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 import time
 import urllib.error
@@ -26,15 +25,11 @@ from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from harness_layout import data_root  # noqa: E402
+from harness_layout import data_root, port_file_candidates  # noqa: E402
 
 
 def discover_port() -> str:
-    candidates = [data_root() / "runtime" / "http.port"]
-    xdg = os.environ.get("XDG_RUNTIME_DIR")
-    if xdg:
-        candidates.append(Path(xdg) / "free-harness" / "http.port")
-    for p in candidates:
+    for p in port_file_candidates():
         try:
             port = p.read_text().strip()
             if port:
