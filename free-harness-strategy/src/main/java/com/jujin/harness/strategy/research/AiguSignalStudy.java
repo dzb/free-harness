@@ -170,11 +170,14 @@ public final class AiguSignalStudy {
         double[] fwd = new double[HORIZONS.length];
         double[] excess = new double[HORIZONS.length];
         for (int h = 0; h < HORIZONS.length; h++) {
-            int exit = Math.min(i + 1 + HORIZONS[h], bars.size() - 1);
-            if (exit <= i + 1) return null;
+            int exit = i + 1 + HORIZONS[h];
+            // 末端样本不足一个完整 horizon 时整条丢弃；不能拿最后一天冒充 fwd5/10/20。
+            if (exit >= bars.size()) return null;
             double px = bars.get(exit).close().doubleValue();
+            double bench = benchmark.forward(s.date, HORIZONS[h]);
+            if (Double.isNaN(bench)) return null;
             fwd[h] = px / entry - 1;
-            excess[h] = fwd[h] - benchmark.forward(s.date, HORIZONS[h]);
+            excess[h] = fwd[h] - bench;
         }
         return new Future(regime, timing, fwd[0], fwd[1], fwd[2],
             excess[0], excess[1], excess[2]);
@@ -300,10 +303,10 @@ public final class AiguSignalStudy {
         }
         double forward(LocalDate d, int horizon) {
             Integer i = idx.get(d);
-            if (i == null || i + 1 + horizon >= bars.size()) return 0;
+            if (i == null || i + 1 + horizon >= bars.size()) return Double.NaN;
             double entry = bars.get(i + 1).open().doubleValue();
             double exit = bars.get(i + 1 + horizon).close().doubleValue();
-            return entry > 0 ? exit / entry - 1 : 0;
+            return entry > 0 ? exit / entry - 1 : Double.NaN;
         }
         double timing(LocalDate d) {
             Integer i = idx.get(d);
