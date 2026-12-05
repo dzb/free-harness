@@ -111,6 +111,27 @@ class KLineStoreTest {
     }
 
     @Test
+    void factorCoverageCountsWindowGapsNotJustFirstFactor() {
+        LocalDate start = LocalDate.of(2024, 7, 10);
+        // 600030：窗口内有 K 线但完全没有因子 → 旧逻辑只看 first_f 会漏
+        store.upsert(List.of(bar(LocalDate.of(2024, 7, 9)), bar(start)),
+            "600030", Market.CN, KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
+        // 600031：窗口内逐日因子齐全 → 覆盖
+        store.upsert(List.of(bar(LocalDate.of(2024, 7, 9)), bar(start)),
+            "600031", Market.CN, KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
+        factors.upsertFactors("600031", Market.CN, List.of(
+            new AdjustmentFactorStore.Factor(start.minusDays(460), BigDecimal.ONE),
+            new AdjustmentFactorStore.Factor(LocalDate.of(2024, 7, 9), BigDecimal.ONE),
+            new AdjustmentFactorStore.Factor(start, BigDecimal.ONE)));
+        factors.upsertFactors("600030", Market.CN, List.of(
+            new AdjustmentFactorStore.Factor(LocalDate.of(2023, 4, 1), BigDecimal.ONE)));
+
+        var report = store.factorCoverage(start, 460);
+        assertTrue(report.missingSample().contains("600030"), "窗口内零因子应报缺口");
+        assertFalse(report.missingSample().contains("600031"), "逐日因子齐全不应误报");
+    }
+
+    @Test
     void missingFactorUsesDedicatedCoverageException() {
         String code = "601398";
         store.upsert(List.of(bar(LocalDate.of(2024, 4, 1))), code, Market.CN,
