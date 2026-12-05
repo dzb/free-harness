@@ -50,6 +50,40 @@ public final class FundamentalsStore {
             PRIMARY KEY (code, report_date)
         )""";
 
+    /** 财报版本表：同一 report_date 的更正版全部保留，按 asOf 选当时可见版本。 */
+    private static final String VERSIONS_DDL = """
+        CREATE TABLE IF NOT EXISTS fin_data_versions (
+            code            VARCHAR(6)    NOT NULL,
+            report_date     DATE          NOT NULL,
+            visible_date    DATE          NOT NULL,
+            publish_date    DATE,
+            revenue         DECIMAL(20,4),
+            net_profit      DECIMAL(20,4),
+            roe             DECIMAL(10,4),
+            eps             DECIMAL(12,4),
+            bps             DECIMAL(12,4),
+            gross_margin    DECIMAL(10,4),
+            net_margin      DECIMAL(10,4),
+            debt_ratio      DECIMAL(10,4),
+            current_ratio   DECIMAL(10,4),
+            revenue_yoy     DECIMAL(10,4),
+            profit_yoy      DECIMAL(10,4),
+            op_cf_ps        DECIMAL(12,4),
+            total_assets    DECIMAL(20,4),
+            total_equity    DECIMAL(20,4),
+            fetched_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (code, report_date, visible_date)
+        )""";
+
+    private static final String VERSION_SQL = """
+        INSERT OR REPLACE INTO fin_data_versions
+            (code, report_date, visible_date, publish_date, revenue, net_profit, roe, eps, bps,
+             gross_margin, net_margin, debt_ratio, current_ratio,
+             revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity)
+        VALUES (:code, :report_date, :visible_date, :publish_date, :revenue, :net_profit,
+            :roe, :eps, :bps, :gross_margin, :net_margin, :debt_ratio, :current_ratio,
+            :revenue_yoy, :profit_yoy, :op_cf_ps, :total_assets, :total_equity)""";
+
     private static final String MERGE_SQL = """
         INSERT OR REPLACE INTO fin_data (code, report_date, publish_date, revenue, net_profit, roe, eps, bps,
             gross_margin, net_margin, debt_ratio, current_ratio,
@@ -62,19 +96,27 @@ public final class FundamentalsStore {
         SELECT report_date, publish_date, revenue, net_profit, roe, eps, bps,
                gross_margin, net_margin, debt_ratio, current_ratio,
                revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity
-        FROM fin_data
-        WHERE code = :code AND
-              ((publish_date IS NOT NULL AND publish_date <= :as_of)
-               OR (publish_date IS NULL AND report_date <= :cutoff))
+        FROM (
+            SELECT v.*, ROW_NUMBER() OVER (
+                       PARTITION BY report_date ORDER BY visible_date DESC) AS rn
+            FROM fin_data_versions v
+            WHERE code = :code AND
+                  ((publish_date IS NOT NULL AND publish_date <= :as_of)
+                   OR (publish_date IS NULL AND report_date <= :cutoff))
+        ) WHERE rn = 1
         ORDER BY report_date DESC
         LIMIT :limit""";
 
     private static final String QUERY_LATEST_SQL = """
         SELECT revenue, net_profit, roe, eps
-        FROM fin_data
-        WHERE code = :code AND
-              ((publish_date IS NOT NULL AND publish_date <= :as_of)
-               OR (publish_date IS NULL AND report_date <= :cutoff))
+        FROM (
+            SELECT v.*, ROW_NUMBER() OVER (
+                       PARTITION BY report_date ORDER BY visible_date DESC) AS rn
+            FROM fin_data_versions v
+            WHERE code = :code AND
+                  ((publish_date IS NOT NULL AND publish_date <= :as_of)
+                   OR (publish_date IS NULL AND report_date <= :cutoff))
+        ) WHERE rn = 1
         ORDER BY report_date DESC
         LIMIT 1""";
 
@@ -92,6 +134,17 @@ public final class FundamentalsStore {
 
     private void ensureTable() {
         db.execute(DDL);
+        db.execute(VERSIONS_DDL);
+        // 旧库一次性把当前行迁入版本表；之后每次 upsert 都保留更正前版本。
+        db.execute("""
+            INSERT OR IGNORE INTO fin_data_versions
+                (code, report_date, visible_date, publish_date, revenue, net_profit, roe, eps, bps,
+                 gross_margin, net_margin, debt_ratio, current_ratio,
+                 revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity)
+            SELECT code, report_date, COALESCE(publish_date, report_date), publish_date,
+                   revenue, net_profit, roe, eps, bps, gross_margin, net_margin, debt_ratio,
+                   current_ratio, revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity
+            FROM fin_data""");
         // 主键 (code, report_date) 前缀已覆盖按 code 的查询，单列 code 索引冗余
         db.execute("DROP INDEX IF EXISTS idx_fin_code");
         db.execute("CREATE INDEX IF NOT EXISTS idx_fin_date ON fin_data(report_date)");
@@ -120,6 +173,29 @@ public final class FundamentalsStore {
                             .bind("code", code)
                             .bind("report_date", LocalDate.parse(ind.reportDate().substring(0, 10)))
                             .bind("publish_date", parseDate(ind.publishDate()))
+                            .bind("revenue", ind.revenue())
+                            .bind("net_profit", ind.netProfit())
+                            .bind("roe", ind.roe())
+                            .bind("eps", ind.eps())
+                            .bind("bps", ind.bps())
+                            .bind("gross_margin", ind.grossMargin())
+                            .bind("net_margin", ind.netMargin())
+                            .bind("debt_ratio", ind.debtRatio())
+                            .bind("current_ratio", ind.currentRatio())
+                            .bind("revenue_yoy", ind.revenueYoy())
+                            .bind("profit_yoy", ind.netProfitYoy())
+                            .bind("op_cf_ps", ind.opCashFlowPerShare())
+                            .bind("total_assets", ind.totalAssets())
+                            .bind("total_equity", ind.totalEquity())
+                            .execute();
+                        LocalDate reportDate = LocalDate.parse(ind.reportDate().substring(0, 10));
+                        LocalDate publishDate = parseDate(ind.publishDate());
+                        LocalDate visibleDate = publishDate != null ? publishDate : reportDate;
+                        db.query(VERSION_SQL)
+                            .bind("code", code)
+                            .bind("report_date", reportDate)
+                            .bind("visible_date", visibleDate)
+                            .bind("publish_date", publishDate)
                             .bind("revenue", ind.revenue())
                             .bind("net_profit", ind.netProfit())
                             .bind("roe", ind.roe())
