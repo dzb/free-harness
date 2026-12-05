@@ -20,6 +20,7 @@
       <div class="bt-metric"><span class="bt-label">回撤</span><span class="bt-val down">{{ fmtPct(btResult.metrics?.maxDrawdown) }}</span></div>
       <div class="bt-metric"><span class="bt-label">胜率</span><span class="bt-val">{{ fmtPct(btResult.metrics?.winRate) }}</span></div>
     </div>
+    <div v-if="coverageNotice" class="bt-coverage">⚠ {{ coverageNotice }}</div>
     <div v-if="btLoading" style="padding:20px;text-align:center;color:var(--text-3)">回测计算中（约 1-2 分钟）...</div>
     <div v-if="btResult?.records?.length" style="margin-top:10px">
       <BacktestNavChart :records="btResult.records" :benchmark-code="btResult.config?.benchmarkCode" />
@@ -67,6 +68,14 @@ const btPeriodColumns: DataTableColumns = [
 ]
 const btPeriodData = computed(() => btResult.value?.records?.slice() ?? [])
 
+/** 后端已把逐股因子缺口作为结果字段返回；只在 PARTIAL 时提示，避免正常回测噪声。 */
+const coverageNotice = computed(() => {
+  const fc = btResult.value?.factorCoverage
+  if (!fc || fc.status !== 'PARTIAL') return ''
+  const sample = fc.missingSample?.slice(0, 5).join('、')
+  return `逐股因子覆盖不足：${fc.covered}/${fc.expected}` + (sample ? `；缺样 ${sample}` : '')
+})
+
 // fmtPct/runBacktest 单源 useBacktestRun（轮次 2）
 </script>
 <style scoped>
@@ -80,4 +89,5 @@ const btPeriodData = computed(() => btResult.value?.records?.slice() ?? [])
 .bt-val { font-size: 14px; font-weight: 700; }
 .bt-val.up { color: #d03050; }
 .bt-val.down { color: #18a058; }
+.bt-coverage { margin-top: 8px; padding: 6px 8px; border-radius: 4px; background: #2a2214; color: #e0a020; font-size: 11px; line-height: 1.4; }
 </style>
