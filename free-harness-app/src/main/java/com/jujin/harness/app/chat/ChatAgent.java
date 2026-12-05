@@ -839,20 +839,16 @@ public final class ChatAgent {
         if (blockStore != null) blockStore.deleteSession(sessionId);   // 工具结果 sidecar
     }
 
-    public ChatResponse resume(String toolCallId, String decision) {
-        return resume(toolCallId, decision, null);
-    }
-
     /**
      * 审批恢复（原子消费）。
      *
-     * @param sessionId 调用方所在会话；非 null 时必须与挂起单归属一致（防跨会话批准）
+     * @param sessionId 调用方所在会话；必须与挂起单归属一致（防跨会话批准）
      */
     public ChatResponse resume(String toolCallId, String decision, String sessionId) {
         var peek = hitlStore.get(toolCallId);
         if (peek == null) return null;
-        if (sessionId != null && !sessionId.isBlank()
-            && !sessionId.equals(peek.sessionId())) {
+        if (sessionId == null || sessionId.isBlank()
+            || !sessionId.equals(peek.sessionId())) {
             LOG.warn("HITL respond session mismatch: requested={} pending={}", sessionId, peek.sessionId());
             return null;   // 不消费别人的挂起单
         }
