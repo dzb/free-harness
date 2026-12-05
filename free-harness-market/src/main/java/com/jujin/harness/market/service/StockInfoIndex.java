@@ -18,6 +18,7 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -58,6 +59,8 @@ public final class StockInfoIndex {
     private final ConcurrentHashMap<String, String> pinyinCache = new ConcurrentHashMap<>();
     /** 防止 API 失败后反复重试。 */
     private volatile boolean fetchAttempted;
+    /** 已就“快照过旧回退当前索引”告警过的 asOf，避免逐码刷屏。 */
+    private volatile LocalDate staleSnapshotWarnedFor;
 
     private final Path cacheFile;
     private final com.jujin.harness.market.http.HttpClientFacade http;
@@ -144,16 +147,34 @@ public final class StockInfoIndex {
      * 时点身份：有 {@code universe_history} 覆盖时按快照名称/成员返回；
      * 无覆盖则回退当前索引。快照中不存在的代码返回 null（视为当时不可见）。
      */
-    public StockIdentity getIdentity(String code, java.time.LocalDate asOf) {
+    public StockIdentity getIdentity(String code, LocalDate asOf) {
         ensureLoaded();
         if (history != null && asOf != null) {
             var snap = history.latestOnOrBefore(asOf);
             if (snap.isPresent()) {
-                String name = snap.get().nameByCode().get(code);
-                return name == null ? null : StockIdentity.of(code, name, Market.CN);
+                var snapshotDate = snap.get().date();
+                // 实时/准实时评分不能用几个月前的快照：新上市股票会被永久排除。
+                // 历史回测仍坚持用 ≤ asOf 的快照，避免当前索引带来未来函数。
+                if (shouldFallbackToCurrent(snapshotDate, asOf, com.jujin.harness.market.TimeUtils.nowCn())) {
+                    if (!asOf.equals(staleSnapshotWarnedFor)) {
+                        staleSnapshotWarnedFor = asOf;
+                        LOG.warn("Universe snapshot {} is stale for live asOf {} — fallback to current index",
+                            snapshotDate, asOf);
+                    }
+                } else {
+                    String name = snap.get().nameByCode().get(code);
+                    return name == null ? null : StockIdentity.of(code, name, Market.CN);
+                }
             }
         }
         return getIdentity(code);
+    }
+
+    /** 只在“asOf 是今天/昨天”且快照已超过 7 天时回退当前索引。 */
+    static boolean shouldFallbackToCurrent(LocalDate snapshotDate, LocalDate asOf, LocalDate today) {
+        if (snapshotDate == null || asOf == null || today == null) return false;
+        boolean live = !asOf.isBefore(today.minusDays(1));
+        return live && snapshotDate.isBefore(asOf.minusDays(7));
     }
 
     /**
