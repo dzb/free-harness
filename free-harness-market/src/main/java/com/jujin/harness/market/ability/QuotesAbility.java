@@ -253,8 +253,15 @@ public final class QuotesAbility implements Ability {
                 String name = args != null ? args.getString("name") : null;
                 if (code == null || name == null || name.isBlank())
                     return "code 与 name 参数均必需";
-                var bars = klineStore.query(code,
-                    com.jujin.harness.market.TimeUtils.nowCn().minusDays(160), com.jujin.harness.market.TimeUtils.nowCn(), KLineStore.ADJUST_QFQ);
+                java.util.List<KLineBar> bars;
+                try {
+                    bars = klineStore.query(code,
+                        com.jujin.harness.market.TimeUtils.nowCn().minusDays(160),
+                        com.jujin.harness.market.TimeUtils.nowCn(), KLineStore.ADJUST_QFQ);
+                } catch (KLineStore.FactorCoverageException e) {
+                    return "复权数据覆盖不足，无法计算指标: " + code + "（" + e.getMessage()
+                        + "）；请先补复权因子后重试";
+                }
                 if (bars == null || bars.isEmpty())
                     return "无 K 线数据: " + code + "（可能尚未采集）";
                 Object r = IndicatorService.compute(name.strip().toLowerCase(), bars);

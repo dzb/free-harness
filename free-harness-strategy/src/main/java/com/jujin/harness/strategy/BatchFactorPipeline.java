@@ -408,6 +408,10 @@ public final class BatchFactorPipeline {
 
         LOG.info("BatchFactor: panel built {} rows ({} failed) in {}ms",
             rows.size(), failed.get(), (System.nanoTime() - t0) / 1_000_000);
+        if (failed.get() > 0 && failed.get() * 10 > Math.max(1, codes.size())) {
+            LOG.warn("BatchFactor: 面板 {} 行构建失败（总 {}），该日排名可能残缺 — 检查数据后重建",
+                failed.get(), codes.size());
+        }
         return new FactorPanel(FactorPanelStore.PANEL_VERSION, lag, asOf,
             panelStore.revision(), rows);
     }
