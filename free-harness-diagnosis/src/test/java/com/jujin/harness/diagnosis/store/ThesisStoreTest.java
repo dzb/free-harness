@@ -36,6 +36,23 @@ class ThesisStoreTest {
     }
 
     @Test
+    void partialUpdatePreservesClosedStateAndInvalidation(@TempDir Path dir) {
+        var store = new ThesisStore(dir);
+        var first = store.save(Map.of("code", "600036", "title", "招行",
+            "invalidation", "营收继续下滑", "targetPrice", "40"));
+        var closed = store.close("600036", "closed", "目标达成");
+        var updated = store.save(Map.of("code", "600036", "targetPrice", "45"));
+
+        assertEquals("closed", updated.get("status"));
+        assertEquals("营收继续下滑", updated.get("invalidation"));
+        assertEquals(first.get("createdAt"), updated.get("createdAt"));
+        assertEquals(3, ((Number) updated.get("revision")).intValue());
+        assertEquals("目标达成", updated.get("outcome"));
+        assertEquals("45", updated.get("targetPrice"));
+        assertEquals(closed.get("outcome"), updated.get("outcome"));
+    }
+
+    @Test
     void latestAllListsEachCodeOnce(@TempDir Path dir) {
         var store = new ThesisStore(dir);
         store.save(Map.of("code", "600519", "title", "A"));
