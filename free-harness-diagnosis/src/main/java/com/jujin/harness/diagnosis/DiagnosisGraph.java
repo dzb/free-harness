@@ -986,7 +986,7 @@ public final class DiagnosisGraph {
                     result.tickerName(), activeStyle.id(),
                     result.decision() != null ? result.decision().name() : "HOLD",
                     result.confidence() != null ? result.confidence().intValue() : 0,
-                    result.invalidation());
+                    result.invalidation(), ctx.getAs(DiagnosisKeys.ACCOUNT_ID));
             }
             // 路线 B 记忆机制：诊断完成后自动写 stock 认知 + digest 摘要
             if (result != null && memoryStore != null) {
