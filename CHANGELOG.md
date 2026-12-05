@@ -34,6 +34,9 @@
   AiguSignalStudy 末端不足完整 horizon 的样本不再冒充 fwd5/10/20。
 - 安全：SSRF 守卫补 IPv4-compatible IPv6（`::169.254.x.x` 等），公网字面量仍放行。
 - 数据质量：指标工具与面板构建失败显式提示；面板行失败超 10% 记 WARN。
+- 策略：aigu/aigu2 交易参数与 TimingPolicy 按 run 读取，标定旋钮不再被注入期快照冻结。
+- WebUI：回测页展示逐股因子覆盖不足（covered/expected + 缺失样例）。
+- 数据质量：因子覆盖查询同时检查窗口内逐日缺口；kline/factor 分开聚合，避免大库 JOIN 超时。
 
 ### 构建来源标记 + 版本升级
 
