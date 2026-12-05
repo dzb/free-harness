@@ -378,9 +378,10 @@ public final class KLineStore {
                 LocalDate firstF = factorFirst.get(code);
                 long kDays = r.asLong("k_days");
                 long fDays = factorDays.getOrDefault(code, 0L);
-                // 首因子必须不晚于 required；窗口内允许少量缺口（节假日/停牌对齐误差）。
+                // 首因子必须不晚于 required；窗口内逐日因子数必须覆盖 K 线日数。
+                // 不再留 5 日容差：停牌/源对齐造成的缺口也应显式报 PARTIAL。
                 boolean coveredRow = firstF != null && !firstF.isAfter(required)
-                    && fDays >= Math.max(1, kDays - 5);
+                    && fDays >= kDays;
                 if (coveredRow) {
                     covered++;
                 } else if (missing.size() < 20) {
