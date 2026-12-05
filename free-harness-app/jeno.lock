@@ -133,7 +133,7 @@ id = "free-harness-market"
 version = "0.1.9"
 source = "local:../vendor"
 url = "file:../vendor/free-harness-market/0.1.9/free-harness-market-0.1.9.jar"
-sha256 = "de73e49621f1ee28a40a09150ff1e13cc44dcdb51e8d7be79c7cfb8336d44804"
+sha256 = "e6135c7cd044067e36191d529e20feb0bc16c9f021369b0f7462804737d2049a"
 meta-sha256 = "9092c1d56e29ebb1423aa2746d779aafe69ab7e469703880ffeb88510453bc88"
 depth = 1
 [[artifacts]]
@@ -141,7 +141,7 @@ id = "free-harness-strategy"
 version = "0.1.9"
 source = "local:../vendor"
 url = "file:../vendor/free-harness-strategy/0.1.9/free-harness-strategy-0.1.9.jar"
-sha256 = "c2ed4e276ab6382aada45bc99242169bfffef4440bd2b68a81a176c948e206c9"
+sha256 = "58f09a0833c000c71fb4a18e02ef78d5da92e2e9c2b1e7317189c8b681af590d"
 meta-sha256 = "e75294be07c103ccb6fc8317aec1aba829a7c2fc35c15a6a3ab952e7a06e9850"
 depth = 1
 [[artifacts]]
