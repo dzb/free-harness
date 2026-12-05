@@ -61,18 +61,7 @@ def kill_tree(proc: subprocess.Popen) -> None:
             pass
 
 
-def runtime_root() -> Path:
-    """与 Java DataLayout 的开发态解析一致：XDG 数据根，而不是旧 ~/.free-harness。"""
-    explicit = os.environ.get("HARNESS_DATA_DIR")
-    if explicit:
-        return Path(explicit)
-    xdg = os.environ.get("XDG_DATA_HOME")
-    base = Path(xdg) if xdg else Path.home() / ".local" / "share"
-    return base / "free-harness"
-
-
-def wait_port(proc: subprocess.Popen, timeout: float) -> str:
-    port_file = runtime_root() / "runtime" / "http.port"
+def wait_port(proc: subprocess.Popen, timeout: float, port_file: Path) -> str:
     deadline = time.time() + timeout
     while time.time() < deadline:
         if proc.poll() is not None:
@@ -107,8 +96,12 @@ def post_backtest(base: str, strategy: str, start: date, end: date,
 
 
 def run_variant(name: str, props: dict[str, str], args, out_dir: Path) -> dict:
-    port_file = runtime_root() / "runtime" / "http.port"
-    port_file.unlink(missing_ok=True)
+    # 每个变体用独立 HARNESS_RUNTIME_DIR：不碰正在运行的服务的 port 文件，
+    # 也能在不同数据布局（legacy/XDG）下稳定找到本变体端口。
+    runtime_dir = out_dir / f".runtime-{name}"
+    shutil.rmtree(runtime_dir, ignore_errors=True)
+    runtime_dir.mkdir(parents=True, exist_ok=True)
+    port_file = runtime_dir / "http.port"
     base_props = {
         "freeway.scheduler.daily.skip": "true",
         "freeway.data.warmup.skip": "true",
@@ -116,6 +109,7 @@ def run_variant(name: str, props: dict[str, str], args, out_dir: Path) -> dict:
     base_props.update(props)
     opts = " ".join(f"-D{k}={v}" for k, v in base_props.items())
     env = os.environ.copy()
+    env["HARNESS_RUNTIME_DIR"] = str(runtime_dir)
     env["JAVA_TOOL_OPTIONS"] = ((env.get("JAVA_TOOL_OPTIONS", "") + " " + opts).strip())
     log_path = out_dir / f"{name}.log"
     started = time.time()
@@ -128,7 +122,7 @@ def run_variant(name: str, props: dict[str, str], args, out_dir: Path) -> dict:
         proc = subprocess.Popen([os.environ.get("COMSPEC", "cmd.exe"), "/c", jeno(), "run"]
                                 if platform.system() == "Windows" else [jeno(), "run"], **kwargs)
         try:
-            port = wait_port(proc, args.startup_timeout)
+            port = wait_port(proc, args.startup_timeout, port_file)
             result = post_backtest(f"http://127.0.0.1:{port}", args.strategy,
                                    date.fromisoformat(args.start), date.fromisoformat(args.end),
                                    args.capital, args.timeout)
@@ -141,6 +135,7 @@ def run_variant(name: str, props: dict[str, str], args, out_dir: Path) -> dict:
                        "error": f"{type(e).__name__}: {e}"}
         finally:
             kill_tree(proc)
+            shutil.rmtree(runtime_dir, ignore_errors=True)
     (out_dir / f"{name}.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2),
                                           encoding="utf-8")
     return payload

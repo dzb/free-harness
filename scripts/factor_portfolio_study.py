@@ -22,6 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from factor_ic_study import data_root, load_bars, panel_files, rankdata  # noqa: E402
+from harness_layout import factor_panel_dir  # noqa: E402
 
 POS = {"STABILITY", "DIVIDEND", "CASH_QUALITY", "ACCUMULATION"}
 NEG = {"PB", "PRICE52W", "MOMENTUM", "CHIP_PROFIT", "PS", "REVERSAL", "PE"}
@@ -172,7 +173,7 @@ def main() -> int:
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
     start, end = date.fromisoformat(args.start), date.fromisoformat(args.end)
-    root = data_root() / "outputs" / "factor-panel" / "v1" / "lag90" / "r2"
+    root = factor_panel_dir()
     bars = load_bars(data_root() / "data" / "market.db", start, end)
     industry = load_industry()
     bench = load_index(data_root() / "data" / "market.db", "SH000906", start, end)

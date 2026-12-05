@@ -60,7 +60,6 @@ python3 scripts/walk_forward.py --start 2024-01-01 --end 2025-12-31 --test-days 
 描述符可携带 absolute native source，框架无需镜像进 vendor）。`vendor/` 与 `jeno.ws.toml` 都是本机
 文件、不入库。日常在仓库根跑 `jeno build`/`jeno test` 时，workspace 用兄弟模块的 `target/classes`
 代替已发布 jar。
-日常在仓库根跑 `jeno build`/`jeno test` 时，workspace 用兄弟模块的 `target/classes` 代替已发布 jar。
 
 **CI（`.github/workflows/ci.yml`）三个 job：**
 1. `structure` — `scripts/check-structure.sh` 静态检查（不需编译，秒级；检查项以脚本为准）
@@ -251,7 +250,7 @@ free-harness-app/src/main/java/com/jujin/harness/
 - **诊断（DiagnosisModule）**：`GET /api/analysis/{code}`、`/{code}/stream`（SSE）、`/{code}/history`、`/{code}/report`；批量 `/api/analysis/batch/{market}`；`/api/diagnosis/search`（FTS）
 - **批量评分与回测（DiagnosisModule）**：`/api/batch/{run,status,recommendations}`；`POST /api/backtest/run`、`GET /api/backtest/latest`、`/api/backtest/jobs`（+`/{id}` 凭据跨重启）、`/api/backtest/calibrate`（列表与提交）、`GET /api/calibration/proposals[?status=]` + `POST .../{id}/decide`（标定提案审批）
 - **组合与记忆（DiagnosisModule）**：`/api/portfolio`（+`POST /api/portfolio/execute`——真金白银 interlock：缓存命中一律 409 拒绝执行，成交只吃本次新鲜计算的 full DAG 结论，用旧结论须显式 rerun 刷新，审计 2026-11-18 A3 确认为有意设计）、`/api/memory`（+`/{code}`、`/{code}/reflect`）、`/api/invalidations`、`/api/compare`、`/api/pulse/{code}`、`/api/sentiment/{market}`、`/api/search`、`/api/dag`、`/api/analysis/stats|health`、`/api/health/all`、`/api/heartbeat/status`（心跳观测面）、`/api/memory/stats`（长期记忆观测面——`/api/memory` 家族是 DiagnosisMemory 诊股复盘）
-- **对话与画像（AppModule）**：`POST /api/chat`、`GET /api/chat/stream`（对话 SSE：start→tool×N 实时→result，形状与 POST 同）、`GET /api/chat/history`（`?sessionId=` 附消息流；响应含 current）、`POST /api/chat/attachment`（附件上传）、`POST /api/chat/session/{new,switch,rename,truncate}`（多会话生命周期/编辑重发截断）、`/api/chat/session`（DELETE）、`POST /api/chat/hitl/respond`（审批恢复）、`/api/profile`（GET/PUT）、`GET /api/metrics`、`GET /api/events/stream`（SSE）、`/api/admin/{export,import}-datapack`、`GET /api/runtime/description`、`GET /api/runtime/build-info`（version/commit/branch/builtAt/dirty）、`GET /api/routes`（路由身份清单）、`GET /api/roles`（诊断角色目录）
+- **对话与画像（AppModule）**：`POST /api/chat`、`GET /api/chat/stream`（对话 SSE：start→tool×N 实时→result，形状与 POST 同）、`GET /api/chat/history`（`?sessionId=` 附消息流；响应含 current）、`POST /api/chat/attachment`（附件上传）、`POST /api/chat/session/{new,switch,rename,truncate}`（多会话生命周期/编辑重发截断）、`/api/chat/session`（DELETE）、`POST /api/chat/hitl/respond`（审批恢复）、`/api/profile`（GET/PUT）、`GET /api/metrics`、`GET /api/events/stream`（SSE）、`/api/admin/{export,import}-datapack`、`GET /api/runtime/description`、`GET /api/routes`（路由身份清单）、`GET /api/roles`（诊断角色目录）；`GET /api/runtime/build-info`（version/commit/branch/builtAt/dirty）由 OpsModule 提供
 - 基础设施：`GET /healthz`（HealthFilter 聚合各 HealthCheck）
 
 ## Storage

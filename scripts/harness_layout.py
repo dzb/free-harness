@@ -31,12 +31,51 @@ from pathlib import Path
 _DEFAULT_DATA_ROOT = Path.home() / ".free-harness"
 
 
-def data_root() -> Path:
-    """用户级数据根（per-OS-user 私有）：`HARNESS_DATA_DIR` / 系统属性 > `~/.free-harness`。"""
+def _explicit_data_root() -> Path | None:
     env = os.environ.get("HARNESS_DATA_DIR")
     prop = os.environ.get("HARNESS_DATA_DIR_PROP")  # 对齐 Java harness.data.dir sysprop（脚本约定）
     root = prop or env
-    return Path(root) if root else _DEFAULT_DATA_ROOT
+    return Path(root) if root else None
+
+
+def data_root() -> Path:
+    """用户级数据根：显式覆盖 > 已存在的 legacy ~/.free-harness > XDG。
+
+    与 Java DataLayout 的 legacy 检测一致：老用户只要 ~/.free-harness 还在，
+    就不能因为环境里恰好有 XDG_DATA_HOME 而跑去空目录。
+    """
+    explicit = _explicit_data_root()
+    if explicit is not None:
+        return explicit
+    legacy = _DEFAULT_DATA_ROOT
+    if legacy.is_dir():
+        return legacy
+    xdg = os.environ.get("XDG_DATA_HOME")
+    base = Path(xdg) if xdg else Path.home() / ".local" / "share"
+    return base / "free-harness"
+
+
+def port_file_candidates() -> list[Path]:
+    """与 DataLayout.ephemeralDir 同序：显式 runtime > XDG_RUNTIME_DIR > runtime/。"""
+    out: list[Path] = []
+    explicit = os.environ.get("HARNESS_RUNTIME_DIR") or os.environ.get("HARNESS_RUNTIME_DIR_PROP")
+    if explicit:
+        out.append(Path(explicit) / "http.port")
+    xdg = os.environ.get("XDG_RUNTIME_DIR")
+    if xdg:
+        out.append(Path(xdg) / "free-harness" / "http.port")
+    out.append(runtime_dir() / "http.port")
+    return out
+
+
+def factor_panel_dir() -> Path:
+    """当前 FactorPanel 修订目录；修订文件缺失时回退 r0，目录不存在由调用方报错。"""
+    revision_file = runtime_dir() / "factor-panel.revision"
+    try:
+        revision = revision_file.read_text(encoding="utf-8").strip() or "r0"
+    except OSError:
+        revision = "r0"
+    return outputs_dir() / "factor-panel" / "v1" / "lag90" / revision
 
 
 def app_data_dir() -> Path:
