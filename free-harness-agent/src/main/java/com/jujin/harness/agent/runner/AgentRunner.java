@@ -89,7 +89,12 @@ public final class AgentRunner {
      * 超预算、{@link Status#EMPTY} 返回空。模型只能看到账本，不能改写它。
      */
     public record ToolUse(String tool, String argsSummary, String resultSummary,
-                          long elapsedMs, Status status) {
+                          long elapsedMs, Status status, String fullResult) {
+        /** 兼容旧 5 参构造（无全文 sidecar）。 */
+        public ToolUse(String tool, String argsSummary, String resultSummary,
+                       long elapsedMs, Status status) {
+            this(tool, argsSummary, resultSummary, elapsedMs, status, null);
+        }
         public enum Status { OK, FAILED, TIMEOUT, EMPTY }
     }
 
@@ -493,6 +498,13 @@ public final class AgentRunner {
                     if (content == null || content.isBlank()) break;   // 空回复按耗尽处理走强制收尾
                     StopReason reason = gaveUp ? StopReason.GAVE_UP_SUBGOAL
                         : criteriaNudged ? StopReason.CRITERIA_MET : StopReason.ANSWERED;
+                    // 慢模型可能在一次 turn() 内越过墙钟；返回时再核一次，不能把超时
+                    // 回答继续记成正常 ANSWERED（审计 PR #151 #15）。
+                    boolean deadlineExpired = budget.deadlineMs() > 0
+                        && System.currentTimeMillis() - t0 > budget.deadlineMs();
+                    if (deadlineExpired && reason == StopReason.ANSWERED) {
+                        reason = StopReason.BUDGET_EXHAUSTED;
+                    }
                     if (reason == StopReason.ANSWERED && turn == budget.maxTurns()) {
                         recordAnsweredOnFinalTurn(sourceOf(opts));   // 靠收尾指令勉强答完
                     }
@@ -550,7 +562,7 @@ public final class AgentRunner {
                         var dirUse = new ToolUse(recordedName,
                             Texts.truncate(String.valueOf(tc.args()), 120),
                             Texts.truncate(dirOut, 200), dirElapsed,
-                            classifyOutcome(dirReply, dirOut, dirElapsed, budget));
+                            classifyOutcome(dirReply, dirOut, dirElapsed, budget), dirOut);
                         toolTrace.add(dirUse);
                         if (opts != null && opts.toolObserver() != null) {
                             try { opts.toolObserver().accept(dirUse); } catch (Exception ignored) { }
@@ -582,7 +594,8 @@ public final class AgentRunner {
                     var use = new ToolUse(tc.name(),
                         Texts.truncate(String.valueOf(tc.args()), 120),
                         Texts.truncate(dr.output(), 200), System.currentTimeMillis() - toolCallStart,
-                        classifyOutcome(dr.reply(), dr.output(), System.currentTimeMillis() - toolCallStart, budget));
+                        classifyOutcome(dr.reply(), dr.output(), System.currentTimeMillis() - toolCallStart, budget),
+                        dr.output());
                     toolTrace.add(use);
                     if (opts != null && opts.toolObserver() != null) {
                         try { opts.toolObserver().accept(use); } catch (Exception ignored) { }

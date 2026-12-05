@@ -38,6 +38,9 @@ public final class DiagnosisMemory {
     final Map<String, PastEntry> cache = new ConcurrentHashMap<>();   // shared with MemoryFileIO
     final Map<String, String> lastReflections = new ConcurrentHashMap<>();   // shared with MemoryFileIO
     private final MemoryFileIO io;
+    /** 被新决策覆盖的已复盘条目另行归档；否则 accuracyStats 只能看到每票每风格最新一条。 */
+    private final java.util.List<PastEntry> calibrationHistory = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final java.nio.file.Path calibrationHistoryFile;
 
     public record PastEntry(
         String ticker, String investStyle, String market, String date, String decision,
@@ -55,8 +58,10 @@ public final class DiagnosisMemory {
         this.baseDir = com.jujin.harness.kernel.DataLayout.diagnosisDir().resolve("memory");
         try { Files.createDirectories(this.baseDir); } catch (IOException ignored) {}
         this.io = new MemoryFileIO(this.baseDir, this.cache, this.lastReflections);
+        this.calibrationHistoryFile = this.baseDir.resolve("calibration-history.jsonl");
         io.loadAll();
         io.loadLastReflections();
+        loadCalibrationHistory();
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -95,9 +100,12 @@ public final class DiagnosisMemory {
         }
         // Snapshot previous resolved reflection before overwriting (for self-assessment)
         var old = cache.get(MemoryFileIO.key(ticker, investStyle));
-        if (old != null && !old.pending() && old.reflection() != null) {
-            lastReflections.put(MemoryFileIO.key(ticker, investStyle), old.reflection());
-            io.saveLastReflections();
+        if (old != null && !old.pending()) {
+            archiveResolved(old);   // 覆盖前归档，校准统计不能只剩最新一条
+            if (old.reflection() != null) {
+                lastReflections.put(MemoryFileIO.key(ticker, investStyle), old.reflection());
+                io.saveLastReflections();
+            }
         }
 
         var entry = new PastEntry(
@@ -475,33 +483,96 @@ public final class DiagnosisMemory {
         return accuracyStats(ticker, null);
     }
 
+    private void loadCalibrationHistory() {
+        try {
+            if (!Files.isRegularFile(calibrationHistoryFile)) return;
+            for (String line : Files.readAllLines(calibrationHistoryFile, java.nio.charset.StandardCharsets.UTF_8)) {
+                var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
+                if (o == null) continue;
+                var m = o.toMap();
+                calibrationHistory.add(new PastEntry(
+                    str(m.get("ticker")), str(m.get("investStyle")), str(m.get("market")),
+                    str(m.get("date")), str(m.get("decision")),
+                    intOf(m.get("confidence")), intOf(m.get("position")), str(m.get("reasoning")),
+                    false, str(m.get("rawReturn")), str(m.get("alphaReturn")),
+                    str(m.get("holdingDays")), str(m.get("reflection")), str(m.get("reportsJson"))));
+            }
+        } catch (Exception e) {
+            LOG.warn("calibration history load failed: {}", e.getMessage());
+        }
+    }
+
+    private synchronized void archiveResolved(PastEntry e) {
+        calibrationHistory.add(e);
+        try {
+            var m = new LinkedHashMap<String, Object>();
+            m.put("ticker", e.ticker()); m.put("investStyle", e.investStyle());
+            m.put("market", e.market()); m.put("date", e.date()); m.put("decision", e.decision());
+            m.put("confidence", e.confidence()); m.put("position", e.position());
+            m.put("reasoning", e.reasoning()); m.put("rawReturn", e.rawReturn());
+            m.put("alphaReturn", e.alphaReturn()); m.put("holdingDays", e.holdingDays());
+            m.put("reflection", e.reflection()); m.put("reportsJson", e.reportsJson());
+            Files.writeString(calibrationHistoryFile,
+                com.jujin.freeway.commons.json.JsonUtils.toJson(m) + "\n",
+                java.nio.charset.StandardCharsets.UTF_8,
+                java.nio.file.StandardOpenOption.CREATE,
+                java.nio.file.StandardOpenOption.APPEND);
+        } catch (Exception ex) {
+            LOG.warn("calibration history append failed: {}", ex.getMessage());
+        }
+    }
+
+    private static String str(Object v) { return v == null ? null : String.valueOf(v); }
+    private static int intOf(Object v) {
+        if (v instanceof Number n) return n.intValue();
+        try { return v == null ? 0 : Integer.parseInt(String.valueOf(v)); }
+        catch (NumberFormatException e) { return 0; }
+    }
+
     /** Compute accuracy stats filtered by investStyle. */
     public Map<String, Object> accuracyStats(String ticker, String investStyle) {
         String k = MemoryFileIO.key(ticker);
-        int wins = 0, losses = 0, total = 0, confSum = 0;
-        for (var e : cache.values()) {
+        int wins = 0, losses = 0, directionalTotal = 0;
+        int resolved = 0, positive = 0, validReturns = 0, hold = 0, confSum = 0;
+        var seen = new java.util.HashSet<String>();
+        var entries = new java.util.ArrayList<PastEntry>(cache.values());
+        entries.addAll(calibrationHistory);
+        for (var e : entries) {
             if (!MemoryFileIO.key(e.ticker()).equals(k) || e.pending()) continue;
-            if (investStyle != null && !investStyle.equals(e.investStyle())) continue;
-            total++;
-            confSum += e.confidence();
+            // 同一 ticker/style/date/decision 只计一次（归档与当前缓存可能短暂重叠）
+            String dedupe = e.ticker() + "|" + e.investStyle() + "|" + e.date() + "|"
+                + e.decision() + "|" + e.rawReturn();
+            if (!seen.add(dedupe)) continue;
+            resolved++;
             if (e.rawReturn() != null) {
                 double ret = parseReturn(e.rawReturn());
+                validReturns++;
+                if (ret > 0) positive++;
                 boolean isBuy = "BUY".equals(e.decision()) || "OVERWEIGHT".equals(e.decision());
                 boolean isSell = "SELL".equals(e.decision()) || "UNDERWEIGHT".equals(e.decision());
-                if ((isBuy && ret > 0) || (isSell && ret < 0) || "HOLD".equals(e.decision()))
-                    wins++;
-                else
-                    losses++;
+                if (isBuy || isSell) {
+                    directionalTotal++;
+                    confSum += e.confidence();
+                    if ((isBuy && ret > 0) || (isSell && ret < 0)) wins++;
+                    else losses++;
+                } else if ("HOLD".equals(e.decision())) {
+                    hold++;   // HOLD 没有方向胜负，不能无条件算胜
+                }
             }
         }
-        double rate = total > 0 ? (double) wins / total : 0;
-        double avgConf = total > 0 ? (double) confSum / total : 0;
-        double calError = total > 0 ? Math.abs(rate - avgConf / 100.0) : 0;
-        return Map.of(
-            "wins", wins, "losses", losses, "total", total,
-            "accuracyRate", String.format("%.0f%%", rate * 100),
-            "avgConfidence", String.format("%.0f%%", avgConf),
-            "calibrationError", String.format("%.0f%%", calError * 100));
+        double rate = directionalTotal > 0 ? (double) wins / directionalTotal : 0;
+        double avgConf = directionalTotal > 0 ? (double) confSum / directionalTotal : 0;
+        double calError = directionalTotal > 0 ? Math.abs(rate - avgConf / 100.0) : 0;
+        double positiveRate = validReturns > 0 ? (double) positive / validReturns : 0;
+        var out = new LinkedHashMap<String, Object>();
+        out.put("wins", wins); out.put("losses", losses); out.put("total", resolved);
+        out.put("directionalTotal", directionalTotal); out.put("holdCount", hold);
+        out.put("validReturns", validReturns); out.put("positiveReturns", positive);
+        out.put("accuracyRate", directionalTotal > 0 ? String.format("%.0f%%", rate * 100) : "N/A");
+        out.put("positiveRate", validReturns > 0 ? String.format("%.0f%%", positiveRate * 100) : "N/A");
+        out.put("avgConfidence", directionalTotal > 0 ? String.format("%.0f%%", avgConf) : "N/A");
+        out.put("calibrationError", directionalTotal > 0 ? String.format("%.0f%%", calError * 100) : "N/A");
+        return out;
     }
 
     /** Build calibration context string for PM prompt injection. */
@@ -518,13 +589,16 @@ public final class DiagnosisMemory {
             ? " (投资风格: " + investStyle + ")"
             : "";
         return String.format("""
-            历史决策校准%s (积累 %d 次):
-            准确率: %s | 平均置信度: %s | 校准误差: %s
-            在过往 %d 次决策中, 实际区间收益为正的比例为 %s。
-            请根据这一历史记录调整本次置信度, 避免过度自信或不足。
+            历史决策校准%s (累计 %d 次已复盘样本):
+            方向判断: %d 胜 / %d 负，准确率 %s（仅 BUY/SELL 方向；HOLD %d 次不计方向胜负）
+            实际区间收益为正的比例: %s（%d/%d 个有效收益样本）
+            平均置信度: %s | 方向校准误差: %s
+            请根据这一历史记录调整本次置信度，避免过度自信或不足。
             """,
-            scope, total, stats.get("accuracyRate"), stats.get("avgConfidence"),
-            stats.get("calibrationError"), total, stats.get("accuracyRate"));
+            scope, total, stats.get("wins"), stats.get("losses"),
+            stats.get("accuracyRate"), stats.get("holdCount"),
+            stats.get("positiveRate"), stats.get("positiveReturns"), stats.get("validReturns"),
+            stats.get("avgConfidence"), stats.get("calibrationError"));
     }
 
     /** Null-safe descending date comparator for sort(). */
