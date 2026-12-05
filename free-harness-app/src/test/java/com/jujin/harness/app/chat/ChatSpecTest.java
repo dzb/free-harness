@@ -15,6 +15,15 @@ class ChatSpecTest {
     }
 
     @Test
+    void sameDayFormalReportReuseRequiresNoMaterialAndNoExplicitAccount() {
+        assertTrue(ChatAgent.shouldReuseSameDayReport(false, false));
+        assertFalse(ChatAgent.shouldReuseSameDayReport(true, false),
+            "带新材料必须重跑");
+        assertFalse(ChatAgent.shouldReuseSameDayReport(false, true),
+            "显式账户可能换了账户，不能复用");
+    }
+
+    @Test
     void onlySuccessfulWebToolCountsAsVerified() {
         var ok = new com.jujin.harness.agent.runner.AgentRunner.ToolUse(
             "web_search", "", "结果", 10,
