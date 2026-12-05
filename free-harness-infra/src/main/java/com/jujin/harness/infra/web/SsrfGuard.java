@@ -80,6 +80,10 @@ public final class SsrfGuard {
         // IPv4-translated ::ffff:0:0:0/96（RFC 6052/SIIT）：0×8 + ffff + 0,0，IPv4 在 bytes 12-15
         if (isPrefix(b, 0, new int[]{0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xff,0xff,0x00,0x00}))
             return matchesV4(new byte[]{b[12], b[13], b[14], b[15]});
+        // IPv4-compatible ::a.b.c.d（::/96）：前 96 位全零，低 32 位仍是 IPv4；
+        // ::/::1 已被 any/loopback 覆盖，这里只拦 ::169.254.169.254 这类内嵌私网。
+        if (isPrefix(b, 0, new int[]{0,0,0,0,0,0,0,0,0,0,0,0}))
+            return matchesV4(new byte[]{b[12], b[13], b[14], b[15]});
         // NAT64 64:ff9b::/96：IPv4 在 bytes 12-15
         if (isPrefix(b, 0, new int[]{0x00,0x64,0xff,0x9b,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}))
             return matchesV4(new byte[]{b[12], b[13], b[14], b[15]});
