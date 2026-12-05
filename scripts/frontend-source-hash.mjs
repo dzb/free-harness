@@ -22,16 +22,31 @@ function buildInputs() {
   add('src')
   add('public')
   for (const rel of ['index.html', 'package.json', 'package-lock.json',
-    'vite.config.ts', 'tsconfig.json', 'tsconfig.app.json', 'tsconfig.node.json']) add(rel)
+    'vite.config.ts', 'postcss.config.js', 'postcss.config.mjs',
+    'tsconfig.json', 'tsconfig.app.json', 'tsconfig.node.json']) add(rel)
+  // .env* 会影响 Vite 的 import.meta.env，不能漏出哈希
+  for (const name of fs.readdirSync(FRONTEND).sort()) {
+    if (name.startsWith('.env')) add(name)
+  }
   return out.sort()
 }
 
-/** 跨平台稳定：路径 + LF 归一化后的内容。 */
+/** 文本扩展名 → LF 归一化；其余按原始字节（避免二进制被 UTF-8 替换字符抹平差异）。 */
+function normalizedBytes(rel, abs) {
+  const raw = fs.readFileSync(abs)
+  if (!/\.(ts|tsx|js|mjs|cjs|vue|css|html|json|md|txt|xml|yml|yaml|svg)$/i.test(rel)) {
+    return raw
+  }
+  return Buffer.from(raw.toString('utf8').replaceAll('\r\n', '\n'), 'utf8')
+}
+
+/** 跨平台稳定：路径 + 文本 LF 归一化/二进制原始字节。 */
 export function sourceHash() {
   const h = createHash('sha256')
   for (const rel of buildInputs()) {
-    const text = fs.readFileSync(path.join(FRONTEND, rel), 'utf8').replaceAll('\r\n', '\n')
-    h.update(rel).update('\0').update(text).update('\0')
+    h.update(rel).update('\0')
+      .update(normalizedBytes(rel, path.join(FRONTEND, rel)))
+      .update('\0')
   }
   return h.digest('hex')
 }
