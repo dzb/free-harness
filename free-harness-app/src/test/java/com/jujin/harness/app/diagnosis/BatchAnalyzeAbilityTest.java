@@ -79,6 +79,31 @@ class BatchAnalyzeAbilityTest {
     }
 
     @Test
+    void failedQuickRunStillRunsAgain(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp)
+            throws Exception {
+        var store = new com.jujin.harness.diagnosis.store.JsonlDiagnosisStore(tmp);
+        var today = com.jujin.harness.market.TimeUtils.nowCn().toString();
+        var failed = new com.jujin.harness.diagnosis.DiagnosisResult(
+            "600519", "测试", today, com.jujin.harness.diagnosis.DiagnosisResult.Decision.HOLD,
+            new java.math.BigDecimal("50"), "PM 编排异常", List.of(),
+            "debate", "plan", "trade", "risk", new java.math.BigDecimal("10"), null,
+            "", "", "", "", "", "pm-loop",
+            List.of(com.jujin.harness.diagnosis.DiagnosisResult.FAILED_NODE_PM_LOOP), true);
+        store.save(failed, com.jujin.harness.market.Market.CN, "value", "fp-batch-failed");
+        assertFalse(BatchAnalyzeAbility.todayDoneOf(store).test("600519", "quick"),
+            "失败 quick 不得算今日已完成，否则批量永不重跑");
+
+        var success = new com.jujin.harness.diagnosis.DiagnosisResult(
+            "600519", "测试", today, com.jujin.harness.diagnosis.DiagnosisResult.Decision.HOLD,
+            new java.math.BigDecimal("55"), "重跑成功", List.of(),
+            "debate", "plan", "trade", "risk", new java.math.BigDecimal("10"), null,
+            "", "", "", "", "", "pm-loop", List.of(), false);
+        store.save(success, com.jujin.harness.market.Market.CN, "value", "fp-batch-failed");
+        assertTrue(BatchAnalyzeAbility.todayDoneOf(store).test("600519", "quick"),
+            "成功重跑后应恢复批量跳过");
+    }
+
+    @Test
     void forceRerunsTodayDoneStocks() {
         var tracker = new BatchAnalyzeTracker();
         var asked = new AtomicInteger();
