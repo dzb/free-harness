@@ -40,12 +40,22 @@ export interface BacktestMetrics {
   totalTrades: number
 }
 
+/** 逐股复权因子覆盖（BacktestResult.factorCoverage）。 */
+export interface FactorCoverage {
+  status: 'COMPLETE' | 'PARTIAL' | 'UNKNOWN'
+  expected: number
+  covered: number
+  missingSample: string[]
+  note?: string
+}
+
 /** /api/backtest/run 响应（BacktestResult.toJson）。 */
 export interface BacktestResult {
   strategyId?: string
   config?: { benchmarkCode?: string }
   /** toJson 必定写入 metrics（即使为空记录也是零值指标）。 */
   metrics: BacktestMetrics
+  factorCoverage?: FactorCoverage
   records?: BacktestNavRow[]
 }
 
