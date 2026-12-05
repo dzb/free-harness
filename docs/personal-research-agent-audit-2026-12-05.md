@@ -10,7 +10,7 @@
 | 事后复盘判断 | 个股从 100 到 105，本应记为 +5%。次一自然日有 110 的收盘时，复盘以 110 起算得到 −4.55%。即使沪深 300 专表有行情，基准也可能取零。 | 当时可得的价格、基准来源、收益单位能独立验算。见 06、20。 |
 | 看组合并比较策略 | 同一组合只拆分买入批次，样例日收益从 0% 变为 −3.33%。同一次 +10% 冲击落入两段重叠回测窗口，汇总为 21%。 | 持仓记账形式和窗口切分均不能改变同一段经济事实。见 16、19。 |
 
-本报告记录 **20 项发现（15 项 P1、5 项 P2）**。编号沿用初稿，便于 PR 讨论。P1 表示在给定条件下会改变研究任务、证据表述、账户记录或数值判断。P2 表示影响可追溯性、资源控制或特定模式的输出解释。优先级按后果评估，发生频率需要生产运行数据。
+本报告记录 **25 项发现（15 项 P1、5 项 P2、5 项 P3）**。编号沿用初稿，便于 PR 讨论。P1 表示在给定条件下会改变研究任务、证据表述、账户记录或数值判断。P2 表示影响可追溯性、资源控制或特定模式的输出解释。P3 为 2026-12-05 P1/P2 修复后复核出的残余观察，影响较轻或属于明确的策略取舍。优先级按后果评估，发生频率需要生产运行数据。
 
 ## 范围与证据
 
@@ -160,6 +160,48 @@ TUI 聊天使用 `local` 用户，服务端将其映射到默认账户，可与 
 **复核结果。** 诊断记忆按股票和风格保留当前条目。下一次诊断把它换成新的待复盘记录，单独保留的是反思文本。校准统计遍历这个映射，排除待复盘条目。正常写入下，同票同风格的可见样本至多一条。有收益值的 HOLD 无论涨跌都计入胜场，SELL 遇下跌也计胜。提示却把胜率称为“实际区间收益为正的比例”，并要求正式 PM 据此调整本次置信度。按原统计和提示方法，五次同键写入只剩末笔时，若它是置信度 80 的 HOLD、实际收益 −20%，会显示累计 1 次、准确率 100%、校准误差 20%，同时声称正收益比例为 100%。正式报告另有历史账本，这里追踪的是 PM 实际读取的校准输入。 [MemoryFileIO L41–53](https://github.com/dzb/free-harness/blob/c0424aceaa69a84da36832c18212bbbb2004ff14/free-harness-diagnosis/src/main/java/com/jujin/harness/diagnosis/memory/MemoryFileIO.java#L41-L53) · [DiagnosisMemory L96–112](https://github.com/dzb/free-harness/blob/c0424aceaa69a84da36832c18212bbbb2004ff14/free-harness-diagnosis/src/main/java/com/jujin/harness/diagnosis/memory/DiagnosisMemory.java#L96-L112) · [DiagnosisMemory L478–503](https://github.com/dzb/free-harness/blob/c0424aceaa69a84da36832c18212bbbb2004ff14/free-harness-diagnosis/src/main/java/com/jujin/harness/diagnosis/memory/DiagnosisMemory.java#L478-L503) · [DiagnosisMemory L512–526](https://github.com/dzb/free-harness/blob/c0424aceaa69a84da36832c18212bbbb2004ff14/free-harness-diagnosis/src/main/java/com/jujin/harness/diagnosis/memory/DiagnosisMemory.java#L512-L526) · [DiagnosisGraph L597–604](https://github.com/dzb/free-harness/blob/c0424aceaa69a84da36832c18212bbbb2004ff14/free-harness-diagnosis/src/main/java/com/jujin/harness/diagnosis/DiagnosisGraph.java#L597-L604)
 
 **修复与验收。** 每次决策以独立标识保存并匹配到期结果，保留尚未结算的样本数。分开统计方向判断、持有相对既定基准的结果和实际正收益。在展示置信度校准前，明确预测的事件、观察期和样本量。用同票同风格连续五笔、末笔 HOLD 下跌以及 SELL 下跌的对照，验证记录没有被覆盖，文本中正收益比例与实际收益符号一致，少量样本明确显示数量。
+
+## P3 残余观察（2026-12-05 修复后复核）
+
+以下 5 项是在 P1/P2 修复落地后，对当前 `main` 源码逐项复核仍成立的观察。它们不推翻前文 P1/P2 结论，影响面小于 P2，暂列为 P3。
+
+| 编号 | 观察 | 确认 | 性质 |
+| --- | --- | --- | --- |
+| 21 | 同日无附件、仅切换账户仍会回显同一份正式诊断 | 真 | 缓存键缺少账户/样式语义 |
+| 22 | 成交方向已写实际 BUY/SELL，但研究评级未单独落库 | 真 | 账本字段仍混合研究结论与执行动作 |
+| 23 | 墙钟只修正返回标签，不取消已发出的模型调用 | 真 | 超时控制仍依赖单次 LLM HTTP 超时 |
+| 24 | 因子覆盖允许窗口内 5 个交易日缺口 | 真 | 覆盖判定的容差取舍，极端停牌可能高估 |
+| 25 | 宇宙快照回退阈值固定为 7 天 | 真 | 1–7 天旧快照仍用于实时评分，新上市可能短暂缺失 |
+
+### 21 · P3 · 同日无附件、仅切换账户仍复用正式报告
+
+**确认。** 真。`ChatAgent.handleDiagnosis` 只在 `attachments` 非空时跳过同日正式报告；无附件时仍执行 `loadToday(code, market, "trend")`，该查询没有账户或当前样式参数。账户 B 对同一代码发起普通诊股时，可能先看到账户 A 当天生成的正式报告。 [ChatAgent L353–355](https://github.com/dzb/free-harness/blob/9fadfa82/free-harness-app/src/main/java/com/jujin/harness/app/chat/ChatAgent.java#L353-L355)
+
+**影响与验收。** 需要为报告增加账户/样式可见性键，或仅在“无账户上下文且无新材料”时回显。验收：A、B 两账户同日对同一代码分别问诊，B 不应看到 A 的报告；无账户的 TUI 仍可按既有策略复用。
+
+### 22 · P3 · 研究评级未与成交方向分存
+
+**确认。** 真。`AccountTradingService` 现在把买入/卖出动作写成 `BUY`/`SELL`，解决了 T+1 方向判断；但 `Trade` 记录只保留实际方向、目标仓位和文字理由，原研究评级（如 `UNDERWEIGHT`）不再有独立字段。 [AccountTradingService L159](https://github.com/dzb/free-harness/blob/9fadfa82/free-harness-app/src/main/java/com/jujin/harness/app/portfolio/AccountTradingService.java#L159) · [AccountTradingService L177](https://github.com/dzb/free-harness/blob/9fadfa82/free-harness-app/src/main/java/com/jujin/harness/app/portfolio/AccountTradingService.java#L177)
+
+**影响与验收。** 交易回执能正确算 T+1，但复盘无法结构化比较“研究评级 → 目标仓位 → 实际动作”。建议增加 `researchDecision`/`targetWeight`/`executionSide` 三个字段。验收：同一笔 `UNDERWEIGHT / 5%` 买入记录同时保留评级、目标仓位和 BUY 方向。
+
+### 23 · P3 · 墙钟只修正返回标签，不取消在途模型调用
+
+**确认。** 真。`AgentRunner` 在 `llm.turn()` 返回后才检查 deadline，超时回答会标为 `BUDGET_EXHAUSTED`，但已发出的 HTTP/流式调用没有取消信号。慢模型仍可能长时间占用线程和连接。 [AgentRunner L503–505](https://github.com/dzb/free-harness/blob/9fadfa82/free-harness-agent/src/main/java/com/jujin/harness/agent/runner/AgentRunner.java#L503-L505)
+
+**影响与验收。** 需要把 deadline 传入 LLM 流/HTTP 请求并支持取消，或在外层设置硬超时。验收：可控慢模型在 deadline 后停止读取并释放连接；报告原因为超时，已取得的部分结果可回读。
+
+### 24 · P3 · 因子覆盖允许窗口内 5 个交易日缺口
+
+**确认。** 真。覆盖判定使用 `fDays >= Math.max(1, kDays - 5)`，窗口内最多 5 个交易日没有因子仍算覆盖；极端停牌或因子源对齐差异可能被高估为完整。 [KLineStore L383](https://github.com/dzb/free-harness/blob/9fadfa82/free-harness-market/src/main/java/com/jujin/harness/market/store/KLineStore.java#L383)
+
+**影响与验收。** 当前口径适合容忍节假日/停牌对齐误差，但不能证明逐日因子齐全。验收：给出 `coveredDays/totalDays`、最大连续缺口和缺口日期样例；长停牌股票应显示 PARTIAL，而不是只返回一个布尔覆盖标记。
+
+### 25 · P3 · 宇宙快照回退阈值固定为 7 天
+
+**确认。** 真。`shouldFallbackToCurrent` 仅在 `asOf` 为今天/昨天且快照早于 `asOf - 7 天` 时回退当前索引；1–7 天的旧快照仍用于实时评分，期间新上市或退市股票可能短暂缺失/残留。 [StockInfoIndex L195](https://github.com/dzb/free-harness/blob/9fadfa82/free-harness-market/src/main/java/com/jujin/harness/market/service/StockInfoIndex.java#L195)
+
+**影响与验收。** 7 天是避免频繁切换的策略阈值，不是数据完整性证明。验收：构造 5 天旧快照并加入一只新代码，评分结果应显式提示“快照落后 N 天”，或按产品配置回退当前索引。
 
 ## 改造顺序与验收
 
