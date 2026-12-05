@@ -330,7 +330,10 @@ public final class ChatAgent {
 
         // 当日已有「正式诊断」才回显——历史结论（上周/上月）必须重新分析，
         // 不能当成今天的结果（loadLatest 是"最近一次"语义，见 loadToday 注释）
-        Optional<Map<String, Object>> existing = diagnosisStore.loadToday(code, market, "trend");
+        // 同日报表只回显“没有新材料”的追问；带附件重问必须重跑，不能拿旧报告冒充。
+        boolean hasNewMaterial = attachments != null && !attachments.isEmpty();
+        Optional<Map<String, Object>> existing = hasNewMaterial
+            ? Optional.empty() : diagnosisStore.loadToday(code, market, "trend");
         if (existing.isPresent()) {
             Map<String, Object> diag = existing.get();
             String report = formatDiagnosisResultFromMap(code, diag);
