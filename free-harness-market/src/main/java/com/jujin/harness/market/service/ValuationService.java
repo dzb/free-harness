@@ -92,10 +92,10 @@ public final class ValuationService {
         var monthEnds = monthEndPrices(code, years);
 
         BigDecimal peNow = null, pbNow = null;
+        BigDecimal currentEps = latestTtm(ttmSeries);
         if (price != null) {
-            BigDecimal eps = latestTtm(ttmSeries);
-            if (eps != null && eps.signum() > 0)
-                peNow = price.divide(eps, 2, RoundingMode.HALF_UP);
+            if (currentEps != null && currentEps.signum() > 0)
+                peNow = price.divide(currentEps, 2, RoundingMode.HALF_UP);
             BigDecimal bps = latestBps(bpsSeries);
             if (bps != null && bps.signum() > 0)
                 pbNow = price.divide(bps, 2, RoundingMode.HALF_UP);
@@ -125,7 +125,8 @@ public final class ValuationService {
             peNow, pePct, pePct != null ? range(peSeries(monthEnds, ttmSeries)) : null,
             pbNow, pbPct, pbPct != null ? range(pbSeries(monthEnds, bpsSeries)) : null,
             divYield, divCount,
-            monthEnds.size(), note(rows.size(), ttmSeries.size(), actions.size()));
+            monthEnds.size(), note(rows.size(), ttmSeries.size(), actions.size(),
+                currentEps != null && currentEps.signum() <= 0));
     }
 
     public record Valuation(
@@ -135,11 +136,13 @@ public final class ValuationService {
         BigDecimal dividendYield, int dividendCount12m,
         int samplePoints, String note) { }
 
-    private static String note(int reportCount, int ttmCount, int actionCount) {
+    private static String note(int reportCount, int ttmCount, int actionCount,
+                               boolean currentTtmNonPositive) {
         var sb = new StringBuilder();
         if (reportCount == 0) sb.append("本地无财报序列（fin_data 未采集）");
         else if (ttmCount < 8) sb.append("财报历史不足 2 年，分位参考性有限（").append(ttmCount).append(" 个 TTM 点）");
         else sb.append("口径：本地财报×前复权价，已校正送转摊薄；未计回购/增发/派息对 BPS 的侵蚀");
+        if (currentTtmNonPositive) sb.append("；最新 TTM EPS≤0，当前 PE 不适用");
         if (actionCount > 0) sb.append("；除权记录 ").append(actionCount).append(" 条");
         return sb.toString();
     }
@@ -219,10 +222,9 @@ public final class ValuationService {
         return out;
     }
 
+    /** 最新 TTM（含亏损）；PE 是否适用由调用方按 signum 判断，不能回退旧正值。 */
     private static BigDecimal latestTtm(List<DatedEps> series) {
-        for (int i = series.size() - 1; i >= 0; i--)
-            if (series.get(i).value().signum() > 0) return series.get(i).value();
-        return null;
+        return series.isEmpty() ? null : series.get(series.size() - 1).value();
     }
 
     private static BigDecimal latestBps(List<DatedEps> series) {
