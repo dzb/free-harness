@@ -125,7 +125,7 @@ id = "free-harness-kernel"
 version = "0.1.9"
 source = "local:../vendor"
 url = "file:../vendor/free-harness-kernel/0.1.9/free-harness-kernel-0.1.9.jar"
-sha256 = "4f21d09fc4aded8922babc245cfac9b6bd97f8f195122505818c88aab95569c2"
+sha256 = "b67541f8dc5628e121d29ffbec5c853c924cd83db8d30fd0d230b503c0119dc0"
 meta-sha256 = "bb3f955b4a59ca938c521d2517aa785e0dbb9d5986748a051d1a3839dbf8f279"
 depth = 1
 [[artifacts]]
@@ -141,7 +141,7 @@ id = "free-harness-strategy"
 version = "0.1.9"
 source = "local:../vendor"
 url = "file:../vendor/free-harness-strategy/0.1.9/free-harness-strategy-0.1.9.jar"
-sha256 = "d18c009a73f40e492013c5521adc2924a0bf6177e52b7a18961490f5a7f095a1"
+sha256 = "745c40f5810b911282f21cf3bfa9fe454e3e37bc6b99852f02b076de952ab0bf"
 meta-sha256 = "e75294be07c103ccb6fc8317aec1aba829a7c2fc35c15a6a3ab952e7a06e9850"
 depth = 1
 [[artifacts]]

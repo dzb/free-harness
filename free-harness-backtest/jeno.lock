@@ -93,7 +93,7 @@ id = "free-harness-kernel"
 version = "0.1.9"
 source = "local:../vendor"
 url = "file:../vendor/free-harness-kernel/0.1.9/free-harness-kernel-0.1.9.jar"
-sha256 = "4f21d09fc4aded8922babc245cfac9b6bd97f8f195122505818c88aab95569c2"
+sha256 = "b67541f8dc5628e121d29ffbec5c853c924cd83db8d30fd0d230b503c0119dc0"
 meta-sha256 = "bb3f955b4a59ca938c521d2517aa785e0dbb9d5986748a051d1a3839dbf8f279"
 depth = 1
 [[artifacts]]
