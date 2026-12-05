@@ -111,6 +111,26 @@ class KLineStoreTest {
     }
 
     @Test
+    void adjustedBatchCarriesFactorAcrossWindowGap() {
+        String code = "600036";
+        store.upsert(List.of(bar(LocalDate.of(2024, 2, 10)),
+            bar(LocalDate.of(2024, 2, 11))), code, Market.CN,
+            KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
+        // 因子只在本批起点之前（模拟上一批末尾），本批首行没有 factor join
+        factors.upsertFactors(code, Market.CN, List.of(
+            new AdjustmentFactorStore.Factor(LocalDate.of(2024, 2, 9),
+                new BigDecimal("2"))));
+
+        var batch = store.batchQuery(Market.CN, KLineStore.Period.DAILY,
+            LocalDate.of(2024, 2, 10), LocalDate.of(2024, 2, 11), KLineStore.ADJUST_QFQ);
+        assertTrue(batch.codes().contains(code), "前一批末尾因子应续接到本批");
+        var bars = batch.forCode(code);
+        assertEquals(2, bars.size());
+        assertEquals(0, new BigDecimal("21").compareTo(bars.get(0).close()),
+            "raw 10.5 × carry factor 2 = 21");
+    }
+
+    @Test
     void adjustedBatchExcludesStoredQfqRows() {
         String code = "002919";
         var raw = new ArrayList<KLineBar>();

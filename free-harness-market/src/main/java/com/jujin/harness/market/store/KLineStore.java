@@ -761,10 +761,35 @@ public final class KLineStore {
                 + " WHERE k.market = :market AND k.trade_date BETWEEN :from AND :to"
                 + " ORDER BY k.trade_date, k.code";
         try {
-            return new BatchResult(db.query(sql, market.name(), from, to).list(Row.class), adjust);
+            // 滚动面板按 gap 分段查询：本批首行缺因子时，用该段起点前最近因子续上，
+            // 否则整只股票会从这一段消失（warm 面板与冷路径分叉）。
+            return new BatchResult(db.query(sql, market.name(), from, to).list(Row.class),
+                adjust, carryFactors(market, from));
         } catch (Exception e) {
             LOG.warn("KLineStore batchQuery({}) failed: {}", adjust, e.getMessage());
             return new BatchResult(List.of());
+        }
+    }
+
+    /** 本批起点前 90 天内每股最近复权因子；供跨批续接，避免首行缺因子丢整只。 */
+    private Map<String, BigDecimal> carryFactors(Market market, LocalDate from) {
+        String sql = "SELECT code, factor FROM ("
+            + " SELECT code, factor, ROW_NUMBER() OVER"
+            + "   (PARTITION BY code ORDER BY trade_date DESC) AS rn"
+            + " FROM " + AdjustmentFactorStore.TABLE
+            + " WHERE market = :market AND trade_date >= :since AND trade_date < :from"
+            + ") WHERE rn = 1";
+        try {
+            var out = new HashMap<String, BigDecimal>();
+            for (Row r : db.query(sql, market.name(), from.minusDays(90), from).list(Row.class)) {
+                var f = r.asBigDecimal("factor");
+                if (f != null && f.signum() > 0) out.put(r.asString("code"), f);
+            }
+            return out;
+        } catch (Exception e) {
+            LOG.warn("KLineStore carryFactors failed for {} before {}: {}",
+                market, from, e.getMessage());
+            return Map.of();
         }
     }
 
@@ -787,6 +812,11 @@ public final class KLineStore {
 
         /** 复权构造：raw 价 × factor（HFQ 再除以窗口内最小因子），口径统一标为 {@code adjust}。 */
         BatchResult(List<Row> rows, String adjust) {
+            this(rows, adjust, Map.of());
+        }
+
+        /** 带上一批末尾因子：gap 批次首行缺因子时继承，避免跨批整只丢失。 */
+        BatchResult(List<Row> rows, String adjust, Map<String, BigDecimal> carryFactors) {
             boolean hfq = ADJUST_HFQ.equals(adjust);
             var minFactor = new HashMap<String, BigDecimal>();
             if (hfq) {
@@ -807,7 +837,7 @@ public final class KLineStore {
             }
             // 因子缺日的批量处理：窗口内缺失用最近已知因子补齐；窗口首段就缺（无前置因子）
             // 的代码整只剔除，绝不把 raw 当复权值混进同一个序列。
-            var prevFactor = new HashMap<String, BigDecimal>();
+            var prevFactor = new HashMap<String, BigDecimal>(carryFactors);
             var missing = new HashSet<String>();
             int filled = 0;
             for (var r : rows) {
