@@ -63,6 +63,9 @@ public final class QuoteHandlers {
             } catch (KLineStore.FactorCoverageException e) {
                 ctx.sendJson(503, Map.of("error", e.getMessage(),
                     "condition", "factor_coverage"));
+            } catch (KLineStore.AdjustmentMismatchException e) {
+                ctx.sendJson(409, Map.of("error", e.getMessage(),
+                    "condition", "adjust_mismatch"));
             }
         }
     }
@@ -80,6 +83,9 @@ public final class QuoteHandlers {
             } catch (KLineStore.FactorCoverageException e) {
                 ctx.sendJson(503, Map.of("error", e.getMessage(),
                     "condition", "factor_coverage"));
+            } catch (KLineStore.AdjustmentMismatchException e) {
+                ctx.sendJson(409, Map.of("error", e.getMessage(),
+                    "condition", "adjust_mismatch"));
             }
         }
     }
