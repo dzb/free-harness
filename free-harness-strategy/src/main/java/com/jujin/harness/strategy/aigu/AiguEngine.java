@@ -394,7 +394,7 @@ public final class AiguEngine implements TradingStrategy {
             if (assessment.confidence() < policy.minSignalConfidence()) continue;
             double price = snapshot.price(s.code());
             if (price <= 0) continue;
-            double baseScore = s.compositeFor(def.id());
+            double baseScore = rankingScore(s);
             double entryTimingScore = composeEts(baseScore, assessment.entryTimingScore(),
                 etsRankWeight(),
                 etsConfidenceWeight());
@@ -432,7 +432,7 @@ public final class AiguEngine implements TradingStrategy {
             if (a.confidence() < policy.minSignalConfidence()) continue;
             double price = snapshot.price(s.code());
             if (price <= 0) continue;
-            double entryScore = composeEts(s.aiguScore(), a.confidence(),
+            double entryScore = composeEts(rankingScore(s), a.confidence(),
                 etsRankWeight(),
                 etsConfidenceWeight());
             candidates.add(new Candidate(s, a, price, entryScore));
@@ -504,6 +504,11 @@ public final class AiguEngine implements TradingStrategy {
             if (framework.evaluate(bars).triggered()) triggered++;
         }
         return triggered;
+    }
+
+    /** 排序分数：aigu2 用 aiguScore，aigu 用 compositeFor；由 policy 显式决定。 */
+    private double rankingScore(StockScore s) {
+        return policy.rankByAiguScore() ? s.aiguScore() : s.compositeFor(def.id());
     }
 
     private record Candidate(StockScore score, AiguAssessment assessment,
