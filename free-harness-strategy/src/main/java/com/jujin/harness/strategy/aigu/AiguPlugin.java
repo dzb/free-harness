@@ -58,7 +58,8 @@ public final class AiguPlugin implements StrategyProvider {
 
     @Override
     public ScoringSignalProvider createScoringProvider(TradingStrategy strategy) {
-        // 形态信号按日刷新 — 候选池综合分只作预排序, 持仓股每日重评供出场规则用
+        // 形态信号按日刷新；候选池综合分只作预排序。持仓出场用周度缓存分
+        // （heldDailyScoring=false，避免回测每天重算全市场持仓因子）。
         return new ScoringSignalProvider(strategy, stockInfoIndex, factorEngine,
             klineStore, finDataStore, sectorHeatService, batchPipeline)
             .withHeldDailyScoring(false);
