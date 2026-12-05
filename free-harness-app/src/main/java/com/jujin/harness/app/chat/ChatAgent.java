@@ -354,8 +354,8 @@ public final class ChatAgent {
         // 切换账户后复用会把 A 的结论展示给 B（审计 P3 #21）。无账户的 TUI 保留回显。
         boolean hasNewMaterial = attachments != null && !attachments.isEmpty();
         boolean explicitAccount = requestAccount.get() != null && !requestAccount.get().isBlank();
-        Optional<Map<String, Object>> existing = hasNewMaterial || explicitAccount
-            ? Optional.empty() : diagnosisStore.loadToday(code, market, "trend");
+        Optional<Map<String, Object>> existing = shouldReuseSameDayReport(hasNewMaterial, explicitAccount)
+            ? diagnosisStore.loadToday(code, market, "trend") : Optional.empty();
         if (existing.isPresent()) {
             Map<String, Object> diag = existing.get();
             String report = formatDiagnosisResultFromMap(code, diag);
@@ -421,6 +421,11 @@ public final class ChatAgent {
         String explicit = requestAccount.get();
         return explicit != null && !explicit.isBlank()
             ? explicit : SessionConsolidator.accountOf(userId);
+    }
+
+    /** 无新材料且无显式账户时才复用同日正式报告；显式账户可能属于另一账户。 */
+    static boolean shouldReuseSameDayReport(boolean hasNewMaterial, boolean explicitAccount) {
+        return !hasNewMaterial && !explicitAccount;
     }
 
     /** 用户是否明确要正式诊断（深度/完整/出报告/带计划）——否则走 PM 编排。 */
