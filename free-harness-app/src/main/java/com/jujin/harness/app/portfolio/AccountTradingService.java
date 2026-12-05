@@ -81,7 +81,14 @@ public final class AccountTradingService {
 
     public record Trade(String date, String code, String name, Decision decision,
                         int position, BigDecimal price, int shares,
-                        BigDecimal fee, String reason) {}
+                        BigDecimal fee, String reason, String researchDecision) {
+        /** 兼容旧 9 参构造。 */
+        public Trade(String date, String code, String name, Decision decision,
+                     int position, BigDecimal price, int shares,
+                     BigDecimal fee, String reason) {
+            this(date, code, name, decision, position, price, shares, fee, reason, "");
+        }
+    }
 
     public record Holding(String code, String name, int shares, BigDecimal costBasis) {}
 
@@ -156,7 +163,8 @@ public final class AccountTradingService {
                 var lotsAfter = withLot(codeLots,
                     new AccountStore.Lot(0, code, result.tickerName(), shares, currentPrice));
                 trade = new Trade(TimeUtils.nowCn().toString(), code, result.tickerName(),
-                    Decision.BUY, targetPct, currentPrice, shares, fee, result.reasoning());
+                    Decision.BUY, targetPct, currentPrice, shares, fee, result.reasoning(),
+                    result.decision().name());
                 recordTx(accountId, trade, lotsAfter, allLots, newCash);
                 LOG.info("Portfolio[{}]: BUY {} {}股 @{} 目标仓位{}% 费用={} 余额={}",
                     accountId, code, shares, currentPrice, targetPct, fee,
@@ -174,7 +182,8 @@ public final class AccountTradingService {
                 BigDecimal newCash = cash.add(proceeds);
                 var lotsAfter = reduceFifo(new ArrayList<>(codeLots), shares);
                 trade = new Trade(TimeUtils.nowCn().toString(), code, result.tickerName(),
-                    Decision.SELL, targetPct, currentPrice, shares, fee, result.reasoning());
+                    Decision.SELL, targetPct, currentPrice, shares, fee, result.reasoning(),
+                    result.decision().name());
                 recordTx(accountId, trade, lotsAfter, allLots, newCash);
                 LOG.info("Portfolio[{}]: SELL {} {}股 @{} 目标仓位{}% 费用={} 余额={}",
                     accountId, code, shares, currentPrice, targetPct, fee,
@@ -220,7 +229,7 @@ public final class AccountTradingService {
         List<Trade> trades = accounts.trades(accountId, tradeLimit).stream()
             .map(t -> new Trade(t.date(), t.code(), t.name(),
                 Decision.valueOf(t.decision()), t.position(), t.price(),
-                t.shares(), t.fee(), t.reason()))
+                t.shares(), t.fee(), t.reason(), t.researchDecision()))
             .toList();
         return new PortfolioState(cash, trades, flat, totalValue, pnl, pnlPct);
     }
@@ -369,7 +378,7 @@ public final class AccountTradingService {
         accounts.recordTradeTx(accountId,
             new AccountStore.TradeRow(trade.date(), trade.code(), trade.name(),
                 trade.decision().name(), trade.position(), trade.price(),
-                trade.shares(), trade.fee(), trade.reason()),
+                trade.shares(), trade.fee(), trade.reason(), trade.researchDecision()),
             merged, newCash);
     }
 

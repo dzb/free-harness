@@ -65,7 +65,14 @@ public final class AccountStore {
     /** 成交行（decision 用 String —— Decision 枚举属 analyst 模块，data 不依赖）。 */
     public record TradeRow(String date, String code, String name, String decision,
                            int position, BigDecimal price, int shares,
-                           BigDecimal fee, String reason) {}
+                           BigDecimal fee, String reason, String researchDecision) {
+        /** 兼容旧 9 参构造（无研究评级）。 */
+        public TradeRow(String date, String code, String name, String decision,
+                        int position, BigDecimal price, int shares,
+                        BigDecimal fee, String reason) {
+            this(date, code, name, decision, position, price, shares, fee, reason, "");
+        }
+    }
 
     record AccountEntity(String id, String name, String investStyle,
                          String initialCash, String createdAt) {}
@@ -73,7 +80,8 @@ public final class AccountStore {
     record LotEntity(Integer id, String code, String name, Integer shares, String costBasis) {}
 
     record TradeEntity(String tradeDate, String code, String name, String decision,
-                       Integer position, String price, Integer shares, String fee, String reason) {}
+                       Integer position, String price, Integer shares, String fee, String reason,
+                       String researchDecision) {}
 
     @Inject
     public AccountStore(Database marketDb, @Inject("dataRoot") Path dataRoot,
@@ -499,12 +507,12 @@ public final class AccountStore {
     public List<TradeRow> trades(String accountId, int limit) {
         List<TradeRow> out = new ArrayList<>();
         for (TradeEntity e : adb(accountId).query(
-                "SELECT trade_date, code, name, decision, position, price, shares, fee, reason "
+                "SELECT trade_date, code, name, decision, position, price, shares, fee, reason, research_decision "
                 + "FROM portfolio_trades ORDER BY id DESC LIMIT ?",
                 limit).list(TradeEntity.class))
             out.add(new TradeRow(e.tradeDate(), e.code(), e.name(), e.decision(),
                 e.position(), new BigDecimal(e.price()), e.shares(),
-                new BigDecimal(e.fee()), e.reason()));
+                new BigDecimal(e.fee()), e.reason(), nz(e.researchDecision())));
         return out;
     }
 
@@ -512,12 +520,12 @@ public final class AccountStore {
     public List<TradeRow> tradesOn(String accountId, String date) {
         List<TradeRow> out = new ArrayList<>();
         for (TradeEntity e : adb(accountId).query(
-                "SELECT trade_date, code, name, decision, position, price, shares, fee, reason "
+                "SELECT trade_date, code, name, decision, position, price, shares, fee, reason, research_decision "
                 + "FROM portfolio_trades WHERE trade_date = ? ORDER BY id",
                 date).list(TradeEntity.class))
             out.add(new TradeRow(e.tradeDate(), e.code(), e.name(), e.decision(),
                 e.position(), new BigDecimal(e.price()), e.shares(),
-                new BigDecimal(e.fee()), e.reason()));
+                new BigDecimal(e.fee()), e.reason(), nz(e.researchDecision())));
         return out;
     }
 
@@ -537,10 +545,12 @@ public final class AccountStore {
         adb.transaction(() -> {
             adb.execute(
                 "INSERT INTO portfolio_trades(trade_date, code, name, decision, "
-                + "position, price, shares, fee, reason, created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                + "position, price, shares, fee, reason, research_decision, created_at) "
+                + "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                 trade.date(), trade.code(), trade.name(), trade.decision(),
                 trade.position(), trade.price().toPlainString(), trade.shares(),
-                trade.fee().toPlainString(), trade.reason(), now);
+                trade.fee().toPlainString(), trade.reason(),
+                trade.researchDecision() == null ? "" : trade.researchDecision(), now);
             adb.execute("DELETE FROM portfolio_holdings");
             for (Lot lot : allLotsAfter)
                 adb.execute(
