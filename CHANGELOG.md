@@ -28,6 +28,10 @@
   发行脚本校验 tag/版本/归一化 jar，安全文档补 XDG 与 GET 防护说明。
 - 因子面板跨批复权：batchQuery 用批前最近因子续接，gap 批次首行缺因子不再整只丢失。
 - 回测结果新增 `factorCoverage`（expected/covered/缺失样例），逐股因子覆盖不足显式提示。
+- 回测容错：新增 `KLineStore.FactorCoverageException`，覆盖缺口可跳过，DB/事务故障
+  不再被缓存成空 K 线；K线/指标 API 对覆盖缺口返回 503。
+- 策略：接通 `rankByAiguScore` policy；aigu 批量/面板路径同步排除北交所；
+  AiguSignalStudy 末端不足完整 horizon 的样本不再冒充 fwd5/10/20。
 
 ### 构建来源标记 + 版本升级
 
