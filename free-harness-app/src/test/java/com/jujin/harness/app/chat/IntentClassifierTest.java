@@ -50,6 +50,14 @@ class IntentClassifierTest {
     }
 
     @Test
+    void multiStockComparisonStaysInChat() {
+        var c = classifier.classify("分析600519和000858的经营现金流差异，只列差异");
+        assertEquals(IntentClassifier.Intent.CHAT, c.intent(),
+            "多标的比较不能收敛成首只股票的单票诊断");
+        assertEquals(java.util.List.of("600519", "000858"), c.entities().get("codes"));
+    }
+
+    @Test
     void batchAnalysisGoesToAgentLoopNotRecommendation() {
         // 真机回归（2026-11-20）：含"建议"的批量请求被推荐意图截胡 → 无画像时直接拒绝，
         // batch_analyze 从未被调用。
