@@ -598,6 +598,13 @@ public final class ChatAgent {
             catch (Exception e) { LOG.debug("DataFetchSnapshot 建立失败（忽略）: {}", e.getMessage()); }
         }
 
+        // 账户上下文必须在解析工具面之前绑定：PortfolioAbility/BriefAbility 在
+        // tools(run) 时读取 account，晚绑定会让工具仍走 default。
+        String userId = chatMemory.userIdOf(sessionId);
+        String account = effectiveAccount(userId);
+        run.put("account", account);
+        run.put("userId", userId);
+
         ToolFace face = abilities.resolve(SPEC, Ability.Bindings.of(run));
         if (face.tools().isEmpty()) {
             return ChatResponse.text("您好！我是智能选股助手，可以帮您：\n" +
@@ -607,12 +614,7 @@ public final class ChatAgent {
         }
 
         try {
-            // 账户域贯通（memory-design §2.1，审计 P1-4）：userId→account 唯一映射，
-            // 注入与 memory 工具绑定共用同一账户——读写两端一致
-            String userId = chatMemory.userIdOf(sessionId);
-            String account = effectiveAccount(userId);
-            run.put("account", account);
-            run.put("userId", userId);   // 账户域绑定（画像以记忆快照注入；get_profile 属长尾工具）
+            // userId/account 已在解析工具面前绑定；此处只做记忆注入。
             // 记忆上下文（前缀稳定纪律，cindy 三层装配 context 层）：会话首注入时
             // 快照（只含账户级策展索引），此后整个会话复用——system 前缀不再随轮漂移；
             // query 相关召回走 memory_search 工具按需取（工具面内）。
@@ -921,10 +923,13 @@ public final class ChatAgent {
             // 轮次 3：会话在挂起后可能被删除——userIdOf 返回 null 时落 default 账户
             // （ChatAgent.DEFAULT_USER_ID 口径），记忆注入不串账户
             String resumeUser = chatMemory.userIdOf(pend.sessionId());
-            String memCtx2 = memorySnapshotCtx(pend.sessionId(),
-                resumeUser != null
+            Object boundAccount = pend.run() != null ? pend.run().get("account") : null;
+            String resumeAccount = boundAccount instanceof String a ? a : null;
+            if (resumeAccount == null || resumeAccount.isBlank())
+                resumeAccount = resumeUser != null
                     ? SessionConsolidator.accountOf(resumeUser)
-                    : SessionConsolidator.accountOf(null));
+                    : SessionConsolidator.accountOf(null);
+            String memCtx2 = memorySnapshotCtx(pend.sessionId(), resumeAccount);
             var preamble2 = com.jujin.harness.agent.prompt.PromptSections.assemble(chatPrompt(),
                 new com.jujin.harness.agent.prompt.PromptSections.Section("memory", 90,
                     memCtx2.isBlank() ? null
@@ -934,7 +939,10 @@ public final class ChatAgent {
                     null, null, "chat").withToolDirectory(),
                 messages, e.scratchpad, carried, e.toolTrace, e.gaveUp);
             String prefix = allow ? "\ud83d\udcdd 已按你的批准执行 " + pend.toolName() + "。\n\n" : "";
-            return chatReply(report, prefix, pend.sessionId());
+            var resumed = chatReply(report, prefix, pend.sessionId());
+            if (resumed.text() != null)
+                chatMemory.addMessage(pend.sessionId(), ChatMessage.assistant(resumed.text()));
+            return resumed;
         } catch (com.jujin.harness.agent.runner.AgentRunner.Suspended e2) {
             // 续跑中再次挂起 — 更新恢复态
             hitlStore.put(new ChatHitlStore.Pending(
