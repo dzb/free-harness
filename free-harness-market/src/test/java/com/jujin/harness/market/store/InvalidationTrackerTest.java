@@ -69,6 +69,16 @@ class InvalidationTrackerTest {
     }
 
     @Test
+    void financialMetricAndContinuousConditionsStaySemantic() {
+        assertNull(InvalidationLedger.parsePriceCondition("毛利率低于 20%"));
+        assertNull(InvalidationLedger.parsePriceCondition("连续两日收盘跌破 10 元"));
+        assertNull(InvalidationLedger.parsePriceCondition("盘中跌破 10 元"));
+        assertNotNull(InvalidationLedger.parsePriceCondition("股价收盘跌破 10 元"));
+        assertNotNull(InvalidationLedger.parsePriceCondition(
+            "毛利率低于 20%，股价跌破 10 元"));
+    }
+
+    @Test
     void multipleConditionsPicksLowestPrayerDown() {
         // 实测 PM 输出的真实形态：同时含清仓线、批价线、上行确认线
         String real = "④价格硬防线：收盘跌破1160元（较现价约-19.8%）亦强制离场。"
