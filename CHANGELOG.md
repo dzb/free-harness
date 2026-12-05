@@ -52,6 +52,10 @@
 
 - #19 `walk_forward.py` 只在非重叠、连续、全部成功的窗口输出跨窗复合收益；重叠/缺口/失败窗口
   明确返回 `compoundedReturnAcrossWindows=null` 并给出原因，避免重复计算同一交易日行情。
+- #15 AgentRunner 在模型返回后复核墙钟，慢模型越界回答不再记作 ANSWERED。
+- #17 thesis_save 部分更新继承上一版，省略字段不清空、已结案条目不自动重开。
+- #18 工具轨迹保留 `fullResult` 供 ChatBlockStore sidecar，摘要仍截断 200 字。
+- #20 诊断记忆归档历史复盘样本；HOLD 不计方向胜负，正收益比例独立统计。
 
 ### P1 审计复核（PR #151，2026-12-05）
 
