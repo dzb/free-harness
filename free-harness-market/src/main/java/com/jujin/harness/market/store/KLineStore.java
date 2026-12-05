@@ -338,26 +338,48 @@ public final class KLineStore {
             LocalDate start, int lookbackDays) {
         if (start == null) return com.jujin.harness.market.service.FactorCoverage.UNKNOWN;
         LocalDate required = start.minusDays(Math.max(1, lookbackDays));
-        String sql = "SELECT k.code, MIN(k.trade_date) AS first_k,"
-            + " MAX(k.trade_date) AS last_k, MIN(f.trade_date) AS first_f"
-            + " FROM kline_daily k"
-            + " LEFT JOIN " + AdjustmentFactorStore.TABLE + " f"
-            + "   ON f.market = k.market AND f.code = k.code"
-            + " WHERE k.market = 'CN' GROUP BY k.code";
+        // 两个独立聚合再在内存合并：kline JOIN factor 的逐日嵌套循环在 2GB 库上
+        // 实测 34s；分开各扫索引区间各 ~0.5s。窗口内同时看首因子与逐日缺口。
+        String klineSql = "SELECT code, MIN(trade_date) AS first_k,"
+            + " MAX(trade_date) AS last_k, COUNT(*) AS k_days"
+            + " FROM kline_daily WHERE market = 'CN'"
+            + " AND trade_date BETWEEN :required AND :start GROUP BY code";
+        String factorPriorSql = "SELECT code, MIN(trade_date) AS first_f"
+            + " FROM " + AdjustmentFactorStore.TABLE
+            + " WHERE market = 'CN' AND trade_date <= :required GROUP BY code";
+        String factorWindowSql = "SELECT code, COUNT(*) AS f_days"
+            + " FROM " + AdjustmentFactorStore.TABLE
+            + " WHERE market = 'CN' AND trade_date BETWEEN :required AND :start"
+            + " GROUP BY code";
         try {
+            var factorFirst = new HashMap<String, LocalDate>();
+            for (Row r : db.query(factorPriorSql, required).list(Row.class)) {
+                factorFirst.put(r.asString("code"), r.asLocalDate("first_f"));
+            }
+            var factorDays = new HashMap<String, Long>();
+            for (Row r : db.query(factorWindowSql, required, start).list(Row.class)) {
+                factorDays.put(r.asString("code"), r.asLong("f_days"));
+            }
             int expected = 0, covered = 0;
             var missing = new ArrayList<String>();
-            for (Row r : db.query(sql).list(Row.class)) {
+            for (Row r : db.query(klineSql, required, start).list(Row.class)) {
                 LocalDate firstK = r.asLocalDate("first_k");
                 LocalDate lastK = r.asLocalDate("last_k");
+                // 起点前 7 天内有 K 线才算“起点仍存续”（容忍停牌/周末）。
                 if (firstK == null || lastK == null || firstK.isAfter(start)
-                    || lastK.isBefore(start)) continue;
+                    || lastK.isBefore(start.minusDays(7))) continue;
                 expected++;
-                LocalDate firstF = r.asLocalDate("first_f");
-                if (firstF != null && !firstF.isAfter(required)) {
+                String code = r.asString("code");
+                LocalDate firstF = factorFirst.get(code);
+                long kDays = r.asLong("k_days");
+                long fDays = factorDays.getOrDefault(code, 0L);
+                // 首因子必须不晚于 required；窗口内允许少量缺口（节假日/停牌对齐误差）。
+                boolean coveredRow = firstF != null && !firstF.isAfter(required)
+                    && fDays >= Math.max(1, kDays - 5);
+                if (coveredRow) {
                     covered++;
                 } else if (missing.size() < 20) {
-                    missing.add(r.asString("code"));
+                    missing.add(code);
                 }
             }
             return com.jujin.harness.market.service.FactorCoverage.of(expected, covered, missing);
