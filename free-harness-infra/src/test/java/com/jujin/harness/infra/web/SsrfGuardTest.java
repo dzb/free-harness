@@ -1,6 +1,7 @@
 package com.jujin.harness.infra.web;
 
 import org.junit.jupiter.api.Test;
+import java.net.InetAddress;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** SSRF 守卫单测 — 保留段黑名单 + 过渡前缀镜像（Tianshu issue #116 的教训）。 */
@@ -63,6 +64,14 @@ class SsrfGuardTest {
     void nat64AndTranslatedPrefixesBlocked() {
         assertBlocked("http://[64:ff9b::169.254.169.254]/x");
         assertBlocked("http://[::ffff:0:169.254.169.254]/x");  // translated
+    }
+
+    @Test
+    void ipv4CompatibleIpv6Blocked() throws Exception {
+        // ::a.b.c.d 前 96 位全零；不是 IPv4-mapped，但低位仍是 IPv4
+        assertTrue(SsrfGuard.isReserved(InetAddress.getByName("::169.254.169.254")));
+        assertTrue(SsrfGuard.isReserved(InetAddress.getByName("::192.168.1.1")));
+        assertFalse(SsrfGuard.isReserved(InetAddress.getByName("::8.8.8.8")));
     }
 
     @Test
