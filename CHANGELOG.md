@@ -18,6 +18,9 @@
 - 策略默认：`heldDailyScoring` 由插件声明，显式参数才覆盖；标定入口同步。
 - 宇宙覆盖度：COVERED 需首末快照覆盖区间且每个交易日有快照；`/api/admin/factor-panel/*`
   接入 AdminAuth。构建链升级 jeno 0.3.7 并重建前端资源/归一化 jar。
+- SSRF：web_fetch 本地直连固定 DNS 解析结果（自建固定 IP HTTP 客户端），
+  不再把 URL 交给 HttpClient 二次解析；PDF 抽取在写入阶段设 100 万字符上限。
+- HITL：`/api/chat/hitl/respond` 强制 `sessionId` 归属校验，TUI 同步回传。
 
 ### 构建来源标记 + 版本升级
 
