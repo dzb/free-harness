@@ -316,6 +316,43 @@ public final class KLineStore {
         return result;
     }
 
+    /**
+     * 逐股因子覆盖：回测起点时仍存续的股票中，有多少只在前置窗口已有因子。
+     * 用于把“某些股票因缺因子被跳过”显式带进回测结果，而不是静默偏差。
+     */
+    public com.jujin.harness.market.service.FactorCoverage factorCoverage(
+            LocalDate start, int lookbackDays) {
+        if (start == null) return com.jujin.harness.market.service.FactorCoverage.UNKNOWN;
+        LocalDate required = start.minusDays(Math.max(1, lookbackDays));
+        String sql = "SELECT k.code, MIN(k.trade_date) AS first_k,"
+            + " MAX(k.trade_date) AS last_k, MIN(f.trade_date) AS first_f"
+            + " FROM kline_daily k"
+            + " LEFT JOIN " + AdjustmentFactorStore.TABLE + " f"
+            + "   ON f.market = k.market AND f.code = k.code"
+            + " WHERE k.market = 'CN' GROUP BY k.code";
+        try {
+            int expected = 0, covered = 0;
+            var missing = new ArrayList<String>();
+            for (Row r : db.query(sql).list(Row.class)) {
+                LocalDate firstK = r.asLocalDate("first_k");
+                LocalDate lastK = r.asLocalDate("last_k");
+                if (firstK == null || lastK == null || firstK.isAfter(start)
+                    || lastK.isBefore(start)) continue;
+                expected++;
+                LocalDate firstF = r.asLocalDate("first_f");
+                if (firstF != null && !firstF.isAfter(required)) {
+                    covered++;
+                } else if (missing.size() < 20) {
+                    missing.add(r.asString("code"));
+                }
+            }
+            return com.jujin.harness.market.service.FactorCoverage.of(expected, covered, missing);
+        } catch (Exception e) {
+            LOG.warn("KLineStore factorCoverage failed: {}", e.getMessage());
+            return com.jujin.harness.market.service.FactorCoverage.UNKNOWN;
+        }
+    }
+
     /** 复权因子全市场覆盖起点；无因子返回 empty，查询失败抛错（回测启动校验用）。 */
     public Optional<LocalDate> factorCoverageStart() {
         try {
