@@ -41,6 +41,14 @@ class ExperienceLoopTest {
     }
 
     @Test
+    void percentStringIsNotDecisiveFiftyPercent() {
+        assertEquals(-0.005, ExperienceLoop.parseReturn("-0.5%"), 1e-12);
+        assertFalse(ExperienceLoop.contradicts("BUY", ExperienceLoop.parseReturn("-0.5%")),
+            "-0.5% 不应跨过 3% 矛盾阈值");
+        assertTrue(ExperienceLoop.contradicts("BUY", ExperienceLoop.parseReturn("-5%")));
+    }
+
+    @Test
     void dueDateSemantics() {
         LocalDate today = LocalDate.of(2026, 11, 11);
         assertTrue(ExperienceLoop.isDue(ticket("below", "1500", "2026-11-11"), today), "当天到期");
