@@ -196,7 +196,7 @@ class AgentRunnerTest {
             new AgentRunner.RunBudget(3, 300_000, 50));
         var r = runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
         assertEquals(AgentRunner.StopReason.BUDGET_EXHAUSTED, r.reason());
-        assertEquals("done", r.answer());
+        assertNull(r.answer(), "超时 worker 被取消，不把迟到回答当结果");
     }
 
     @Test
