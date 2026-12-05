@@ -6,7 +6,7 @@
 
 ## Project
 
-- **Owner:** `com.jujin8.freeway:free-harness-parent:0.1.9` (jeno multi-module)
+- **Owner:** `com.jujin8.freeway:free-harness-parent:0.1.10` (jeno multi-module)
 - **Backend entry:** `free-harness-app/.../AgentApp.main()` — IoC container with `AppModule` + `DbModule` + `DataModule` + `DiagnosisModule`（诊断编排）+ `BacktestModule`（评分/回测）+ `PortfolioModule`（账户/组合）+ `OpsModule`（工具面/检索/运维）+ `SchedulerModule` + `FlowModule` + `HttpModule`
 - **Frontend entry:** `free-harness-frontend/` — Vue 3 + Vite 8 + naive-ui + Pinia + vue-router
 - **Config:** `~/.free-harness/config.toml`（优先）或 `config.json`（经 `AppConfigLoader` 装配，`HARNESS_DATA_DIR` 可重定向）
@@ -55,7 +55,7 @@ python3 scripts/walk_forward.py --start 2024-01-01 --end 2025-12-31 --test-days 
                                           # 固定配置滚动 OOS 评测（不拟合参数；读 runtime/http.port）
 ```
 
-**构建模型：** 模块间依赖以 jeno 原生坐标解析——本仓模块写 `vendor:0.1.9`（本地仓库由 `build.sh`
+**构建模型：** 模块间依赖以 jeno 原生坐标解析——本仓模块写 `vendor:0.1.10`（本地仓库由 `build.sh`
 按依赖序发布），freeway 写**绝对 source** `https://dzb.github.io/freeway/@2.0.2`（jeno 0.3.5 起
 描述符可携带 absolute native source，框架无需镜像进 vendor）。`vendor/` 与 `jeno.ws.toml` 都是本机
 文件、不入库。日常在仓库根跑 `jeno build`/`jeno test` 时，workspace 用兄弟模块的 `target/classes`
@@ -358,7 +358,7 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
   `check-structure.sh` 加 `set -e`，脚本自身的失败不再静默。
 - `POST /api/scheduler/trigger/*` 与 `POST /api/tools/invoke` 同受 `AdminAuth` 保护；
   SSRF 拒绝 ULA/文档段/组播；附件 docx 解压上限 20MB、PDF 200 页。
-- 前后端版本单源（0.1.9），`check-structure.sh` 第 8 项校验；假绿测试不再静默跳过。
+- 前后端版本单源（0.1.10），`check-structure.sh` 第 8 项校验；假绿测试不再静默跳过。
 
 **批次 B（2026-12-02）：**
 - `universe_history(trade_date, code, name, is_st)` 前向快照：启动自举/盘前/收盘采集后写入；

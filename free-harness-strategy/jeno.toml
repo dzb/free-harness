@@ -1,6 +1,6 @@
 [project]
 name = "free-harness-strategy"
-version = "0.1.9"
+version = "0.1.10"
 
 [java]
 version = 25
@@ -12,10 +12,10 @@ max-depth = 8
 url = "../vendor"
 
 [deps]
-"free-harness-kernel" = "vendor:0.1.9"
+"free-harness-kernel" = "vendor:0.1.10"
 "freeway-db" = "https://dzb.github.io/freeway/@2.0.2"
-"free-harness-market" = "vendor:0.1.9"
-"free-harness-backtest" = "vendor:0.1.9"
+"free-harness-market" = "vendor:0.1.10"
+"free-harness-backtest" = "vendor:0.1.10"
 "freeway-commons" = "https://dzb.github.io/freeway/@2.0.2"
 "freeway-ioc" = "https://dzb.github.io/freeway/@2.0.2"
 "org.slf4j:slf4j-api" = "2.0.18"
