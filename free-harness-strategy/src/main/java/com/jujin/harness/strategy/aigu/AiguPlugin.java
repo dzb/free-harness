@@ -24,12 +24,15 @@ public final class AiguPlugin implements StrategyProvider {
     private final SectorHeatService sectorHeatService;
     private final BatchFactorPipeline batchPipeline;
 
-    private final AiguTradeParams params = AiguTradeParams.defaults();
     // 槽位结构定稿: maxSlots=12(2026-11-01 由 8 上调, 右尾分散实测), NEUTRAL 等比缩放 {5,3,3,3}→{12,10,12}
-    // -Daigu.maxSlots 覆盖仅用于单变量扫描（默认=定稿值）
-    private static final int MAX_SLOTS = Integer.getInteger("aigu.maxSlots", 12);
-    private final TimingPolicy timing = new TimingPolicy(
-        TimingPolicy.TimingMode.NEUTRAL, new double[]{75, 50, 35, 0}, 0.25, 0.15, new int[]{4, 4, 5}, MAX_SLOTS);
+    // -Daigu.maxSlots 覆盖仅用于单变量扫描（默认=定稿值）。
+    // 参数必须按 createStrategy 读取，不能是插件注入期快照——标定窗口用
+    // System.setProperty 全局改旋钮，构造期缓存会让 aigu.* 标定对策略无效。
+    private static TimingPolicy timingFor(int maxSlots) {
+        return new TimingPolicy(
+            TimingPolicy.TimingMode.NEUTRAL, new double[]{75, 50, 35, 0}, 0.25, 0.15,
+            new int[]{4, 4, 5}, maxSlots);
+    }
 
     @Inject
     public AiguPlugin(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
@@ -49,12 +52,16 @@ public final class AiguPlugin implements StrategyProvider {
     @Override public String benchmarkCode() { return "SH000906"; }
 
     @Override public TradingStrategy createStrategy() {
-        return new AiguEngine(AiguPolicy.production(params), timing, klineStore);
+        var params = AiguTradeParams.defaults();
+        int maxSlots = Integer.getInteger("aigu.maxSlots", 12);
+        return new AiguEngine(AiguPolicy.production(params), timingFor(maxSlots), klineStore);
     }
-    @Override public double singleMaxPct() { return params.singleMaxPct(); }
-    @Override public double cashBufferPct() { return params.cashBufferPct(); }
+    @Override public double singleMaxPct() { return AiguTradeParams.defaults().singleMaxPct(); }
+    @Override public double cashBufferPct() { return AiguTradeParams.defaults().cashBufferPct(); }
     @Override public boolean contrarian() { return false; }
-    @Override public BacktestPortfolio.PyramidParams pyramid() { return params.pyramid(); }
+    @Override public BacktestPortfolio.PyramidParams pyramid() {
+        return AiguTradeParams.defaults().pyramid();
+    }
 
     @Override
     public ScoringSignalProvider createScoringProvider(TradingStrategy strategy) {

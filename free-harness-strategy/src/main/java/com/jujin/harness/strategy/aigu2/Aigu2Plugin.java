@@ -23,10 +23,12 @@ public final class Aigu2Plugin implements StrategyProvider {
     private final SectorHeatService sectorHeatService;
     private final BatchFactorPipeline batchPipeline;
 
-    private final Aigu2Params params = Aigu2Params.defaults();
-    private final TimingPolicy timing = new TimingPolicy(
-        TimingPolicy.TimingMode.NEUTRAL, new double[]{75, 50, 35, 0}, 0.25, 0.15,
-        new int[]{4, 4, 5}, params.holdCount());
+    // 与 AiguPlugin 同：标定窗口会改 aigu2.* 系统属性，参数必须按 run 读取。
+    private static TimingPolicy timingFor(int holdCount) {
+        return new TimingPolicy(
+            TimingPolicy.TimingMode.NEUTRAL, new double[]{75, 50, 35, 0}, 0.25, 0.15,
+            new int[]{4, 4, 5}, holdCount);
+    }
 
     @Inject
     public Aigu2Plugin(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
@@ -46,12 +48,17 @@ public final class Aigu2Plugin implements StrategyProvider {
     @Override public String benchmarkCode() { return "SH000906"; }
 
     @Override public TradingStrategy createStrategy() {
-        return new com.jujin.harness.strategy.aigu.AiguEngine(com.jujin.harness.strategy.aigu.AiguPolicy.research(params), timing, klineStore);
+        var params = Aigu2Params.defaults();
+        return new com.jujin.harness.strategy.aigu.AiguEngine(
+            com.jujin.harness.strategy.aigu.AiguPolicy.research(params),
+            timingFor(params.holdCount()), klineStore);
     }
-    @Override public double singleMaxPct() { return params.singleMaxPct(); }
-    @Override public double cashBufferPct() { return params.cashBufferPct(); }
+    @Override public double singleMaxPct() { return Aigu2Params.defaults().singleMaxPct(); }
+    @Override public double cashBufferPct() { return Aigu2Params.defaults().cashBufferPct(); }
     @Override public boolean contrarian() { return false; }
-    @Override public BacktestPortfolio.PyramidParams pyramid() { return params.pyramid(); }
+    @Override public BacktestPortfolio.PyramidParams pyramid() {
+        return Aigu2Params.defaults().pyramid();
+    }
 
     @Override
     public ScoringSignalProvider createScoringProvider(TradingStrategy strategy) {
