@@ -1,6 +1,6 @@
 [project]
 name = "free-harness-market"
-version = "0.1.9"
+version = "0.1.10"
 
 [java]
 version = 25
@@ -12,8 +12,8 @@ max-depth = 8
 url = "../vendor"
 
 [deps]
-"free-harness-kernel" = "vendor:0.1.9"
-"free-harness-agent" = "vendor:0.1.9"
+"free-harness-kernel" = "vendor:0.1.10"
+"free-harness-agent" = "vendor:0.1.10"
 "freeway-ioc" = "https://dzb.github.io/freeway/@2.0.2"
 "freeway-http" = "https://dzb.github.io/freeway/@2.0.2"
 "freeway-commons" = "https://dzb.github.io/freeway/@2.0.2"
@@ -26,7 +26,7 @@ url = "../vendor"
 "io.modelcontextprotocol.sdk:mcp-json-jackson2" = "0.14.1"
 
 [deps-dev]
-"free-harness-testkit" = "vendor:0.1.9"
+"free-harness-testkit" = "vendor:0.1.10"
 "org.junit.jupiter:junit-jupiter" = "6.1.3"
 "org.xerial:sqlite-jdbc" = "3.53.2.1"
 
