@@ -179,6 +179,7 @@ import { NInput, NButton, NTag, NSelect, NDropdown, useMessage } from 'naive-ui'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { useUiStore } from '../../stores/ui'
+import { useAccountStore } from '../../stores/account'
 import NToolTrace from '../agent/NToolTrace.vue'
 import NApprovalCard from '../agent/NApprovalCard.vue'
 
@@ -269,6 +270,7 @@ if (sessionId.value && !localStorage.getItem('chat_session')) {
 const msgContainer = ref<HTMLElement>()
 const showExamples = ref(false)
 const uiStore = useUiStore()
+const accountStore = useAccountStore()
 const messageApi = useMessage()
 
 const diagProgress = reactive<DiagProgress>({
@@ -511,6 +513,7 @@ function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: stri
   let lastDeltaScroll = 0
   const es = new EventSource(
     `/api/chat/stream?userId=${encodeURIComponent(sessionId.value || 'default')}&message=${encodeURIComponent(text)}`
+    + `&accountId=${encodeURIComponent(accountStore.activeId)}`
     + (activeSessionId.value ? `&sessionId=${encodeURIComponent(activeSessionId.value)}` : '')
     + (attachmentIds?.length ? `&attachmentIds=${encodeURIComponent(attachmentIds.join(','))}` : ''))
   chatEventSource.value = es

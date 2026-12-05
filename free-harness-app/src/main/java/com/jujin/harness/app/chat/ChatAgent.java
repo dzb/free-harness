@@ -38,6 +38,8 @@ import org.slf4j.LoggerFactory;
 public final class ChatAgent {
 
     private static final Logger LOG = LoggerFactory.getLogger(ChatAgent.class);
+    /** 当前请求的显式账户；null 时回退 userId→account 映射。 */
+    private final ThreadLocal<String> requestAccount = new ThreadLocal<>();
 
     private final IntentClassifier intentClassifier;
     private final ProfileGuidanceAgent profileGuidanceAgent;
@@ -174,6 +176,23 @@ public final class ChatAgent {
      */
     public ChatResponse chat(String userId, String userMessage, ChatListener listener,
                              String sessionIdOverride, java.util.List<String> attachmentIds) {
+        return chat(userId, userMessage, listener, sessionIdOverride, attachmentIds, null);
+    }
+
+    /** 带显式账户的入口：Web 活动账户与工具/诊断共用同一账户。 */
+    public ChatResponse chat(String userId, String userMessage, ChatListener listener,
+                             String sessionIdOverride, java.util.List<String> attachmentIds,
+                             String accountId) {
+        requestAccount.set(accountId == null || accountId.isBlank() ? null : accountId.strip());
+        try {
+            return chatInternal(userId, userMessage, listener, sessionIdOverride, attachmentIds);
+        } finally {
+            requestAccount.remove();
+        }
+    }
+
+    private ChatResponse chatInternal(String userId, String userMessage, ChatListener listener,
+                                      String sessionIdOverride, java.util.List<String> attachmentIds) {
         String sessionId;
         if (sessionIdOverride != null && !sessionIdOverride.isBlank()) {
             sessionId = chatMemory.useSession(userId, sessionIdOverride);
@@ -371,7 +390,7 @@ public final class ChatAgent {
             .map(p -> p.style() != null ? p.style().name() : "value").orElse("value");
         var outcome = diagnosisRunService.run(new com.jujin.harness.app.diagnosis.DiagnosisRunService.Request(
             market, code, com.jujin.harness.diagnosis.InvestStyleProfile.of(styleName),
-            "pm-loop", SessionConsolidator.accountOf(userId), null,
+            "pm-loop", effectiveAccount(userId), null,
             docText.isEmpty() ? null : docText.toString(), true,
             imageDataUrls.isEmpty() ? null : imageDataUrls,
             listener == null ? null : use -> {
@@ -392,6 +411,13 @@ public final class ChatAgent {
             : "\n💡 需要正式诊断（含投资计划/仓位/复盘跟踪）请回复「深度诊断 " + code + "」";
         return ChatResponse.text("📊 " + code + " 的快速分析：\n\n" + body + degradedNote);
 
+    }
+
+    /** 显式账户优先，未传时保持旧 userId→account 映射。 */
+    private String effectiveAccount(String userId) {
+        String explicit = requestAccount.get();
+        return explicit != null && !explicit.isBlank()
+            ? explicit : SessionConsolidator.accountOf(userId);
     }
 
     /** 用户是否明确要正式诊断（深度/完整/出报告/带计划）——否则走 PM 编排。 */
@@ -584,7 +610,7 @@ public final class ChatAgent {
             // 账户域贯通（memory-design §2.1，审计 P1-4）：userId→account 唯一映射，
             // 注入与 memory 工具绑定共用同一账户——读写两端一致
             String userId = chatMemory.userIdOf(sessionId);
-            String account = SessionConsolidator.accountOf(userId);
+            String account = effectiveAccount(userId);
             run.put("account", account);
             run.put("userId", userId);   // 账户域绑定（画像以记忆快照注入；get_profile 属长尾工具）
             // 记忆上下文（前缀稳定纪律，cindy 三层装配 context 层）：会话首注入时

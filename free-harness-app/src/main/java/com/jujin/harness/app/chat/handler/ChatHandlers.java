@@ -50,8 +50,11 @@ public final class ChatHandlers {
                 return;
             }
 
+            String accountId = (String) body.get("accountId");
+            if (accountId != null && !accountId.isBlank()
+                    && !HandlerSupport.requireSafeId(ctx, accountId, "accountId")) return;
             ChatAgent.ChatResponse response = chatAgent.chat(
-                userId, message, null, sessionId, bodyList(body, "attachmentIds"));
+                userId, message, null, sessionId, bodyList(body, "attachmentIds"), accountId);
 
             ctx.sendJson(200, serializeResponse(response));
         }
@@ -141,6 +144,9 @@ public final class ChatHandlers {
                 return;
             }
             String sessionId = ctx.queryParam("sessionId").orElse("");
+            String accountId = ctx.queryParam("accountId").orElse("");
+            if (!accountId.isBlank()
+                    && !HandlerSupport.requireSafeId(ctx, accountId, "accountId")) return;
             var attachmentIds = queryList(ctx, "attachmentIds");
             try (SseEmitter emitter = ctx.sse()) {
                 var heartbeat = HandlerSupport.startHeartbeat(emitter, HandlerSupport.HEARTBEAT_SECONDS);
@@ -198,7 +204,7 @@ public final class ChatHandlers {
                                 } catch (Exception ignored) { }
                             }
                         }
-                    }, sessionId, attachmentIds);
+                    }, sessionId, attachmentIds, accountId);
                     synchronized (emitter) {
                         emitter.send(JsonUtils.toJson(Map.of(
                             "status", "result", "data", serializeResponse(response))));

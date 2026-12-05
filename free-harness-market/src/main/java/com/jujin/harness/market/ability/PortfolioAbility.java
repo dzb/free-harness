@@ -105,7 +105,8 @@ public final class PortfolioAbility implements Ability {
     @Override
     public List<ToolDef> tools(Bindings run) {
         var out = new ArrayList<ToolDef>();
-        String acct = AccountStore.DEFAULT_ID;
+        String bound = run != null ? run.get("account", String.class) : null;
+        String acct = bound != null && !bound.isBlank() ? bound : AccountStore.DEFAULT_ID;
 
         out.add(ToolDef.builder("get_portfolio")
             .description("查询当前持仓（各股数量/成本）、现金余额与最近成交记录。")
