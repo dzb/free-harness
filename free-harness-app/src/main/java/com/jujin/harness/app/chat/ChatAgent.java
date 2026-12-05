@@ -782,8 +782,9 @@ public final class ChatAgent {
         for (var use : r.toolTrace()) {
             String callId = "call_" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 12);
             blocks.add(new MessageBlock.ToolUse(callId, use.tool(), use.argsSummary()));
+            String detail = use.fullResult() != null ? use.fullResult() : use.resultSummary();
             String detailRef = blockStore != null && sessionId != null
-                ? blockStore.save(sessionId, use.tool(), use.resultSummary()) : null;
+                ? blockStore.save(sessionId, use.tool(), detail) : null;
             blocks.add(new MessageBlock.ToolResult(callId, use.tool(), use.resultSummary(), detailRef));
         }
         if (reply != null && !reply.isBlank()) blocks.add(new MessageBlock.Text(reply));
