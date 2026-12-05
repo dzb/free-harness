@@ -224,6 +224,7 @@ public final class PortfolioHandlers {
                 "confidence", result.confidence(), "position", result.position()));
             if (trade != null) {
                 body.put("trade", trade.decision().name());
+                body.put("researchDecision", trade.researchDecision());
                 body.put("shares", trade.shares());
                 body.put("price", trade.price());
                 body.put("fee", trade.fee());

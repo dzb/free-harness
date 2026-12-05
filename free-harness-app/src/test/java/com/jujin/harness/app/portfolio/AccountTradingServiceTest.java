@@ -93,6 +93,20 @@ class AccountTradingServiceTest {
             "现金应包含卖出净所得");
     }
 
+    @Test
+    void executeKeepsResearchRatingSeparateFromTradeSide() {
+        String acct = "rating-acct";
+        store.createAccount(acct, "value", new BigDecimal("1000000"));
+        var trade = svc.execute(acct,
+            result("600010", DiagnosisResult.Decision.UNDERWEIGHT, 5),
+            new BigDecimal("10.00"), Market.CN);
+        assertNotNull(trade);
+        assertEquals(DiagnosisResult.Decision.BUY, trade.decision(), "实际动作是买入");
+        assertEquals("UNDERWEIGHT", trade.researchDecision(), "研究评级单独保留");
+        assertEquals(0, new BigDecimal("10.00").compareTo(
+            store.trades(acct, 10).get(0).price()));
+    }
+
     // ── 卖出量纲 = 持仓（此前 = 现金的 N%）────────────────────
 
     @Test

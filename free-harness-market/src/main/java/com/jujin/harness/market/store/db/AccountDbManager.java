@@ -175,6 +175,7 @@ public final class AccountDbManager {
         // 自选语境（2026-11：不只记代码，还记为什么关注、什么条件触发复核）
         ensureColumn(d, "account_watchlist", "note", "");
         ensureColumn(d, "account_watchlist", "trigger_condition", "");
+        ensureColumn(d, "portfolio_trades", "research_decision", "");
         d.execute("""
             CREATE TABLE IF NOT EXISTS portfolio_holdings (
               id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -196,6 +197,7 @@ public final class AccountDbManager {
               shares     INTEGER NOT NULL,
               fee        TEXT NOT NULL,
               reason     TEXT NOT NULL DEFAULT '',
+              research_decision TEXT NOT NULL DEFAULT '',
               created_at TEXT NOT NULL
             )""");
         // 价格预警归账户域（原全局 alerts.json）——与自选同库，便于工具面合并与多账户隔离；
