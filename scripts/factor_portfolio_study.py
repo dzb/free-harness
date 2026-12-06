@@ -21,7 +21,7 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from factor_ic_study import load_bars, load_industry_book, panel_files, rankdata  # noqa: E402
+from factor_ic_study import bar_at, load_bars, load_industry_book, panel_files, rankdata  # noqa: E402
 from harness_layout import cache_dir, factor_panel_dir, market_db  # noqa: E402
 
 POS = {"STABILITY", "DIVIDEND", "CASH_QUALITY", "ACCUMULATION"}
@@ -224,16 +224,20 @@ def main() -> int:
                 # 市场过滤：空仓现金，持有期仍按基准交易日推进
                 periods.append((d, exit_date, 0, 0.0, 0.0, 1.0))
             else:
+                entry_day = dsb[kb + 1]
+                exit_day = dsb[kb + 1 + HOLD]
                 for code in picked:
                     rec = bars.get(code)
                     if not rec:
                         continue
-                    ds, opens, closes = rec
-                    k = bisect.bisect_left(ds, d.isoformat())
-                    if k >= len(ds) or ds[k] != d.isoformat() or k + 1 + HOLD >= len(closes):
+                    # 所有股票使用同一基准交易日的入场/退出价；停牌缺价记未估值，
+                    # 不再按各自的下标顺延退出日（R1/R3）。
+                    entry_bar = bar_at(rec, entry_day)
+                    exit_bar = bar_at(rec, exit_day)
+                    if entry_bar is None or exit_bar is None:
                         continue
-                    entry = opens[k + 1]
-                    exitp = closes[k + 1 + HOLD]
+                    entry = entry_bar[0]
+                    exitp = exit_bar[1]
                     if entry <= 0 or exitp <= 0:
                         continue
                     # 固定 1/top_n 权重；缺退出价的仓位保留权重、按 0 收益冻结，
