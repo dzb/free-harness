@@ -93,7 +93,7 @@ id = "free-harness-backtest"
 version = "0.1.10"
 source = "local:../vendor"
 url = "file:../vendor/free-harness-backtest/0.1.10/free-harness-backtest-0.1.10.jar"
-sha256 = "18c1aa1cf334a3e8e739e5c8ad4b81d24b3a4deb03d07f8a7526955b73ccc172"
+sha256 = "3ade4d204f25cc5f2f65555bc2c16bb2a32ff9c5937e483aa7b6b1d392695802"
 meta-sha256 = "e258a2e600f555affc76437f103947d1ee3fa777070db2d7d537739b07391b41"
 depth = 1
 [[artifacts]]
