@@ -93,7 +93,7 @@ id = "free-harness-backtest"
 version = "0.1.10"
 source = "local:../vendor"
 url = "file:../vendor/free-harness-backtest/0.1.10/free-harness-backtest-0.1.10.jar"
-sha256 = "aebe3d419bc2a621d6481f38f3a2f66f2a7cdd670d15c71166349dca5ae397fa"
+sha256 = "6117bced662cda9773e89457bb66c557f3f18be480f6d0a30aeb7cba1611ad02"
 meta-sha256 = "e258a2e600f555affc76437f103947d1ee3fa777070db2d7d537739b07391b41"
 depth = 1
 [[artifacts]]
@@ -109,7 +109,7 @@ id = "free-harness-market"
 version = "0.1.10"
 source = "local:../vendor"
 url = "file:../vendor/free-harness-market/0.1.10/free-harness-market-0.1.10.jar"
-sha256 = "38342dc3f08b44265598b1ee7e3f0c5e2c3ea40df28c54db7a5d4a8688667a00"
+sha256 = "3f49adb11821fd608eaf409181073746f35157f08339f589df712787862a6979"
 meta-sha256 = "84686038ec56f1f060a3b8246690cea19afe3495828213fc4bf9e560c3f053bd"
 depth = 1
 [[artifacts]]
