@@ -774,10 +774,15 @@ public final class SchedulerModule implements ModuleEx {
         // 策略构造/默认参数收敛到插件; 宿主只依赖 StrategyProvider
         var descriptor = (StrategyProvider) registry.require("momentum");
         var tradingStrategy = descriptor.createStrategy();
+        double maxDrawdown = com.jujin.harness.market.CalibrationSettings.num(
+            "backtest.maxDrawdownPct",
+            com.jujin.harness.backtest.engine.BacktestConfig.DEFAULT_MAX_DRAWDOWN_PCT);
+        if (maxDrawdown > 1) maxDrawdown /= 100.0;
+        LOG.info("Scheduler backtest stop policy: maxDrawdown={}", maxDrawdown);
         var config = new BacktestConfig(
             java.time.LocalDate.of(2025, 1, 1),
             java.time.LocalDate.of(2026, 7, 24),
-            1_000_000, descriptor.benchmarkCode(), 0);
+            1_000_000, descriptor.benchmarkCode(), 0, maxDrawdown);
         // 定时任务保持原行为: 顺序评分路径(无批量管道)
         var provider = new ScoringSignalProvider(tradingStrategy, stockInfoIndex,
             factorEngine, klineStore, finDataStore, sectorHeatService);

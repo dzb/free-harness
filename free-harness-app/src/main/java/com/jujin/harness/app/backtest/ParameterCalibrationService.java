@@ -65,7 +65,15 @@ public final class ParameterCalibrationService {
 
     public record CalibrationReport(String id, String strategyId, String start, String end,
                                     int cells, int ok, int failed, long elapsedMs,
-                                    List<Cell> rows) {
+                                    List<Cell> rows, double maxDrawdownPct) {
+        /** 兼容旧 9 参构造。 */
+        public CalibrationReport(String id, String strategyId, String start, String end,
+                                 int cells, int ok, int failed, long elapsedMs,
+                                 List<Cell> rows) {
+            this(id, strategyId, start, end, cells, ok, failed, elapsedMs, rows,
+                com.jujin.harness.backtest.engine.BacktestConfig.DEFAULT_MAX_DRAWDOWN_PCT);
+        }
+
         public Map<String, Object> toJson() {
             var m = new LinkedHashMap<String, Object>();
             m.put("id", id);
@@ -77,6 +85,7 @@ public final class ParameterCalibrationService {
             m.put("failed", failed);
             m.put("stopped", rows.stream().filter(Cell::isStopped).count());
             m.put("elapsedMs", elapsedMs);
+            m.put("maxDrawdownPct", maxDrawdownPct);
             m.put("rows", rows.stream().map(Cell::toJson).toList());
             return m;
         }
@@ -113,6 +122,14 @@ public final class ParameterCalibrationService {
      */
     public String submitAsync(String strategyId, String start, String end,
                               double capital, Map<String, List<String>> grid) {
+        return submitAsync(strategyId, start, end, capital, grid,
+            com.jujin.harness.backtest.engine.BacktestConfig.DEFAULT_MAX_DRAWDOWN_PCT);
+    }
+
+    /** 带停止阈值的提交；阈值随报告记录并可复现。 */
+    public String submitAsync(String strategyId, String start, String end,
+                              double capital, Map<String, List<String>> grid,
+                              double maxDrawdownPct) {
         if (running) throw new IllegalStateException("标定已在运行中");
         if (grid == null || grid.isEmpty()) throw new IllegalArgumentException("grid 为空");
         int total = 1;
@@ -122,7 +139,8 @@ public final class ParameterCalibrationService {
         String id = "cal-" + Long.toHexString(System.currentTimeMillis());
         Thread.ofVirtual().name("calibration-" + id).start(() -> {
             try {
-                var report = calibrate(strategyId, start, end, capital, grid, id);
+                var report = calibrate(strategyId, start, end, capital, grid, id,
+                    maxDrawdownPct);
                 reports.put(id, report);
             } catch (Exception e) {
                 LOG.error("标定 {} 失败: {}", id, e.getMessage(), e);
@@ -144,7 +162,10 @@ public final class ParameterCalibrationService {
             return java.util.Optional.of(new CalibrationReport(
                 id, obj.getString("strategyId"), obj.getString("start"), obj.getString("end"),
                 intOr(obj, "cells"), intOr(obj, "ok"), intOr(obj, "failed"),
-                longOr(obj, "elapsedMs"), List.of()));
+                longOr(obj, "elapsedMs"), List.of(),
+                obj.get("maxDrawdownPct") instanceof Number n
+                    ? n.doubleValue()
+                    : com.jujin.harness.backtest.engine.BacktestConfig.DEFAULT_MAX_DRAWDOWN_PCT));
         } catch (Exception e) {
             return java.util.Optional.empty();
         }
@@ -160,13 +181,20 @@ public final class ParameterCalibrationService {
     public CalibrationReport calibrate(String strategyId, String start, String end,
                                        double capital, Map<String, List<String>> grid) throws Exception {
         return calibrate(strategyId, start, end, capital, grid,
-            "cal-" + Long.toHexString(System.currentTimeMillis()));
+            com.jujin.harness.backtest.engine.BacktestConfig.DEFAULT_MAX_DRAWDOWN_PCT);
+    }
+
+    public CalibrationReport calibrate(String strategyId, String start, String end,
+                                       double capital, Map<String, List<String>> grid,
+                                       double maxDrawdownPct) throws Exception {
+        return calibrate(strategyId, start, end, capital, grid,
+            "cal-" + Long.toHexString(System.currentTimeMillis()), maxDrawdownPct);
     }
 
     /** 单次标定主体 — 提交/同步入口共用同一个 id，磁盘与内存报告不会分叉。 */
     private CalibrationReport calibrate(String strategyId, String start, String end,
                                         double capital, Map<String, List<String>> grid,
-                                        String id) throws Exception {
+                                        String id, double maxDrawdownPct) throws Exception {
         if (running) throw new IllegalStateException("标定已在运行中");
         if (grid == null || grid.isEmpty()) throw new IllegalArgumentException("grid 为空");
         var knobs = new ArrayList<>(grid.entrySet());
@@ -196,7 +224,7 @@ public final class ParameterCalibrationService {
                     cellKnobs.put(name, value);
                 }
                 try {
-                    BacktestResult r = runOnce(strategyId, start, end, capital);
+                    BacktestResult r = runOnce(strategyId, start, end, capital, maxDrawdownPct);
                     boolean stopped = r.outcome() != null && r.outcome().truncated();
                     rows.add(new Cell(cellKnobs, r.metrics() != null
                         ? r.metrics().toJson() : Map.of(),
@@ -228,7 +256,7 @@ public final class ParameterCalibrationService {
         var report = new CalibrationReport(id, strategyId, start, end,
             total, (int) rows.stream().filter(r -> r.error() == null).count(),
             (int) rows.stream().filter(r -> r.error() != null && !r.isStopped()).count(),
-            System.currentTimeMillis() - t0, List.copyOf(rows));
+            System.currentTimeMillis() - t0, List.copyOf(rows), maxDrawdownPct);
         persist(id, report);
         reports.put(id, report);
         return report;
@@ -236,13 +264,13 @@ public final class ParameterCalibrationService {
 
     /** 单格回测 — 经插件全新构造策略（静态旋钮在构造时读取，这正是逐格设属性有效的原因）。 */
     private BacktestResult runOnce(String strategyId, String start, String end,
-                                   double capital) throws Exception {
+                                   double capital, double maxDrawdownPct) throws Exception {
         String canonical = BacktestRunService.canonicalStrategyId(strategyId, registry);
         boolean valueStrategy = "value".equals(canonical);
         var descriptor = (StrategyProvider) registry.require(canonical);
         var tradingStrategy = descriptor.createStrategy();
         var config = new BacktestConfig(LocalDate.parse(start), LocalDate.parse(end),
-            capital, descriptor.benchmarkCode(), 0);
+            capital, descriptor.benchmarkCode(), 0, maxDrawdownPct);
         // 与 BacktestRunService 同口径：heldDailyScoring 由插件声明，标定不得强制覆盖。
         var provider = descriptor.createScoringProvider(tradingStrategy)
             .withCounterStrikeBuyBack(!valueStrategy)

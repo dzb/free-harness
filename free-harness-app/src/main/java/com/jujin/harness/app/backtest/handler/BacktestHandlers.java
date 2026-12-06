@@ -64,6 +64,13 @@ public final class BacktestHandlers {
         }
     }
 
+    private static double maxDrawdownOf(JsonObject body) {
+        double v = body.get("maxDrawdown") instanceof Number n
+            ? n.doubleValue()
+            : com.jujin.harness.backtest.engine.BacktestConfig.DEFAULT_MAX_DRAWDOWN_PCT;
+        return v > 1 ? v / 100.0 : v;
+    }
+
     private static Map<String, Object> params(HttpExchange ctx) {
         var p = new java.util.LinkedHashMap<String, Object>();
         for (String k : List.of("strategy", "start", "end", "capital", "warmupDays",
@@ -223,7 +230,7 @@ public final class BacktestHandlers {
                     body.getString("start") != null ? body.getString("start") : "2025-01-01",
                     body.getString("end") != null ? body.getString("end") : com.jujin.harness.market.TimeUtils.nowCn().toString(),
                     body.get("capital") instanceof Number n ? n.doubleValue() : 1_000_000,
-                    gridOf(body));
+                    gridOf(body), maxDrawdownOf(body));
                 ctx.sendJson(202, Map.of("submitted", true, "id", id));
             } catch (IllegalStateException busy) {
                 ctx.sendJson(409, Map.of("error", busy.getMessage()));
