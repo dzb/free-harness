@@ -17,20 +17,39 @@
 
 **与前一日审计的关系。** 重新运行仓库既有的 12 月 5 日复验脚本，两项均返回 `PASS`。不同披露日的财报更正已能在历史直查中还原，重叠滚动窗口的复合收益字段也已置空。此次讨论的是批量读取、持仓期间公司行动和独立因子研究脚本等仍在运行的路径。[audit-replay-2026-12-05.py L22–93](https://github.com/dzb/free-harness/blob/a81d2e79659a8e5f8402d12ab0432dc80e38e621/docs/audit-replay-2026-12-05.py#L22-L93)
 
-## 修复复核（2026-12-06，main `35ddedc4`）
+## 修复复核（2026-12-06，三轮复核后）
 
-本轮先处理了报告中影响历史可复现性和净值口径的四组问题。原始审计证据和复验脚本仍按基线 `a81d2e7` 保留，本节只记录当前 `main` 的修复状态。
+三轮复核提出的编号发现和跨模块改进均已落到当前 `main`。下表按当前实现和回归用例归档；原始审计证据仍保留基线 `a81d2e7`，本节不改变历史证据的结论。
 
-| 项目 | 状态 | 当前实现 | 回归/验证 |
-| --- | --- | --- | --- |
-| S1 财报批量/单股可见性 | 已修复 | `FundamentalsStore.loadAllRows` 读 `fin_data_versions`；`BatchFactorPipeline.historyLines` 按 asOf 选每季最后可见版本；面板/评分缓存升版 | `FundamentalsStoreTest`、`BatchFactorPipelineTest` |
-| B1 持仓期公司行动 | 已修复 | 回测在开盘成交/估值前应用送转、现金分红、配股；事件幂等 | `BacktestPortfolioTest` 的送股、分红、配股、重复应用用例 |
-| F3 成长因子跨年匹配 | 已修复 | 只接受上一年同一报告期；缺上年同期时不输出成长因子 | `FactorEngineTest.growthRequiresExactPriorYearQuarter` |
-| F2 同行估值归一化 | 已修复 | PE/PB/PS 各做独立同行分位；仅相对更贵的估值分扣分，不再用综合分中位数惩罚高分 | `IndustryScoreNormalizerTest` 排序/独立分位用例 |
+| 项目 | 状态 | 当前实现与回归 |
+| --- | --- | --- |
+| S1 财报可见性/修订 | 已修复 | 版本表增加 `revision_id`、`observed_date`，旧表启动迁移；同公告日不同内容保留修订，实际观测后才对历史可见；`FundamentalsStoreTest`、`FundamentalsStoreMigrationTest`、`BatchFactorPipelineTest` |
+| S2 复权覆盖账本 | 已修复 | 价格写入只更新价格列，因子边界/版本保留；全量重建从两张事实表计算；`KLineStoreTest` 覆盖价格先写/因子先写/重建 |
+| S3 旧库迁移 | 已修复 | SQLite 主库与 WAL/SHM 一致迁移；拆库失败只清理本次新建文件；`DataLayoutTest`、`DatabaseSplitMigrationTest` |
+| S4 全文检索修订 | 已修复 | JSONL/FTS 增加稳定 `_revision`，MATCH/LIKE 按修订合并，合并后才截断；`DiagnosisSearchIndexTest` |
+| S5 回测结果文件 | 已修复 | 时间戳+UUID 文件名，`AtomicWrite` 原子发布；`BacktestResultWriterTest` |
+| B1 公司行动 | 已修复 | 持仓送转/分红/配股在开盘成交与估值前入账；`BacktestPortfolioTest` |
+| B2 风控终止 | 已修复 | 输出请求/实际观察区间、停止原因和持仓；年化按实际观察期；定时入口同策略；`BacktestOutcomeTest` |
+| B3 成交流水 | 已修复 | `Fill` 独立记录信号日/成交日/实际数量/价格/金额/费用；JSON 由成交生成；`BacktestPipelineTest` |
+| B4 减仓状态 | 已修复 | 减半成交后才标记，清仓/重建重置；加仓次数跨部分减仓保留；`BacktestPortfolioTest` |
+| B5 现金缓冲 | 已修复 | 买入/加仓/回补统一受现金−净值×buffer 约束；同日竞争现金用例 |
+| B6 基准读取 | 已修复 | 指数窗口按日缓存，稀疏历史按时间回溯而非行数；`KLineMarketDataAccessCacheTest` |
+| F1 估值/分红周期 | 已修复 | PS/股息代理用 TTM 营收/EPS，年报季报切换不跳变；`FactorEngineTest` |
+| F2 同行估值 | 已修复 | PE/PB/PS 独立同行分位，按估值原因子惩罚；`IndustryScoreNormalizerTest` |
+| F3 成长同比 | 已修复 | 只接受上年同一报告期；`FactorEngineTest` |
+| F4 板块领导力 | 已修复 | 个股/板块同窗口累计收益，概念标签按 `effectiveFrom` 回放；`SectorHeatServiceTest` |
+| F5 评分入口一致 | 已修复 | 批量/串行 GARP 同财务门，去除诊股榜进程内 EMA，VALUE/AIGU 北交所过滤与批量一致；`BatchScoreSummaryTest` 及策略测试 |
+| F6 缺失权重 | 已修复 | 缺失因子按中性计入分母，`scoreDetail`/`StockScore` 暴露覆盖率和缺项；`StockFactorsTest` |
+| R1 IC 股票池/周期 | 已修复 | 剔除 ST/BSE/非流动，5/10/20 日标签独立，按市场共同日历推进；研究脚本 |
+| R2 行业中性/规模 | 已修复 | 未知行业不分组，规模列明确为账面净资产代理；行业历史按 `effectiveFrom` 回放；研究脚本 |
+| R3 组合缺失退出价 | 已修复 | 固定 1/N 权重，缺价仓位冻结权重并披露覆盖度，窗口按基准日历推进；研究脚本 |
+| 跨模块：财报预读 | 已修复 | 面板首个缺失日才加载财报，全热命中时零全表读取 |
+| 跨模块：研究路径 | 已修复 | 研究命令统一 `market_db()/cache_dir()`，元数据写入实际库路径、面板目录和区间 |
+| 跨模块：回撤守护 | 已修复 | 读取已维护的 O(1) 回撤值，不再逐日重算完整指标快照 |
 
-**本轮验证。** 合并后全量后端测试 **1612 个通过，0 失败**，结构检查通过。修复提交：S1 `6d6c8a1a`（缓存升版 `a9ca4c58`）、B1 `54432e9d`、F3 `46e52e59`、F2 `d667a533` / `38261047`。
+**本轮验证。** 全量后端测试 **1639 个通过，0 失败**，结构检查通过；Python 研究脚本通过 `py_compile`。修复后的 `main` 与基线证据的差异以本节和代码回归为准，不再用基线脚本的预期直接判断新结果。
 
-**仍未处理。** P1 的 S3/S5、B2/B3/B4、F1、R1/R2/R3，以及 P2 的 S2/S4/B5/B6/F4/F5/F6 仍按原报告状态保留。复验材料仍以 `a81d2e7` 为基线，不应把修复后的 `main` 结果与基线脚本的预期直接混用。
+**数据边界。** 行业/概念标签历史从本版本开始记录；早于首条历史记录的日期回退当前缓存。`stock_info_history.jsonl` 未覆盖的历史迁移无法事后还原。
 
 ## 数据存储结构与一致性
 
