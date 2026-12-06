@@ -49,6 +49,53 @@ class DataLayoutTest {
         return db;
     }
 
+    // ── 单文件迁移：SQLite 主文件 + WAL/SHM 必须一起搬 ──
+
+    @Test
+    void migrateFileCarriesSqliteWalAndShm() throws Exception {
+        Path from = dataRoot.resolve("legacy/registry.db");
+        Path to = dataRoot.resolve("new/registry.db");
+        Files.createDirectories(from.getParent());
+        Files.writeString(from, "main");
+        Files.writeString(from.resolveSibling("registry.db-wal"), "committed-in-wal");
+        Files.writeString(from.resolveSibling("registry.db-shm"), "shm");
+
+        assertTrue(DataLayout.migrateFile(from, to));
+
+        assertEquals("main", Files.readString(to));
+        assertEquals("committed-in-wal", Files.readString(to.resolveSibling("registry.db-wal")),
+            "只搬主文件会丢掉 WAL 中已提交的行");
+        assertEquals("shm", Files.readString(to.resolveSibling("registry.db-shm")));
+        assertFalse(Files.exists(from), "源主文件应删除");
+        assertFalse(Files.exists(from.resolveSibling("registry.db-wal")), "源 WAL 应删除");
+    }
+
+    @Test
+    void migrateFileWithoutSidecarsStillWorks() throws Exception {
+        Path from = dataRoot.resolve("legacy/market.db");
+        Path to = dataRoot.resolve("new/market.db");
+        Files.createDirectories(from.getParent());
+        Files.writeString(from, "main");
+        assertTrue(DataLayout.migrateFile(from, to));
+        assertEquals("main", Files.readString(to));
+        assertFalse(Files.exists(to.resolveSibling("market.db-wal")), "不得凭空造 WAL");
+    }
+
+    @Test
+    void migrateFileLeavesExistingTargetUntouched() throws Exception {
+        Path from = dataRoot.resolve("legacy/market.db");
+        Path to = dataRoot.resolve("new/market.db");
+        Files.createDirectories(from.getParent());
+        Files.createDirectories(to.getParent());
+        Files.writeString(from, "old");
+        Files.writeString(to, "keep");
+
+        assertFalse(DataLayout.migrateFile(from, to));
+
+        assertEquals("keep", Files.readString(to));
+        assertEquals("old", Files.readString(from));
+    }
+
     // ── 1. 显式覆盖 ──
 
     @Test
