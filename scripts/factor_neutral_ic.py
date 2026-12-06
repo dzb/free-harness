@@ -17,7 +17,8 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from factor_ic_study import load_bars, load_industry_book, panel_files, pearson, rankdata  # noqa: E402
+from factor_ic_study import (bar_at, load_bars, load_industry_book, market_calendar,
+                             panel_files, pearson, rankdata)  # noqa: E402
 from harness_layout import cache_dir, factor_panel_dir, market_db  # noqa: E402
 
 
@@ -70,6 +71,7 @@ def main() -> int:
     root = Path(args.panel_dir) if args.panel_dir else factor_panel_dir()
     db = market_db()
     bars = load_bars(db, start, date.fromordinal(end.toordinal() + 45))
+    calendar = market_calendar(bars)
     industry = load_industry_book()
     print(f"db={db}\npanel={root}\ncodes={len(bars)} industry={len(industry.current)}", file=sys.stderr)
     files = panel_files(root, start, end)[::max(1, args.step)]
@@ -90,11 +92,14 @@ def main() -> int:
                 if not rec:
                     continue
                 fac = r.get("f") or {}
-                ds, opens, closes = rec
-                i = bisect.bisect_left(ds, d.isoformat())
-                if i >= len(ds) or ds[i] != d.isoformat() or i + 1 + 20 >= len(closes):
+                ci = bisect.bisect_left(calendar, d.isoformat())
+                if ci >= len(calendar) or calendar[ci] != d.isoformat() or ci + 1 + 20 >= len(calendar):
                     continue
-                entry, exitp = opens[i + 1], closes[i + 1 + 20]
+                entry_bar = bar_at(rec, calendar[ci + 1])
+                exit_bar = bar_at(rec, calendar[ci + 1 + 20])
+                if entry_bar is None or exit_bar is None:
+                    continue
+                entry, exitp = entry_bar[0], exit_bar[1]
                 if entry <= 0 or exitp <= 0:
                     continue
                 per_date[d].append((code, fac, exitp / entry - 1))
