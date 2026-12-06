@@ -26,6 +26,7 @@ public final class SectorHeatService {
 
     private final Path marketDir;
     private final Path infoFile;
+    private final Path historyFile;
 
     /** 板块热度缓存：板块名 → SectorEntry。TTL 由调用方控制。 */
     private volatile Map<String, SectorEntry> heatCache;
@@ -33,6 +34,9 @@ public final class SectorHeatService {
 
     /** 概念标签缓存: code → List<tag>。懒加载，首次访问时全量读入内存。 */
     private final ConcurrentHashMap<String, List<String>> conceptTagsCache = new ConcurrentHashMap<>();
+    /** 历史分类: code → (effectiveFrom, tags)，按日期选择当时有效的标签。 */
+    private final ConcurrentHashMap<String, List<TagVersion>> conceptTagHistory = new ConcurrentHashMap<>();
+    private volatile boolean historyLoaded;
 
     /** 历史窗口缓存：同一回测日内数千只股票复用同一份板块历史，避免逐股读 JSONL。 */
     private volatile LocalDate historyFrom;
@@ -48,6 +52,8 @@ public final class SectorHeatService {
     public SectorHeatService() {
         this.marketDir = com.jujin.harness.kernel.DataLayout.cacheDir().resolve("sectors");
         this.infoFile = com.jujin.harness.kernel.DataLayout.cacheDir().resolve("stock_info.jsonl");
+        this.historyFile = com.jujin.harness.kernel.DataLayout.cacheDir()
+            .resolve("stock_info_history.jsonl");
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -69,7 +75,7 @@ public final class SectorHeatService {
     public double getStockSectorHeat(String code, java.time.LocalDate asOf) {
         var heat = getHeatAsOf(asOf);
         if (heat.isEmpty()) return 0;
-        return bestChangeForStock(code, heat);
+        return bestChangeForStockValue(code, heat, asOf).orElse(0.0);
     }
 
     /**
@@ -79,7 +85,7 @@ public final class SectorHeatService {
     public OptionalDouble getStockSectorHeatValue(String code, java.time.LocalDate asOf) {
         var heat = getHeatAsOf(asOf);
         if (heat.isEmpty()) return OptionalDouble.empty();
-        return bestChangeForStockValue(code, heat);
+        return bestChangeForStockValue(code, heat, asOf);
     }
 
     /**
@@ -91,8 +97,12 @@ public final class SectorHeatService {
         if (code == null || from == null || to == null || to.isBefore(from)) {
             return OptionalDouble.empty();
         }
-        var tags = loadConceptTags(code);
-        if (tags == null || tags.isEmpty()) return OptionalDouble.empty();
+        var tags = loadConceptTags(code, to);
+        var tagsAtStart = loadConceptTags(code, from);
+        if (tags == null || tags.isEmpty() || !tags.equals(tagsAtStart)) {
+            // 窗口内分类发生变化时，不能用新板块解释旧行情；留空让调用方记缺项。
+            return OptionalDouble.empty();
+        }
         var history = cachedSectorHistory(from, to);
         // 窗口内每个 A 股交易日都必须有板块快照；缺一天就视为缺项，不用剩余日期拼收益。
         var expectedDays = new ArrayList<LocalDate>();
@@ -179,15 +189,12 @@ public final class SectorHeatService {
     public double getStockSectorRank(String code, java.time.LocalDate asOf) {
         var heat = getHeatAsOf(asOf);
         if (heat.isEmpty()) return 0.5;
-        return bestRankForStock(code, heat);
+        return bestRankForStock(code, heat, asOf);
     }
 
-    private double bestChangeForStock(String code, Map<String, SectorEntry> heat) {
-        return bestChangeForStockValue(code, heat).orElse(0.0);
-    }
-
-    private OptionalDouble bestChangeForStockValue(String code, Map<String, SectorEntry> heat) {
-        var tags = loadConceptTags(code);
+    private OptionalDouble bestChangeForStockValue(String code, Map<String, SectorEntry> heat,
+                                                   LocalDate asOf) {
+        var tags = loadConceptTags(code, asOf);
         if (tags == null || tags.isEmpty()) return OptionalDouble.empty();
         double best = Double.NEGATIVE_INFINITY;
         boolean matched = false;
@@ -201,8 +208,8 @@ public final class SectorHeatService {
         return matched ? OptionalDouble.of(best) : OptionalDouble.empty();
     }
 
-    private double bestRankForStock(String code, Map<String, SectorEntry> heat) {
-        var tags = loadConceptTags(code);
+    private double bestRankForStock(String code, Map<String, SectorEntry> heat, LocalDate asOf) {
+        var tags = loadConceptTags(code, asOf);
         if (tags == null || tags.isEmpty()) return 0.5;
         double best = 0.5;
         for (String tag : tags) {
@@ -338,16 +345,67 @@ public final class SectorHeatService {
     }
 
     /** 从 stock_info.jsonl 读取概念标签（优先走内存缓存）。 */
-    public List<String> getConceptTags(String code) { return loadConceptTags(code); }
-    private List<String> loadConceptTags(String code) {
-        // 缓存命中
+    public List<String> getConceptTags(String code) { return loadConceptTags(code, null); }
+
+    /** 按 asOf 选择当时有效的概念标签；无历史记录时回退当前缓存。 */
+    public List<String> getConceptTags(String code, LocalDate asOf) {
+        return loadConceptTags(code, asOf);
+    }
+
+    private List<String> loadConceptTags(String code, LocalDate asOf) {
+        if (asOf != null) {
+            ensureHistoryLoaded();
+            var versions = conceptTagHistory.get(code);
+            if (versions != null) {
+                List<String> chosen = null;
+                for (var v : versions) {
+                    if (!v.effectiveFrom().isAfter(asOf)) chosen = v.tags();
+                    else break;
+                }
+                if (chosen != null) return chosen;
+                // 该股有历史记录但窗口早于首条记录：不能用当前分类倒推历史。
+                if (!versions.isEmpty()) return List.of();
+            }
+        }
         var cached = conceptTagsCache.get(code);
         if (cached != null) return cached;
-
-        // 缓存未命中 → 全量加载到缓存
         loadAllConceptTags();
         return conceptTagsCache.getOrDefault(code, List.of());
     }
+
+    private void ensureHistoryLoaded() {
+        if (historyLoaded) return;
+        synchronized (this) {
+            if (historyLoaded) return;
+            historyLoaded = true;
+            if (!Files.exists(historyFile)) return;
+            try {
+                for (String line : Files.readAllLines(historyFile)) {
+                    line = line.strip();
+                    if (line.isBlank()) continue;
+                    var obj = JsonUtils.parseObject(line);
+                    String code = obj.getString("code");
+                    String ds = obj.getString("effectiveFrom");
+                    if (code == null || ds == null || ds.length() < 10) continue;
+                    var arr = obj.getArray("conceptTags");
+                    if (arr == null) continue;
+                    var tags = new ArrayList<String>();
+                    for (int i = 0; i < arr.size(); i++) tags.add(arr.getString(i));
+                    var effective = LocalDate.parse(ds.substring(0, 10));
+                    conceptTagHistory.computeIfAbsent(code, k -> new ArrayList<>())
+                        .add(new TagVersion(effective, List.copyOf(tags)));
+                }
+                for (var vals : conceptTagHistory.values()) {
+                    vals.sort(java.util.Comparator.comparing(TagVersion::effectiveFrom));
+                }
+                LOG.info("Loaded {} concept-tag history entries", conceptTagHistory.size());
+            } catch (Exception e) {
+                LOG.warn("Failed to load concept-tag history: {}", e.getMessage());
+            }
+        }
+    }
+
+    private record TagVersion(LocalDate effectiveFrom, List<String> tags) {}
 
     /** 全量加载概念标签到内存。线程安全，只加载一次。 */
     private void loadAllConceptTags() {
