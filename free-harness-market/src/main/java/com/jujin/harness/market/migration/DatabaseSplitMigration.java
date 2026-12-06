@@ -44,17 +44,23 @@ public final class DatabaseSplitMigration {
                 || !Files.exists(sqliteDir.resolve("registry.db")));
     }
 
-    /** 执行拆库。失败删除半成品目标库并原样保留旧库（下次启动重试）。 */
+    /** 执行拆库。失败只清理本次新建的半成品目标库，原样保留旧库和已存在目标库。 */
     public static void run(Path sqliteDir) throws Exception {
+        boolean marketExisted = Files.exists(sqliteDir.resolve("market.db"));
+        boolean userExisted = Files.exists(sqliteDir.resolve("registry.db"));
         try {
             run0(sqliteDir);
         } catch (Exception e) {
-            // 半成品目标库必须清掉——needed() 以 market.db 存在与否判重入
-            for (String f : new String[]{"market.db", "registry.db",
-                    "market.db-wal", "market.db-shm", "registry.db-wal", "registry.db-shm"}) {
-                try { Files.deleteIfExists(sqliteDir.resolve(f)); } catch (Exception ignored) { }
-            }
+            // needed() 以目标库是否存在判重入；只能删掉本次新建的那一份。
+            if (!marketExisted) deleteDbFamily(sqliteDir, "market.db");
+            if (!userExisted) deleteDbFamily(sqliteDir, "registry.db");
             throw e;
+        }
+    }
+
+    private static void deleteDbFamily(Path dir, String name) {
+        for (String f : new String[]{name, name + "-wal", name + "-shm"}) {
+            try { Files.deleteIfExists(dir.resolve(f)); } catch (Exception ignored) { }
         }
     }
 
