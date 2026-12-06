@@ -34,6 +34,11 @@ public final class SectorHeatService {
     /** 概念标签缓存: code → List<tag>。懒加载，首次访问时全量读入内存。 */
     private final ConcurrentHashMap<String, List<String>> conceptTagsCache = new ConcurrentHashMap<>();
 
+    /** 历史窗口缓存：同一回测日内数千只股票复用同一份板块历史，避免逐股读 JSONL。 */
+    private volatile LocalDate historyFrom;
+    private volatile LocalDate historyTo;
+    private volatile Map<LocalDate, Map<String, SectorEntry>> historyCache;
+
     /**
      * 读侧路径必须与写侧同源（SectorCache/StockInfoEnricher 写 {@code appDataDir/cache}）。
      * 旧实现取 {@code @Inject("appDir")}（= dataRoot）再拼 {@code market/}，那是已废弃布局
@@ -75,6 +80,95 @@ public final class SectorHeatService {
         var heat = getHeatAsOf(asOf);
         if (heat.isEmpty()) return OptionalDouble.empty();
         return bestChangeForStockValue(code, heat);
+    }
+
+    /**
+     * 与个股同一窗口的板块累计收益（复利）。用于 MOMENTUM_LEADERSHIP，避免拿
+     * 个股 20 日收益去减板块单日涨跌幅。窗口内任一交易日无法匹配板块即返回空，
+     * 由调用方记为缺项，而不是按剩余天数拼出一个不完整收益。
+     */
+    public OptionalDouble getStockSectorReturn(String code, LocalDate from, LocalDate to) {
+        if (code == null || from == null || to == null || to.isBefore(from)) {
+            return OptionalDouble.empty();
+        }
+        var tags = loadConceptTags(code);
+        if (tags == null || tags.isEmpty()) return OptionalDouble.empty();
+        var history = cachedSectorHistory(from, to);
+        // 窗口内每个 A 股交易日都必须有板块快照；缺一天就视为缺项，不用剩余日期拼收益。
+        var expectedDays = new ArrayList<LocalDate>();
+        for (var d = from; !d.isAfter(to); d = d.plusDays(1)) {
+            if (com.jujin.harness.market.TradingCalendar.isTradingDay(
+                    d, com.jujin.harness.market.Market.CN)) {
+                expectedDays.add(d);
+            }
+        }
+        if (expectedDays.size() < 2) return OptionalDouble.empty();
+        if (!history.keySet().equals(new TreeSet<>(expectedDays))) {
+            return OptionalDouble.empty();
+        }
+
+        double best = Double.NEGATIVE_INFINITY;
+        for (String tag : tags) {
+            double cumulative = 1.0;
+            boolean complete = true;
+            // 起点日的涨跌幅属于窗口之前，不能计入 from→to 的累计收益。
+            for (int i = 1; i < expectedDays.size(); i++) {
+                var day = history.get(expectedDays.get(i));
+                var entry = findMatchingSector(day, tag);
+                if (entry == null) { complete = false; break; }
+                cumulative *= (1.0 + entry.changePct);
+            }
+            if (complete) best = Math.max(best, cumulative - 1.0);
+        }
+        return best == Double.NEGATIVE_INFINITY
+            ? OptionalDouble.empty() : OptionalDouble.of(best);
+    }
+
+    private synchronized Map<LocalDate, Map<String, SectorEntry>> cachedSectorHistory(
+            LocalDate from, LocalDate to) {
+        if (from.equals(historyFrom) && to.equals(historyTo) && historyCache != null) {
+            return historyCache;
+        }
+        var loaded = loadSectorHistory(from, to);
+        historyFrom = from;
+        historyTo = to;
+        historyCache = loaded;
+        return loaded;
+    }
+
+    /** 读取 [from,to] 每个交易日的板块快照；同日多文件取条目最全的一份。 */
+    private Map<LocalDate, Map<String, SectorEntry>> loadSectorHistory(LocalDate from, LocalDate to) {
+        var dir = marketDir.toFile();
+        if (!dir.exists() || !dir.isDirectory()) return Map.of();
+        var files = dir.listFiles((d, n) -> n.endsWith(".jsonl"));
+        if (files == null) return Map.of();
+        var byDate = new TreeMap<LocalDate, Map<String, SectorEntry>>();
+        for (var f : files) {
+            try {
+                var lines = Files.readAllLines(f.toPath());
+                for (String line : lines) {
+                    line = line.strip();
+                    if (line.isBlank()) continue;
+                    try {
+                        var obj = JsonUtils.parseObject(line);
+                        var ds = obj.getString("date");
+                        if (ds == null) continue;
+                        var date = LocalDate.parse(ds);
+                        if (date.isBefore(from) || date.isAfter(to)) continue;
+                        var snapshot = obj.getArray("snapshot");
+                        if (snapshot == null || snapshot.isEmpty()) continue;
+                        var parsed = parseSnapshot(snapshot);
+                        var existing = byDate.get(date);
+                        if (existing == null || parsed.size() > existing.size()) {
+                            byDate.put(date, parsed);
+                        }
+                    } catch (Exception ignored) { }
+                }
+            } catch (Exception e) {
+                LOG.debug("Sector history read failed {}: {}", f.getName(), e.getMessage());
+            }
+        }
+        return byDate;
     }
 
     public double getStockSectorRank(String code) {

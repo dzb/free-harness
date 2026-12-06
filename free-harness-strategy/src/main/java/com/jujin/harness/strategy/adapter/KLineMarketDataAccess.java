@@ -46,10 +46,13 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
     // 执行/NAV 用 raw；量价判定继续用 KLineCacheManager 的 QFQ 缓存。
     private final Map<String, List<KLineBar>> executionCache = new ConcurrentHashMap<>();
 
-    /** 基准指数的 K 线缓存（实例级，随 snapshot 日期刷新）。 */
-    private List<KLineBar> benchmarkBars;
-    private LocalDate benchmarkBarsDate;
+    /** 基准指数窗口缓存：同一日期/相邻回溯日复用一次查询（B6）。 */
+    private final Map<String, BenchmarkWindow> benchmarkWindows = new ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicInteger benchmarkWindowQueries =
+        new java.util.concurrent.atomic.AtomicInteger();
     private final String benchmarkCode;
+
+    private record BenchmarkWindow(LocalDate anchor, List<KLineBar> bars) {}
 
     @Inject
     public KLineMarketDataAccess(KLineStore klineStore, IndexKLineStore indexStore,
@@ -86,8 +89,7 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
         emptyCacheRetried.clear();
         executionCache.clear();
         KLineCacheManager.clear();
-        benchmarkBars = null;
-        benchmarkBarsDate = null;
+        benchmarkWindows.clear();
     }
 
     @Override
@@ -224,6 +226,9 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
         return 0;
     }
 
+    /** 测试/观测：本次运行基准窗口的 SQL 次数。 */
+    int benchmarkWindowQueries() { return benchmarkWindowQueries.get(); }
+
     private double benchmarkChange(LocalDate date, Market market) {
         double today = benchmarkClose(benchmarkCode, date).orElse(0);
         double yesterday = benchmarkClose(benchmarkCode, date.minusDays(1)).orElse(0);
@@ -232,20 +237,37 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
 
     @Override
     public OptionalDouble benchmarkClose(String prefixedCode, LocalDate date) {
-        var bars = indexStore.query(prefixedCode,
-            date.minusDays(400), date.plusDays(10));
+        String code = IndexCode.normalize(prefixedCode);
+        var bars = benchmarkWindow(code, date);
         if (bars.isEmpty()) return OptionalDouble.empty();
         for (var b : bars) {
             if (b.date().equals(date)) return OptionalDouble.of(b.close().doubleValue());
         }
         // 非交易日向前回溯找最近收盘价
-        for (int i = 1; i <= 10 && i < bars.size(); i++) {
+        for (int i = 1; i <= 10; i++) {
             LocalDate prev = date.minusDays(i);
             for (var b : bars) {
                 if (b.date().equals(prev)) return OptionalDouble.of(b.close().doubleValue());
             }
         }
         return OptionalDouble.empty();
+    }
+
+    /**
+     * 一次取回该指数 400 日窗口；同日/前一日查询复用同一份，避免 snapshot
+     * 的基准收益、择时、月度趋势和管道绩效基准反复读宽区间（B6）。
+     */
+    private List<KLineBar> benchmarkWindow(String code, LocalDate date) {
+        var cached = benchmarkWindows.get(code);
+        if (cached != null && cached.bars() != null && !cached.bars().isEmpty()
+                && !date.isAfter(cached.anchor())
+                && date.isAfter(cached.anchor().minusDays(400))) {
+            return cached.bars();
+        }
+        benchmarkWindowQueries.incrementAndGet();
+        var bars = indexStore.query(code, date.minusDays(400), date.plusDays(10));
+        if (!bars.isEmpty()) benchmarkWindows.put(code, new BenchmarkWindow(date, bars));
+        return bars;
     }
 
     @Override
@@ -431,11 +453,7 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
 
     /** 截取基准 K 线到指定日期（实例级缓存，按日期重新加载）— 独立指数命名空间。 */
     private List<KLineBar> loadBenchmarkBars(LocalDate date, Market market) {
-        if (benchmarkBars == null || !date.equals(benchmarkBarsDate)) {
-            benchmarkBars = indexStore.query(benchmarkCode,
-                date.minusDays(400), date.plusDays(10));
-            benchmarkBarsDate = date;
-        }
+        var benchmarkBars = benchmarkWindow(benchmarkCode, date);
         if (benchmarkBars == null || benchmarkBars.isEmpty()) return List.of();
         var slice = new ArrayList<KLineBar>();
         for (var b : benchmarkBars) {

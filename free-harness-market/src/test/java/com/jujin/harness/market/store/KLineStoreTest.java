@@ -287,6 +287,44 @@ class KLineStoreTest {
         assertTrue(after.stream().noneMatch(r -> r.code().equals("600123")), "删除后 coverage 行应移除");
     }
     @Test
+    void priceWritesDoNotClearFactorCoverage() {
+        String code = "601999";
+        var d1 = LocalDate.of(2026, 3, 2);
+        var d2 = LocalDate.of(2026, 3, 3);
+        store.upsert(List.of(bar(d1)), code, Market.CN,
+            KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
+        factors.upsertFactors(code, Market.CN, List.of(
+            new AdjustmentFactorStore.Factor(d1, BigDecimal.ONE)));
+
+        var before = coverage(code);
+        assertEquals(d1, before.factorFirstDate());
+        assertEquals(d1, before.factorLastDate());
+        assertEquals(1, before.factorVersion());
+
+        // 普通未复权日线写入只应更新价格列
+        store.upsert(List.of(bar(d2)), code, Market.CN,
+            KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
+        var after = coverage(code);
+        assertEquals(d2, after.lastDate());
+        assertEquals(d1, after.factorFirstDate(), "价格写入不得清空因子起点");
+        assertEquals(d1, after.factorLastDate(), "价格写入不得清空因子终点");
+        assertEquals(1, after.factorVersion(), "价格写入不得清零因子版本");
+
+        // 全量重建从两张事实表计算，保留并递增版本
+        store.rebuildCoverage(Market.CN, KLineStore.Period.DAILY);
+        var rebuilt = coverage(code);
+        assertEquals(d1, rebuilt.factorFirstDate());
+        assertEquals(d1, rebuilt.factorLastDate());
+        assertTrue(rebuilt.factorVersion() > after.factorVersion(),
+            "全量重建应保留并推进因子版本");
+    }
+
+    private static KLineStore.CoverageRow coverage(String code) {
+        return store.coverageRows(Market.CN, KLineStore.Period.DAILY, KLineStore.ADJUST_NONE)
+            .stream().filter(r -> code.equals(r.code())).findFirst().orElseThrow();
+    }
+
+    @Test
     void staleCoverageCount_usesLedgerLastDate() {
         String code = "601857";
         var bars = new ArrayList<KLineBar>();

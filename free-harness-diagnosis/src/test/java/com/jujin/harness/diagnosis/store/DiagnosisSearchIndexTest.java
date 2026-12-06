@@ -47,6 +47,11 @@ class DiagnosisSearchIndexTest {
 
     private static void save(String code, String name, String date, String decision,
                              String reasoning) throws Exception {
+        saveStyle(code, name, date, decision, reasoning, "value");
+    }
+
+    private static void saveStyle(String code, String name, String date, String decision,
+                                  String reasoning, String style) throws Exception {
         var r = new com.jujin.harness.diagnosis.DiagnosisResult(
             code, name, date,
             com.jujin.harness.diagnosis.DiagnosisResult.Decision.valueOf(decision),
@@ -54,7 +59,7 @@ class DiagnosisSearchIndexTest {
             List.of(), "", "", "", "",
             new java.math.BigDecimal("15"), null, "", "", "", "",
             List.of(), false);
-        store.save(r, com.jujin.harness.market.Market.CN, "value");
+        store.save(r, com.jujin.harness.market.Market.CN, style);
     }
 
     @Test
@@ -73,6 +78,22 @@ class DiagnosisSearchIndexTest {
         // 股票名搜索
         var byName = index.search("五粮液", 10);
         assertEquals("000858", byName.get(0).get("code"));
+    }
+
+    @Test
+    void sameDayOppositeStylesAreDistinctRevisions() throws Exception {
+        saveStyle("600000", "浦发银行", "2026-12-01", "BUY",
+            "CASHFLOW 改善，估值修复。", "value");
+        saveStyle("600000", "浦发银行", "2026-12-01", "SELL",
+            "CASHFLOW 转弱，动量破位。", "momentum");
+
+        var hits = index.search("CASHFLOW", 10).stream()
+            .filter(h -> "600000".equals(h.get("code")))
+            .toList();
+        assertEquals(2, hits.size(), "同日同股的相反风格应保留两个修订");
+        assertEquals(2, hits.stream().map(h -> h.get("revision")).distinct().count());
+        assertTrue(hits.stream().anyMatch(h -> "BUY".equals(h.get("decision"))));
+        assertTrue(hits.stream().anyMatch(h -> "SELL".equals(h.get("decision"))));
     }
 
     @Test

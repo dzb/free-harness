@@ -1,0 +1,124 @@
+package com.jujin.harness.strategy;
+
+import com.jujin.harness.kernel.DataLayout;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** F4：板块领导力必须使用与个股相同的累计收益窗口。 */
+class SectorHeatServiceTest {
+
+    @TempDir
+    Path tmp;
+
+    private Path sectorDir;
+    private Path infoFile;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        System.setProperty("harness.data.dir", tmp.toString());
+        sectorDir = Files.createDirectories(DataLayout.appDataDir().resolve("cache/sectors"));
+        infoFile = DataLayout.appDataDir().resolve("cache/stock_info.jsonl");
+    }
+
+    @AfterEach
+    void tearDown() {
+        System.clearProperty("harness.data.dir");
+    }
+
+    @Test
+    void sameWindowReturnMatchesStockPath() throws Exception {
+        writeTags("000001", List.of("测试板块"));
+        var dates = dates(21);
+        writeSector("测试板块", dates, 0.10);
+
+        var service = new SectorHeatService();
+        var ret = service.getStockSectorReturn("000001", dates.get(0), dates.get(20));
+        assertTrue(ret.isPresent(), "完整窗口应可计算板块累计收益");
+        assertEquals(0.10, ret.getAsDouble(), 1e-9);
+
+        // 个股与板块同路径 → 超额为 0 → 中性 50
+        assertEquals(50.0, FactorEngine.leadershipIntensity(0.10, ret.getAsDouble()), 1e-9);
+    }
+
+    @Test
+    void incompleteSectorHistoryIsMissingNotPartial() throws Exception {
+        writeTags("000002", List.of("缺档板块"));
+        var dates = dates(21);
+        var missing = new ArrayList<>(dates);
+        missing.remove(10); // 中间缺一天
+        writeSector("缺档板块", missing, 0.10);
+
+        var ret = new SectorHeatService().getStockSectorReturn(
+            "000002", dates.get(0), dates.get(20));
+        assertTrue(ret.isEmpty(), "窗口内有缺档时不得用剩余天数拼累计收益");
+    }
+
+    @Test
+    void multipleTagsUseACompleteMatchingSeries() throws Exception {
+        writeTags("000003", List.of("缺档标签", "完整标签"));
+        var dates = dates(21);
+        var missing = new ArrayList<>(dates);
+        missing.remove(5);
+        writeMultiSector(dates, missing, "完整标签");
+
+        var ret = new SectorHeatService().getStockSectorReturn(
+            "000003", dates.get(0), dates.get(20));
+        assertTrue(ret.isPresent(), "有完整匹配标签时应能计算");
+        assertEquals(0.10, ret.getAsDouble(), 1e-9);
+    }
+
+    private void writeTags(String code, List<String> tags) throws Exception {
+        Files.createDirectories(infoFile.getParent());
+        var arr = tags.stream().map(t -> "\"" + t + "\"").toList();
+        Files.writeString(infoFile, "{\"code\":\"" + code + "\",\"conceptTags\":["
+            + String.join(",", arr) + "]}\n");
+    }
+
+    private void writeSector(String name, List<LocalDate> dates, double total) throws Exception {
+        double daily = Math.pow(1 + total, 1.0 / (dates.size() - 1)) - 1;
+        var lines = new ArrayList<String>();
+        for (var d : dates) {
+            lines.add("{\"date\":\"" + d + "\",\"snapshot\":[{\"name\":\"" + name
+                + "\",\"changePct\":" + daily * 100 + ",\"stockCount\":10}]}");
+        }
+        Files.write(sectorDir.resolve("eastmoney_concept.jsonl"), lines);
+    }
+
+    private void writeMultiSector(List<LocalDate> dates, List<LocalDate> missing,
+                                  String completeName) throws Exception {
+        double daily = Math.pow(1.10, 1.0 / (dates.size() - 1)) - 1;
+        var lines = new ArrayList<String>();
+        for (var d : dates) {
+            var entries = new ArrayList<String>();
+            if (!missing.contains(d)) {
+                entries.add("{\"name\":\"缺档标签\",\"changePct\":" + daily * 100 + ",\"stockCount\":10}");
+            }
+            entries.add("{\"name\":\"" + completeName + "\",\"changePct\":" + daily * 100 + ",\"stockCount\":10}");
+            lines.add("{\"date\":\"" + d + "\",\"snapshot\":[" + String.join(",", entries) + "]}");
+        }
+        Files.write(sectorDir.resolve("eastmoney_concept.jsonl"), lines);
+    }
+
+    private static List<LocalDate> dates(int n) {
+        var out = new ArrayList<LocalDate>();
+        var d = LocalDate.of(2025, 1, 2);
+        while (out.size() < n) {
+            if (com.jujin.harness.market.TradingCalendar.isTradingDay(
+                    d, com.jujin.harness.market.Market.CN)) {
+                out.add(d);
+            }
+            d = d.plusDays(1);
+        }
+        return out;
+    }
+}

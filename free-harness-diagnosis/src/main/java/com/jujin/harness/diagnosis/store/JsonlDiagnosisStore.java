@@ -124,11 +124,13 @@ public final class JsonlDiagnosisStore {
 
         // 1. Per-stock history entry (full) — 真源，写失败上抛（审计 2026-11-18 P1-3：
         //    静默吞掉会让 history 与派生索引分叉，调用方拿不到"账本缺行"信号）
-        var full = serializeFull(result, style, fingerprint);
+        // 一条决策修订的稳定标识：同票同日不同风格/更正必须能在索引里区分。
+        String revision = java.util.UUID.randomUUID().toString();
+        var full = serializeFull(result, style, fingerprint, revision);
         appendLine(histFile, JsonUtils.toJson(full), true);
 
         // 2. Style index entry (minimal) — 派生，失败只记日志
-        var idx = serializeIndex(result, style, fingerprint);
+        var idx = serializeIndex(result, style, fingerprint, revision);
         appendLine(indexFile(market, style), JsonUtils.toJson(idx), false);
 
         // 3. FTS 派生索引写穿透（cindy 纪律：索引失败不阻塞主路径）
@@ -214,7 +216,8 @@ public final class JsonlDiagnosisStore {
     // ═══════════════════════════════════════════════════════════════
 
     /** Full serialization for history files — includes reasoning. */
-    private Map<String, Object> serializeFull(DiagnosisResult r, String investStyle, String fingerprint) {
+    private Map<String, Object> serializeFull(DiagnosisResult r, String investStyle,
+                                              String fingerprint, String revision) {
         var m = new LinkedHashMap<String, Object>();
         m.put("code", r.ticker());
         m.put("name", r.tickerName() != null ? r.tickerName() : "");
@@ -244,6 +247,7 @@ public final class JsonlDiagnosisStore {
             m.put("conceptTags", si.conceptTags() != null ? String.join(", ", si.conceptTags()) : "");
         }
         m.put("investStyle", investStyle);
+        m.put("_revision", revision);
         m.put("timestamp", Instant.now().toString());
         if (r.failedNodes() != null && !r.failedNodes().isEmpty()) {
             m.put("failedNodes", String.join(",", r.failedNodes()));
@@ -271,7 +275,8 @@ public final class JsonlDiagnosisStore {
     }
 
     /** Minimal serialization for index files — key decision fields only. */
-    private Map<String, Object> serializeIndex(DiagnosisResult r, String investStyle, String fingerprint) {
+    private Map<String, Object> serializeIndex(DiagnosisResult r, String investStyle,
+                                               String fingerprint, String revision) {
         var m = new LinkedHashMap<String, Object>();
         m.put("code", r.ticker());
         m.put("name", r.tickerName() != null ? r.tickerName() : "");
@@ -281,6 +286,7 @@ public final class JsonlDiagnosisStore {
         m.put("position", r.position() != null ? r.position().intValue() : 0);
         m.put("reasoning", r.reasoning() != null ? r.reasoning() : "");
         m.put("investStyle", investStyle);
+        m.put("_revision", revision);
         m.put("timestamp", Instant.now().toString());
         if (r.failedNodes() != null && !r.failedNodes().isEmpty()) {
             m.put("failedNodes", String.join(",", r.failedNodes()));
@@ -314,6 +320,7 @@ public final class JsonlDiagnosisStore {
             if (v != null && !v.isBlank()) m.put(k, v);
         }
         m.put("investStyle", obj.getString("investStyle"));
+        m.put("_revision", obj.getString("_revision"));
         m.put("timestamp", obj.getString("timestamp"));
         // Preserve fingerprint for cache-hit detection (findCached)
         String fp = obj.getString("_fingerprint");
