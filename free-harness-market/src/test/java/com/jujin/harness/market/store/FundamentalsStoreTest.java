@@ -117,6 +117,20 @@ class FundamentalsStoreTest {
     }
 
     @Test
+    void replayCoverageReportsRangeAndLegacyBoundary() {
+        store.upsert("600008", List.of(
+            indPublished("2024-03-31", "2024-04-20"),
+            indPublished("2024-06-30", "2024-08-20")));
+        var coverage = store.replayCoverage();
+        assertNotNull(coverage.replayFrom());
+        assertNotNull(coverage.replayTo());
+        assertTrue(coverage.codes() > 0);
+        assertTrue(coverage.quarters() > 0);
+        assertTrue(coverage.versions() > 0);
+        assertTrue(coverage.toJson().containsKey("completeHistory"));
+    }
+
+    @Test
     void latestFetchedAtTracksWrites() {
         assertTrue(store.latestFetchedAt("000001").isEmpty(), "未写入前应为空");
         store.upsert("000001", List.of(ind("2024-06-30", 5.0)));

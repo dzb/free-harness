@@ -793,6 +793,11 @@ public final class SchedulerModule implements ModuleEx {
             descriptor.pyramid());
         try {
             var result = engine.runPipelined(config, provider, marketData, portfolio, null);
+            var fundStore = c.get(com.jujin.harness.market.store.FundamentalsStore.class);
+            if (fundStore != null) {
+                result = result.withDataAccessMetrics(java.util.Map.of(
+                    "fundamentalsReplay", fundStore.replayCoverage().toJson()));
+            }
             serializer.persist(result);
             var m = result.metrics();
             LOG.info("Scheduler backtest done: return={}%% sharpe={} drawdown={}%% trades={}",

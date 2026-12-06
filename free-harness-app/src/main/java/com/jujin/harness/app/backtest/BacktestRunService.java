@@ -75,6 +75,7 @@ public final class BacktestRunService {
     private final StrategyPluginRegistry registry;
     private final com.jujin.harness.market.store.BacktestRunRepository runStore;
     private final com.jujin.harness.market.service.UniverseSnapshotService universe;
+    private final com.jujin.harness.market.store.FundamentalsStore fundamentals;
     private final ConcurrentHashMap<String, Job> jobs = new ConcurrentHashMap<>();
     private final int keepJobs;
 
@@ -85,6 +86,7 @@ public final class BacktestRunService {
                               StrategyPluginRegistry registry,
                               com.jujin.harness.market.store.BacktestRunRepository runStore,
                               com.jujin.harness.market.service.UniverseSnapshotService universe,
+                              com.jujin.harness.market.store.FundamentalsStore fundamentals,
                               @Symbol("${backtest.job.keep:20}") int keepJobs) {
         this.engine = engine;
         this.marketData = marketData;
@@ -94,6 +96,7 @@ public final class BacktestRunService {
         this.registry = registry;
         this.runStore = runStore;
         this.universe = universe;
+        this.fundamentals = fundamentals;
         // 插件注册表内容观测移到 RuntimeHook.start（2026-11-19 S4：@SubModule 声明式
         // 注册后插件是 deferred drain 期构造——构造期读 all() 会撞"仍发布中"）。
     }
@@ -221,6 +224,10 @@ public final class BacktestRunService {
                 LOG.warn("回测逐股因子覆盖不足: {} missing sample={}",
                     factorCoverage.note(), factorCoverage.missingSample());
             }
+        }
+        if (fundamentals != null) {
+            result = result.withDataAccessMetrics(java.util.Map.of(
+                "fundamentalsReplay", fundamentals.replayCoverage().toJson()));
         }
         return result;
     }
