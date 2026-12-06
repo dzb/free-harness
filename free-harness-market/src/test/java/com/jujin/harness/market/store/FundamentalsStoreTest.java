@@ -79,6 +79,15 @@ class FundamentalsStoreTest {
     }
 
     @Test
+    void loadAllRowsIncludesAllVisibleVersions() {
+        store.upsert("600004", List.of(indPublishedEps("2024-09-30", "2024-10-15", 1.0)));
+        store.upsert("600004", List.of(indPublishedEps("2024-09-30", "2024-11-20", 2.0)));
+        var rows = store.loadAllRows().get("600004");
+        assertNotNull(rows);
+        assertEquals(2, rows.size(), "批量预装必须同时包含旧版和更正版: " + rows);
+    }
+
+    @Test
     void latestFetchedAtTracksWrites() {
         assertTrue(store.latestFetchedAt("000001").isEmpty(), "未写入前应为空");
         store.upsert("000001", List.of(ind("2024-06-30", 5.0)));
