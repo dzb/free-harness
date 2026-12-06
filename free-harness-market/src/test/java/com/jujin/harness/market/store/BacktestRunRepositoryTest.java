@@ -38,7 +38,7 @@ class BacktestRunRepositoryTest {
         store.upsert("bt-1", "value", "2025-01-01", "2025-06-30", 1_000_000,
             "completed", "2026-11-06T00:00:00Z", "2026-11-06T00:05:00Z",
             new BacktestRunRepository.Metrics(0.1523, -0.0871, 1.42, 0.61, 23),
-            "/x/outputs/backtest/result_1.json", null);
+            "/x/outputs/backtest/result_1.json", "abc123", null);
 
         var row = store.findById("bt-1").orElseThrow();
         assertEquals("completed", row.get("status"));
@@ -46,6 +46,7 @@ class BacktestRunRepositoryTest {
         assertEquals("-0.0871", row.get("max_drawdown"));
         assertEquals(23, row.get("trades"));
         assertEquals("/x/outputs/backtest/result_1.json", row.get("result_file"));
+        assertEquals("abc123", row.get("content_hash"), "结果文件与内容摘要必须同记录绑定");
         assertEquals(1, store.listRecent(50).stream()
             .filter(r -> r.get("id").equals("bt-1")).count(), "同 id 多次 upsert 只有一行");
     }

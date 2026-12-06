@@ -277,7 +277,8 @@ public final class BacktestRunService {
         try {
             BacktestResult r = com.jujin.harness.app.ops.MaintenanceGuard.withLease(
                 "backtest " + id, () -> execute(p));
-            String resultFile = serializer.persist(r);
+            var persisted = serializer.persistWithDigest(r);
+            String resultFile = persisted.path();
             var m = r.metrics();
             var metrics = new com.jujin.harness.market.store.BacktestRunRepository.Metrics(
                 m != null ? m.totalReturn() : null,
@@ -294,8 +295,9 @@ public final class BacktestRunService {
                 r.toJson(), null));
             runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
                 status, j_submittedAt(id), java.time.Instant.now().toString(),
-                metrics, resultFile, null);
-            LOG.info("Backtest job {} {} (observed {}→{})", id, status,
+                metrics, resultFile, persisted.sha256(), null);
+            LOG.info("Backtest job {} {} resultSha256={} (observed {}→{})", id, status,
+                persisted.sha256(),
                 r.outcome() != null ? r.outcome().observedStart() : "?",
                 r.outcome() != null ? r.outcome().observedEnd() : "?");
         } catch (com.jujin.harness.app.ops.MaintenanceGuard.MaintenanceRejectedException e) {
