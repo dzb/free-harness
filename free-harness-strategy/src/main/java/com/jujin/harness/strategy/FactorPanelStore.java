@@ -268,11 +268,14 @@ public final class FactorPanelStore {
         Path marker = f.resolveSibling(f.getFileName() + ".ok");
         if (!Files.isRegularFile(f) || !Files.isRegularFile(marker)) return false;
         try {
+            long size = -1;
+            String sha = null;
             for (String line : Files.readAllLines(marker)) {
-                if (line.startsWith("size=")) {
-                    return Long.parseLong(line.substring(5)) == Files.size(f);
-                }
+                if (line.startsWith("size=")) size = Long.parseLong(line.substring(5));
+                if (line.startsWith("sha256=")) sha = line.substring(7);
             }
+            return size >= 0 && size == Files.size(f)
+                && sha != null && sha.equals(sha256(f));
         } catch (Exception ignored) { }
         return false;
     }
@@ -333,7 +336,8 @@ public final class FactorPanelStore {
             // 完成标记：ensurePanels 命中时只读它，不再解压整份面板。
             com.jujin.harness.kernel.AtomicWrite.write(
                 f.resolveSibling(f.getFileName() + ".ok"),
-                "size=" + Files.size(f) + "\nrows=" + panel.rows().size() + "\n");
+                "size=" + Files.size(f) + "\nrows=" + panel.rows().size()
+                    + "\nsha256=" + sha256(f) + "\n");
             LOG.info("FactorPanel: saved {} rows → {}", panel.rows().size(), f);
         } catch (Exception e) {
             LOG.warn("FactorPanel: 写入失败（不影响回测）{}: {}", f, e.getMessage());
@@ -342,6 +346,18 @@ public final class FactorPanelStore {
     }
 
     // ── 序列化 ──
+
+    private static String sha256(Path file) throws Exception {
+        var digest = java.security.MessageDigest.getInstance("SHA-256");
+        try (var in = Files.newInputStream(file)) {
+            var buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) >= 0) digest.update(buf, 0, n);
+        }
+        var sb = new StringBuilder();
+        for (byte b : digest.digest()) sb.append(String.format("%02x", b));
+        return sb.toString();
+    }
 
     private static String toJson(FactorPanel.Row row) {
         var o = JsonUtils.object();

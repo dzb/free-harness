@@ -18,6 +18,16 @@ class BacktestResultWriterTest {
     Path dataRoot;
 
     @Test
+    void runIdNamesResultFileAndPayload() throws Exception {
+        var writer = new BacktestResultWriter(dataRoot);
+        var cfg = BacktestConfig.standard(LocalDate.of(2026, 1, 5), LocalDate.of(2026, 1, 9));
+        var result = new BacktestResult(cfg, "momentum", List.of(), BacktestMetrics.EMPTY);
+        var persisted = writer.persistWithDigest(result, "bt-abc/1");
+        assertTrue(persisted.path().contains("bt-abc_1"), persisted.path());
+        assertTrue(Files.readString(Path.of(persisted.path())).contains("\"runId\":\"bt-abc/1\""));
+    }
+
+    @Test
     void persistedDigestMatchesFileBytes() throws Exception {
         var writer = new BacktestResultWriter(dataRoot);
         var cfg = BacktestConfig.standard(LocalDate.of(2026, 1, 5), LocalDate.of(2026, 1, 9));

@@ -138,7 +138,7 @@ public final class MultiBacktestService {
                 var p = new LinkedHashMap<>(params);
                 p.put("strategy", sid);
                 var result = runService.execute(p);
-                String file = serializer.persist(result);
+                String file = serializer.persist(result, job.id + "-" + sid);
                 var m = result.metrics();
                 var metrics = new LinkedHashMap<String, Object>();
                 metrics.put("totalReturn", m != null ? m.totalReturn() : null);

@@ -113,6 +113,8 @@ class KLineMarketDataAccessCacheTest {
                 "返回行数应可审计且覆盖每日窗口");
             assertTrue(heapAfter - heapBefore < 128L * 1024 * 1024,
                 "250 日窗口缓存不应保留超过 128MB 堆");
+            assertEquals(250, ((Number) access.metrics().get("benchmarkWindowQueries")).intValue());
+            assertTrue(((Number) access.metrics().get("benchmarkWindowRows")).intValue() > 0);
         } finally {
             db.close();
         }
