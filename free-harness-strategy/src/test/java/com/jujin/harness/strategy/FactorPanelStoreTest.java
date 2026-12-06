@@ -60,6 +60,22 @@ class FactorPanelStoreTest {
     }
 
     @Test
+    void lightweightExistsRejectsMissingOrStaleMarker() throws Exception {
+        var store = new FactorPanelStore(tmp, "r1", true);
+        store.save(panel("r1"));
+        assertTrue(store.exists(DATE, 90));
+
+        Path f = store.file(DATE, 90);
+        Path marker = f.resolveSibling(f.getFileName() + ".ok");
+        Files.delete(marker);
+        assertFalse(store.exists(DATE, 90), "缺少完成标记不能算命中");
+
+        store.save(panel("r1"));
+        Files.writeString(f, "x", java.nio.file.StandardOpenOption.APPEND);
+        assertFalse(store.exists(DATE, 90), "文件大小变化应视为未命中");
+    }
+
+    @Test
     void revisionMismatchIsMiss() {
         new FactorPanelStore(tmp, "r1", true).save(panel("r1"));
         var other = new FactorPanelStore(tmp, "r2", true);

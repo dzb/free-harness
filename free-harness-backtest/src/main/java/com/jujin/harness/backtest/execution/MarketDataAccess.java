@@ -45,6 +45,11 @@ public interface MarketDataAccess {
         return true;
     }
 
+    /** 快照/择时使用的指数代码；绩效基准由 BacktestConfig 单独给出。 */
+    default String snapshotBenchmarkCode() {
+        return null;
+    }
+
     /** 向前回溯最近的有效价格（停牌时用） */
     OptionalDouble lastAvailablePrice(String code, Market market, LocalDate date, int maxLookback);
 

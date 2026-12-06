@@ -45,6 +45,9 @@ class BacktestOutcomeTest {
         assertFalse(first.outcome().openPositionsAtStop().isEmpty(), "停止时应保留持仓快照");
         assertTrue(first.corporateActionCoverage().sourceAvailable(),
             "结果应披露公司行动事件源可用性");
+        var roles = (Map<?, ?>) first.toJson().get("benchmarkRoles");
+        assertEquals("SH000905", roles.get("performance"), "绩效基准应写入角色说明");
+        assertNull(roles.get("snapshot"), "未提供快照指数的轻量实现允许为空");
         assertTrue(first.outcome().completionRatio() < 1.0);
 
         // 请求截止日不同、实际观察期相同 → 指标必须一致，不能按请求区间年化
