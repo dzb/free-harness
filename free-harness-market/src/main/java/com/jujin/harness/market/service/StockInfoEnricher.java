@@ -249,12 +249,52 @@ public final class StockInfoEnricher {
                 }
             }
             for (var e : entries.entrySet()) {
+                String old = all.get(e.getKey());
+                if (old == null || changed(old, e.getValue())) {
+                    appendHistory(e.getKey(), e.getValue());
+                }
                 all.put(e.getKey(), lineFor(e.getKey(), e.getValue()));
             }
             Files.createDirectories(infoFile.getParent());
             Files.writeString(infoFile, String.join("\n", all.values()) + "\n");
         } catch (IOException e) {
             LOG.debug("Failed to persist enrich entries ({}): {}", entries.size(), e.getMessage());
+        }
+    }
+
+    /** 行业/概念标签变化时追加一条历史分类，供按日期回放使用。 */
+    private void appendHistory(String code, CacheEntry entry) {
+        try {
+            var tags = new StringBuilder("[");
+            for (int i = 0; i < entry.conceptTags().size(); i++) {
+                if (i > 0) tags.append(",");
+                tags.append("\"").append(DataUtils.escapeJson(entry.conceptTags().get(i))).append("\"");
+            }
+            tags.append("]");
+            String line = "{\"code\":\"" + code
+                + "\",\"industry\":\"" + DataUtils.escapeJson(entry.industry())
+                + "\",\"conceptTags\":" + tags
+                + ",\"effectiveFrom\":\"" + entry.createdAt() + "\"}\n";
+            Path history = infoFile.resolveSibling("stock_info_history.jsonl");
+            Files.createDirectories(history.getParent());
+            Files.writeString(history, line, java.nio.file.StandardOpenOption.CREATE,
+                java.nio.file.StandardOpenOption.APPEND);
+        } catch (Exception e) {
+            LOG.debug("Failed to append stock info history: {}", e.getMessage());
+        }
+    }
+
+    private static boolean changed(String oldLine, CacheEntry fresh) {
+        try {
+            var o = JsonUtils.parseObject(oldLine);
+            if (o == null) return true;
+            if (!fresh.industry().equals(o.getString("industry"))) return true;
+            var arr = o.getArray("conceptTags");
+            var oldTags = new ArrayList<String>();
+            if (arr != null) for (int i = 0; i < arr.size(); i++) oldTags.add(arr.getString(i));
+            return !oldTags.equals(fresh.conceptTags());
+        } catch (Exception e) {
+            return true;
         }
     }
 
