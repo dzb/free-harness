@@ -38,6 +38,7 @@ class KLineMarketDataAccessCacheTest {
             indexStore.upsert("SH000905", bars);
 
             var access = new KLineMarketDataAccess(null, indexStore, null, null, "SH000905");
+            assertEquals("SH000905", access.snapshotBenchmarkCode());
             var d = start.plusDays(40);
             assertTrue(access.benchmarkClose("SH000905", d).isPresent());
             assertTrue(access.benchmarkClose("SH000905", d.minusDays(1)).isPresent());
@@ -65,6 +66,7 @@ class KLineMarketDataAccessCacheTest {
                 new IndexKLineStore.Bar(friday, bd(100), bd(100), bd(100), bd(100), 1000),
                 new IndexKLineStore.Bar(monday, bd(110), bd(110), bd(110), bd(110), 1000)));
             var access = new KLineMarketDataAccess(null, indexStore, null, null, "SH000905");
+            assertEquals("SH000905", access.snapshotBenchmarkCode());
             assertEquals(100.0, access.benchmarkClose("SH000905", monday.minusDays(1))
                 .orElseThrow(), 1e-9);
 
@@ -99,6 +101,7 @@ class KLineMarketDataAccessCacheTest {
             }
             indexStore.upsert("SH000905", bars);
             var access = new KLineMarketDataAccess(null, indexStore, null, null, "SH000905");
+            assertEquals("SH000905", access.snapshotBenchmarkCode());
             for (int i = 0; i < 250; i++) {
                 assertTrue(access.benchmarkClose("SH000905", start.plusDays(i)).isPresent());
             }
