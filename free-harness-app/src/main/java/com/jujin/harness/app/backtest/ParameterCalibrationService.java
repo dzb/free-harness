@@ -43,12 +43,21 @@ public final class ParameterCalibrationService {
 
     private static final Logger LOG = LoggerFactory.getLogger(ParameterCalibrationService.class);
 
-    /** 单格结果。 */
-    public record Cell(Map<String, String> knobs, Map<String, Object> metrics, String error) {
+    /** 单格结果；status=ok/failed/stopped（stopped 带指标但不参与成功排名）。 */
+    public record Cell(Map<String, String> knobs, Map<String, Object> metrics, String error,
+                       String status, Map<String, Object> outcome) {
+        public Cell(Map<String, String> knobs, Map<String, Object> metrics, String error) {
+            this(knobs, metrics, error, error == null ? "ok" : "failed", null);
+        }
+
+        public boolean isStopped() { return "stopped".equals(status); }
+
         public Map<String, Object> toJson() {
             var m = new LinkedHashMap<String, Object>();
             m.put("knobs", knobs);
+            m.put("status", status);
             if (metrics != null) m.put("metrics", metrics);
+            if (outcome != null) m.put("outcome", outcome);
             if (error != null) m.put("error", error);
             return m;
         }
@@ -66,6 +75,7 @@ public final class ParameterCalibrationService {
             m.put("cells", cells);
             m.put("ok", ok);
             m.put("failed", failed);
+            m.put("stopped", rows.stream().filter(Cell::isStopped).count());
             m.put("elapsedMs", elapsedMs);
             m.put("rows", rows.stream().map(Cell::toJson).toList());
             return m;
@@ -187,8 +197,12 @@ public final class ParameterCalibrationService {
                 }
                 try {
                     BacktestResult r = runOnce(strategyId, start, end, capital);
+                    boolean stopped = r.outcome() != null && r.outcome().truncated();
                     rows.add(new Cell(cellKnobs, r.metrics() != null
-                        ? r.metrics().toJson() : Map.of(), null));
+                        ? r.metrics().toJson() : Map.of(),
+                        stopped ? "回测提前终止: " + r.outcome().stopReason() : null,
+                        stopped ? "stopped" : "ok",
+                        r.outcome() != null ? r.outcome().toJson() : null));
                     LOG.info("标定 {}/{} {} → return={}", cell + 1, total, cellKnobs,
                         r.metrics() != null ? r.metrics().totalReturn() : "?");
                 } catch (Exception e) {
@@ -213,7 +227,7 @@ public final class ParameterCalibrationService {
         }
         var report = new CalibrationReport(id, strategyId, start, end,
             total, (int) rows.stream().filter(r -> r.error() == null).count(),
-            (int) rows.stream().filter(r -> r.error() != null).count(),
+            (int) rows.stream().filter(r -> r.error() != null && !r.isStopped()).count(),
             System.currentTimeMillis() - t0, List.copyOf(rows));
         persist(id, report);
         reports.put(id, report);

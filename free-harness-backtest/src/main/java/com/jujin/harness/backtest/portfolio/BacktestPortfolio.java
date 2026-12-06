@@ -15,6 +15,8 @@ import com.jujin.harness.market.store.CorporateEventStore;
 
 import com.jujin.harness.backtest.execution.AdjustType;
 import com.jujin.harness.backtest.execution.ExitReason;
+import com.jujin.harness.backtest.execution.Fill;
+import com.jujin.harness.backtest.execution.Fill.FillType;
 import com.jujin.harness.backtest.execution.Order;
 import com.jujin.harness.backtest.execution.Order.Adjust;
 import com.jujin.harness.backtest.execution.Order.Enter;
@@ -93,6 +95,8 @@ public final class BacktestPortfolio {
     /** 已执行"回撤减半"的持仓 — 每只只减半一次。 */
     private final Set<String> reducedHalf = new HashSet<>();
     private final List<Order> todayOrders = new ArrayList<>();
+    /** 当日真实成交流水（实际股数/价格/费用；与策略订单意图分开）。 */
+    private final List<Fill> todayFills = new ArrayList<>();
     private double todayFees;
 
     /** 盈利交易计数（用于 tradeWinRate）。 */
@@ -208,7 +212,7 @@ public final class BacktestPortfolio {
     }
 
     public void apply(List<Order> orders, MarketSnapshot snapshot, BacktestConfig config) {
-        apply(orders, snapshot, config, null);
+        apply(orders, snapshot, config, null, null);
     }
 
     /**
@@ -217,6 +221,7 @@ public final class BacktestPortfolio {
      */
     public void beginDay() {
         todayOrders.clear();
+        todayFills.clear();
         todayFees = 0;
     }
 
@@ -230,7 +235,17 @@ public final class BacktestPortfolio {
      */
     public void apply(List<Order> orders, MarketSnapshot snapshot, BacktestConfig config,
                        Map<String, Double> fillPrices) {
+        apply(orders, snapshot, config, fillPrices, null);
+    }
+
+    /**
+     * @param signalDates 订单 → 信号生成日（IdentityHashMap；null 时回落到成交日）。
+     *                    用于流水保留真实信号日期，而不是从成交日猜测。
+     */
+    public void apply(List<Order> orders, MarketSnapshot snapshot, BacktestConfig config,
+                       Map<String, Double> fillPrices, Map<Order, LocalDate> signalDates) {
         todayOrders.clear();
+        todayFills.clear();
         todayFees = 0;
         LOG.info("Portfolio: applying {} orders, nav={}, cash={}, positions={}",
             orders.size(), BacktestMetrics.round2(nav()), BacktestMetrics.round2(availableCash()), positions().size());
@@ -238,8 +253,8 @@ public final class BacktestPortfolio {
         // Phase 1: 退出/调仓 — 释放现金
         for (Order o : orders) {
             switch (o) {
-                case Exit  x -> { applyExit(x, snapshot, config, fillPrices); LOG.info("  EXIT {} reason={}", x.code(), x.reason()); }
-                case Adjust a -> { applyAdjust(a, snapshot, config, fillPrices); LOG.info("  ADJUST {} type={} ratio={}", a.code(), a.type(), a.deltaRatio()); }
+                case Exit  x -> { applyExit(x, snapshot, config, fillPrices, signalDates); LOG.info("  EXIT {} reason={}", x.code(), x.reason()); }
+                case Adjust a -> { applyAdjust(a, snapshot, config, fillPrices, signalDates); LOG.info("  ADJUST {} type={} ratio={}", a.code(), a.type(), a.deltaRatio()); }
                 default -> {}
             }
         }
@@ -248,7 +263,7 @@ public final class BacktestPortfolio {
         // 分配字段从未被读，死代码已删——审计 2026-11-18 P3）
         for (Order o : orders) {
             if (o instanceof Order.Enter e) {
-                applyEnter(e, snapshot, config, fillPrices);
+                applyEnter(e, snapshot, config, fillPrices, signalDates);
                 LOG.info("  ENTER {} {} @{} intendedCash={}",
                     e.code(), e.name(), BacktestMetrics.round2(e.price()), BacktestMetrics.round2(e.intendedCash()));
             }
@@ -283,7 +298,7 @@ public final class BacktestPortfolio {
                 if (!reducedHalf.contains(pos.code())) {
                     orders.add(new Adjust(pos.code(), AdjustType.REDUCE, 0.5,
                         String.format("回撤减半 %.0f%%", dd * 100)));
-                    reducedHalf.add(pos.code());
+                    // 只在真实成交时标记（见 applyAdjust）；缺开盘价被丢弃的订单不能消费减半机会
                 }
             }
         }
@@ -344,6 +359,9 @@ public final class BacktestPortfolio {
 
     public List<Order> executedToday() { return List.copyOf(todayOrders); }
 
+    /** 当日真实成交流水。 */
+    public List<Fill> fillsToday() { return List.copyOf(todayFills); }
+
     public double todayFees() { return todayFees; }
 
     public int positionCount() { return holdings.size(); }
@@ -366,8 +384,17 @@ public final class BacktestPortfolio {
         return snapshot.price(code);
     }
 
+    private LocalDate signalDate(Order o, LocalDate fillDate,
+                                 Map<Order, LocalDate> signalDates) {
+        if (signalDates != null) {
+            var d = signalDates.get(o);
+            if (d != null) return d;
+        }
+        return fillDate;
+    }
+
     private void applyEnter(Enter e, MarketSnapshot snapshot, BacktestConfig config,
-                             Map<String, Double> fillPrices) {
+                             Map<String, Double> fillPrices, Map<Order, LocalDate> signalDates) {
         if (holdings.containsKey(e.code())) {
             LOG.debug("  跳过买入 {}({}) — 已持仓", e.code(), e.name());
             return;
@@ -395,13 +422,19 @@ public final class BacktestPortfolio {
         var pos = new Position(e.code(), e.name(), "", shares, price,
             snapshot.date(), snapshot.date().plusDays(1), price);
         holdings.put(e.code(), pos);
+        // 新的持仓周期：上一轮减半标记与加仓节奏不得带入
+        reducedHalf.remove(e.code());
+        lastAddDate.remove(e.code());
+        lastAddLots.remove(e.code());
         todayOrders.add(e);
+        todayFills.add(new Fill(signalDate(e, snapshot.date(), signalDates), snapshot.date(),
+            e.code(), e.name(), FillType.ENTER, shares, price, invest, fee, e.reason()));
         LOG.info("  买入 {}({}) {}股 @{} 投入{} 费{} 剩现金{} [{}]",
             e.code(), e.name(), Math.round(shares), BacktestMetrics.round2(price), BacktestMetrics.round2(invest), BacktestMetrics.round2(fee), BacktestMetrics.round2(cash), e.reason());
     }
 
     private void applyExit(Exit x, MarketSnapshot snapshot, BacktestConfig config,
-                            Map<String, Double> fillPrices) {
+                            Map<String, Double> fillPrices, Map<Order, LocalDate> signalDates) {
         var pos = holdings.get(x.code());
         if (pos == null) return;
 
@@ -420,7 +453,11 @@ public final class BacktestPortfolio {
         cash += proceeds - fee;
         todayFees += fee;
         holdings.remove(x.code());
+        reducedHalf.remove(x.code());
         todayOrders.add(x);
+        todayFills.add(new Fill(signalDate(x, snapshot.date(), signalDates), snapshot.date(),
+            x.code(), pos.name(), FillType.EXIT, sellShares, price, proceeds, fee,
+            x.reason().name() + (x.detail() == null ? "" : ": " + x.detail())));
         totalExits++;
         realizedPnlByCode.merge(x.code(), (price - pos.avgCost()) * sellShares, Double::sum);
         if (realizedRet > 0) winningTrades++;
@@ -429,7 +466,7 @@ public final class BacktestPortfolio {
     }
 
     private void applyAdjust(Adjust a, MarketSnapshot snapshot, BacktestConfig config,
-                              Map<String, Double> fillPrices) {
+                              Map<String, Double> fillPrices, Map<Order, LocalDate> signalDates) {
         var pos = holdings.get(a.code());
         if (pos == null || snapshot.isSuspended(a.code())) return;
 
@@ -439,7 +476,8 @@ public final class BacktestPortfolio {
         if (a.type() == AdjustType.ADD) {
             if (!broker.isBuyableAt(a.code(), price, snapshot)) return;
             if (a.lots() > 0) {
-                pyramidAdd(pos, a.lots(), snapshot, config, fillPrices, a.reason());
+                pyramidAdd(pos, a.lots(), snapshot, config, fillPrices, a.reason(),
+                    signalDate(a, snapshot.date(), signalDates));
                 return;
             }
             double additionalInvest = pos.marketValue() * a.deltaRatio();
@@ -452,15 +490,15 @@ public final class BacktestPortfolio {
             double invest = newShares * price;
             double fee = broker.buyFee(invest);
             double newAvgCost = (pos.avgCost() * pos.shares() + price * newShares) / (pos.shares() + newShares);
-            var updated = new Position(pos.code(), pos.name(), pos.strategyId(),
-                pos.shares() + newShares, newAvgCost,
-                pos.entryDate(), pos.availableDate(), price,
-                pos.initialShares(), pos.monitoringCost(), pos.peakPrice()); // 保留峰值
+            var updated = pos.withShares(pos.shares() + newShares, newAvgCost);
+            updated.markPrice(price, snapshot.isSuspended(pos.code()));
             updated.bumpAddCount();
             holdings.put(pos.code(), updated);
             cash -= (invest + fee);
             todayFees += fee;
             todayOrders.add(a);
+            todayFills.add(new Fill(signalDate(a, snapshot.date(), signalDates), snapshot.date(),
+                pos.code(), pos.name(), FillType.ADD, newShares, price, invest, fee, a.reason()));
             LOG.info("  加仓 {}({}) +{}股 @{} 追加{} 费{} 剩现金{} [{}]",
                 pos.code(), pos.name(), Math.round(newShares), BacktestMetrics.round2(price), BacktestMetrics.round2(additionalInvest), BacktestMetrics.round2(fee), BacktestMetrics.round2(cash), a.reason());
         } else if (a.type() == AdjustType.REDUCE) {
@@ -476,28 +514,32 @@ public final class BacktestPortfolio {
             cash += proceeds - fee;
             todayFees += fee;
             realizedPnlByCode.merge(pos.code(), (price - pos.avgCost()) * reduceShares, Double::sum);
+            boolean trailingReduce = a.reason() != null && a.reason().contains("回撤减半");
             if (pos.shares() - reduceShares <= 0) {
                 holdings.remove(pos.code());
+                reducedHalf.remove(pos.code());
             } else {
-                var updated = new Position(pos.code(), pos.name(), pos.strategyId(),
-                    pos.shares() - reduceShares, pos.avgCost(),
-                    pos.entryDate(), pos.availableDate(), price,
-                    pos.initialShares(), pos.monitoringCost(), pos.peakPrice());
-                updated.recordReduced(pos.trailingReducedShares() + reduceShares);
+                var updated = pos.withShares(pos.shares() - reduceShares, pos.avgCost());
+                updated.markPrice(price, snapshot.isSuspended(pos.code()));
+                updated.recordReduced(reduceShares);
                 holdings.put(pos.code(), updated);
+                if (trailingReduce) reducedHalf.add(pos.code());
             }
             todayOrders.add(a);
+            todayFills.add(new Fill(signalDate(a, snapshot.date(), signalDates), snapshot.date(),
+                pos.code(), pos.name(), FillType.REDUCE, reduceShares, price, proceeds, fee, a.reason()));
             LOG.info("  减仓 {}({}) -{}股 @{} 得{} 费{} 剩现金{} [{}]",
                 pos.code(), pos.name(), Math.round(reduceShares), BacktestMetrics.round2(price), BacktestMetrics.round2(proceeds), BacktestMetrics.round2(fee), BacktestMetrics.round2(cash), a.reason());
         } else if (a.type() == AdjustType.BUY_BACK) {
             if (!broker.isBuyableAt(a.code(), price, snapshot)) return;
-            buyBack(pos, snapshot, config, fillPrices, a.reason());
+            buyBack(pos, snapshot, config, fillPrices, a.reason(),
+                signalDate(a, snapshot.date(), signalDates));
         }
     }
 
     /** 逆击回补 — 买回回撤减半时卖出的股数(整手, 受现金/单票上限约束)。 */
     private void buyBack(Position pos, MarketSnapshot snapshot, BacktestConfig config,
-                         Map<String, Double> fillPrices, String reason) {
+                         Map<String, Double> fillPrices, String reason, LocalDate signalDate) {
         double reduced = pos.trailingReducedShares();
         if (reduced <= 0) return;
         double price = priceFor(pos.code(), snapshot, fillPrices);
@@ -520,16 +562,15 @@ public final class BacktestPortfolio {
         double newShares = lots * 100.0;
         double newAvgCost = (pos.avgCost() * pos.shares() + price * newShares)
             / (pos.shares() + newShares);
-        var updated = new Position(pos.code(), pos.name(), pos.strategyId(),
-            pos.shares() + newShares, newAvgCost,
-            pos.entryDate(), pos.availableDate(), price,
-            pos.initialShares(), pos.monitoringCost(), pos.peakPrice());
-        double remain = reduced - newShares;
-        if (remain > 0) updated.recordReduced(remain);
+        var updated = pos.withShares(pos.shares() + newShares, newAvgCost);
+        updated.markPrice(price, snapshot.isSuspended(pos.code()));
+        updated.resetReduced(reduced - newShares);
         holdings.put(pos.code(), updated);
         cash -= (invest + fee);
         todayFees += fee;
         todayOrders.add(new Adjust(pos.code(), AdjustType.BUY_BACK, 0, reason));
+        todayFills.add(new Fill(signalDate, snapshot.date(), pos.code(), pos.name(),
+            FillType.BUY_BACK, newShares, price, invest, fee, reason));
         LOG.info("  回补 {}({}) +{}股 @{} 投入{} 费{} 剩现金{} [{}]",
             pos.code(), pos.name(), Math.round(newShares), BacktestMetrics.round2(price), BacktestMetrics.round2(invest), BacktestMetrics.round2(fee), BacktestMetrics.round2(cash), reason);
     }
@@ -537,7 +578,7 @@ public final class BacktestPortfolio {
     /** 金字塔加仓 — 按手数买入并摊薄成本, 保留峰值价格用于移动止盈。 */
     private void pyramidAdd(Position pos, int lots, MarketSnapshot snapshot,
                              BacktestConfig config, Map<String, Double> fillPrices,
-                             String reason) {
+                             String reason, LocalDate signalDate) {
         double price = priceFor(pos.code(), snapshot, fillPrices);
         if (price <= 0) return;
         if (!broker.isBuyableAt(pos.code(), price, snapshot)) return;
@@ -553,13 +594,8 @@ public final class BacktestPortfolio {
         double newShares = lots * 100.0;
         double newAvgCost = (pos.avgCost() * pos.shares() + price * newShares)
             / (pos.shares() + newShares);
-        var updated = new Position(pos.code(), pos.name(), pos.strategyId(),
-            pos.shares() + newShares, newAvgCost,
-            pos.entryDate(), pos.availableDate(), price,
-            pos.initialShares(), pos.monitoringCost(), pos.peakPrice());
-        // 新 Position 的 addCount 从 0 开始；必须继承旧计数再 +1，
-        // 否则每次加仓后都显示第 1 次，addMax 永远拦不住。
-        for (int i = 0; i < pos.addCount(); i++) updated.bumpAddCount();
+        var updated = pos.withShares(pos.shares() + newShares, newAvgCost);
+        updated.markPrice(price, snapshot.isSuspended(pos.code()));
         updated.bumpAddCount();
         holdings.put(pos.code(), updated);
         cash -= (invest + fee);
@@ -569,6 +605,8 @@ public final class BacktestPortfolio {
         // 保留原始 reason（越跌越买/盈利加仓），不覆盖策略语义
         todayOrders.add(new Adjust(pos.code(), AdjustType.ADD, 1.0,
             reason != null && !reason.isBlank() ? reason : String.format("盈利加仓 +%d手", lots)));
+        todayFills.add(new Fill(signalDate, snapshot.date(), pos.code(), pos.name(),
+            FillType.ADD, newShares, price, invest, fee, reason));
         LOG.info("  加仓 {}({}) +{}股 @{} 追加{} 费{} 剩现金{} [{} {}/{}]",
             pos.code(), pos.name(), Math.round(newShares), BacktestMetrics.round2(price), BacktestMetrics.round2(invest), BacktestMetrics.round2(fee), BacktestMetrics.round2(cash),
             reason != null ? reason : "加仓",

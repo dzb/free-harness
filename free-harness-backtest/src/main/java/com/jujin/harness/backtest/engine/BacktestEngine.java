@@ -73,6 +73,7 @@ public final class BacktestEngine {
         BacktestLog.start(sid, config.startDate(), config.endDate(), config.initialCapital());
 
         var pipeline = new BacktestPipeline(eventBus, market);
+        int plannedTradeDays = countTradingDays(config.startDate(), config.endDate());
         int tradeDays = 0;
         LocalDate d = config.startDate();
 
@@ -97,8 +98,23 @@ public final class BacktestEngine {
         BacktestLog.end(sid, metrics.totalReturn(), metrics.sharpe(),
             metrics.maxDrawdown(), metrics.totalTrades());
 
+        boolean stopped = pipeline.metrics() != null && pipeline.metrics().isStopped();
+        var outcome = new BacktestOutcome(
+            config.startDate(), config.endDate(),
+            records.isEmpty() ? null : records.get(0).date(),
+            records.isEmpty() ? null : records.get(records.size() - 1).date(),
+            plannedTradeDays, tradeDays, !stopped,
+            stopped ? pipeline.stopReason() : "",
+            stopped ? portfolio.positions().stream()
+                .map(com.jujin.harness.backtest.execution.Position::snapshot).toList() : List.of(),
+            stopped
+                ? "未强制平仓；期末按最后收盘价计入净值，截断样本不可与全期样本直接排名"
+                : "");
         return new BacktestResult(config, sid, records, metrics,
-            computeAttribution(config, records, portfolio));
+            computeAttribution(config, records, portfolio),
+            com.jujin.harness.market.service.UniverseCoverage.UNKNOWN,
+            com.jujin.harness.market.service.FactorCoverage.UNKNOWN,
+            outcome);
     }
 
     /**
@@ -141,6 +157,14 @@ public final class BacktestEngine {
             List.copyOf(entries), realizedTotal, unrealizedTotal, fees, netPnl, unexplained);
     }
 
+    private static int countTradingDays(LocalDate start, LocalDate end) {
+        int n = 0;
+        for (LocalDate d = start; !d.isAfter(end); d = d.plusDays(1)) {
+            if (TradingCalendar.isTradingDay(d, Market.CN)) n++;
+        }
+        return n;
+    }
+
     // ═══════════════════════════════════════════════════════════════
     // 绩效计算
     // ═══════════════════════════════════════════════════════════════
@@ -159,10 +183,12 @@ public final class BacktestEngine {
         double totalReturn = (last.nav() - base) / base;
         double benchReturn = (last.benchmarkNav() - 1.0);
 
-        // 年化
-        long days = java.time.temporal.ChronoUnit.DAYS.between(config.startDate(), config.endDate());
-        double years = Math.max(days / 365.0, 0.1);
-        double annReturn = Math.pow(1 + totalReturn, 1 / years) - 1;
+        // 年化按实际观察区间（首条记录→末条记录），不是请求区间——风控提前终止时
+        // 两者可能相差数月；相同观察期的两次运行必须得到相同指标。
+        long days = java.time.temporal.ChronoUnit.DAYS.between(first.date(), last.date());
+        double years = Math.max(days, 1) / 365.0;
+        double annReturn = 1 + totalReturn <= 0
+            ? -1.0 : Math.pow(1 + totalReturn, 1 / years) - 1;
 
         // 期间收益
         double[] returns = new double[records.size()];
@@ -205,7 +231,8 @@ public final class BacktestEngine {
         double winRate = returns.length > 0 ? (double) winDays / returns.length : 0;
 
         // CAPM-style alpha（beta 为显式假设 BETA_ASSUMED，随 JSON 一起输出 betaAssumed）
-        double benchAnnReturn = Math.pow(1 + benchReturn, 1 / years) - 1;
+        double benchAnnReturn = 1 + benchReturn <= 0
+            ? -1.0 : Math.pow(1 + benchReturn, 1 / years) - 1;
         double alpha = annReturn - (riskFree + (benchAnnReturn - riskFree) * BacktestMetrics.BETA_ASSUMED);
 
         // 交易次数 = 订单数（与下方 tradeWinRate 的「完整清仓」口径不同——A12 明确区分）
