@@ -34,9 +34,11 @@ public final class BacktestResultWriter {
             var now = com.jujin.harness.market.TimeUtils.nowCnDateTime().format(TS_FMT);
             var metrics = result.metrics();
 
-            // 1. 带时间戳的结果文件（每次运行一份，天然保留历史，无需覆盖"latest"固定名）
-            Path jsonPath = outputDir.resolve("result_" + now + ".json");
-            Files.writeString(jsonPath, json);
+            // 1. 带时间戳 + 随机短 id 的结果文件。秒级时间戳在同一秒内并发/连续跑两次
+            //    会互相覆盖；原子写保证崩溃时不会留下半份 JSON。
+            String runSuffix = java.util.UUID.randomUUID().toString().substring(0, 8);
+            Path jsonPath = outputDir.resolve("result_" + now + "_" + runSuffix + ".json");
+            com.jujin.harness.kernel.AtomicWrite.write(jsonPath, json);
 
             // 2. 运行日志（追加摘要）
             var logLine = String.format(

@@ -642,18 +642,72 @@ public final class DataLayout {
 
     // ── 迁移辅助 ────────────────────────────────────────────
 
-    /** 单文件迁移：旧路径存在且新路径不存在 → 移动。返回是否移动了。 */
+    /** 把已复制文件刷到盘，确保 rename 前 WAL 与主库都真正落盘。 */
+    private static void force(Path file) throws IOException {
+        try (var ch = java.nio.channels.FileChannel.open(
+                file, java.nio.file.StandardOpenOption.WRITE)) {
+            ch.force(true);
+        }
+    }
+
+    /**
+     * 单文件迁移：旧路径存在且新路径不存在 → 移动。SQLite 库必须连同
+     * {@code -wal}/{@code -shm} 一起搬：只 move 主文件会丢掉 WAL 中已提交的行。
+     *
+     * <p>先复制到同一目录的 {@code .migrating} 暂存文件，WAL 先发布、主库最后
+     * 原子 rename；中途崩溃时目标主库不会出现半份，下次启动可安全重试。
+     */
     public static boolean migrateFile(Path from, Path to) {
+        if (!Files.exists(from) || Files.exists(to)) return false;
+        Path tmp = to.resolveSibling(to.getFileName() + ".migrating");
         try {
-            if (Files.exists(from) && !Files.exists(to)) {
-                Files.createDirectories(to.getParent());
+            Files.createDirectories(to.getParent());
+            if (!from.getFileName().toString().endsWith(".db")) {
                 Files.move(from, to);
                 return true;
             }
+            Files.copy(from, tmp, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            force(tmp);
+            // 目标主库不存在时遗留的 sidecar 不可用（没有主库的 WAL 无意义），先清掉
+            for (String suffix : new String[]{"-wal", "-shm"}) {
+                Files.deleteIfExists(to.resolveSibling(to.getFileName() + suffix));
+            }
+            for (String suffix : new String[]{"-wal", "-shm"}) {
+                Path side = from.resolveSibling(from.getFileName() + suffix);
+                if (Files.exists(side)) {
+                    Path targetSide = to.resolveSibling(to.getFileName() + suffix);
+                    Files.copy(side, targetSide,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    force(targetSide);
+                }
+            }
+            try {
+                Files.move(tmp, to, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(tmp, to);
+            }
         } catch (Exception e) {
+            // 本次复制出来的目标文件不保留，源库和 WAL 原样保留供下次重试。
+            try {
+                Files.deleteIfExists(tmp);
+                if (!Files.exists(to)) {
+                    for (String suffix : new String[]{"-wal", "-shm"}) {
+                        Files.deleteIfExists(to.resolveSibling(to.getFileName() + suffix));
+                    }
+                }
+            } catch (Exception ignored) { }
             throw new IllegalStateException("迁移失败 " + from + " → " + to + ": " + e.getMessage(), e);
         }
-        return false;
+        // 目标已完整；源文件清理失败不影响迁移结果，也不回滚（回滚反而会丢数据）。
+        try {
+            Files.deleteIfExists(from);
+            for (String suffix : new String[]{"-wal", "-shm"}) {
+                Files.deleteIfExists(from.resolveSibling(from.getFileName() + suffix));
+            }
+        } catch (Exception ignored) {
+            // 旧文件留在原处不影响使用，下次启动因目标已存在而跳过。
+        }
+        return true;
     }
 
     /** 目录迁移：递归移动（含子目录与文件）。 */
