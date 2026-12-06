@@ -84,6 +84,22 @@ class SectorHeatServiceTest {
             + String.join(",", arr) + "]}\n");
     }
 
+    @Test
+    void conceptTagsFollowEffectiveFromHistory() throws Exception {
+        writeTags("000004", List.of("新板块"));
+        var hist = infoFile.resolveSibling("stock_info_history.jsonl");
+        Files.writeString(hist,
+            "{\"code\":\"000004\",\"industry\":\"旧行业\","
+            + "\"conceptTags\":[\"旧板块\"],\"effectiveFrom\":\"2024-12-01T00:00:00Z\"}\n"
+            + "{\"code\":\"000004\",\"industry\":\"新行业\","
+            + "\"conceptTags\":[\"新板块\"],\"effectiveFrom\":\"2025-01-15T00:00:00Z\"}\n");
+        var service = new SectorHeatService();
+        assertEquals(List.of("旧板块"),
+            service.getConceptTags("000004", LocalDate.of(2025, 1, 10)));
+        assertEquals(List.of("新板块"),
+            service.getConceptTags("000004", LocalDate.of(2025, 1, 20)));
+    }
+
     private void writeSector(String name, List<LocalDate> dates, double total) throws Exception {
         double daily = Math.pow(1 + total, 1.0 / (dates.size() - 1)) - 1;
         var lines = new ArrayList<String>();

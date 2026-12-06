@@ -59,6 +59,23 @@ def panel_files(root: Path, start: date, end: date):
     return out
 
 
+def market_calendar(bars):
+    """全市场交易日并集；未来标签按这个日历推进，停牌股缺价记为缺失而不是顺延下标。"""
+    days = set()
+    for ds, _, _ in bars.values():
+        days.update(ds)
+    return sorted(days)
+
+
+def bar_at(rec, day):
+    """返回该股票在指定交易日的 (open, close)；当日无 bar 返回 None。"""
+    ds, opens, closes = rec
+    i = bisect.bisect_left(ds, day)
+    if i >= len(ds) or ds[i] != day:
+        return None
+    return opens[i], closes[i]
+
+
 def load_industry_book():
     """行业分类按 effectiveFrom 回放；没有历史记录时回退当前缓存。"""
     current = {}
@@ -156,7 +173,8 @@ def main() -> int:
     print(f"panel={root}\ndb={db}", file=sys.stderr)
     # 未来标签需要超过面板末日 20 个交易日；单独加载到 end+45 天，避免尾端样本被截掉。
     bars = load_bars(db, start, date.fromordinal(end.toordinal() + 45))
-    print(f"bars codes={len(bars)}", file=sys.stderr)
+    calendar = market_calendar(bars)
+    print(f"bars codes={len(bars)} calendar={len(calendar)}", file=sys.stderr)
 
     files = panel_files(root, start, end)
     files = files[::max(1, args.step)]
@@ -190,18 +208,24 @@ def main() -> int:
                 if not rec:
                     pooled["noBars"] += 1
                     continue
+                ci = bisect.bisect_left(calendar, d.isoformat())
+                if ci >= len(calendar) or calendar[ci] != d.isoformat():
+                    continue
+                entry_day = calendar[ci + 1] if ci + 1 < len(calendar) else None
+                if entry_day is None:
+                    continue
+                entry_bar = bar_at(rec, entry_day)
+                if entry_bar is None or entry_bar[0] <= 0:
+                    continue
                 eligible[d] += 1
-                ds, opens, closes = rec
-                i = bisect.bisect_left(ds, d.isoformat())
-                if i >= len(ds) or ds[i] != d.isoformat() or i + 1 >= len(ds):
-                    continue
-                entry = opens[i + 1]
-                if entry <= 0:
-                    continue
+                entry = entry_bar[0]
                 fw = {}
                 for h in (5, 10, 20):
-                    j = i + 1 + h
-                    fw[h] = closes[j] / entry - 1.0 if j < len(closes) and closes[j] > 0 else None
+                    j = ci + 1 + h
+                    exit_day = calendar[j] if j < len(calendar) else None
+                    exit_bar = bar_at(rec, exit_day) if exit_day else None
+                    fw[h] = (exit_bar[1] / entry - 1.0
+                             if exit_bar is not None and exit_bar[1] > 0 else None)
                 per_date[d].append((fac, fw))
 
     factors = sorted({k for vals in per_date.values() for f, _ in vals for k in f})
