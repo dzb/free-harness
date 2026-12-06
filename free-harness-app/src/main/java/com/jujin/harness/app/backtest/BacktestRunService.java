@@ -41,9 +41,20 @@ public final class BacktestRunService {
     public record Job(String id, String strategyId, String start, String end, double capital,
                       String status, String submittedAt, String finishedAt,
                       Map<String, Object> result, String error) {
+        /** 只有 completed 且 outcome 未截断的结果才能进入排名/对照。 */
+        public boolean rankingEligible() {
+            if (!"completed".equals(status)) return false;
+            if (result != null && result.get("outcome") instanceof Map<?, ?> o
+                    && Boolean.FALSE.equals(o.get("completed"))) {
+                return false;
+            }
+            return true;
+        }
+
         public Map<String, Object> toJson() {
             var m = new LinkedHashMap<String, Object>();
             m.put("id", id);
+            m.put("rankingEligible", rankingEligible());
             m.put("strategyId", strategyId);
             m.put("start", start);
             m.put("end", end);
@@ -386,6 +397,11 @@ public final class BacktestRunService {
     }
 
     /** 最近 job（新→旧，上限 keepJobs；内存 + 库合并去重——凭据跨重启可列）。 */
+    /** 仅返回可排名结果（completed 且未被风控截断）。 */
+    public List<Job> listRankable() {
+        return list().stream().filter(Job::rankingEligible).toList();
+    }
+
     public List<Job> list() {
         var merged = new java.util.LinkedHashMap<String, Job>();
         for (Job j : jobs.values()) merged.put(j.id(), j);   // 内存优先（状态更新）
