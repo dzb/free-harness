@@ -102,7 +102,7 @@ class FactorPanelStoreTest {
         Path oldVer = tmp.resolve("v0/lag90/r1/2025-01-02.jsonl.gz");
         Files.createDirectories(oldVer.getParent());
         Files.writeString(oldVer, "x");
-        Path oldRev = tmp.resolve("v1/lag90/r1/2025-01-02.jsonl.gz");
+        Path oldRev = tmp.resolve(FactorPanelStore.PANEL_VERSION + "/lag90/r1/2025-01-02.jsonl.gz");
         Files.createDirectories(oldRev.getParent());
         Files.writeString(oldRev, "x");
         store.save(panel("r2"));
@@ -111,7 +111,7 @@ class FactorPanelStoreTest {
 
         var stats = store.cleanup(0);
         assertFalse(Files.exists(tmp.resolve("v0")), "旧公式版本应删除");
-        assertFalse(Files.exists(tmp.resolve("v1/lag90/r1")), "旧修订应删除");
+        assertFalse(Files.exists(tmp.resolve(FactorPanelStore.PANEL_VERSION + "/lag90/r1")), "旧修订应删除");
         assertTrue(Files.exists(keep), "当前修订必须保留");
         assertTrue(((Number) stats.get("removedDirs")).intValue() >= 2,
             "至少删除版本目录 + 修订目录: " + stats);
@@ -128,7 +128,7 @@ class FactorPanelStoreTest {
         long budget = 250;
         var stats = store.cleanup(budget);
         long kept;
-        try (var s = Files.list(tmp.resolve("v1/lag90/r1"))) {
+        try (var s = Files.list(tmp.resolve(FactorPanelStore.PANEL_VERSION + "/lag90/r1"))) {
             kept = s.mapToLong(p -> p.toFile().length()).sum();
         }
         assertTrue(kept <= budget, "应裁剪到上限内，实际 " + kept);
@@ -155,7 +155,7 @@ class FactorPanelStoreTest {
     @Test
     void disabledStoreCleanupIsNoOp() throws Exception {
         var store = new FactorPanelStore(tmp, "r1", false);
-        Path f = tmp.resolve("v1/lag90/r1/2025-01-02.jsonl.gz");
+        Path f = tmp.resolve(FactorPanelStore.PANEL_VERSION + "/lag90/r1/2025-01-02.jsonl.gz");
         Files.createDirectories(f.getParent());
         Files.writeString(f, "x");
         var stats = store.cleanup(0);

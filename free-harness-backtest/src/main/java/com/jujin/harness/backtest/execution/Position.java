@@ -63,6 +63,23 @@ public final class Position {
         this.peakPrice = peakPrice > 0 ? peakPrice : currentPrice;
     }
 
+    /**
+     * 公司行动后的持仓副本：股数/成本与初始股数、监测成本、峰值价格同步缩放；
+     * 加仓次数、减仓回补股数和评分峰值必须保留。
+     */
+    public Position withCorporateAction(double newShares, double newAvgCost,
+                                        double newInitialShares, double newMonitoringCost,
+                                        double newPeakPrice, double newTrailingReducedShares) {
+        var p = new Position(code, name, strategyId, newShares, newAvgCost,
+            entryDate, availableDate, currentPrice, newInitialShares, newMonitoringCost,
+            newPeakPrice);
+        p.peakScore = this.peakScore;
+        p.addCount = this.addCount;
+        p.trailingReducedShares = newTrailingReducedShares;
+        p.suspended = this.suspended;
+        return p;
+    }
+
     /** 每日按市价重估调用 */
     public void markPrice(double price, boolean isSuspended) {
         this.currentPrice = price;

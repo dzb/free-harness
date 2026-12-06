@@ -18,6 +18,7 @@ import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.market.TradingCalendar;
 import com.jujin.harness.strategy.BatchFactorPipeline;
 import com.jujin.harness.strategy.FactorEngine;
+import com.jujin.harness.strategy.Factor;
 import com.jujin.harness.strategy.SectorHeatService;
 import com.jujin.harness.strategy.StockFactors;
 import com.jujin.harness.strategy.StockScore;
@@ -85,7 +86,7 @@ public final class ScoringSignalProvider implements SignalProvider {
         com.jujin.harness.kernel.DataLayout.outputsDir().resolve("score-cache");
     /** 因子/排序逻辑变更时隔离旧缓存，避免回测悄悄继续使用旧权重。 */
     // v12 (2026-11-25): AIGU 权重新增 CHIP_PROFIT / OVERHEAD_PRESSURE（艾古框架基元同源）
-    private static final String SCORE_CACHE_VERSION = "v12";
+    private static final String SCORE_CACHE_VERSION = "v14";
 
     /**
      * 清理已被当前版本淘汰的缓存文件（版本 < SCORE_CACHE_VERSION 且不在 legacy 迁移白名单）。
@@ -519,13 +520,23 @@ public final class ScoringSignalProvider implements SignalProvider {
                 if (line.isBlank()) continue;
                 var o = JsonUtils.parseObject(line);
                 if (o == null) continue;
+                var valuationFactors = new EnumMap<Factor, Double>(Factor.class);
+                var vfObj = o.getObject("valuationFactors");
+                if (vfObj != null) {
+                    for (var entry : vfObj.toMap().entrySet()) {
+                        try {
+                            valuationFactors.put(Factor.valueOf(entry.getKey()),
+                                Double.parseDouble(String.valueOf(entry.getValue())));
+                        } catch (RuntimeException ignored) { }
+                    }
+                }
                 scores.add(new StockScore(
                     o.getString("code"), o.getString("name"), o.getString("industry"),
                     dbl(o, "techScore"), dbl(o, "fundamentalScore"),
                     dbl(o, "sentimentScore"), dbl(o, "flowScore"),
                     dbl(o, "valueScore"), dbl(o, "momentumScore"), dbl(o, "garpScore"),
                     dbl(o, "valuationScore"), dbl(o, "roadmapStage"), dbl(o, "aiguScore"),
-                    dbl(o, "entryTimingScore")));
+                    dbl(o, "entryTimingScore"), valuationFactors));
             }
             return scores;
         } catch (IOException e) {

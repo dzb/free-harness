@@ -41,6 +41,28 @@ class FactorEngineTest {
     }
 
     @Test
+    void growthRequiresExactPriorYearQuarter() {
+        var engine = new FactorEngine(null, null, null, null, null, null);
+        var stock = com.jujin.harness.market.StockIdentity.of("600519",
+            com.jujin.harness.market.Market.CN);
+        var bars = risingBars(120, 10, 12, 1000, 1000, 0);
+        var asOf = LocalDate.of(2025, 6, 1);
+        String q1_2025 = "{\"reportDate\":\"2025-03-31\",\"eps\":121,\"revenue\":121}";
+        String q1_2024 = "{\"reportDate\":\"2024-03-31\",\"eps\":100,\"revenue\":100}";
+        String q1_2023 = "{\"reportDate\":\"2023-03-31\",\"eps\":80,\"revenue\":80}";
+
+        var withPrior = engine.computeStable(stock, asOf, bars, List.of(q1_2024, q1_2025));
+        assertTrue(withPrior.containsKey(Factor.EPS_GROWTH), "有上年同期应计算 EPS 同比");
+        assertTrue(withPrior.containsKey(Factor.REV_GROWTH), "有上年同期应计算营收同比");
+
+        var missingPrior = engine.computeStable(stock, asOf, bars, List.of(q1_2023, q1_2025));
+        assertFalse(missingPrior.containsKey(Factor.EPS_GROWTH),
+            "缺 2024Q1 时不能用 2023Q1 冒充一年同比");
+        assertFalse(missingPrior.containsKey(Factor.REV_GROWTH),
+            "缺 2024Q1 时不能用 2023Q1 冒充一年同比");
+    }
+
+    @Test
     void distributionTopBeatsMainRally() {
         // 极高位(position≈0.99)+巨量(volRatio≈1.8)+60日大涨 → 出货 0, 不能是主升 80
         // （主升条件是出货条件的子集，放后则出货分支永不可达）

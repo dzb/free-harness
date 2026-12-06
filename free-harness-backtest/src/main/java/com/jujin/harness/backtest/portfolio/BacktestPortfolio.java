@@ -8,7 +8,10 @@ import com.jujin.harness.backtest.execution.Order.Enter;
 import com.jujin.harness.backtest.execution.Order.Exit;
 import com.jujin.harness.backtest.execution.Position;
 import com.jujin.harness.backtest.execution.DefaultBroker;
+import com.jujin.harness.backtest.execution.MarketDataAccess;
 import com.jujin.harness.backtest.report.BacktestMetrics;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.store.CorporateEventStore;
 
 import com.jujin.harness.backtest.execution.AdjustType;
 import com.jujin.harness.backtest.execution.ExitReason;
@@ -77,6 +80,8 @@ public final class BacktestPortfolio {
     }
 
     private double cash;
+    /** 本轮回测已应用的公司行动；事件表同一 (code, exDate) 只入账一次。 */
+    private final Set<String> appliedCorporateActions = new HashSet<>();
     private final double singleMaxPct;   // 单票上限(1.0=无限制)
     private final double cashBufferPct;  // 现金缓冲(0.0=无缓冲)
     private final boolean contrarian;    // true=价值逆向(恐慌时加仓)
@@ -145,6 +150,63 @@ public final class BacktestPortfolio {
      * 执行当日全部订单(使用正常收盘价=现状行为)。
      * 等效于 {@link #apply(List, MarketSnapshot, BacktestConfig, Map)} 传入 null。
      */
+    /**
+     * 应用当日除权除息事件：先调整股数/现金，再由管线估值和风控。
+     * 送转按持股数增发，现金分红进现金，配股在现金足够时按比例认购。
+     */
+    public void applyCorporateActions(LocalDate date, MarketDataAccess source, Market market) {
+        if (source == null || date == null || holdings.isEmpty()) return;
+        for (var pos : List.copyOf(holdings.values())) {
+            for (var event : source.corporateEvents(pos.code(), market, date)) {
+                String key = pos.code() + "|" + event.exDate() + "|" + event.source();
+                if (!appliedCorporateActions.add(key)) continue;
+                applyCorporateAction(pos, event);
+            }
+        }
+    }
+
+    private void applyCorporateAction(Position pos, CorporateEventStore.CorporateEvent event) {
+        double oldShares = pos.shares();
+        if (oldShares <= 0) return;
+        double dividend = event.dividendPerShare().doubleValue();
+        if (dividend > 0) {
+            cash += oldShares * dividend;
+        }
+
+        double bonusRatio = event.perShareBonus().doubleValue();
+        double newShares = oldShares * (1.0 + Math.max(0, bonusRatio));
+        double addedCost = 0;
+        double rightsRatio = event.allotmentRatio().doubleValue();
+        double rightsPrice = event.allotmentPrice().doubleValue();
+        if (rightsRatio > 0 && rightsPrice > 0) {
+            double rightsShares = Math.floor(oldShares * rightsRatio);
+            double rightsCost = rightsShares * rightsPrice;
+            if (rightsShares > 0 && rightsCost <= availableCash()) {
+                cash -= rightsCost;
+                newShares += rightsShares;
+                addedCost = rightsCost;
+            } else if (rightsShares > 0) {
+                LOG.warn("  跳过配股 {}({}) — 现金不足 need={} cash={}",
+                    pos.code(), pos.name(), BacktestMetrics.round2(rightsCost),
+                    BacktestMetrics.round2(availableCash()));
+            }
+        }
+        if (newShares <= 0) return;
+
+        double factor = oldShares / newShares;
+        double newAvgCost = (pos.avgCost() * oldShares + addedCost) / newShares;
+        var updated = pos.withCorporateAction(newShares, newAvgCost,
+            pos.initialShares() * newShares / oldShares,
+            pos.monitoringCost() * factor,
+            pos.peakPrice() * factor,
+            pos.trailingReducedShares() * newShares / oldShares);
+        holdings.put(pos.code(), updated);
+        LOG.info("  公司行动 {}({}) {} 送转{} 分红{} 配股{} → 股数{} 成本{} 现金{}",
+            pos.code(), pos.name(), event.exDate(), bonusRatio, dividend, rightsRatio,
+            BacktestMetrics.round2(newShares), BacktestMetrics.round2(newAvgCost),
+            BacktestMetrics.round2(cash));
+    }
+
     public void apply(List<Order> orders, MarketSnapshot snapshot, BacktestConfig config) {
         apply(orders, snapshot, config, null);
     }

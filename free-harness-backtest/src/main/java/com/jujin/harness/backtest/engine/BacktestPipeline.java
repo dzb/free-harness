@@ -93,6 +93,9 @@ public final class BacktestPipeline {
         var snapshot = marketDataAccess.snapshot(d, Market.CN);
         publish(new BacktestEvent.MarketDataReady(d, snapshot));
 
+        // 公司行动必须先于开盘成交和收盘估值：送转改变股数，分红改变现金。
+        if (!warmingUp) portfolio.applyCorporateActions(d, marketDataAccess, Market.CN);
+
         // 预热只允许加载/计算数据，不允许订单、风险调仓或现金变化进入正式区间。
         // 仍调用一次信号源以预热评分缓存，但丢弃所有订单。
         if (warmingUp) {
