@@ -17,7 +17,7 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from factor_ic_study import load_bars, panel_files, pearson, rankdata  # noqa: E402
+from factor_ic_study import load_bars, load_industry_book, panel_files, pearson, rankdata  # noqa: E402
 from harness_layout import cache_dir, factor_panel_dir, market_db  # noqa: E402
 
 
@@ -70,8 +70,8 @@ def main() -> int:
     root = Path(args.panel_dir) if args.panel_dir else factor_panel_dir()
     db = market_db()
     bars = load_bars(db, start, date.fromordinal(end.toordinal() + 45))
-    industry = load_industry()
-    print(f"db={db}\npanel={root}\ncodes={len(bars)} industry={len(industry)}", file=sys.stderr)
+    industry = load_industry_book()
+    print(f"db={db}\npanel={root}\ncodes={len(bars)} industry={len(industry.current)}", file=sys.stderr)
     files = panel_files(root, start, end)[::max(1, args.step)]
     print(f"panels={len(files)}", file=sys.stderr)
 
@@ -105,6 +105,7 @@ def main() -> int:
         raw, inds, sizes = [], [], []
         unknown_industry = 0
         for d, rows in per_date.items():
+            ind_map = industry.map_at(d)
             xs, ys, sg = [], [], []
             ix, iy, ig = [], [], []
             size_vals = [(f.get("ASSET_SCALE"), code, f, y) for code, f, y in rows
@@ -119,7 +120,7 @@ def main() -> int:
                 xs.append(v)
                 ys.append(y)
                 sg.append(bucket.get(code, -1))
-                ind = industry.get(code)
+                ind = ind_map.get(code)
                 if ind is None:
                     unknown_industry += 1
                 else:
@@ -161,6 +162,7 @@ def main() -> int:
             "from": start.isoformat(), "to": end.isoformat(),
             "sizeColumn": "assetScaleProxy (book equity proxy, not market cap)",
             "industryUnknown": "excluded from industry-neutral groups; count per factor",
+            "industrySource": "stock_info_history.jsonl by effectiveFrom; current cache fallback",
         }, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0
 

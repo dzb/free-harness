@@ -79,6 +79,20 @@ class FundamentalsStoreTest {
     }
 
     @Test
+    void sameVisibleDateCorrectionKeepsRevision() {
+        store.upsert("600007", List.of(indPublishedEps("2024-09-30", "2024-10-15", 1.0)));
+        store.upsert("600007", List.of(indPublishedEps("2024-09-30", "2024-10-15", 2.0)));
+
+        // 同一公告日的更正保留旧修订；历史 as-of 仍看到原披露值
+        assertTrue(store.query("600007", LocalDate.of(2024, 10, 20)).contains("EPS:1"),
+            "同一公告日更正不能覆盖历史可见值");
+        assertTrue(store.query("600007", com.jujin.harness.market.TimeUtils.nowCn().plusDays(1))
+            .contains("EPS:2"), "更正应在实际首次观测后可见");
+        assertEquals(2, store.loadAllRows().get("600007").size(),
+            "同一公告日的两个修订都应保留");
+    }
+
+    @Test
     void loadAllRowsIncludesAllVisibleVersions() {
         store.upsert("600004", List.of(indPublishedEps("2024-09-30", "2024-10-15", 1.0)));
         store.upsert("600004", List.of(indPublishedEps("2024-09-30", "2024-11-20", 2.0)));

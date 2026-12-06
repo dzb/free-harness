@@ -365,11 +365,16 @@ public final class BatchFactorPipeline {
         var selected = new java.util.HashSet<LocalDate>();
         for (var e : rows) {
             if (e.reportDate() == null || selected.contains(e.reportDate())) continue;
-            // 版本表以实际首次可见日为准；旧数据/最新表行回退公告日。
-            var visibleDate = e.visibleDate() != null ? e.visibleDate() : e.publishDate();
-            boolean visible = visibleDate != null
-                ? !visibleDate.isAfter(asOf)
-                : !e.reportDate().isAfter(cutoff);
+            // 实际首次观测日优先；没有观测/公告日的旧行仍按报告日 + lag 兜底，
+            // 不能把 reportDate 直接当成可见日（会把 90 天滞后吃掉）。
+            boolean visible;
+            if (e.observedDate() != null) {
+                visible = !e.observedDate().isAfter(asOf);
+            } else if (e.publishDate() != null) {
+                visible = !e.publishDate().isAfter(asOf);
+            } else {
+                visible = !e.reportDate().isAfter(cutoff);
+            }
             if (!visible) continue;
             selected.add(e.reportDate());
             out.add(FundamentalsStore.formatAsJsonl(e));

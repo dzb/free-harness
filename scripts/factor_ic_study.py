@@ -21,7 +21,7 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from harness_layout import factor_panel_dir, market_db  # noqa: E402
+from harness_layout import cache_dir, factor_panel_dir, market_db  # noqa: E402
 
 
 def load_bars(db: Path, start: date, end: date):
@@ -57,6 +57,59 @@ def panel_files(root: Path, start: date, end: date):
         if start <= d <= end:
             out.append((d, p))
     return out
+
+
+def load_industry_book():
+    """行业分类按 effectiveFrom 回放；没有历史记录时回退当前缓存。"""
+    current = {}
+    cache = cache_dir()
+    cur_file = cache / "stock_info.jsonl"
+    if cur_file.exists():
+        for line in cur_file.read_text(encoding="utf-8").splitlines():
+            try:
+                r = json.loads(line)
+            except Exception:
+                continue
+            if r.get("code") and r.get("industry"):
+                current[r["code"]] = r["industry"]
+    history = defaultdict(list)
+    hist_file = cache / "stock_info_history.jsonl"
+    if hist_file.exists():
+        for line in hist_file.read_text(encoding="utf-8").splitlines():
+            try:
+                r = json.loads(line)
+                d = date.fromisoformat(str(r.get("effectiveFrom", ""))[:10])
+            except Exception:
+                continue
+            if r.get("code") and r.get("industry"):
+                history[r["code"]].append((d, r["industry"]))
+    for vals in history.values():
+        vals.sort()
+    return IndustryBook(current, history)
+
+
+class IndustryBook:
+    def __init__(self, current, history):
+        self.current = current
+        self.history = history
+
+    def at(self, code, day):
+        vals = self.history.get(code)
+        if vals:
+            chosen = None
+            for d, industry in vals:
+                if d <= day:
+                    chosen = industry
+                else:
+                    break
+            if chosen is not None:
+                return chosen
+        return self.current.get(code)
+
+    def map_at(self, day):
+        codes = set(self.current) | set(self.history)
+        return {code: ind for code in codes
+                if (ind := self.at(code, day)) is not None}
 
 
 def rankdata(v):
