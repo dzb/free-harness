@@ -91,6 +91,15 @@ public record BacktestResult(
             factorCoverage, outcome, corporateActionCoverage, snapshotBenchmarkCode, Map.of());
     }
 
+    /** 合并额外数据访问/输入覆盖元数据（不覆盖已有行情计数）。 */
+    public BacktestResult withDataAccessMetrics(Map<String, Object> extra) {
+        var merged = new LinkedHashMap<String, Object>(dataAccessMetrics);
+        if (extra != null) merged.putAll(extra);
+        return new BacktestResult(config, strategyId, records, metrics, attribution,
+            universeCoverage, factorCoverage, outcome, corporateActionCoverage,
+            snapshotBenchmarkCode, merged);
+    }
+
     /** 附加宇宙覆盖度（引擎不依赖 history store；由 app 层执行后标注）。 */
     public BacktestResult withUniverseCoverage(UniverseCoverage coverage) {
         return new BacktestResult(config, strategyId, records, metrics, attribution,

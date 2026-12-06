@@ -23,7 +23,7 @@
 
 | 项目 | 状态 | 当前实现与回归 |
 | --- | --- | --- |
-| S1 财报可见性/修订 | 已修复 | 版本表增加 `revision_id`、`observed_date`，旧表启动迁移；同公告日不同内容保留修订，实际观测后才对历史可见；`FundamentalsStoreTest`、`FundamentalsStoreMigrationTest`、`BatchFactorPipelineTest` |
+| S1 财报可见性/修订 | 已修复 | 版本表增加 `revision_id`、`observed_date`，旧表启动迁移；同公告日不同内容保留修订；结果/数据状态输出 `replayCoverage`（replayFrom/legacy 修订数）；单股与批量历史对照测试；`FundamentalsStoreTest`、`FundamentalsStoreMigrationTest`、`BatchFactorPipelineTest` |
 | S2 复权覆盖账本 | 已修复 | 价格写入只更新价格列，因子边界/版本保留；全量重建从两张事实表计算；`KLineStoreTest` 覆盖价格先写/因子先写/重建 |
 | S3 旧库迁移 | 已修复 | SQLite 主库与 WAL/SHM 一致迁移；拆库失败只清理本次新建文件；`DataLayoutTest`、`DatabaseSplitMigrationTest` |
 | S4 全文检索修订 | 已修复 | JSONL/FTS 增加稳定 `_revision`，MATCH/LIKE 按修订合并，合并后才截断；结果带 `revisionCount`/`relatedRevisions`；`DiagnosisSearchIndexTest` |
@@ -39,7 +39,7 @@
 | F3 成长同比 | 已修复 | 只接受上年同一报告期；对比期/缺失原因写入面板 `growthReason`；`FactorEngineTest`、`FactorPanelStoreTest` |
 | F4 板块领导力 | 已修复 | 个股/板块同窗口累计收益，概念标签按 `effectiveFrom` 回放；`SectorHeatServiceTest` |
 | F5 评分入口一致 | 已修复 | 批量/串行 GARP 同财务门，去除诊股榜进程内 EMA，VALUE/AIGU 北交所过滤与批量一致；`BatchScoreSummaryTest` 及策略测试 |
-| F6 缺失权重 | 已修复 | 缺失因子按中性计入分母，`scoreDetail`/`StockScore` 暴露覆盖率、缺项和逐因子贡献；`StockFactorsTest` |
+| F6 缺失权重 | 已修复 | 缺失因子按中性计入分母；`scoreDetail`/`StockScore` 暴露覆盖率、缺项和逐因子贡献；新增 `factor_exposure_report.py` 按行业/规模/市场状态分层并量化同源因子相关；`StockFactorsTest`、研究测试 |
 | R1 IC 股票池/周期 | 已修复 | 剔除 ST/BSE/非流动，5/10/20 日标签独立，按市场共同日历推进；研究脚本 |
 | R2 行业中性/规模 | 已修复 | 未知行业不分组，规模列明确为账面净资产代理；行业历史按 `effectiveFrom` 回放；研究脚本 |
 | R3 组合缺失退出价 | 已修复 | 固定 1/N 权重，缺价仓位冻结权重并披露覆盖度，窗口按基准日历推进，输出 `nextCashDate`；研究脚本 |
@@ -47,16 +47,15 @@
 | 跨模块：研究路径 | 已修复 | 研究命令统一 `market_db()/cache_dir()`，元数据写入实际库路径、面板目录和区间 |
 | 跨模块：回撤守护 | 已修复 | 读取已维护的 O(1) 回撤值，不再逐日重算完整指标快照 |
 
-**本轮验证。** 全量后端测试 **1652 个通过，0 失败**，结构检查通过；研究脚本自动化测试 **5 项通过**（`python3 -m unittest discover -s scripts/tests`），CI 已新增 Python research job。修复后的 `main` 与基线证据的差异以本节和代码回归为准，不再用基线脚本的预期直接判断新结果。
+**本轮验证。** 全量后端测试 **1654 个通过，0 失败**，结构检查通过；研究脚本自动化测试 **6 项通过**（`python3 -m unittest discover -s scripts/tests`），CI 已新增 Python research job。修复后的 `main` 与基线证据的差异以本节和代码回归为准，不再用基线脚本的预期直接判断新结果。
 
 **残余验收边界（逐项）。** 下列不是未实现的编号发现，而是当前实现仍无法满足的验收子项；在对应触发条件下才影响结果。
 
 | 编号 | 残余边界 | 当前处理/影响 | 建议后续 |
 | --- | --- | --- | --- |
-| S1 | 迁移前同公告日旧修订已被旧主键覆盖，无法还原；未输出“可回放起始日”；冷/暖面板三入口对照测试仍不完整 | 迁移后新修订完整，历史旧版只能按已存行回放 | 增加 replayFrom/覆盖清单元数据，补单股-冷面板-暖面板对照 |
+| S1 | 迁移前同公告日旧修订已被旧主键覆盖，无法还原 | 迁移后新修订完整；`replayCoverage` 会标出 legacy 修订数，提示可回放历史不完整 | 保留边界；如需完整历史需外部版本档案 |
 | B1 | 结果披露已应用事件数/影响持仓/事件源可用性，但无法区分“确实无事件”和“事件数据缺失” | 缺事件时静默不处理 | 引入事件覆盖清单/数据可用性标记 |
 | B3 | `fillTime` 是日线引擎模型成交时间（09:30），不是真实日内成交回报时间；订单 ID 已补 | 日线回测可对账，分钟级时序不可复现 | 接入分钟/逐笔成交时间与真实回报 |
-| F6 | 逐因子贡献已暴露；仍无行业/规模/市场状态分层和同源因子重复暴露量化 | 无法回答“高分由哪一经济维度主导” | 生成分层诊断表与去重前后 Top-N 对照 |
 | R2 | 行业历史从本版本开始记录；早于首条记录回退当前缓存；市值列仍是 ASSET_SCALE 账面净资产代理 | 历史早期行业归属可能不精确，市值暴露不是真实市值 | 补历史行业档案，改用当日市值口径 |
 
 
