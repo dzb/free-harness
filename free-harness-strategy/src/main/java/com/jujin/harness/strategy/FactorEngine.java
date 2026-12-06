@@ -53,6 +53,10 @@ public final class FactorEngine {
     private final SectorHeatService sectorHeatService;
     private final FundamentalsRefreshService fundamentalsRefreshService;
     private final com.jujin.harness.market.store.CorporateEventStore corporateEventStore;
+    /** 公司行动事件按股票缓存，避免财务因子逐股重复查事件表。 */
+    private final java.util.concurrent.ConcurrentHashMap<String,
+        List<com.jujin.harness.market.store.CorporateEventStore.CorporateEvent>>
+        dividendEventCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** 逆击检测器 — 无状态纯算法，实例字段复用。 */
     private final CounterStrikeDetector counterStrikeDetector = new CounterStrikeDetector();
@@ -374,7 +378,11 @@ public final class FactorEngine {
             Factor.TRUE_PROFIT, Factor.CASH_QUALITY,
             Factor.ACCUMULATION, Factor.ROADMAP);
         else {
-            computeGrowth(sorted, f);
+            var growth = computeGrowth(sorted, f);
+            if (!growth.computed() && LOG.isDebugEnabled()) {
+                LOG.debug("Growth factors unavailable for {}@{}: {}",
+                    stock != null ? stock.code() : "?", asOf, growth.reason());
+            }
             computeStability(sorted, f);
 
             // 规模因子 + 深度质量因子（12字段补全后新增）
@@ -474,15 +482,27 @@ public final class FactorEngine {
             .collect(Collectors.toList());
     }
 
-    private void computeGrowth(List<Map.Entry<LocalDate, String>> sorted,
+    /** 成长因子的对比期/缺失原因，供日志和诊断读取。 */
+    record GrowthDiagnostic(boolean computed, String reason,
+                            LocalDate latestReport, LocalDate priorReport) {}
+
+    GrowthDiagnostic growthDiagnostic(List<String> lines) {
+        var sorted = dedupAndSort(lines);
+        return computeGrowth(sorted, new EnumMap<>(Factor.class));
+    }
+
+    private GrowthDiagnostic computeGrowth(List<Map.Entry<LocalDate, String>> sorted,
                                 Map<Factor, Double> f) {
-        if (sorted.size() < 2) return;
+        if (sorted.size() < 2) {
+            return new GrowthDiagnostic(false, "不足两个报告期", null, null);
+        }
 
         var latest = sorted.get(sorted.size() - 1);
         String mmdd = latest.getKey().toString().substring(5, 10);
-        String year = latest.getKey().toString().substring(0, 4);
         Fund latestFund = parseFund(latest.getValue());
-        if (latestFund == null) return;
+        if (latestFund == null) {
+            return new GrowthDiagnostic(false, "最新报告无法解析", latest.getKey(), null);
+        }
 
         for (int i = sorted.size() - 2; i >= 0; i--) {
             var cand = sorted.get(i);
@@ -491,7 +511,10 @@ public final class FactorEngine {
             // 只接受上一年的同一报告期；缺 2024Q1 时不能拿 2023Q1 冒充一年同比。
             if (cMmdd.equals(mmdd) && cYear == latest.getKey().getYear() - 1) {
                 Fund yearAgo = parseFund(cand.getValue());
-                if (yearAgo == null) break;
+                if (yearAgo == null) {
+                    return new GrowthDiagnostic(false, "上年同期无法解析",
+                        latest.getKey(), cand.getKey());
+                }
                 if (latestFund.eps != null && yearAgo.eps != null && yearAgo.eps > 0) {
                     double growth = (latestFund.eps - yearAgo.eps) / yearAgo.eps;
                     f.put(Factor.EPS_GROWTH, pctIntensity(growth * 100, 50));
@@ -500,9 +523,12 @@ public final class FactorEngine {
                     double growth = (latestFund.revenue - yearAgo.revenue) / yearAgo.revenue;
                     f.put(Factor.REV_GROWTH, pctIntensity(growth * 100, 50));
                 }
-                break;
+                return new GrowthDiagnostic(true, "",
+                    latest.getKey(), cand.getKey());
             }
         }
+        return new GrowthDiagnostic(false, "缺少上年同一报告期",
+            latest.getKey(), null);
     }
 
     private void computeStability(List<Map.Entry<LocalDate, String>> sorted,
@@ -824,7 +850,8 @@ public final class FactorEngine {
     private Double trailingDividend(StockIdentity stock, LocalDate asOf) {
         if (corporateEventStore == null || stock == null || asOf == null) return null;
         try {
-            var events = corporateEventStore.events(stock.code(), stock.market());
+            var events = dividendEventCache.computeIfAbsent(stock.market() + ":" + stock.code(),
+                k -> corporateEventStore.events(stock.code(), stock.market()));
             if (events.isEmpty()) return null;
             LocalDate from = asOf.minusYears(1);
             double sum = 0;

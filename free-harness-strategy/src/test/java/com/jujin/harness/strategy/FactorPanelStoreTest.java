@@ -41,6 +41,7 @@ class FactorPanelStoreTest {
         var store = new FactorPanelStore(tmp, "r1", true);
         store.save(panel("r1"));
 
+        assertTrue(store.exists(DATE, 90), "保存后完成标记应允许轻量命中");
         var loaded = store.load(DATE, 90).orElseThrow();
         assertEquals(2, loaded.size());
         var a = loaded.rows().get("600519");

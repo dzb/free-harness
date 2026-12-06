@@ -31,6 +31,9 @@ import org.slf4j.LoggerFactory;
 public final class KLineMarketDataAccess implements MarketDataAccess {
 
     private static final Logger LOG = LoggerFactory.getLogger(KLineMarketDataAccess.class);
+    /** 每日快照预填上限；可设 0 改为完全惰性加载（snapshot.price 会回退查询）。 */
+    private static final int SNAPSHOT_PRELOAD_LIMIT =
+        Math.max(0, Integer.getInteger("harness.backtest.snapshot.preload", 1000));
 
     private final KLineStore klineStore;
     private final IndexKLineStore indexStore;
@@ -95,6 +98,11 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
     }
 
     @Override
+    public boolean corporateEventSourceAvailable() {
+        return corporateEventStore != null;
+    }
+
+    @Override
     public List<com.jujin.harness.market.store.CorporateEventStore.CorporateEvent> corporateEvents(
             String code, Market market, LocalDate date) {
         if (corporateEventStore == null || code == null || date == null) return List.of();
@@ -116,7 +124,8 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
         double benchChange = benchmarkChange(date, market);
         var prices = new HashMap<String, Double>();
         var suspensions = new HashMap<String, Boolean>();
-        var topCodes = stockInfoIndex.allCnCodes().stream().limit(1000).toList();
+        var topCodes = stockInfoIndex.allCnCodes().stream()
+            .limit(SNAPSHOT_PRELOAD_LIMIT).toList();
         for (String code : topCodes) {
             double price = getCachedClosePrice(code, market, date);
             if (price > 0) {
