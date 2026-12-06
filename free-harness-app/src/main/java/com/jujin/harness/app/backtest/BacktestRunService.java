@@ -166,6 +166,8 @@ public final class BacktestRunService {
         LocalDate end = LocalDate.parse(str(p, "end", com.jujin.harness.market.TimeUtils.nowCn().toString()));
         double capital = dbl(p, "capital", 1_000_000);
         int warmupDays = intV(p, "warmupDays", 0);
+        double maxDrawdownPct = dbl(p, "maxDrawdown", BacktestConfig.DEFAULT_MAX_DRAWDOWN_PCT);
+        if (maxDrawdownPct > 1) maxDrawdownPct /= 100.0; // 允许传 20 表示 20%
         validateFactorCoverage(start, warmupDays);
 
         // 策略构造收敛到插件: 宿主只按规范 id 取插件, 不直接 new 具体策略
@@ -177,7 +179,8 @@ public final class BacktestRunService {
                 .withBearExitConfirmTradingDays(intV(p, "bearExitConfirmDays", 3));
         }
 
-        var config = new BacktestConfig(start, end, capital, descriptor.benchmarkCode(), warmupDays);
+        var config = new BacktestConfig(start, end, capital, descriptor.benchmarkCode(),
+            warmupDays, maxDrawdownPct);
         // 插件声明自己的 heldDailyScoring 默认（value/aigu/aigu2=false，动量/成长=true）；
         // 宿主只在请求显式给出时覆盖，避免把插件默认悄悄改成另一种行为。
         Integer explicitHeld = intOrNull(p, "heldDailyScoring");

@@ -58,8 +58,25 @@ class BacktestOutcomeTest {
         assertEquals(first.metrics().maxDrawdown(), second.metrics().maxDrawdown(), 1e-12);
     }
 
+    @Test
+    void customDrawdownThresholdStopsEarlier() {
+        var start = LocalDate.of(2026, 1, 5);
+        var end = LocalDate.of(2026, 2, 27);
+        var defaultRun = run(start, end, 0.50);
+        var strictRun = run(start, end, 0.20);
+        assertFalse(strictRun.outcome().completed());
+        assertTrue(strictRun.outcome().stopReason().contains("20%"),
+            strictRun.outcome().stopReason());
+        assertTrue(strictRun.outcome().observedEnd().isBefore(defaultRun.outcome().observedEnd()),
+            "更低的回撤阈值应更早停止");
+    }
+
     private static BacktestResult run(LocalDate start, LocalDate end) {
-        var config = new BacktestConfig(start, end, 1_000_000, "000905", 0);
+        return run(start, end, 0.50);
+    }
+
+    private static BacktestResult run(LocalDate start, LocalDate end, double maxDrawdownPct) {
+        var config = new BacktestConfig(start, end, 1_000_000, "000905", 0, maxDrawdownPct);
         var market = new FallingMarket(start);
         // 关闭止损/减半/加仓，让组合只受管道级 50% 回撤守护约束
         var pyramid = new BacktestPortfolio.PyramidParams(
