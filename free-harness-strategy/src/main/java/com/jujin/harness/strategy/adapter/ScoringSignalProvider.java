@@ -18,6 +18,7 @@ import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.market.TradingCalendar;
 import com.jujin.harness.strategy.BatchFactorPipeline;
 import com.jujin.harness.strategy.FactorEngine;
+import com.jujin.harness.strategy.Factor;
 import com.jujin.harness.strategy.SectorHeatService;
 import com.jujin.harness.strategy.StockFactors;
 import com.jujin.harness.strategy.StockScore;
@@ -519,13 +520,23 @@ public final class ScoringSignalProvider implements SignalProvider {
                 if (line.isBlank()) continue;
                 var o = JsonUtils.parseObject(line);
                 if (o == null) continue;
+                var valuationFactors = new EnumMap<Factor, Double>(Factor.class);
+                var vfObj = o.getObject("valuationFactors");
+                if (vfObj != null) {
+                    for (var entry : vfObj.toMap().entrySet()) {
+                        try {
+                            valuationFactors.put(Factor.valueOf(entry.getKey()),
+                                Double.parseDouble(String.valueOf(entry.getValue())));
+                        } catch (RuntimeException ignored) { }
+                    }
+                }
                 scores.add(new StockScore(
                     o.getString("code"), o.getString("name"), o.getString("industry"),
                     dbl(o, "techScore"), dbl(o, "fundamentalScore"),
                     dbl(o, "sentimentScore"), dbl(o, "flowScore"),
                     dbl(o, "valueScore"), dbl(o, "momentumScore"), dbl(o, "garpScore"),
                     dbl(o, "valuationScore"), dbl(o, "roadmapStage"), dbl(o, "aiguScore"),
-                    dbl(o, "entryTimingScore")));
+                    dbl(o, "entryTimingScore"), valuationFactors));
             }
             return scores;
         } catch (IOException e) {
