@@ -8,6 +8,7 @@ import com.jujin.harness.backtest.execution.MarketSnapshot;
 import com.jujin.harness.backtest.execution.Position;
 import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
 
+import com.jujin.harness.backtest.execution.DefaultBroker;
 import com.jujin.harness.backtest.execution.Order;
 import com.jujin.harness.market.Market;
 import java.nio.file.Path;
@@ -71,6 +72,51 @@ class BacktestPipelineTest {
         assertEquals(15.0, result.records().get(result.records().size() - 1)
             .positions().get(0).currentPrice(), 0.001);
         assertEquals(12.0, firstHolding.positions().get(0).currentPrice(), 0.001);
+    }
+
+    @Test
+    void fillRecordUsesActualOpenPriceAndSignalDate() {
+        var start = LocalDate.of(2026, 1, 5);
+        var end = LocalDate.of(2026, 1, 8);
+        var config = new BacktestConfig(start, end, 1_000_000, "000905", 0);
+        var engine = new BacktestEngine();
+        // 信号日收盘 10.0，次日开盘 10.5：流水必须记 10.5，而不是信号价 10.0
+        var market = new ScriptedMarket(10.0, 10.5, 10.5, 10.5, 10.5);
+        var portfolio = new BacktestPortfolio(config.initialCapital(), 1.0, 0.0,
+            false, new DefaultBroker(0, 0, 0));
+
+        var provider = new SignalProvider() {
+            @Override
+            public List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,
+                                        List<Position> holdings, double availableCash) {
+                if (date.equals(start) && holdings.isEmpty()) {
+                    return List.of(new Order.Enter("000001", "测试股", 0,
+                        snapshot.price("000001"), "测试", 75));
+                }
+                return List.of();
+            }
+        };
+
+        var result = engine.runPipelined(config, provider, market, portfolio, null);
+        var fillDay = result.records().stream()
+            .filter(r -> !r.fills().isEmpty())
+            .findFirst().orElseThrow();
+
+        assertEquals(start.plusDays(1), fillDay.date());
+        var fill = fillDay.fills().get(0);
+        assertEquals(start, fill.signalDate(), "信号日期必须保留");
+        assertEquals(fillDay.date(), fill.fillDate());
+        assertEquals(100, fill.shares(), 0.001);
+        assertEquals(10.5, fill.price(), 0.0001, "实际成交价应为次日开盘价");
+        assertEquals(1050.0, fill.amount(), 0.0001);
+
+        // 对外 JSON 的 orders 也必须来自成交，而不是原订单
+        var jsonOrder = (java.util.Map<?, ?>) ((java.util.List<?>) fillDay.toJson()
+            .get("orders")).get(0);
+        assertEquals(100, ((Number) jsonOrder.get("shares")).intValue());
+        assertEquals(10.5, ((Number) jsonOrder.get("price")).doubleValue(), 0.0001);
+        assertEquals("2026-01-05", jsonOrder.get("signalDate"));
+        assertEquals("2026-01-06", jsonOrder.get("fillDate"));
     }
 
     @Test

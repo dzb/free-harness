@@ -3,6 +3,7 @@ import com.jujin.harness.backtest.execution.MarketDataAccess;
 import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
 import com.jujin.harness.backtest.portfolio.DailyRecord;
 import com.jujin.harness.backtest.report.LiveBacktestMetrics;
+import com.jujin.harness.backtest.execution.Fill;
 import com.jujin.harness.backtest.execution.FillModel;
 import com.jujin.harness.backtest.execution.Position;
 import com.jujin.harness.backtest.guard.DrawdownGuard;
@@ -37,6 +38,9 @@ public final class BacktestPipeline {
     private final EventBus eventBus;
     private final MarketDataAccess marketDataAccess;
     private final ArrayList<Order> pendingOrders = new ArrayList<>();
+    /** 待执行订单 → 信号生成日（IdentityHashMap，避免相同字段订单互相覆盖）。 */
+    private final java.util.IdentityHashMap<Order, LocalDate> pendingSignalDates =
+        new java.util.IdentityHashMap<>();
 
     /** 基准累计净值。 */
     private double benchmarkNav = 1.0;
@@ -75,7 +79,7 @@ public final class BacktestPipeline {
         // 首次运行：挂载实时指标 + 回撤守护
         if (metrics == null && eventBus != null) {
             metrics = LiveBacktestMetrics.attach(eventBus, config.initialCapital(), runId);
-            DrawdownGuard.attach(eventBus, metrics, 0.50, runId); // 默认50%回撤上限
+            DrawdownGuard.attach(eventBus, metrics, DrawdownGuard.DEFAULT_MAX_DRAWDOWN, runId);
         } else if (metrics == null) {
             metrics = LiveBacktestMetrics.detached(config.initialCapital());
         }
@@ -107,6 +111,7 @@ public final class BacktestPipeline {
                     runId, d, e.getMessage());
             }
             pendingOrders.clear();
+            pendingSignalDates.clear();
             return;
         }
 
@@ -129,10 +134,14 @@ public final class BacktestPipeline {
                 LOG.warn("Backtest {}: {} orders skipped (no fill price on {})",
                     runId, pendingOrders.size() - fillable.size(), d);
             }
-            portfolio.apply(fillable, snapshot, config, fillPrices);
+            var signalDates = new java.util.IdentityHashMap<Order, LocalDate>();
+            for (var o : fillable) signalDates.put(o, pendingSignalDates.getOrDefault(o, d));
+            portfolio.apply(fillable, snapshot, config, fillPrices, signalDates);
             pendingOrders.clear();
+            pendingSignalDates.clear();
         }
         List<Order> todayFilled = List.copyOf(portfolio.executedToday());
+        List<Fill> todayFills = portfolio.fillsToday();
         publish(new BacktestEvent.PendingOrdersFilled(d, todayFilled, portfolio, snapshot));
 
         // ══ ③ 估值（先于信号——审计 2026-11-18 P1-2②：旧顺序策略侧读到的
@@ -143,11 +152,15 @@ public final class BacktestPipeline {
         // ══ ④ 策略信号 ══
         var orders = provider.evaluate(d, snapshot,
             portfolio.positions(), portfolio.availableCash());
-        pendingOrders.addAll(dedupePending(orders, pendingOrders));
+        var fresh = dedupePending(orders, pendingOrders);
+        pendingOrders.addAll(fresh);
+        for (var o : fresh) pendingSignalDates.put(o, d);
         publish(new BacktestEvent.SignalsEvaluated(d, orders, 0));
 
         // 每日风控/金字塔加仓: 基于当日收盘评估, 生成订单次日开盘成交(T+1, 无前视)
-        pendingOrders.addAll(dedupePending(portfolio.generateRiskOrders(snapshot, d), pendingOrders));
+        var riskOrders = dedupePending(portfolio.generateRiskOrders(snapshot, d), pendingOrders);
+        pendingOrders.addAll(riskOrders);
+        for (var o : riskOrders) pendingSignalDates.put(o, d);
 
         // ══ ⑤ 基准累积（每日一次） ══
         double benchChange = computeBenchmarkChange(marketDataAccess, config.benchmarkCode(), d);
@@ -170,9 +183,13 @@ public final class BacktestPipeline {
             portfolio.availableCash(), totalPositionValue,
             portfolio.todayFees(),
             portfolio.positions().stream().map(Position::snapshot).toList(),
-            todayFilled);
+            todayFilled, todayFills);
         records.add(record);
+        // 无 EventBus 的入口（定时任务）也要更新实时指标并执行同一回撤停止策略；
+        // 有总线时由 DailyClosed 订阅更新，再统一 check（重复 check 是幂等的）。
+        if (eventBus == null) metrics.record(record);
         publish(new BacktestEvent.DailyClosed(d, record, benchmarkNav, runId));
+        DrawdownGuard.check(metrics, DrawdownGuard.DEFAULT_MAX_DRAWDOWN);
 
         if (records.size() % 50 == 0) {
             LOG.info("  day {}: nav={}, bench={}, positions={}",
@@ -185,8 +202,12 @@ public final class BacktestPipeline {
     public double benchmarkNav() { return benchmarkNav; }
     public boolean benchmarkDataComplete() { return !benchmarkMissing; }
     public LiveBacktestMetrics metrics() { return metrics; }
+    public String stopReason() {
+        return metrics == null ? "" : metrics.snapshot().stopReason();
+    }
     public void reset() {
-        pendingOrders.clear(); benchmarkNav = 1.0; benchmarkMissing = false;
+        pendingOrders.clear(); pendingSignalDates.clear();
+        benchmarkNav = 1.0; benchmarkMissing = false;
         records.clear(); warmupRemaining = -1; metrics = null;
     }
 

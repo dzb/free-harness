@@ -37,7 +37,7 @@ public final class BacktestRunService {
 
     private static final Logger LOG = LoggerFactory.getLogger(BacktestRunService.class);
 
-    /** Job 快照 — result 仅 completed 时非空（BacktestResult.toJson 全量）。 */
+    /** Job 快照 — result 在 completed/stopped 时非空（BacktestResult.toJson 全量）。 */
     public record Job(String id, String strategyId, String start, String end, double capital,
                       String status, String submittedAt, String finishedAt,
                       Map<String, Object> result, String error) {
@@ -285,13 +285,19 @@ public final class BacktestRunService {
                 m != null ? m.sharpe() : null,
                 m != null ? m.winRate() : null,
                 m != null ? m.totalTrades() : null);
+            // 风控提前终止不是 completed：保留 stopped 状态和截断信息，避免把
+            // 短观察期指标当成完整区间结果参与排名。
+            boolean stopped = r.outcome() != null && r.outcome().truncated();
+            String status = stopped ? "stopped" : "completed";
             update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
-                "completed", j.submittedAt(), java.time.Instant.now().toString(),
+                status, j.submittedAt(), java.time.Instant.now().toString(),
                 r.toJson(), null));
             runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
-                "completed", j_submittedAt(id), java.time.Instant.now().toString(),
+                status, j_submittedAt(id), java.time.Instant.now().toString(),
                 metrics, resultFile, null);
-            LOG.info("Backtest job {} completed", id);
+            LOG.info("Backtest job {} {} (observed {}→{})", id, status,
+                r.outcome() != null ? r.outcome().observedStart() : "?",
+                r.outcome() != null ? r.outcome().observedEnd() : "?");
         } catch (com.jujin.harness.app.ops.MaintenanceGuard.MaintenanceRejectedException e) {
             // queued 窗口内进入维护：job 落 failed 而不是静默消失
             LOG.warn("Backtest job {} rejected by maintenance window", id);

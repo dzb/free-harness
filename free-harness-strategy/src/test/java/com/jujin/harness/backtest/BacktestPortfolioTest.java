@@ -200,6 +200,61 @@ class BacktestPortfolioTest {
             "回撤不足15%即使动量弱也不出场");
     }
 
+    @Test void testTrailingReduceNotConsumedWhenOrderUnfilled() {
+        var pm = new BacktestPortfolio(CAPITAL, 1.0, 0.0, false, null,
+            new BacktestPortfolio.PyramidParams(1, 10.0, 1, 0, 0.001, 0.20, 0.10, 0.30, 0.10));
+        var config = BacktestConfig.standard(T0, T0.plusDays(10));
+        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "买入", 80, 2)),
+            dummySnapshot(T0, "000001", 10.0), config);
+        var peak = dummySnapshot(T0.plusDays(1), "000001", 12.0);
+        pm.revalue(peak);
+        var down = dummySnapshot(T0.plusDays(2), "000001", 10.7); // 峰值回撤约 10.8%
+
+        var first = pm.generateRiskOrders(down, down.date());
+        assertTrue(first.stream().anyMatch(o -> o instanceof Order.Adjust a
+            && a.type() == AdjustType.REDUCE), "应产生回撤减半指令");
+        // 缺开盘价导致订单未成交：再次评估必须仍能产生同一减半机会
+        var second = pm.generateRiskOrders(down, down.date());
+        assertTrue(second.stream().anyMatch(o -> o instanceof Order.Adjust a
+            && a.type() == AdjustType.REDUCE), "未成交的减半单不能消费风控标记");
+
+        // 实际成交后才标记；同一持仓周期不再重复减半
+        pm.apply(first, down, config, Map.of("000001", 10.7));
+        assertEquals(100, pm.positions().get(0).shares(), 0.001);
+        assertTrue(pm.generateRiskOrders(down, down.date()).stream().noneMatch(
+            o -> o instanceof Order.Adjust a && a.type() == AdjustType.REDUCE),
+            "成交后同一持仓周期只减半一次");
+
+        // 完全退出后重新建仓，新的持仓周期可以再次触发减半
+        pm.apply(List.of(new Order.Exit("000001", ExitReason.TAKE_PROFIT, "清仓")),
+            dummySnapshot(T0.plusDays(3), "000001", 10.7), config, Map.of("000001", 10.7));
+        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "再买入", 80, 2)),
+            dummySnapshot(T0.plusDays(4), "000001", 10.0), config);
+        pm.revalue(dummySnapshot(T0.plusDays(5), "000001", 12.0));
+        var down2 = dummySnapshot(T0.plusDays(6), "000001", 10.7);
+        assertTrue(pm.generateRiskOrders(down2, down2.date()).stream().anyMatch(
+            o -> o instanceof Order.Adjust a && a.type() == AdjustType.REDUCE),
+            "清仓后重新建仓应重置减半标记");
+    }
+
+    @Test void testPartialReduceKeepsAddCount() {
+        var pm = new BacktestPortfolio(CAPITAL, 1.0, 0.0, false, null,
+            new BacktestPortfolio.PyramidParams(1, 0.05, 1, 4, 0.001, 0.20, 0.15, 0.25, 0.10));
+        var config = BacktestConfig.standard(T0, T0.plusDays(10));
+        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "买入", 80, 2)),
+            dummySnapshot(T0, "000001", 10.0), config);
+        pm.apply(List.of(new Order.Adjust("000001", AdjustType.ADD, 0, "加仓", 1)),
+            dummySnapshot(T0.plusDays(1), "000001", 10.0), config);
+        assertEquals(300, pm.positions().get(0).shares(), 0.001);
+        assertEquals(1, pm.positions().get(0).addCount());
+
+        pm.apply(List.of(new Order.Adjust("000001", AdjustType.REDUCE, 0.5, "部分减仓")),
+            dummySnapshot(T0.plusDays(2), "000001", 10.0), config);
+        var after = pm.positions().get(0);
+        assertEquals(200, after.shares(), 0.001);
+        assertEquals(1, after.addCount(), "部分减仓不得重置加仓次数");
+    }
+
     @Test void testBuyBackAfterTrailingReduce() {
         var pm = new BacktestPortfolio(CAPITAL, 1.0, 0.0, false, null,
             new BacktestPortfolio.PyramidParams(1, 0.05, 1, 4, 0.001, 0.20, 0.15, 0.25, 0.03));

@@ -86,9 +86,10 @@ public final class BacktestAbility implements Ability {
             })
             .build());
         out.add(ToolDef.builder("get_backtest_job")
-            .description("查询回测 job（只读）：给 id 返回状态与结果指标（completed 时含收益/回撤/"
-                + "夏普/交易数）；省略 id 则列出最近提交的 job（新→旧，含状态）。异步任务："
-                + "completed/failed 之前不要连续轮询，两次查询至少间隔 30 秒。")
+            .description("查询回测 job（只读）：给 id 返回状态与结果指标（completed/stopped 时含收益/"
+                + "回撤/夏普/交易数及 outcome 实际观察区间）；省略 id 则列出最近提交的 job（新→旧，含状态）。"
+                + "异步任务：completed/stopped/failed 之前不要连续轮询，两次查询至少间隔 30 秒。"
+                + "stopped 表示回撤守护提前终止，截断样本不可与全期结果直接排名。")
             .param("id", "string", false, "job id（省略=列出最近任务）")
             .readOnly().timeoutMs(5_000)
             .executor(args -> {

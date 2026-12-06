@@ -147,8 +147,10 @@ public final class MultiBacktestService {
                 metrics.put("maxDrawdown", m != null ? m.maxDrawdown() : null);
                 metrics.put("winRate", m != null ? m.winRate() : null);
                 metrics.put("totalTrades", m != null ? m.totalTrades() : null);
-                job.results.add(new StrategyResult(sid, "completed",
-                    (System.nanoTime() - s0) / 1_000_000, metrics, file, null));
+                boolean stopped = result.outcome() != null && result.outcome().truncated();
+                job.results.add(new StrategyResult(sid, stopped ? "stopped" : "completed",
+                    (System.nanoTime() - s0) / 1_000_000, metrics, file,
+                    stopped ? "回测被风控提前终止: " + result.outcome().stopReason() : null));
                 job.completed++;
             } catch (Exception e) {
                 LOG.error("MultiBacktest {} strategy {} failed: {}", job.id, sid, e.getMessage(), e);
