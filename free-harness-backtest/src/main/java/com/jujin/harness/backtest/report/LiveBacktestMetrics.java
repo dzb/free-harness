@@ -58,8 +58,16 @@ public final class LiveBacktestMetrics {
         returns.clear();
     }
 
+    /** 无 EventBus 的入口（定时任务）由管道直接喂日记录，停止策略与总线入口一致。 */
+    public void record(com.jujin.harness.backtest.portfolio.DailyRecord r) {
+        onDailyClosed(r);
+    }
+
     private void onDailyClosed(BacktestEvent.DailyClosed event) {
-        var r = event.record();
+        onDailyClosed(event.record());
+    }
+
+    private void onDailyClosed(com.jujin.harness.backtest.portfolio.DailyRecord r) {
         double nav = r.nav();
 
         // 日收益率

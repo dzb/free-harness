@@ -80,6 +80,20 @@ public final class Position {
         return p;
     }
 
+    /**
+     * 加减仓后的持仓副本：只改股数与均价，保留峰值、加仓次数、评分和已减股数。
+     * 旧实现每次 new Position 都会把 addCount/trailingReducedShares 归零。
+     */
+    public Position withShares(double newShares, double newAvgCost) {
+        var p = new Position(code, name, strategyId, newShares, newAvgCost,
+            entryDate, availableDate, currentPrice, initialShares, monitoringCost, peakPrice);
+        p.peakScore = this.peakScore;
+        p.addCount = this.addCount;
+        p.trailingReducedShares = this.trailingReducedShares;
+        p.suspended = this.suspended;
+        return p;
+    }
+
     /** 每日按市价重估调用 */
     public void markPrice(double price, boolean isSuspended) {
         this.currentPrice = price;
@@ -112,6 +126,9 @@ public final class Position {
 
     /** 记录回撤减半卖出的股数(用于逆击回补)。 */
     public void recordReduced(double shares) { this.trailingReducedShares += shares; }
+
+    /** 回补后重设剩余待回补股数。 */
+    public void resetReduced(double shares) { this.trailingReducedShares = Math.max(0, shares); }
 
     /** 越跌越买次数。 */
     public int addCount() { return addCount; }

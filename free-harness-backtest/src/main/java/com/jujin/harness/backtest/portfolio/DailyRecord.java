@@ -1,6 +1,7 @@
 package com.jujin.harness.backtest.portfolio;
 import com.jujin.harness.backtest.execution.Position;
 
+import com.jujin.harness.backtest.execution.Fill;
 import com.jujin.harness.backtest.execution.Order;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
@@ -19,8 +20,15 @@ public record DailyRecord(
     double         positionValue,      // 持仓市值
     double         fees,               // 当日费用
     List<Position> positions,          // 当日收市后持仓
-    List<Order>    orders              // 当日执行的订单
+    List<Order>    orders,             // 当日执行的订单意图（兼容旧调用）
+    List<Fill>     fills               // 当日真实成交流水（实际股数/价格/费用）
 ) {
+    /** 兼容旧 8 参构造（无成交流水）。 */
+    public DailyRecord(LocalDate date, double nav, double benchmarkNav, double cash,
+                       double positionValue, double fees, List<Position> positions,
+                       List<Order> orders) {
+        this(date, nav, benchmarkNav, cash, positionValue, fees, positions, orders, List.of());
+    }
     public Map<String, Object> toJson() {
         return toJson(1.0);
     }
@@ -40,7 +48,10 @@ public record DailyRecord(
         m.put("positionValue", Math.round(positionValue / b * 10000) / 10000.0);
         m.put("fees", Math.round(fees / b * 100000) / 100000.0);
         m.put("positionCount", positions.size());
-        if (!orders.isEmpty()) {
+        if (!fills.isEmpty()) {
+            // 流水以真实成交为准：实际成交价/股数/费用，不用原订单的收盘信号价。
+            m.put("orders", fills.stream().map(Fill::toJson).toList());
+        } else if (!orders.isEmpty()) {
             m.put("orders", orders.stream().map(this::orderToJson).toList());
         }
         if (!positions.isEmpty()) {
