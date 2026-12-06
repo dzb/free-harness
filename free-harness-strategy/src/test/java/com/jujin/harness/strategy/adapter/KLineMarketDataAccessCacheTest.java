@@ -51,5 +51,37 @@ class KLineMarketDataAccessCacheTest {
         }
     }
 
+    @Test
+    void sparseIndexHistoryUsesLookbackNotRowCount() {
+        var db = Database.create(PoolConfig.defaults(
+            "jdbc:sqlite:" + dir.resolve("sparse.db") + "?busy_timeout=10000", "sa", ""));
+        try {
+            var indexStore = new IndexKLineStore(db);
+            // 周五 100、周一 110；周日查询应回溯到周五，不能因只有 2 行而截断
+            var friday = LocalDate.of(2025, 3, 7);
+            var monday = LocalDate.of(2025, 3, 10);
+            indexStore.upsert("SH000905", List.of(
+                new IndexKLineStore.Bar(friday, bd(100), bd(100), bd(100), bd(100), 1000),
+                new IndexKLineStore.Bar(monday, bd(110), bd(110), bd(110), bd(110), 1000)));
+            var access = new KLineMarketDataAccess(null, indexStore, null, null, "SH000905");
+            assertEquals(100.0, access.benchmarkClose("SH000905", monday.minusDays(1))
+                .orElseThrow(), 1e-9);
+
+            // 追加未来行不应改变过去的前收
+            indexStore.upsert("SH000905", List.of(new IndexKLineStore.Bar(
+                monday.plusDays(1), bd(120), bd(120), bd(120), bd(120), 1000)));
+            assertEquals(100.0, access.benchmarkClose("SH000905", monday.minusDays(1))
+                .orElseThrow(), 1e-9);
+
+            // 删除周五后，周日向前回溯没有更早报价 → 缺基准
+            db.execute("DELETE FROM kline_index WHERE code='SH000905' AND trade_date=?",
+                friday.toString());
+            access.resetRunCaches();
+            assertTrue(access.benchmarkClose("SH000905", monday.minusDays(1)).isEmpty());
+        } finally {
+            db.close();
+        }
+    }
+
     private static BigDecimal bd(double v) { return BigDecimal.valueOf(v); }
 }

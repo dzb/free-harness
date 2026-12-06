@@ -10,6 +10,7 @@ import com.jujin.harness.market.TradingCalendar;
 import com.jujin.harness.strategy.StockFactors;
 import com.jujin.harness.strategy.StockScore;
 import com.jujin.harness.strategy.ScoringProfile;
+import com.jujin.harness.strategy.GateRules;
 import com.jujin.harness.strategy.policy.ExitRule;
 import com.jujin.harness.strategy.policy.TimingPolicy;
 import com.jujin.harness.strategy.policy.TradingStrategy;
@@ -47,6 +48,11 @@ public final class GarpStrategy implements TradingStrategy {
     @Override public String strategyId() { return def.id(); }
 
     @Override public double score(StockFactors factors) { return def.score(factors); }
+
+    /** 与批量面板同口径：GARP 也走价值质量门，避免串行回退把无财报股票放进来。 */
+    @Override public boolean gatesPass(List<String> fundLines) {
+        return GateRules.valueQualityPass(fundLines);
+    }
 
     /** 入场为有意义的首仓(单票上限×此比例), 加仓由 BacktestPortfolio 金字塔接管。 */
     private static final double FIRST_ENTRY_RATIO = 0.5;
