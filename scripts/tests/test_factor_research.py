@@ -158,6 +158,7 @@ class ResearchCommandTest(unittest.TestCase):
                                   "--from", days[0], "--to", days[0], "--top", "2",
                                   "--panel-dir", str(panel), out=root / "p1.json")["2"]
             self.assertAlmostEqual(0.048, complete["total"], places=3)
+            self.assertIsNotNone(complete["nextCashDate"], "结果应输出下次可用现金日")
 
             # 交换面板行序后结果必须相同（必须在删除行情前运行）
             write_panel(panel, days[0], list(reversed(rows)))

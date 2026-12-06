@@ -70,7 +70,7 @@ public final class BacktestHandlers {
                 "trailingStop", "reentryConfirmDays", "bearExitConfirmDays",
                 "heldDailyScoring", "weeklyTrendConfirm", "baseLots", "addProfit",
                 "addInterval", "addMax", "firstAddPct", "stopLoss", "trailing",
-                "trailingExit", "fullExitBelow", "wideStop")) {
+                "trailingExit", "fullExitBelow", "wideStop", "maxDrawdown")) {
             String v = ctx.queryParam(k).orElse(null);
             if (v != null) p.put(k, v);
         }

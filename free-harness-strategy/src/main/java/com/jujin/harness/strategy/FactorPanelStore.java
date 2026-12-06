@@ -42,7 +42,7 @@ public final class FactorPanelStore {
     private static final Logger LOG = LoggerFactory.getLogger(FactorPanelStore.class);
 
     /** 因子公式/门禁口径版本。任何 FactorEngine 稳定因子变更必须递增。 */
-    static final String PANEL_VERSION = "v5";
+    static final String PANEL_VERSION = "v6";
 
     private final Path root;
     private final String fixedRevision;
@@ -359,6 +359,7 @@ public final class FactorPanelStore {
         o.put("m20v", row.hasStockChg20());
         o.put("m20", row.stockChg20());
         if (row.stockChg20Start() != null) o.put("m20s", row.stockChg20Start().toString());
+        if (!row.growthReason().isBlank()) o.put("growthReason", row.growthReason());
         return JsonUtils.toJson(o);
     }
 
@@ -387,7 +388,8 @@ public final class FactorPanelStore {
                 bool(o.getBoolean("mg")),
                 bool(o.getBoolean("m20v")),
                 dbl(o.getDouble("m20")),
-                o.getString("m20s") != null ? LocalDate.parse(o.getString("m20s")) : null);
+                o.getString("m20s") != null ? LocalDate.parse(o.getString("m20s")) : null,
+                o.getString("growthReason") != null ? o.getString("growthReason") : "");
         } catch (Exception e) {
             LOG.warn("FactorPanel: 跳过坏行: {}", e.getMessage());
             return null;
