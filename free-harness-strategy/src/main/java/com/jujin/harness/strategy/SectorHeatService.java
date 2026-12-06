@@ -94,17 +94,15 @@ public final class SectorHeatService {
      * 由调用方记为缺项，而不是按剩余天数拼出一个不完整收益。
      */
     public OptionalDouble getStockSectorReturn(String code, LocalDate from, LocalDate to) {
+        var detail = getStockSectorReturnDetail(code, from, to);
+        return detail.available() ? OptionalDouble.of(detail.value()) : OptionalDouble.empty();
+    }
+
+    /** 板块累计收益及覆盖明细：有效交易日、缺失日、不可用原因。 */
+    public SectorReturnDetail getStockSectorReturnDetail(String code, LocalDate from, LocalDate to) {
         if (code == null || from == null || to == null || to.isBefore(from)) {
-            return OptionalDouble.empty();
+            return new SectorReturnDetail(false, 0, 0, 0, List.of(), "invalid_range");
         }
-        var tags = loadConceptTags(code, to);
-        var tagsAtStart = loadConceptTags(code, from);
-        if (tags == null || tags.isEmpty() || !tags.equals(tagsAtStart)) {
-            // 窗口内分类发生变化时，不能用新板块解释旧行情；留空让调用方记缺项。
-            return OptionalDouble.empty();
-        }
-        var history = cachedSectorHistory(from, to);
-        // 窗口内每个 A 股交易日都必须有板块快照；缺一天就视为缺项，不用剩余日期拼收益。
         var expectedDays = new ArrayList<LocalDate>();
         for (var d = from; !d.isAfter(to); d = d.plusDays(1)) {
             if (com.jujin.harness.market.TradingCalendar.isTradingDay(
@@ -112,26 +110,66 @@ public final class SectorHeatService {
                 expectedDays.add(d);
             }
         }
-        if (expectedDays.size() < 2) return OptionalDouble.empty();
-        if (!history.keySet().equals(new TreeSet<>(expectedDays))) {
-            return OptionalDouble.empty();
+        if (expectedDays.size() < 2) {
+            return new SectorReturnDetail(false, 0, expectedDays.size(), 0,
+                List.of(), "insufficient_trading_days");
+        }
+        var tags = loadConceptTags(code, to);
+        var tagsAtStart = loadConceptTags(code, from);
+        if (tags == null || tags.isEmpty()) {
+            return new SectorReturnDetail(false, 0, expectedDays.size(), 0,
+                List.of(), "no_concept_tags");
+        }
+        if (!tags.equals(tagsAtStart)) {
+            return new SectorReturnDetail(false, 0, expectedDays.size(), 0,
+                List.of(), "classification_changed");
+        }
+        var history = cachedSectorHistory(from, to);
+        var present = new TreeSet<>(history.keySet());
+        var missingDays = expectedDays.stream().filter(d -> !present.contains(d)).toList();
+        if (!missingDays.isEmpty()) {
+            return new SectorReturnDetail(false, 0, expectedDays.size(),
+                expectedDays.size() - missingDays.size(), missingDays, "missing_sector_days");
         }
 
         double best = Double.NEGATIVE_INFINITY;
+        int bestValid = 0;
+        var bestMissing = new ArrayList<LocalDate>();
         for (String tag : tags) {
             double cumulative = 1.0;
-            boolean complete = true;
-            // 起点日的涨跌幅属于窗口之前，不能计入 from→to 的累计收益。
+            int valid = 1; // 起点日只要求有快照，不把涨跌幅计入窗口
+            var tagMissing = new ArrayList<LocalDate>();
             for (int i = 1; i < expectedDays.size(); i++) {
-                var day = history.get(expectedDays.get(i));
-                var entry = findMatchingSector(day, tag);
-                if (entry == null) { complete = false; break; }
-                cumulative *= (1.0 + entry.changePct);
+                var day = expectedDays.get(i);
+                var entry = findMatchingSector(history.get(day), tag);
+                if (entry == null) {
+                    tagMissing.add(day);
+                } else {
+                    cumulative *= (1.0 + entry.changePct);
+                    valid++;
+                }
             }
-            if (complete) best = Math.max(best, cumulative - 1.0);
+            if (tagMissing.isEmpty()) {
+                best = Math.max(best, cumulative - 1.0);
+                bestValid = expectedDays.size();
+            } else if (best == Double.NEGATIVE_INFINITY) {
+                bestValid = Math.max(bestValid, valid);
+                bestMissing = new ArrayList<>(tagMissing);
+            }
         }
         return best == Double.NEGATIVE_INFINITY
-            ? OptionalDouble.empty() : OptionalDouble.of(best);
+            ? new SectorReturnDetail(false, 0, expectedDays.size(), bestValid,
+                bestMissing, "tag_missing_days")
+            : new SectorReturnDetail(true, best, expectedDays.size(),
+                bestValid, List.of(), "");
+    }
+
+    public record SectorReturnDetail(boolean available, double value, int expectedDays,
+                                     int validDays, List<LocalDate> missingDays, String reason) {
+        public SectorReturnDetail {
+            missingDays = missingDays == null ? List.of() : List.copyOf(missingDays);
+            reason = reason == null ? "" : reason;
+        }
     }
 
     private synchronized Map<LocalDate, Map<String, SectorEntry>> cachedSectorHistory(

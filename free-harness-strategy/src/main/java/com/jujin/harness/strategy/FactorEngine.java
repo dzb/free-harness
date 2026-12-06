@@ -53,9 +53,11 @@ public final class FactorEngine {
     private final SectorHeatService sectorHeatService;
     private final FundamentalsRefreshService fundamentalsRefreshService;
     private final com.jujin.harness.market.store.CorporateEventStore corporateEventStore;
-    /** 公司行动事件按股票缓存，避免财务因子逐股重复查事件表。 */
-    private final java.util.concurrent.ConcurrentHashMap<String,
-        List<com.jujin.harness.market.store.CorporateEventStore.CorporateEvent>>
+    /** 公司行动事件按股票缓存；短 TTL 兼顾逐股性能与事件更新后的可见性。 */
+    private static final java.time.Duration DIVIDEND_CACHE_TTL = java.time.Duration.ofMinutes(5);
+    private record CachedEvents(java.time.Instant loadedAt,
+                                List<com.jujin.harness.market.store.CorporateEventStore.CorporateEvent> events) {}
+    private final java.util.concurrent.ConcurrentHashMap<String, CachedEvents>
         dividendEventCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** 逆击检测器 — 无状态纯算法，实例字段复用。 */
@@ -249,11 +251,15 @@ public final class FactorEngine {
         // 板块领导力: 个股与板块使用同一 20 日窗口的累计收益；板块单日涨跌
         // 不能与个股 20 日收益相减（F4）。窗口不完整时留空，不伪造超额。
         if (!Double.isNaN(stockChg20) && windowStart != null && windowEnd != null) {
-            var sectorWindow = sectorHeatService.getStockSectorReturn(
+            var sectorWindow = sectorHeatService.getStockSectorReturnDetail(
                 stock.code(), windowStart, windowEnd);
-            if (sectorWindow.isPresent()) {
+            if (sectorWindow.available()) {
                 f.put(Factor.MOMENTUM_LEADERSHIP,
-                    leadershipIntensity(stockChg20, sectorWindow.getAsDouble()));
+                    leadershipIntensity(stockChg20, sectorWindow.value()));
+            } else if (LOG.isDebugEnabled()) {
+                LOG.debug("Sector leadership missing for {}: {} ({}/{} days, missing={})",
+                    stock.code(), sectorWindow.reason(), sectorWindow.validDays(),
+                    sectorWindow.expectedDays(), sectorWindow.missingDays().size());
             }
         }
     }
@@ -843,6 +849,11 @@ public final class FactorEngine {
     // 基础工具
     // ═══════════════════════════════════════════════════
 
+    /** 测试/事件导入后主动失效分红事件缓存。 */
+    void invalidateDividendCache() {
+        dividendEventCache.clear();
+    }
+
     /**
      * 近十二个月实际每股现金分红；null = 没有可用事件源，调用方回退代理。
      * 有事件记录但窗口内为 0 时返回 0（真实“无分红”），不再用 EPS 代理。
@@ -850,8 +861,16 @@ public final class FactorEngine {
     private Double trailingDividend(StockIdentity stock, LocalDate asOf) {
         if (corporateEventStore == null || stock == null || asOf == null) return null;
         try {
-            var events = dividendEventCache.computeIfAbsent(stock.market() + ":" + stock.code(),
-                k -> corporateEventStore.events(stock.code(), stock.market()));
+            String key = stock.market() + ":" + stock.code();
+            var cached = dividendEventCache.get(key);
+            var now = java.time.Instant.now();
+            List<com.jujin.harness.market.store.CorporateEventStore.CorporateEvent> events;
+            if (cached != null && cached.loadedAt().plus(DIVIDEND_CACHE_TTL).isAfter(now)) {
+                events = cached.events();
+            } else {
+                events = corporateEventStore.events(stock.code(), stock.market());
+                dividendEventCache.put(key, new CachedEvents(now, events));
+            }
             if (events.isEmpty()) return null;
             LocalDate from = asOf.minusYears(1);
             double sum = 0;

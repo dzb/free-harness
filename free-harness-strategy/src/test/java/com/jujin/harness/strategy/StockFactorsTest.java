@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 
@@ -22,6 +23,19 @@ class StockFactorsTest {
         var detail = factors.scoreDetail(weights);
         assertEquals(0.5, detail.coverage(), 1e-9);
         assertEquals(List.of(Factor.ROE), detail.missing());
+        assertEquals(25.0, detail.contributions().get(Factor.MOMENTUM), 1e-9);
+    }
+
+    @Test
+    void stockScoreExposesFactorContributions() {
+        var full = new EnumMap<Factor, Double>(Factor.class);
+        for (var f : Factor.values()) full.put(f, 50.0);
+        full.put(Factor.MOMENTUM, 100.0);
+        var score = ScoringProfile.GARP.score(StockFactors.of(full));
+        var stock = StockScore.fromFactors("600519", "测试", StockFactors.of(full));
+        assertFalse(stock.factorContributions().isEmpty());
+        assertTrue(stock.factorContributions().get("garp").containsKey("MOMENTUM"));
+        assertTrue(score > 50, "贡献归因不应改变综合分");
     }
 
     @Test
