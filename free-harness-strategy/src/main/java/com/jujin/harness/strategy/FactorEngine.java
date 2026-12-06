@@ -443,8 +443,9 @@ public final class FactorEngine {
         for (int i = sorted.size() - 2; i >= 0; i--) {
             var cand = sorted.get(i);
             String cMmdd = cand.getKey().toString().substring(5, 10);
-            String cYear = cand.getKey().toString().substring(0, 4);
-            if (cMmdd.equals(mmdd) && !cYear.equals(year)) {
+            int cYear = cand.getKey().getYear();
+            // 只接受上一年的同一报告期；缺 2024Q1 时不能拿 2023Q1 冒充一年同比。
+            if (cMmdd.equals(mmdd) && cYear == latest.getKey().getYear() - 1) {
                 Fund yearAgo = parseFund(cand.getValue());
                 if (yearAgo == null) break;
                 if (latestFund.eps != null && yearAgo.eps != null && yearAgo.eps > 0) {

@@ -34,6 +34,8 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
 
     private final KLineStore klineStore;
     private final IndexKLineStore indexStore;
+    @com.jujin.freeway.ioc.annotation.Inject
+    private com.jujin.harness.market.store.CorporateEventStore corporateEventStore;
     private final StockInfoIndex stockInfoIndex;
     private final SectorHeatService sectorHeatService;
 
@@ -86,6 +88,19 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
         KLineCacheManager.clear();
         benchmarkBars = null;
         benchmarkBarsDate = null;
+    }
+
+    @Override
+    public List<com.jujin.harness.market.store.CorporateEventStore.CorporateEvent> corporateEvents(
+            String code, Market market, LocalDate date) {
+        if (corporateEventStore == null || code == null || date == null) return List.of();
+        try {
+            return corporateEventStore.events(code, market).stream()
+                .filter(e -> date.equals(e.exDate())).toList();
+        } catch (RuntimeException e) {
+            LOG.warn("Corporate events unavailable for {}: {}", code, e.getMessage());
+            return List.of();
+        }
     }
 
     @Override

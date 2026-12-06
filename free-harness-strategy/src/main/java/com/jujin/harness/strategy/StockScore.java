@@ -1,6 +1,7 @@
 package com.jujin.harness.strategy;
 import com.jujin.harness.strategy.adapter.ScoringSignalProvider;
 
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -23,16 +24,37 @@ public record StockScore(
         double valuationScore,
         double roadmapStage,  // 路线图阶段 0-80
         double aiguScore,
-        double entryTimingScore  // 入场时机评分 0-100 (AIGU专用)
+        double entryTimingScore,  // 入场时机评分 0-100 (AIGU专用)
+        /**
+         * 同行估值分位所需的原始强度（仅 PE/PB/PS）；给 IndustryScoreNormalizer 用。
+         * 旧缓存/测试没有该字段时为空，normalizer 会回退到 valuationScore。
+         */
+        Map<Factor, Double> valuationFactors
 ) {
-    /** 兼容旧构造器: 默认 entryTimingScore = 0 */
+    public StockScore {
+        valuationFactors = valuationFactors == null ? Map.of() : Map.copyOf(valuationFactors);
+    }
+    /** 兼容旧构造器: 默认 entryTimingScore = 0。 */
     public StockScore(String code, String name, String industry,
                       double techScore, double fundamentalScore,
                       double sentimentScore, double flowScore,
                       double valueScore, double momentumScore, double garpScore,
                       double valuationScore, double roadmapStage, double aiguScore) {
         this(code, name, industry, techScore, fundamentalScore, sentimentScore, flowScore,
-             valueScore, momentumScore, garpScore, valuationScore, roadmapStage, aiguScore, 0);
+             valueScore, momentumScore, garpScore, valuationScore, roadmapStage, aiguScore, 0,
+             Map.of());
+    }
+
+    /** 兼容旧构造器: 无原始估值因子。 */
+    public StockScore(String code, String name, String industry,
+                      double techScore, double fundamentalScore,
+                      double sentimentScore, double flowScore,
+                      double valueScore, double momentumScore, double garpScore,
+                      double valuationScore, double roadmapStage, double aiguScore,
+                      double entryTimingScore) {
+        this(code, name, industry, techScore, fundamentalScore, sentimentScore, flowScore,
+             valueScore, momentumScore, garpScore, valuationScore, roadmapStage, aiguScore,
+             entryTimingScore, Map.of());
     }
 
     /** 按策略名获取对应的综合分。 */
@@ -66,6 +88,11 @@ public record StockScore(
         m.put("valuationScore", valuationScore);
         m.put("roadmapStage", roadmapStage);
         m.put("aiguScore", aiguScore);
+        if (!valuationFactors.isEmpty()) {
+            var vf = new LinkedHashMap<String, Object>();
+            valuationFactors.forEach((k, v) -> vf.put(k.name(), v));
+            m.put("valuationFactors", vf);
+        }
         if (entryTimingScore > 0) {
             m.put("entryTimingScore", entryTimingScore);
         }
@@ -92,7 +119,8 @@ public record StockScore(
         double valScore = cheapness(factors);
         double roadmap = factors.has(Factor.ROADMAP) ? factors.get(Factor.ROADMAP) : 10;
         return new StockScore(code, name,
-            industry != null ? industry : "", tech, fund, sent, flow, vs, ms, gs, valScore, roadmap, as);
+            industry != null ? industry : "", tech, fund, sent, flow, vs, ms, gs, valScore,
+            roadmap, as, 0, valuationMap(factors));
     }
 
     private static double mean(StockFactors f, Factor... fs) {
@@ -101,10 +129,20 @@ public record StockScore(
         return s / fs.length;
     }
 
+    /** 仅提取估值因子，供同行 PE/PB/PS 分位使用。 */
+    public static Map<Factor, Double> valuationMap(StockFactors f) {
+        var out = new EnumMap<Factor, Double>(Factor.class);
+        for (var factor : new Factor[]{Factor.PE, Factor.PB, Factor.PS}) {
+            if (f.has(factor)) out.put(factor, f.get(factor));
+        }
+        return Map.copyOf(out);
+    }
+
     private static double cheapness(StockFactors f) {
         double sum = 0; int n = 0;
         if (f.has(Factor.PE)) { sum += 100 - f.get(Factor.PE); n++; }
         if (f.has(Factor.PB)) { sum += 100 - f.get(Factor.PB); n++; }
+        if (f.has(Factor.PS)) { sum += 100 - f.get(Factor.PS); n++; }
         return n == 0 ? 50 : sum / n;
     }
 }
