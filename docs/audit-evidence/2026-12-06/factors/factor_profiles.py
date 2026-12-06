@@ -20,6 +20,7 @@ def sources(repo):
         strategy / "StockScore.java",
         strategy / "ScoringProfile.java",
         strategy / "IndustryScoreNormalizer.java",
+        strategy / "GateRules.java",
         strategy / "ScoreUtils.java",
         strategy / "policy/FactorParams.java",
         market / "KLineBar.java",
@@ -41,6 +42,19 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         build = Path(directory)
         inputs = [probe]
+        # The class gate reads only StockFactors. The financial-quality gate fixture
+        # has zero filings and exits before JSON parsing. Fail if either starts
+        # parsing, so these fixtures never manufacture financial data.
+        json_package = "package com.jujin.freeway.commons.json;\n"
+        json_types = {
+            "JsonUtils": "public static JsonObject parseObject(String line) { throw new AssertionError(); }",
+            "JsonObject": ("public Object get(String key) { throw new AssertionError(); } "
+                           "public String getString(String key) { throw new AssertionError(); }"),
+        }
+        for name, methods in json_types.items():
+            unit = build / (name + ".java")
+            unit.write_text(json_package + f"public class {name} {{ {methods} }}", encoding="utf-8")
+            inputs.append(unit)
         for source in sources(args.repo.resolve()):
             lines = source.read_text(encoding="utf-8").splitlines()
             unit = build / source.name

@@ -1,4 +1,5 @@
 import com.jujin.harness.strategy.Factor;
+import com.jujin.harness.strategy.GateRules;
 import com.jujin.harness.strategy.IndustryScoreNormalizer;
 import com.jujin.harness.strategy.ScoringProfile;
 import com.jujin.harness.strategy.StockFactors;
@@ -99,6 +100,75 @@ public final class FactorProfileAudit {
         }
     }
 
+    private static EnumMap<Factor, Double> valueGateControl() {
+        var factors = new EnumMap<Factor, Double>(Factor.class);
+        factors.put(PE, 30.0);
+        factors.put(PB, 30.0);
+        factors.put(PS, 30.0);
+        factors.put(DIVIDEND, 60.0);
+        factors.put(ROE, 50.0);
+        return factors;
+    }
+
+    private static void printValueGateControls() {
+        var baseline = valueGateControl();
+        System.out.println("VALUE gate, baseline: " + GateRules.valueClassPass(StockFactors.of(baseline)));
+        for (var changed : List.of(Map.entry(PS, 78.72), Map.entry(DIVIDEND, 15.0))) {
+            var factors = valueGateControl();
+            factors.put(changed.getKey(), changed.getValue());
+            System.out.printf("VALUE gate, only %s=%s: %b%n", changed.getKey(), changed.getValue(),
+                GateRules.valueClassPass(StockFactors.of(factors)));
+        }
+        var limits = Map.of(PE, 40.0, PB, 40.0, PS, 65.0, DIVIDEND, 20.0, ROE, 15.0);
+        System.out.println("VALUE gate, all four limits equal: "
+            + GateRules.valueClassPass(StockFactors.of(limits)));
+        for (var missing : List.of(List.of(PS), List.of(ROE), List.of(DIVIDEND), List.of(PE), List.of(PE, PB))) {
+            var factors = valueGateControl();
+            missing.forEach(factors::remove);
+            System.out.printf("VALUE gate, missing %s: %b%n", missing,
+                GateRules.valueClassPass(StockFactors.of(factors)));
+        }
+        System.out.printf("Batch GARP financial quality gate, zero filings: %b%n",
+            GateRules.valueQualityPass(List.of()));
+    }
+
+    private static void printEqualValuationPeers() {
+        var rows = new ArrayList<Map.Entry<StockScore, Double>>();
+        var valueGates = new ArrayList<Boolean>();
+        for (int quality : List.of(20, 20, 20, 80, 100)) {
+            var factors = neutralFactors();
+            factors.put(PE, 30.0);
+            factors.put(PB, 30.0);
+            factors.put(PS, 30.0);
+            factors.put(DIVIDEND, 60.0);
+            for (var factor : GROUPS.get(1)) {
+                boolean negativeWeight = factor == DEBT || factor == EQUITY_MULTIPLIER;
+                factors.put(factor, (double) (negativeWeight ? 100 - quality : quality));
+            }
+            String code = "stock-" + rows.size();
+            var input = StockFactors.of(factors);
+            valueGates.add(GateRules.valueClassPass(input));
+            var stock = StockScore.fromFactors(code, code, "X", input);
+            rows.add(Map.entry(stock, stock.valueScore()));
+        }
+        System.out.println("VALUE gates at equal valuation: " + valueGates);
+        for (var tags : List.of(List.<String>of(), List.of("X"))) {
+            var normalized = IndustryScoreNormalizer.normalize(rows, code -> tags);
+            System.out.printf("VALUE at equal PE/PB/PS/DIVIDEND, tags=%s: %s%n", tags,
+                normalized.stream().map(row -> String.format("%.4f", row.getValue())).toList());
+        }
+    }
+
+    private static void printZeroWeightCoverage() {
+        var factors = new EnumMap<Factor, Double>(Factor.class);
+        for (var factor : List.of(CHIP_PROFIT, OVERHEAD_PRESSURE, REVERSAL)) {
+            factors.put(factor, 100.0);
+        }
+        var input = StockFactors.of(factors);
+        System.out.printf("GARP, all available weights zero, available=%d: %.3f%n",
+            input.available(), ScoringProfile.GARP.score(input));
+    }
+
     public static void main(String[] args) throws ReflectiveOperationException {
         Locale.setDefault(Locale.ROOT);
         var all = EnumSet.noneOf(Factor.class);
@@ -123,5 +193,8 @@ public final class FactorProfileAudit {
         }
         printValuePeers();
         printCoverage();
+        printValueGateControls();
+        printEqualValuationPeers();
+        printZeroWeightCoverage();
     }
 }

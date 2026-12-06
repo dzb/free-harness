@@ -1,4 +1,4 @@
-"""Run the B1–B3 audit fixtures with Python 3 and a JDK 21+ (no downloads).
+"""Run the B1–B4 and B6 audit fixtures with Python 3 and a JDK 21+ (no downloads).
 
 A successful run prints observations. A bad source path, compile error, or broken
 control raises an error. The program operates entirely in a temporary directory.
@@ -42,8 +42,50 @@ STUBS = {
             }
         }
     """,
-    # MarketDataAccess imports this type. Quotes are injected by the fixture.
-    "com.jujin.harness.market.store.KLineStore": "public class KLineStore {}",
+    "com.jujin.freeway.ioc.annotation.Inject": "public @interface Inject {}",
+    # The benchmark fixture uses the production market adapter. Its stock,
+    # sector and index persistence dependencies are replaced at their API boundary.
+    "com.jujin.harness.market.store.KLineStore": """
+        import com.jujin.harness.market.*;
+        import com.jujin.harness.market.service.FactorCoverage;
+        import java.util.*;
+        import java.time.LocalDate;
+        public class KLineStore {
+            public enum Period { DAILY }
+            public static final String ADJUST_NONE = "NONE", ADJUST_QFQ = "QFQ";
+            public static class FactorCoverageException extends RuntimeException {}
+            public Optional<LocalDate> factorCoverageStart() { return Optional.empty(); }
+            public FactorCoverage factorCoverage(LocalDate d, int days) { return FactorCoverage.UNKNOWN; }
+            public List<KLineBar> query(String code, Market market, Period period,
+                    LocalDate from, LocalDate to, String... adjust) { return List.of(); }
+        }
+    """,
+    "com.jujin.harness.market.store.IndexKLineStore": """
+        import com.jujin.harness.market.KLineBar;
+        import java.util.*;
+        import java.time.LocalDate;
+        public class IndexKLineStore {
+            public final List<KLineBar> rows = new ArrayList<>();
+            public int reads;
+            public List<KLineBar> query(String code, LocalDate from, LocalDate to) {
+                reads++;
+                return rows.stream().filter(b -> !b.date().isBefore(from) && !b.date().isAfter(to))
+                    .sorted(Comparator.comparing(KLineBar::date)).toList();
+            }
+        }
+    """,
+    "com.jujin.harness.market.service.StockInfoIndex": """
+        public class StockInfoIndex {
+            public java.util.List<String> allCnCodes() { return java.util.List.of(); }
+        }
+    """,
+    "com.jujin.harness.strategy.SectorHeatService": """
+        import java.util.*;
+        public class SectorHeatService {
+            public Map<String, Object> getHeatMapAsOf(java.time.LocalDate d) { return Map.of(); }
+            public List<String> getConceptTags(String code) { return List.of(); }
+        }
+    """,
     "com.jujin.freeway.ioc.event.EventBus": """
         import java.util.*;
         import java.util.function.Consumer;
@@ -70,9 +112,9 @@ def main():
     parser.add_argument("--repo", required=True, type=Path, help="free-harness checkout")
     repo = parser.parse_args().repo.resolve()
     modules = [repo / name / "src/main/java"
-               for name in ("free-harness-backtest", "free-harness-market")]
+               for name in ("free-harness-backtest", "free-harness-market", "free-harness-strategy")]
     if not all(path.is_dir() for path in modules):
-        parser.error(f"missing backtest or market module under {repo}")
+        parser.error(f"missing backtest, market or strategy module under {repo}")
 
     fixture = Path(__file__).with_name("EngineReplay.java").resolve()
     with tempfile.TemporaryDirectory() as temp:
@@ -86,8 +128,9 @@ def main():
         source_path = os.pathsep.join(map(str, [work, *modules]))
         subprocess.run(["java", "-m", "jdk.compiler/com.sun.tools.javac.Main",
                         "-encoding", "UTF-8", "--source-path", source_path,
-                        "-d", str(work), str(fixture)], check=True)
+                        "-d", str(work), str(fixture), str(fixture.with_name("BenchmarkReplay.java"))], check=True)
         subprocess.run(["java", "-cp", str(work), "EngineReplay"], check=True)
+        subprocess.run(["java", "-cp", str(work), "BenchmarkReplay"], check=True)
 
 
 if __name__ == "__main__":
