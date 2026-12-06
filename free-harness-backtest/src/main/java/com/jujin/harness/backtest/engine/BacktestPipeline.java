@@ -82,7 +82,9 @@ public final class BacktestPipeline {
         // 首次运行：挂载实时指标 + 回撤守护
         if (metrics == null && eventBus != null) {
             metrics = LiveBacktestMetrics.attach(eventBus, config.initialCapital(), runId);
-            DrawdownGuard.attach(eventBus, metrics, DrawdownGuard.DEFAULT_MAX_DRAWDOWN, runId);
+            if (config.maxDrawdownPct() > 0) {
+                DrawdownGuard.attach(eventBus, metrics, config.maxDrawdownPct(), runId);
+            }
         } else if (metrics == null) {
             metrics = LiveBacktestMetrics.detached(config.initialCapital());
         }
@@ -204,7 +206,9 @@ public final class BacktestPipeline {
         // 有总线时由 DailyClosed 订阅更新，再统一 check（重复 check 是幂等的）。
         if (eventBus == null) metrics.record(record);
         publish(new BacktestEvent.DailyClosed(d, record, benchmarkNav, runId));
-        DrawdownGuard.check(metrics, DrawdownGuard.DEFAULT_MAX_DRAWDOWN);
+        if (config.maxDrawdownPct() > 0) {
+            DrawdownGuard.check(metrics, config.maxDrawdownPct());
+        }
 
         if (records.size() % 50 == 0) {
             LOG.info("  day {}: nav={}, bench={}, positions={}",

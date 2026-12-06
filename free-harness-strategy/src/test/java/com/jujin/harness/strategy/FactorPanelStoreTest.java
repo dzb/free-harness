@@ -76,6 +76,18 @@ class FactorPanelStoreTest {
     }
 
     @Test
+    void growthReasonRoundTripsInPanel() {
+        var rows = new LinkedHashMap<String, FactorPanel.Row>();
+        rows.put("600519", new FactorPanel.Row("600519",
+            Map.of(Factor.MOMENTUM, 50.0), true, false, false, true, true,
+            true, 0.1, DATE.minusDays(20), "缺少上年同一报告期"));
+        var store = new FactorPanelStore(tmp, "r1", true);
+        store.save(new FactorPanel(FactorPanelStore.PANEL_VERSION, 90, DATE, "r1", rows));
+        assertEquals("缺少上年同一报告期",
+            store.load(DATE, 90).orElseThrow().rows().get("600519").growthReason());
+    }
+
+    @Test
     void revisionMismatchIsMiss() {
         new FactorPanelStore(tmp, "r1", true).save(panel("r1"));
         var other = new FactorPanelStore(tmp, "r2", true);

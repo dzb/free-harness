@@ -220,9 +220,12 @@ def main() -> int:
             ret_sum = 0.0
             valued = 0
             valued_weight = 0.0
+            exit_pos = bisect.bisect_left(dsb, exit_date.isoformat())
+            next_cash = (date.fromisoformat(dsb[exit_pos + 1])
+                         if exit_pos >= 0 and exit_pos + 1 < len(dsb) else None)
             if not ma200_ok(d):
                 # 市场过滤：空仓现金，持有期仍按基准交易日推进
-                periods.append((d, exit_date, 0, 0.0, 0.0, 1.0))
+                periods.append((d, exit_date, 0, 0.0, 0.0, 1.0, next_cash))
             else:
                 entry_day = dsb[kb + 1]
                 exit_day = dsb[kb + 1 + HOLD]
@@ -246,7 +249,7 @@ def main() -> int:
                     valued += 1
                     valued_weight += weight
                 periods.append((d, exit_date, valued, ret_sum,
-                                valued_weight, 1.0 - valued_weight))
+                                valued_weight, 1.0 - valued_weight, next_cash))
                 equity *= (1 + ret_sum)
             # 非重叠：跳到 exit_date 之后的第一个 panel
             while i < len(files) and files[i][0] <= exit_date:
@@ -262,7 +265,7 @@ def main() -> int:
         unvalued_periods = sum(1 for x in periods if x[5] > 0)
         b_rets = []
         b_timed = []
-        for d, ex, _, _, _, _ in periods:
+        for d, ex, _, _, _, _, _ in periods:
             if not bench:
                 continue
             ds, opens, closes = bench
@@ -291,6 +294,8 @@ def main() -> int:
                               periods=len(periods), avg_hold=HOLD, bench=bench_total,
                               bench_timed=bench_timed,
                               minCoverage=min_coverage, unvaluedPeriods=unvalued_periods,
+                              nextCashDate=(periods[-1][6].isoformat()
+                                            if periods and periods[-1][6] else None),
                               benchmark="SH000906", weight="fixed 1/top_n",
                               db=str(db), panel=str(root))
         print(f"top{top_n}: total={total*100:.2f}% ann={ann*100:.2f}% maxDD={mdd*100:.2f}% "
