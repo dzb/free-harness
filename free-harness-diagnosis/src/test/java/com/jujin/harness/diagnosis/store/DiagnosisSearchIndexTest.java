@@ -52,6 +52,11 @@ class DiagnosisSearchIndexTest {
 
     private static void saveStyle(String code, String name, String date, String decision,
                                   String reasoning, String style) throws Exception {
+        saveStyleFp(code, name, date, decision, reasoning, style, null);
+    }
+
+    private static void saveStyleFp(String code, String name, String date, String decision,
+                                    String reasoning, String style, String fingerprint) throws Exception {
         var r = new com.jujin.harness.diagnosis.DiagnosisResult(
             code, name, date,
             com.jujin.harness.diagnosis.DiagnosisResult.Decision.valueOf(decision),
@@ -59,7 +64,7 @@ class DiagnosisSearchIndexTest {
             List.of(), "", "", "", "",
             new java.math.BigDecimal("15"), null, "", "", "", "",
             List.of(), false);
-        store.save(r, com.jujin.harness.market.Market.CN, style);
+        store.save(r, com.jujin.harness.market.Market.CN, style, fingerprint);
     }
 
     @Test
@@ -94,6 +99,18 @@ class DiagnosisSearchIndexTest {
         assertEquals(2, hits.stream().map(h -> h.get("revision")).distinct().count());
         assertTrue(hits.stream().anyMatch(h -> "BUY".equals(h.get("decision"))));
         assertTrue(hits.stream().anyMatch(h -> "SELL".equals(h.get("decision"))));
+    }
+
+    @Test
+    void matchLimitDoesNotTruncateBeforeRevisionDedup() throws Exception {
+        // 两行同股同日不同修订，关键词只出现在 style 字段（MATCH 命中、LIKE 不命中）
+        saveStyleFp("600001", "浦发银行", "2026-12-02", "BUY", "流水正文。", "value", "fp-a");
+        saveStyleFp("600001", "浦发银行", "2026-12-02", "SELL", "流水正文。", "value", "fp-b");
+        var hits = index.search("value", 2).stream()
+            .filter(h -> "600001".equals(h.get("code")))
+            .toList();
+        assertEquals(2, hits.size(), "LIMIT 必须在 revision 合并之后生效");
+        assertEquals(2, hits.stream().map(h -> h.get("revision")).distinct().count());
     }
 
     @Test
