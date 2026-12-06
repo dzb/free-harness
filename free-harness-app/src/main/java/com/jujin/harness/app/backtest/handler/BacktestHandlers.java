@@ -173,8 +173,12 @@ public final class BacktestHandlers {
         private final BacktestRunService jobs;
         public BacktestJobList(@Inject BacktestRunService jobs) { this.jobs = jobs; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            ctx.sendJson(200, Map.of("jobs", jobs.list().stream()
-                .map(BacktestRunService.Job::toJson).toList()));
+            boolean rankable = "1".equals(queryParam(ctx, "rankable"))
+                || "true".equalsIgnoreCase(queryParam(ctx, "rankable"));
+            var list = rankable ? jobs.listRankable() : jobs.list();
+            ctx.sendJson(200, Map.of("jobs", list.stream()
+                .map(BacktestRunService.Job::toJson).toList(),
+                "rankableOnly", rankable));
         }
     }
 
