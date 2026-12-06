@@ -24,5 +24,19 @@ public record FinDataEntity(
     BigDecimal profitYoy,
     BigDecimal opCfPs,
     BigDecimal totalAssets,
-    BigDecimal totalEquity
-) {}
+    BigDecimal totalEquity,
+    /** 版本实际首次可见日（旧数据/最新表行可为空，回退 publishDate）。 */
+    LocalDate visibleDate
+) {
+    /** 兼容 17 参构造（无 visible_date 来源时回退公告日）。 */
+    public FinDataEntity(String code, LocalDate reportDate, LocalDate publishDate,
+                         BigDecimal revenue, BigDecimal netProfit, BigDecimal roe, BigDecimal eps,
+                         BigDecimal bps, BigDecimal grossMargin, BigDecimal netMargin,
+                         BigDecimal debtRatio, BigDecimal currentRatio, BigDecimal revenueYoy,
+                         BigDecimal profitYoy, BigDecimal opCfPs, BigDecimal totalAssets,
+                         BigDecimal totalEquity) {
+        this(code, reportDate, publishDate, revenue, netProfit, roe, eps, bps,
+            grossMargin, netMargin, debtRatio, currentRatio, revenueYoy, profitYoy,
+            opCfPs, totalAssets, totalEquity, publishDate);
+    }
+}

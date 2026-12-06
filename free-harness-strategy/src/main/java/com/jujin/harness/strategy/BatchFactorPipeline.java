@@ -365,8 +365,10 @@ public final class BatchFactorPipeline {
         var selected = new java.util.HashSet<LocalDate>();
         for (var e : rows) {
             if (e.reportDate() == null || selected.contains(e.reportDate())) continue;
-            boolean visible = e.publishDate() != null
-                ? !e.publishDate().isAfter(asOf)
+            // 版本表以实际首次可见日为准；旧数据/最新表行回退公告日。
+            var visibleDate = e.visibleDate() != null ? e.visibleDate() : e.publishDate();
+            boolean visible = visibleDate != null
+                ? !visibleDate.isAfter(asOf)
                 : !e.reportDate().isAfter(cutoff);
             if (!visible) continue;
             selected.add(e.reportDate());

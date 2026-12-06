@@ -93,7 +93,7 @@ public final class FundamentalsStore {
             :revenue_yoy, :profit_yoy, :op_cf_ps, :total_assets, :total_equity)""";
 
     private static final String HISTORY_SQL = """
-        SELECT report_date, publish_date, revenue, net_profit, roe, eps, bps,
+        SELECT report_date, publish_date, visible_date, revenue, net_profit, roe, eps, bps,
                gross_margin, net_margin, debt_ratio, current_ratio,
                revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity
         FROM (
@@ -317,9 +317,10 @@ public final class FundamentalsStore {
     public Map<String, List<FinDataEntity>> loadAllRows() {
         try {
             var out = new java.util.LinkedHashMap<String, List<FinDataEntity>>();
-            String sql = "SELECT code, report_date, publish_date, revenue, net_profit, roe, eps, bps,"
-                + " gross_margin, net_margin, debt_ratio, current_ratio, revenue_yoy, profit_yoy,"
-                + " op_cf_ps, total_assets, total_equity FROM fin_data_versions"
+            String sql = "SELECT code, report_date, publish_date, visible_date, revenue,"
+                + " net_profit, roe, eps, bps, gross_margin, net_margin, debt_ratio,"
+                + " current_ratio, revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity"
+                + " FROM fin_data_versions"
                 + " ORDER BY code, report_date DESC, visible_date DESC";
             for (var e : db.query(sql).list(FinDataEntity.class)) {
                 out.computeIfAbsent(e.code(), k -> new java.util.ArrayList<>()).add(e);
@@ -420,20 +421,39 @@ public final class FundamentalsStore {
     /** 将公告日期补写到已有报告期行，不改动任何财务指标。 */
     public int patchPublishDates(String code, Map<LocalDate, LocalDate> dates) {
         if (dates == null || dates.isEmpty()) return 0;
-        int patched = 0;
         try {
-            for (var e : dates.entrySet()) {
-                patched += db.query("UPDATE fin_data SET publish_date = :publish_date"
-                        + " WHERE code = :code AND report_date = :report_date")
-                    .bind("publish_date", e.getValue())
-                    .bind("code", code)
-                    .bind("report_date", e.getKey())
-                    .execute().rows();
-            }
+            int[] patched = {0};
+            // 最新表与版本表同事务补写；版本表的 visible_date 同步，否则 90 天兜底期
+            // 内按版本读取仍看不到该期（S1）。
+            db.transaction(() -> {
+                for (var e : dates.entrySet()) {
+                    db.query("UPDATE OR IGNORE fin_data_versions SET visible_date = :p"
+                            + " WHERE code = :code AND report_date = :report_date"
+                            + " AND (visible_date IS NULL OR visible_date = report_date)")
+                        .bind("p", e.getValue())
+                        .bind("code", code)
+                        .bind("report_date", e.getKey())
+                        .execute();
+                    db.query("UPDATE fin_data_versions SET publish_date = :p"
+                            + " WHERE code = :code AND report_date = :report_date"
+                            + " AND publish_date IS NULL")
+                        .bind("p", e.getValue())
+                        .bind("code", code)
+                        .bind("report_date", e.getKey())
+                        .execute();
+                    patched[0] += db.query("UPDATE fin_data SET publish_date = :publish_date"
+                            + " WHERE code = :code AND report_date = :report_date")
+                        .bind("publish_date", e.getValue())
+                        .bind("code", code)
+                        .bind("report_date", e.getKey())
+                        .execute().rows();
+                }
+            });
+            return patched[0];
         } catch (Exception ex) {
             LOG.warn("FundamentalsStore publish-date patch failed for {}: {}", code, ex.getMessage());
+            return 0;
         }
-        return patched;
     }
 
     /** 最新报告期（数据路由 freshness 判定用）。 */
