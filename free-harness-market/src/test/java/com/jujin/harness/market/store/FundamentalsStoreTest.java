@@ -88,6 +88,21 @@ class FundamentalsStoreTest {
     }
 
     @Test
+    void patchPublishDatesUpdatesVersionVisibility() {
+        store.upsert("600006", List.of(ind("2024-09-30", 9.0)));
+        assertEquals(1, store.patchPublishDates("600006",
+            java.util.Map.of(LocalDate.of(2024, 9, 30), LocalDate.of(2024, 10, 20))));
+
+        // 版本查询必须立即看到补写后的公告日，不能等进程重启
+        assertTrue(store.query("600006", LocalDate.of(2024, 10, 21)).contains("ROE:9"),
+            "版本表 visible_date/publish_date 应同事务更新");
+        var rows = store.loadAllRows().get("600006");
+        assertNotNull(rows);
+        assertEquals(LocalDate.of(2024, 10, 20), rows.get(0).visibleDate());
+        assertEquals(LocalDate.of(2024, 10, 20), rows.get(0).publishDate());
+    }
+
+    @Test
     void latestFetchedAtTracksWrites() {
         assertTrue(store.latestFetchedAt("000001").isEmpty(), "未写入前应为空");
         store.upsert("000001", List.of(ind("2024-06-30", 5.0)));
