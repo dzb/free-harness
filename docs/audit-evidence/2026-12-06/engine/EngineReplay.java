@@ -21,9 +21,8 @@ public class EngineReplay {
     private static final String STOCK = "600001";
     private static final double CAPITAL = 10_000;
 
-    // Both the open and close take the quoted value. Prices remain flat after
-    // the last supplied date. Only the B2 market-wide guard should end a run.
-    private record Quotes(double[] prices) implements MarketDataAccess {
+    // Unspecified future days stay flat. Missing an opening quote never removes the close.
+    private record Quotes(double[] prices, LocalDate missingOpen) implements MarketDataAccess {
         double price(LocalDate date) {
             int index = (int) ChronoUnit.DAYS.between(START, date);
             return prices[Math.clamp(index, 0, prices.length - 1)];
@@ -34,7 +33,7 @@ public class EngineReplay {
         }
 
         public OptionalDouble openPrice(String code, Market market, LocalDate date) {
-            return OptionalDouble.of(price(date));
+            return date.equals(missingOpen) ? OptionalDouble.empty() : OptionalDouble.of(price(date));
         }
 
         public OptionalDouble lastAvailablePrice(String code, Market market, LocalDate date, int days) {
@@ -52,16 +51,25 @@ public class EngineReplay {
     }
 
     private static BacktestResult run(double[] prices, int lots, LocalDate end, EventBus bus) {
+        return run(new Quotes(prices, null), lots, end, bus);
+    }
+
+    private static BacktestResult run(Quotes quotes, int lots, LocalDate end, EventBus bus) {
+        return run(quotes, lots, end, bus, new DefaultBroker(0, 0, 0));
+    }
+
+    private static BacktestResult run(Quotes quotes, int lots, LocalDate end, EventBus bus,
+                                      DefaultBroker broker) {
         var config = new BacktestConfig(START, end, CAPITAL, "SH000905", 0);
         var limits = new BacktestPortfolio.PyramidParams(1, 10, 5, 0, 0, 1, .10, .30, 0);
-        var portfolio = new BacktestPortfolio(CAPITAL, 1, 0, false, new DefaultBroker(0, 0, 0), limits);
+        var portfolio = new BacktestPortfolio(CAPITAL, 1, 0, false, broker, limits);
         SignalProvider signal = (date, market, holdings, cash) -> {
             if (!date.equals(START)) return List.of();
             double price = market.price(STOCK);
             return List.of(new Order.Enter(STOCK, "sample", price * lots * 100, price,
                 "audit", 0, lots));
         };
-        return new BacktestEngine().runPipelined(config, signal, new Quotes(prices), portfolio, bus);
+        return new BacktestEngine().runPipelined(config, signal, quotes, portfolio, bus);
     }
 
     private static void splitScenario() {
@@ -96,10 +104,45 @@ public class EngineReplay {
     }
 
     private static void fillRecord() {
+        // Equal signal and execution prices reconcile; at the main-board limit-up
+        // the synthetic order has no fill and must not be treated as one.
+        var flat = run(new double[]{10, 10}, 1, START.plusDays(1), null).records().getLast();
+        var limit = run(new double[]{10, 11}, 1, START.plusDays(1), null).records().getLast();
+        if (flat.cash() != 9_000 || flat.positions().getFirst().avgCost() != 10
+                || limit.cash() != CAPITAL || !limit.positions().isEmpty()) {
+            throw new IllegalStateException("Flat or limit-up control failed.");
+        }
+        System.out.printf("B3 equal quotes cash=%.2f, limit-up cash=%.2f positions=%d%n",
+            flat.cash(), limit.cash(), limit.positions().size());
         var result = run(new double[]{10, 10.5}, 1, START.plusDays(1), null);
         var last = result.records().getLast();
         System.out.printf("B3 cash=%.2f, actual cost=%.2f, recorded orders=%s%n",
             last.cash(), last.positions().getFirst().avgCost(), last.toJson(CAPITAL).get("orders"));
+        var standard = run(new Quotes(new double[]{10, 10.5}, null), 1,
+            START.plusDays(1), null, DefaultBroker.standard()).records().getLast();
+        System.out.printf("B3 standard broker cash=%.4f, day fee=%.4f, JSON fee=%s, orders=%s%n",
+            standard.cash(), standard.fees(), standard.toJson(CAPITAL).get("fees"),
+            standard.toJson(CAPITAL).get("orders"));
+    }
+
+    private static void trailingReduction() {
+        // Buy on Mar 4. Reach 14 on Mar 11, then decline over two sessions to
+        // 12.50 on Mar 13, beyond a 10% trailing threshold without a limit-down.
+        double[] prices = {10, 10, 10.8, 11.7, 12.7, 12.7, 12.7, 13.8, 14, 13.3,
+            12.5, 12.45, 12.45, 12.45, 12.45};
+        var end = START.plusDays(14);
+        var missedDate = START.plusDays(11);
+        var normal = run(new Quotes(prices, null), 2, end, null);
+        var missed = run(new Quotes(prices, missedDate), 2, end, null);
+        double intact = normal.records().stream().filter(r -> r.date().isBefore(missedDate))
+            .toList().getLast().positions().getFirst().shares();
+        double normalShares = normal.records().getLast().positions().getFirst().shares();
+        double missedShares = missed.records().getLast().positions().getFirst().shares();
+        if (intact != 200 || normalShares != 100) {
+            throw new IllegalStateException("Valid-open trailing-reduction control failed.");
+        }
+        System.out.printf("B4 prior=%.0f, valid open %s -> %.0f, missing open -> %.0f as of %s%n",
+            intact, missedDate, normalShares, missedShares, end);
     }
 
     public static void main(String[] args) {
@@ -107,5 +150,6 @@ public class EngineReplay {
         splitScenario();
         stoppedRuns();
         fillRecord();
+        trailingReduction();
     }
 }
