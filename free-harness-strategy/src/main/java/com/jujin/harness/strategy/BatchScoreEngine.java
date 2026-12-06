@@ -228,17 +228,22 @@ public final class BatchScoreEngine {
 
         var coverage = new LinkedHashMap<String, Double>();
         var missing = new LinkedHashMap<String, java.util.List<String>>();
+        var contributions = new LinkedHashMap<String, Map<String, Double>>();
         for (var profile : ScoringProfile.values()) {
             var detail = factors.scoreDetail(profile.weights());
             coverage.put(profile.id(), Math.round(detail.coverage() * 10000) / 10000.0);
             missing.put(profile.id(), detail.missing().stream().map(Enum::name).toList());
+            var cm = new LinkedHashMap<String, Double>();
+            detail.contributions().forEach((k, v) ->
+                cm.put(k.name(), Math.round(v * 100000) / 100000.0));
+            contributions.put(profile.id(), cm);
         }
         return new StockScore(
             stock.code(), stock.name(), industry,
             round(techScore), round(fundamentalScore), round(sentimentScore), round(flowScore),
             round(valueScore), round(momentumScore), round(garpScore), round(valuationScore),
             round(roadmap), round(aiguScore), 0, StockScore.valuationMap(factors),
-            coverage, missing);
+            coverage, missing, contributions);
     }
 
     private static boolean qualityGateOk(ScoringProfile def, List<String> fundLines) {

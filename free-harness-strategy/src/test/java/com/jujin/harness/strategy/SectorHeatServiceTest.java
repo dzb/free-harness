@@ -42,8 +42,12 @@ class SectorHeatServiceTest {
         writeSector("测试板块", dates, 0.10);
 
         var service = new SectorHeatService();
+        var detail = service.getStockSectorReturnDetail("000001", dates.get(0), dates.get(20));
+        assertTrue(detail.available(), "完整窗口应可计算板块累计收益");
+        assertEquals(detail.expectedDays(), detail.validDays());
+        assertEquals("", detail.reason());
         var ret = service.getStockSectorReturn("000001", dates.get(0), dates.get(20));
-        assertTrue(ret.isPresent(), "完整窗口应可计算板块累计收益");
+        assertTrue(ret.isPresent());
         assertEquals(0.10, ret.getAsDouble(), 1e-9);
 
         // 个股与板块同路径 → 超额为 0 → 中性 50
@@ -58,9 +62,14 @@ class SectorHeatServiceTest {
         missing.remove(10); // 中间缺一天
         writeSector("缺档板块", missing, 0.10);
 
-        var ret = new SectorHeatService().getStockSectorReturn(
-            "000002", dates.get(0), dates.get(20));
-        assertTrue(ret.isEmpty(), "窗口内有缺档时不得用剩余天数拼累计收益");
+        var service = new SectorHeatService();
+        var detail = service.getStockSectorReturnDetail("000002", dates.get(0), dates.get(20));
+        assertFalse(detail.available());
+        assertEquals("missing_sector_days", detail.reason());
+        assertTrue(detail.validDays() < detail.expectedDays());
+        assertEquals(1, detail.missingDays().size());
+        assertTrue(service.getStockSectorReturn("000002", dates.get(0), dates.get(20)).isEmpty(),
+            "窗口内有缺档时不得用剩余天数拼累计收益");
     }
 
     @Test
