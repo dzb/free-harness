@@ -15,6 +15,13 @@ class BacktestRunRankingTest {
     }
 
     @Test
+    void calibrationReportRecordsStopThreshold() {
+        var report = new ParameterCalibrationService.CalibrationReport(
+            "cal-1", "value", "2025-01-01", "2025-06-30", 1, 1, 0, 10, java.util.List.of(), 0.2);
+        assertEquals(0.2, ((Number) report.toJson().get("maxDrawdownPct")).doubleValue(), 1e-9);
+    }
+
+    @Test
     void onlyCompletedUntruncatedResultsAreRankable() {
         assertTrue(job("completed", Map.of("outcome", Map.of("completed", true))).rankingEligible());
         assertTrue(job("completed", null).rankingEligible(), "库回读无完整结果时按 completed 判断");

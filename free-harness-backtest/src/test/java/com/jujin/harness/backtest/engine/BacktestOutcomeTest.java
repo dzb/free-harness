@@ -69,6 +69,7 @@ class BacktestOutcomeTest {
             strictRun.outcome().stopReason());
         assertTrue(strictRun.outcome().observedEnd().isBefore(defaultRun.outcome().observedEnd()),
             "更低的回撤阈值应更早停止");
+        assertEquals(0.20, strictRun.config().maxDrawdownPct(), 1e-9);
     }
 
     private static BacktestResult run(LocalDate start, LocalDate end) {
