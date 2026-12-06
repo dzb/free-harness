@@ -133,6 +133,25 @@ public final class DiagnosisSearchIndex {
             LOG.warn("FTS LIKE 兜底失败: {}", e.getMessage());
         }
 
+        // 同日同股的修订数与展开列表：入口可先显示一条，再展开全部修订。
+        var groups = new LinkedHashMap<String, java.util.List<Map<String, Object>>>();
+        for (var m : merged.values()) {
+            String key = m.get("code") + "|" + m.get("date");
+            groups.computeIfAbsent(key, k -> new java.util.ArrayList<>()).add(m);
+        }
+        for (var group : groups.values()) {
+            var revisions = group.stream().map(m -> {
+                var r = new LinkedHashMap<String, Object>();
+                r.put("revision", m.get("revision"));
+                r.put("decision", m.get("decision"));
+                r.put("style", m.get("style"));
+                return r;
+            }).toList();
+            for (var m : group) {
+                m.put("revisionCount", revisions.size());
+                m.put("relatedRevisions", revisions);
+            }
+        }
         return merged.values().stream()
             .sorted((a, b) -> {
                 int byScore = Double.compare((double) b.get("_score"), (double) a.get("_score"));

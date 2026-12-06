@@ -388,6 +388,8 @@ class BacktestPortfolioTest {
         pm.applyCorporateActions(t1, access, Market.CN);
         var pos = pm.positions().get(0);
         assertEquals(200, pos.shares(), 0.001, "1:1 送股应翻倍 100 股底仓");
+        assertEquals(1, pm.appliedCorporateEventCount());
+        assertTrue(pm.corporateActionCodes().contains("000001"));
         assertEquals(5.0, pos.avgCost(), 0.02, "送股后成本应摊薄（含少量买入费）");
 
         pm.revalue(dummySnapshot(t1, "000001", 5.0));

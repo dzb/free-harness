@@ -63,6 +63,29 @@ class FactorEngineTest {
             "缺 2024Q1 时不能用 2023Q1 冒充一年同比");
         assertFalse(missingPrior.containsKey(Factor.REV_GROWTH),
             "缺 2024Q1 时不能用 2023Q1 冒充一年同比");
+        var diag = engine.growthDiagnostic(List.of(q1_2023, q1_2025));
+        assertFalse(diag.computed());
+        assertEquals("缺少上年同一报告期", diag.reason());
+    }
+
+    @Test
+    void valueClassRejectReasonSeparatesMissingAndOutOfRange() {
+        var missing = new java.util.EnumMap<Factor, Double>(Factor.class);
+        assertEquals(GateRules.ValueClassReject.MISSING_VALUATION,
+            GateRules.valueClassRejectReason(StockFactors.of(missing)));
+
+        var expensive = new java.util.EnumMap<Factor, Double>(Factor.class);
+        expensive.put(Factor.PE, 80.0);
+        expensive.put(Factor.PB, 80.0);
+        expensive.put(Factor.DIVIDEND, 60.0);
+        assertEquals(GateRules.ValueClassReject.NOT_CHEAP,
+            GateRules.valueClassRejectReason(StockFactors.of(expensive)));
+
+        var noDividend = new java.util.EnumMap<Factor, Double>(Factor.class);
+        noDividend.put(Factor.PE, 10.0);
+        noDividend.put(Factor.PB, 10.0);
+        assertEquals(GateRules.ValueClassReject.MISSING_DIVIDEND,
+            GateRules.valueClassRejectReason(StockFactors.of(noDividend)));
     }
 
     @Test

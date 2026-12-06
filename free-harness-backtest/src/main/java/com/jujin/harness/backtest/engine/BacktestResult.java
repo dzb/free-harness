@@ -20,13 +20,15 @@ public record BacktestResult(
     BacktestAttribution  attribution,        // 个股盈亏归因
     UniverseCoverage     universeCoverage,   // 宇宙覆盖度（ST/成分时点偏差）
     FactorCoverage       factorCoverage,     // 逐股复权因子覆盖（缺股偏差）
-    BacktestOutcome      outcome             // 实际观察区间/终止原因（截断样本标记）
+    BacktestOutcome      outcome,            // 实际观察区间/终止原因（截断样本标记）
+    CorporateActionCoverage corporateActionCoverage // 公司行动事件覆盖
 ) {
     /** 兼容旧 4 参构造（无归因/无覆盖度）。 */
     public BacktestResult(BacktestConfig config, String strategyId,
                           List<DailyRecord> records, BacktestMetrics metrics) {
         this(config, strategyId, records, metrics, BacktestAttribution.EMPTY,
-            UniverseCoverage.UNKNOWN, FactorCoverage.UNKNOWN, BacktestOutcome.UNKNOWN);
+            UniverseCoverage.UNKNOWN, FactorCoverage.UNKNOWN, BacktestOutcome.UNKNOWN,
+            CorporateActionCoverage.UNKNOWN);
     }
 
     /** 兼容旧 5 参构造（无覆盖度）。 */
@@ -34,7 +36,8 @@ public record BacktestResult(
                           List<DailyRecord> records, BacktestMetrics metrics,
                           BacktestAttribution attribution) {
         this(config, strategyId, records, metrics, attribution,
-            UniverseCoverage.UNKNOWN, FactorCoverage.UNKNOWN, BacktestOutcome.UNKNOWN);
+            UniverseCoverage.UNKNOWN, FactorCoverage.UNKNOWN, BacktestOutcome.UNKNOWN,
+            CorporateActionCoverage.UNKNOWN);
     }
 
     /** 兼容 6 参构造（无逐股因子覆盖）。 */
@@ -42,7 +45,8 @@ public record BacktestResult(
                           List<DailyRecord> records, BacktestMetrics metrics,
                           BacktestAttribution attribution, UniverseCoverage universeCoverage) {
         this(config, strategyId, records, metrics, attribution, universeCoverage,
-            FactorCoverage.UNKNOWN, BacktestOutcome.UNKNOWN);
+            FactorCoverage.UNKNOWN, BacktestOutcome.UNKNOWN,
+            CorporateActionCoverage.UNKNOWN);
     }
 
     /** 兼容旧 7 参构造（无执行结果元数据）。 */
@@ -51,19 +55,30 @@ public record BacktestResult(
                           BacktestAttribution attribution, UniverseCoverage universeCoverage,
                           FactorCoverage factorCoverage) {
         this(config, strategyId, records, metrics, attribution, universeCoverage,
-            factorCoverage, BacktestOutcome.UNKNOWN);
+            factorCoverage, BacktestOutcome.UNKNOWN, CorporateActionCoverage.UNKNOWN);
+    }
+
+    /** 兼容旧 8 参构造（无公司行动覆盖）。 */
+    public BacktestResult(BacktestConfig config, String strategyId,
+                          List<DailyRecord> records, BacktestMetrics metrics,
+                          BacktestAttribution attribution, UniverseCoverage universeCoverage,
+                          FactorCoverage factorCoverage, BacktestOutcome outcome) {
+        this(config, strategyId, records, metrics, attribution, universeCoverage,
+            factorCoverage, outcome, CorporateActionCoverage.UNKNOWN);
     }
 
     /** 附加宇宙覆盖度（引擎不依赖 history store；由 app 层执行后标注）。 */
     public BacktestResult withUniverseCoverage(UniverseCoverage coverage) {
         return new BacktestResult(config, strategyId, records, metrics, attribution,
-            coverage != null ? coverage : UniverseCoverage.UNKNOWN, factorCoverage, outcome);
+            coverage != null ? coverage : UniverseCoverage.UNKNOWN, factorCoverage, outcome,
+            corporateActionCoverage);
     }
 
     /** 附加逐股因子覆盖提示。 */
     public BacktestResult withFactorCoverage(FactorCoverage coverage) {
         return new BacktestResult(config, strategyId, records, metrics, attribution,
-            universeCoverage, coverage != null ? coverage : FactorCoverage.UNKNOWN, outcome);
+            universeCoverage, coverage != null ? coverage : FactorCoverage.UNKNOWN, outcome,
+            corporateActionCoverage);
     }
 
     public Map<String, Object> toJson() {
@@ -75,6 +90,7 @@ public record BacktestResult(
         m.put("universeCoverage", universeCoverage.toJson());
         m.put("factorCoverage", factorCoverage.toJson());
         m.put("outcome", outcome.toJson());
+        m.put("corporateActionCoverage", corporateActionCoverage.toJson());
         m.put("records", records.stream().map(r -> r.toJson(config.initialCapital())).toList());
         return m;
     }
