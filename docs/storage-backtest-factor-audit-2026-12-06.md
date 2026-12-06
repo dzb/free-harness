@@ -1,6 +1,6 @@
 # Free Harness 数据存储、回测引擎与策略因子审计
 
-2026-12-06 · [审计基线 a81d2e7](https://github.com/dzb/free-harness/commit/a81d2e79659a8e5f8402d12ab0432dc80e38e621) · Free Harness 0.1.10
+2026-12-06 · [审计基线 a81d2e7](https://github.com/dzb/free-harness/commit/a81d2e79659a8e5f8402d12ab0432dc80e38e621) · 复核实基线 `35ddedc4` · Free Harness 0.1.10
 
 **建议先修财报历史读取、持仓跨除权日记账和因子样本筛选，再比较策略收益或调整权重。** 三个环节都会在不改变研究假设的情况下改变结果。
 
@@ -13,6 +13,21 @@
 **审计范围。** 共 20 项编号发现，13 项 P1、7 项 P2。另列三项跨模块改进，涵盖数据库定位和运行成本。 按 Git 文件哈希与权限核对基线的 967 个文件。审阅 SQLite 的数据布局和读写 SQL、JSON/JSONL 历史与索引、派生面板、回测生产入口，以及五个内置策略和三个 Python 因子研究命令。每项注明证据来自生产 SQL、Java 组件或原方法、完整 Python 命令，还是源码调用链。P1 表示可改变持久记录、净值、候选入选或研究结论。P2 表示条件受限的语义偏差、审计线索缺失或效率问题。没有用模拟样本估计线上频率、策略年收益或真实市场因子分布。
 
 **与上轮的关系。** 重新运行仓库既有的 12 月 5 日复验脚本，两项均返回 `PASS`。不同披露日的财报更正已能在历史直查中还原，重叠滚动窗口的复合收益字段也已置空。此次讨论的是批量读取、持仓期间公司行动和独立因子研究脚本等仍在运行的路径。[audit-replay-2026-12-05.py L22–93](https://github.com/dzb/free-harness/blob/a81d2e79659a8e5f8402d12ab0432dc80e38e621/docs/audit-replay-2026-12-05.py#L22-L93)
+
+## 修复复核（2026-12-06，main `35ddedc4`）
+
+本轮先处理了报告中影响历史可复现性和净值口径的四组问题。原始审计证据和复验脚本仍按基线 `a81d2e7` 保留，本节只记录当前 `main` 的修复状态。
+
+| 项目 | 状态 | 当前实现 | 回归/验证 |
+| --- | --- | --- | --- |
+| S1 财报批量/单股可见性 | 已修复 | `FundamentalsStore.loadAllRows` 读 `fin_data_versions`；`BatchFactorPipeline.historyLines` 按 asOf 选每季最后可见版本；面板/评分缓存升版 | `FundamentalsStoreTest`、`BatchFactorPipelineTest` |
+| B1 持仓期公司行动 | 已修复 | 回测在开盘成交/估值前应用送转、现金分红、配股；事件幂等 | `BacktestPortfolioTest` 的送股、分红、配股、重复应用用例 |
+| F3 成长因子跨年匹配 | 已修复 | 只接受上一年同一报告期；缺上年同期时不输出成长因子 | `FactorEngineTest.growthRequiresExactPriorYearQuarter` |
+| F2 同行估值归一化 | 已修复 | PE/PB/PS 各做独立同行分位；仅相对更贵的估值分扣分，不再用综合分中位数惩罚高分 | `IndustryScoreNormalizerTest` 排序/独立分位用例 |
+
+**本轮验证。** 合并后全量后端测试 **1612 个通过，0 失败**，结构检查通过。修复提交：S1 `6d6c8a1a`（缓存升版 `a9ca4c58`）、B1 `54432e9d`、F3 `46e52e59`、F2 `d667a533` / `38261047`。
+
+**仍未处理。** P1 的 S3/S5、B2/B3/B4、F1、R1/R2/R3，以及 P2 的 S2/S4/B5/B6/F4/F5/F6 仍按原报告状态保留。复验材料仍以 `a81d2e7` 为基线，不应把修复后的 `main` 结果与基线脚本的预期直接混用。
 
 ## 数据存储结构与一致性
 
