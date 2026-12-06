@@ -2,6 +2,7 @@ package com.jujin.harness.strategy;
 import com.jujin.harness.strategy.adapter.ScoringSignalProvider;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,7 +32,7 @@ public final class IndustryScoreNormalizer {
     public static List<Map.Entry<StockScore, Double>> normalize(
             List<Map.Entry<StockScore, Double>> scored,
             Function<String, List<String>> tagFn) {
-        // 用个股估值分（PE/PB cheapness）而不是综合分做同行分位。综合分里
+        // 用个股估值分（PE/PB/PS cheapness）而不是综合分做同行分位。综合分里
         // 已包含 ROE/成长等质量因素，拿总分中位数惩罚高分股票会把“质量更好的
         // 同行”误伤成“更贵”，甚至让 90 分排到 75 分之后（审计 F2）。
         Map<String, List<StockScore>> groups = new HashMap<>();
@@ -43,29 +44,75 @@ public final class IndustryScoreNormalizer {
             primaryOf.put(e.getKey().code(), primary);
             groups.computeIfAbsent(primary, k -> new ArrayList<>()).add(e.getKey());
         }
+
+        // 每个行业分别算 PE/PB/PS 的横向分位；三个估值因子独立，不先合成分数。
+        Map<String, Map<Factor, List<Double>>> factorValues = new HashMap<>();
+        for (var group : groups.entrySet()) {
+            if (group.getValue().size() < 5) continue;
+            var byFactor = new EnumMap<Factor, List<Double>>(Factor.class);
+            for (var s : group.getValue()) {
+                for (var factor : List.of(Factor.PE, Factor.PB, Factor.PS)) {
+                    Double v = s.valuationFactors().get(factor);
+                    if (v != null && Double.isFinite(v)) {
+                        byFactor.computeIfAbsent(factor, k -> new ArrayList<>()).add(v);
+                    }
+                }
+            }
+            for (var vals : byFactor.values()) vals.sort(Double::compareTo);
+            if (!byFactor.isEmpty()) factorValues.put(group.getKey(), byFactor);
+        }
+
         Map<String, Double> medianValuation = new HashMap<>();
         for (var en : groups.entrySet()) {
-            if (en.getValue().size() < 5) continue;   // 小组无统计意义
+            if (en.getValue().size() < 5) continue;
             var vals = en.getValue().stream().map(StockScore::valuationScore).sorted().toList();
             double median = vals.get(vals.size() / 2);
             if (median > 0) medianValuation.put(en.getKey(), median);
         }
+
         var out = new ArrayList<Map.Entry<StockScore, Double>>(scored.size());
         for (var e : scored) {
-            Double median = medianValuation.get(primaryOf.get(e.getKey().code()));
-            if (median == null) { out.add(e); continue; }
-            double valuation = e.getKey().valuationScore();
-            // 只惩罚“相对更贵”的估值；同样估值下质量/成长更高的股票得到相同调整，
-            // 不会再被总分中位数反超。估值更高（更便宜）不额外奖励。
-            double penalty = valuation < median ? (median - valuation) * 0.10 : 0.0;
+            String primary = primaryOf.get(e.getKey().code());
+            if (primary == null) { out.add(e); continue; }
+            double penalty = valuationPenalty(e.getKey(), factorValues.get(primary),
+                medianValuation.get(primary));
             double normalized = Math.max(0, e.getValue() - penalty);
             var s = e.getKey();
             var adjusted = new StockScore(s.code(), s.name(), s.industry(),
                 s.techScore(), s.fundamentalScore(), s.sentimentScore(), s.flowScore(),
                 normalized, s.momentumScore(), s.garpScore(), s.valuationScore(),
-                s.roadmapStage(), s.aiguScore(), s.entryTimingScore());
+                s.roadmapStage(), s.aiguScore(), s.entryTimingScore(), s.valuationFactors());
             out.add(new java.util.AbstractMap.SimpleEntry<>(adjusted, normalized));
         }
         return out;
+    }
+
+    /**
+     * PE/PB/PS 三个独立分位中“相对同行更贵”的平均超额乘以 10：
+     * 分位是 0（最便宜）到 1（最贵），只有高于中位数才扣分，最多扣 5 分。
+     * 没有原始估值因子时退回旧的 valuationScore 相对中位数。
+     */
+    private static double valuationPenalty(StockScore s, Map<Factor, List<Double>> values,
+                                           Double fallbackMedian) {
+        if (values != null && !values.isEmpty()) {
+            double sum = 0;
+            int n = 0;
+            for (var en : values.entrySet()) {
+                Double v = s.valuationFactors().get(en.getKey());
+                if (v == null || !Double.isFinite(v) || en.getValue().size() < 2) continue;
+                int below = 0;
+                for (double x : en.getValue()) {
+                    if (x < v) below++;
+                    else if (x == v) below += 0;   // ties share the lower position
+                }
+                double percentile = (double) below / (en.getValue().size() - 1);
+                sum += Math.max(0, percentile - 0.5);
+                n++;
+            }
+            if (n > 0) return Math.min(5.0, sum / n * 10.0);
+        }
+        double valuation = s.valuationScore();
+        return fallbackMedian != null && valuation < fallbackMedian
+            ? Math.min(5.0, (fallbackMedian - valuation) * 0.10) : 0;
     }
 }

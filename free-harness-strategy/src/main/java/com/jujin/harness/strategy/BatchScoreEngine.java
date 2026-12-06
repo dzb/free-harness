@@ -205,7 +205,7 @@ public final class BatchScoreEngine {
             stock.code(), stock.name(), industry,
             round(techScore), round(fundamentalScore), round(sentimentScore), round(flowScore),
             round(valueScore), round(momentumScore), round(garpScore), round(valuationScore),
-            round(roadmap), round(aiguScore));
+            round(roadmap), round(aiguScore), 0, StockScore.valuationMap(factors));
     }
 
     private static boolean qualityGateOk(ScoringProfile def, List<String> fundLines) {
