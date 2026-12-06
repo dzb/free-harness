@@ -134,6 +134,37 @@ class ResearchCommandTest(unittest.TestCase):
             item = next(r for r in known if r["factor"] == "STABILITY")
             self.assertIsNotNone(item["industry"][0], "有行业标签应计算行业中性 IC")
 
+    def test_exposure_report_groups_by_industry_and_size(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app, _, days, panel = make_market(root, ("000001", "000002", "000003"), n_days=5)
+            scores = root / "scores.jsonl"
+            scores.write_text("".join(json.dumps({
+                "code": code,
+                "industry": "银行" if code != "000003" else "制造",
+                "factorContributions": {"value": {"REV_GROWTH": 0.2, "SECTOR_EARNINGS": 0.1,
+                                                   "TRUE_PROFIT": 0.3, "CASH_QUALITY": 0.2,
+                                                   "ROE": 0.1}}} ) + "\n"
+                for code in ("000001", "000002", "000003")), encoding="utf-8")
+            write_panel(panel, days[0], [
+                {"c": code, "st": False, "bse": False, "lq": True,
+                 "f": {"ASSET_SCALE": scale}} for code, scale in
+                (("000001", 10), ("000002", 20), ("000003", 30))])
+            out = root / "exposure.json"
+            env = {k: v for k, v in os.environ.items() if not k.startswith("HARNESS_")}
+            env.update(HARNESS_APP_DIR=str(app), HARNESS_DATA_DIR=str(root / "data"))
+            subprocess.run([sys.executable, str(ROOT / "scripts/factor_exposure_report.py"),
+                            "--strategy", "value", "--date", days[0],
+                            "--scores", str(scores), "--panel", str(panel),
+                            "--out", str(out)], check=True, env=env,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            report = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(3, report["withContributions"])
+            self.assertIn("银行", report["byIndustry"])
+            self.assertTrue(report["bySizeQuintile"])
+            self.assertIn("REV_GROWTH~SECTOR_EARNINGS", report["duplicateExposure"])
+            self.assertTrue(report["byMarketState"])
+
     def test_portfolio_missing_exit_keeps_weight_and_order_neutral(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
