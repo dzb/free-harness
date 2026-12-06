@@ -309,16 +309,19 @@ public final class FundamentalsStore {
     }
 
     /**
-     * 全市场财报一次性装入内存（面板批处理用）——避免每个评分日对 5k 只股票各查一次。
+     * 全市场财报版本一次性装入内存（面板批处理用）——避免每个评分日对 5k 只股票各查一次。
      *
-     * <p>返回按 code 分组、组内 report_date 降序；调用方必须仍按 asOf/lag 做时间过滤，
-     * 不能把全量历史直接喂给因子。
+     * <p>从 {@code fin_data_versions} 读取，组内按 report_date、visible_date 降序；同一报告日
+     * 会包含多个更正版本。调用方必须按 asOf/lag 选“当时最后可见版本”，不能再读最新表。
      */
     public Map<String, List<FinDataEntity>> loadAllRows() {
         try {
             var out = new java.util.LinkedHashMap<String, List<FinDataEntity>>();
-            for (var e : db.query("SELECT * FROM fin_data ORDER BY code, report_date DESC")
-                    .list(FinDataEntity.class)) {
+            String sql = "SELECT code, report_date, publish_date, revenue, net_profit, roe, eps, bps,"
+                + " gross_margin, net_margin, debt_ratio, current_ratio, revenue_yoy, profit_yoy,"
+                + " op_cf_ps, total_assets, total_equity FROM fin_data_versions"
+                + " ORDER BY code, report_date DESC, visible_date DESC";
+            for (var e : db.query(sql).list(FinDataEntity.class)) {
                 out.computeIfAbsent(e.code(), k -> new java.util.ArrayList<>()).add(e);
             }
             return out;

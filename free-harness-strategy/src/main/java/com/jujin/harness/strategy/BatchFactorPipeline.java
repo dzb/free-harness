@@ -348,16 +348,23 @@ public final class BatchFactorPipeline {
      * <p>必须覆盖**所有** identity 可用的股票，不能只算当前策略过滤后的集合 —
      * 否则另一个策略命中面板时会缺行。
      */
-    /** 与 {@code FundamentalsStore.HISTORY_SQL} 相同的 asOf/lag/limit 口径，内存过滤。 */
-    private static List<String> historyLines(List<FinDataEntity> rows, LocalDate asOf, int lag) {
+    /**
+     * 与 {@code FundamentalsStore.HISTORY_SQL} 相同的“截止日每季最后可见版本”口径。
+     * rows 来自版本表，已按 report_date、visible_date 降序排列；同一报告日的旧版本
+     * 必须保留，不能在第一次看到不可见的新版本时就跳过该季度。
+     */
+    static List<String> historyLines(List<FinDataEntity> rows, LocalDate asOf, int lag) {
         if (rows.isEmpty()) return List.of();
         var cutoff = asOf.minusDays(lag);
         var out = new ArrayList<String>(16);
+        var selected = new java.util.HashSet<LocalDate>();
         for (var e : rows) {
+            if (e.reportDate() == null || selected.contains(e.reportDate())) continue;
             boolean visible = e.publishDate() != null
                 ? !e.publishDate().isAfter(asOf)
-                : e.reportDate() != null && !e.reportDate().isAfter(cutoff);
+                : !e.reportDate().isAfter(cutoff);
             if (!visible) continue;
+            selected.add(e.reportDate());
             out.add(FundamentalsStore.formatAsJsonl(e));
             if (out.size() >= 16) break;
         }
