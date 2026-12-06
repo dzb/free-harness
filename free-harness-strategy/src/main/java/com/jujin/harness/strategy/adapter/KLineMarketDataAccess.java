@@ -103,6 +103,11 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
     }
 
     @Override
+    public String snapshotBenchmarkCode() {
+        return benchmarkCode;
+    }
+
+    @Override
     public List<com.jujin.harness.market.store.CorporateEventStore.CorporateEvent> corporateEvents(
             String code, Market market, LocalDate date) {
         if (corporateEventStore == null || code == null || date == null) return List.of();
