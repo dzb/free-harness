@@ -108,6 +108,15 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
     }
 
     @Override
+    public java.util.Map<String, Object> metrics() {
+        return java.util.Map.of(
+            "benchmarkWindowQueries", benchmarkWindowQueries.get(),
+            "benchmarkWindowRows", benchmarkWindowRows.get(),
+            "snapshotCacheSize", snapshotCache.size(),
+            "snapshotPreloadLimit", SNAPSHOT_PRELOAD_LIMIT);
+    }
+
+    @Override
     public List<com.jujin.harness.market.store.CorporateEventStore.CorporateEvent> corporateEvents(
             String code, Market market, LocalDate date) {
         if (corporateEventStore == null || code == null || date == null) return List.of();

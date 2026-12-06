@@ -50,6 +50,11 @@ public interface MarketDataAccess {
         return null;
     }
 
+    /** 数据访问侧的可观测计数（SQL 次数、返回行数、缓存规模等）。 */
+    default java.util.Map<String, Object> metrics() {
+        return java.util.Map.of();
+    }
+
     /** 向前回溯最近的有效价格（停牌时用） */
     OptionalDouble lastAvailablePrice(String code, Market market, LocalDate date, int maxLookback);
 
