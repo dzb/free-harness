@@ -5,7 +5,7 @@
   python3 scripts/factor_ic_study.py --from 2022-10-01 --to 2024-12-31 --step 5
 
 输出每个因子的 mean IC / ICIR / 胜率 / 覆盖；不跑组合回测，不改变策略。
-面板来自 outputs/factor-panel/v1/lag90/r2（可用 --panel-dir 覆盖）。
+面板来自 outputs/factor-panel/<最新版本>/lag90/<revision>（可用 --panel-dir 覆盖）。
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from harness_layout import data_root, factor_panel_dir  # noqa: E402
+from harness_layout import factor_panel_dir, market_db  # noqa: E402
 
 
 def load_bars(db: Path, start: date, end: date):
@@ -99,9 +99,10 @@ def main() -> int:
     args = ap.parse_args()
     start, end = date.fromisoformat(args.start), date.fromisoformat(args.end)
     root = Path(args.panel_dir) if args.panel_dir else factor_panel_dir()
-    db = data_root() / "data" / "market.db"
+    db = market_db()
     print(f"panel={root}\ndb={db}", file=sys.stderr)
-    bars = load_bars(db, start, end)
+    # 未来标签需要超过面板末日 20 个交易日；单独加载到 end+45 天，避免尾端样本被截掉。
+    bars = load_bars(db, start, date.fromordinal(end.toordinal() + 45))
     print(f"bars codes={len(bars)}", file=sys.stderr)
 
     files = panel_files(root, start, end)
@@ -118,6 +119,9 @@ def main() -> int:
                 except Exception:
                     continue
                 code = row.get("c")
+                # 与组合研究同股票池：ST/北交所/非流动不进入 IC 样本。
+                if row.get("st") or row.get("bse") or not row.get("lq", True):
+                    continue
                 fac = row.get("f") or {}
                 rec = bars.get(code)
                 if not rec:
@@ -129,16 +133,10 @@ def main() -> int:
                 entry = opens[i + 1]
                 if entry <= 0:
                     continue
-                fw = []
-                ok = True
+                fw = {}
                 for h in (5, 10, 20):
                     j = i + 1 + h
-                    if j >= len(closes) or closes[j] <= 0:
-                        ok = False
-                        break
-                    fw.append(closes[j] / entry - 1.0)
-                if not ok:
-                    continue
+                    fw[h] = closes[j] / entry - 1.0 if j < len(closes) and closes[j] > 0 else None
                 per_date[d].append((fac, fw))
 
     factors = sorted({k for vals in per_date.values() for f, _ in vals for k in f})
@@ -147,34 +145,45 @@ def main() -> int:
     out = []
     for fac in factors:
         ics = {5: [], 10: [], 20: []}
-        cov = []
+        cov = {5: [], 10: [], 20: []}
+        end_dates = {5: None, 10: None, 20: None}
         for d, vals in per_date.items():
-            xs, ys = [], {5: [], 10: [], 20: []}
+            xs = {5: [], 10: [], 20: []}
+            ys = {5: [], 10: [], 20: []}
             for f, fw in vals:
                 v = f.get(fac)
                 if v is None or not isinstance(v, (int, float)) or not math.isfinite(v):
                     continue
-                xs.append(v)
-                for h, fv in zip((5, 10, 20), fw):
+                for h in (5, 10, 20):
+                    fv = fw.get(h)
+                    if fv is None:
+                        continue            # 每个未来周期独立，20 日缺价不拖累 5/10 日
+                    xs[h].append(v)
                     ys[h].append(fv)
-            if len(xs) < args.min_n:
-                continue
-            cov.append(len(xs))
-            rx = rankdata(xs)
             for h in (5, 10, 20):
+                if len(xs[h]) < args.min_n:
+                    continue
+                rx = rankdata(xs[h])
                 ic = pearson(rx, rankdata(ys[h]))
                 if ic is not None:
                     ics[h].append(ic)
+                    cov[h].append(len(xs[h]))
+                    end_dates[h] = d
         def stat(v):
             if not v:
                 return None, None, None
             mean = sum(v) / len(v)
             sd = math.sqrt(sum((x - mean) ** 2 for x in v) / len(v)) if len(v) > 1 else 0
             return mean, (mean / sd if sd > 0 else None), sum(1 for x in v if x > 0) / len(v)
-        s5, s10, s20 = stat(ics[5]), stat(ics[10]), stat(ics[20])
-        out.append({"factor": fac, "dates": len(ics[20]),
-                    "coverage": round(sum(cov) / len(cov), 1) if cov else 0,
-                    "ic5": s5, "ic10": s10, "ic20": s20})
+        row = {"factor": fac}
+        for h in (5, 10, 20):
+            row[f"ic{h}"] = stat(ics[h])
+            row[f"dates{h}"] = len(ics[h])
+            row[f"coverage{h}"] = round(sum(cov[h]) / len(cov[h]), 1) if cov[h] else 0
+            row[f"end{h}"] = end_dates[h].isoformat() if end_dates[h] else None
+        row["dates"] = row["dates20"]
+        row["coverage"] = row["coverage20"]
+        out.append(row)
     out.sort(key=lambda x: (x["ic20"][0] is None, -(x["ic20"][0] or -9)))
     print(f"{'factor':24} {'n':>4} {'cov':>7} {'IC5':>8} {'IC10':>8} {'IC20':>8} {'ICIR20':>8} {'hit20':>7}")
     for x in out:
@@ -186,6 +195,11 @@ def main() -> int:
               f"{('   -   ' if x['ic20'][2] is None else f'{x['ic20'][2]*100:5.1f}%'):>7}")
     if args.out:
         Path(args.out).write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+        Path(str(args.out) + ".meta.json").write_text(json.dumps({
+            "script": "factor_ic_study", "db": str(db), "panel": str(root),
+            "from": start.isoformat(), "to": end.isoformat(),
+            "horizons": [5, 10, 20], "stockPool": "exclude ST/BSE/illiquid",
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0
 
 

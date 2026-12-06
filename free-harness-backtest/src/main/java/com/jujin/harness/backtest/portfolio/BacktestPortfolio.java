@@ -352,6 +352,14 @@ public final class BacktestPortfolio {
 
     public double availableCash() { return cash; }
 
+    /**
+     * 可用于买入的现金 = 现金 − 当前净值 × 现金缓冲。缓冲在成交时按当时净值计算，
+     * 卖出/止损不受限制；买入、加仓、回补都受同一约束（B5）。
+     */
+    public double availableForBuys() {
+        return Math.max(0, cash - nav() * Math.max(0, cashBufferPct));
+    }
+
     public List<Position> positions() { return List.copyOf(holdings.values()); }
 
     /** 已实现盈亏（按代码；含完整卖出与减仓）。 */
@@ -416,7 +424,7 @@ public final class BacktestPortfolio {
         if (shares <= 0) return;
         double invest = shares * price;
         double fee = broker.buyFee(invest);
-        if (invest + fee > availableCash()) return;
+        if (invest + fee > availableForBuys()) return;
         cash -= (invest + fee);
         todayFees += fee;
         var pos = new Position(e.code(), e.name(), "", shares, price,
@@ -480,11 +488,14 @@ public final class BacktestPortfolio {
                     signalDate(a, snapshot.date(), signalDates));
                 return;
             }
-            double additionalInvest = pos.marketValue() * a.deltaRatio();
-            if (additionalInvest > availableCash()) additionalInvest = availableCash();
+            double additionalInvest = Math.min(pos.marketValue() * a.deltaRatio(), availableForBuys());
             if (additionalInvest <= 0) return;
-            double estInvest = additionalInvest - broker.buyFee(additionalInvest);
-            long lots = (long) Math.floor(estInvest / price / 100);
+            long lots = (long) Math.floor(additionalInvest / price / 100);
+            // 留出费用余量；按整手下调直到 invest+fee 不超过可用现金
+            while (lots > 0 && lots * 100.0 * price + broker.buyFee(lots * 100.0 * price)
+                    > availableForBuys()) {
+                lots--;
+            }
             if (lots <= 0) return;
             double newShares = lots * 100;
             double invest = newShares * price;
@@ -552,8 +563,12 @@ public final class BacktestPortfolio {
         if (lots <= 0) return;
         double invest = lots * 100.0 * price;
         double fee = broker.buyFee(invest);
-        if (invest + fee > availableCash()) {
-            long cashLots = (long) Math.floor((availableCash() - fee) / price / 100);
+        if (invest + fee > availableForBuys()) {
+            long cashLots = (long) Math.floor(availableForBuys() / price / 100);
+            while (cashLots > 0 && cashLots * 100.0 * price
+                    + broker.buyFee(cashLots * 100.0 * price) > availableForBuys()) {
+                cashLots--;
+            }
             if (cashLots <= 0) return;
             lots = cashLots;
             invest = lots * 100.0 * price;
@@ -589,7 +604,7 @@ public final class BacktestPortfolio {
         if (lots <= 0) return;
         double invest = lots * 100.0 * price;
         double fee = broker.buyFee(invest);
-        if (invest + fee > availableCash()) return;
+        if (invest + fee > availableForBuys()) return;
 
         double newShares = lots * 100.0;
         double newAvgCost = (pos.avgCost() * pos.shares() + price * newShares)

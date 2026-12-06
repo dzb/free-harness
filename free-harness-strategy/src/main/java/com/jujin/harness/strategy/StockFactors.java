@@ -36,23 +36,44 @@ public final class StockFactors {
     /**
      * 按策略权重读取并算分(0-100, 裁剪)。
      * 权重可正可负:正=该因子强度越高越加分,负=越高越减分。
-     * 缺失因子直接跳过(不进分子分母), 避免不同股票因数据缺失导致有效因子被稀释。
+     *
+     * <p>缺失因子按中性 50 计入分母（贡献 0），不再把缺失权重从分母删掉。
+     * 旧实现只拿有值因子重新归一，会让仅一项有值的股票直接打到 100（F6）。
+     * 覆盖度通过 {@link #scoreDetail} 暴露，调用方可据此过滤或标注。
      *
      * <p>以 50 为中心做增量: {@code 50 + Σ wᵢ·(fᵢ−50) / Σ|wᵢ|}。
      */
     public double score(Map<Factor, Double> weights) {
-        double sum = 0, wsum = 0;
+        return scoreDetail(weights).score();
+    }
+
+    /** 评分明细：分数、实际可用权重占比、缺项列表。 */
+    public ScoreDetail scoreDetail(Map<Factor, Double> weights) {
+        double sum = 0, totalWeight = 0, availableWeight = 0;
+        var missing = new java.util.ArrayList<Factor>();
         for (var e : weights.entrySet()) {
             double w = e.getValue();
             if (w == 0) continue;
-            if (!has(e.getKey())) continue;
-            // 以 50 为中心: 因子偏离中性多少,权重决定加分/扣分
+            totalWeight += Math.abs(w);
+            if (!has(e.getKey())) {
+                missing.add(e.getKey());
+                continue;
+            }
+            availableWeight += Math.abs(w);
             sum += w * (get(e.getKey()) - Factor.NEUTRAL);
-            wsum += Math.abs(w);
         }
-        if (wsum == 0) return Factor.NEUTRAL;
-        return ScoreUtils.clamp(Factor.NEUTRAL + sum / wsum);
+        double score = totalWeight == 0
+            ? Factor.NEUTRAL
+            : ScoreUtils.clamp(Factor.NEUTRAL + sum / totalWeight);
+        double coverage = totalWeight == 0 ? 1.0 : availableWeight / totalWeight;
+        return new ScoreDetail(score, coverage, availableWeight, totalWeight,
+            java.util.List.copyOf(missing));
     }
+
+    /** 一只股票对某策略的评分明细。 */
+    public record ScoreDetail(double score, double coverage,
+                              double availableWeight, double totalWeight,
+                              java.util.List<Factor> missing) {}
 
 
     /** 有多少个因子有真实数据（非缺省填充）。 */

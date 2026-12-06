@@ -31,8 +31,17 @@ public record FactorPanel(
         boolean valueGatePass,
         boolean momentumGatePass,
         boolean hasStockChg20,
-        double stockChg20
-    ) {}
+        double stockChg20,
+        LocalDate stockChg20Start   // 20 日动量窗口起始交易日（板块超额同窗口用）
+    ) {
+        /** 兼容旧 9 参构造（无窗口起点）。 */
+        public Row(String code, Map<Factor, Double> factors, boolean liquid, boolean st,
+                   boolean bse, boolean valueGatePass, boolean momentumGatePass,
+                   boolean hasStockChg20, double stockChg20) {
+            this(code, factors, liquid, st, bse, valueGatePass, momentumGatePass,
+                hasStockChg20, stockChg20, null);
+        }
+    }
 
     public FactorPanel {
         rows = Map.copyOf(rows);

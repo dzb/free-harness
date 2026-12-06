@@ -643,14 +643,47 @@ public final class KLineStore {
     public int rebuildCoverage(Market market, Period period) {
         writeLock.lock();
         try {
+            // 保留既有 factor_version 并递增；边界从 factor_daily 事实表重新计算。
+            var priorVersions = new java.util.HashMap<String, Long>();
+            for (var r : db.query("SELECT code, factor_version FROM " + TABLE_COVERAGE
+                    + " WHERE market = :m AND period = :p AND adjust = :a",
+                market.name(), period.name(), ADJUST_NONE).list(Row.class)) {
+                priorVersions.put(r.asString("code"),
+                    r.asLong("factor_version") != null ? r.asLong("factor_version") : 0L);
+            }
+            var factorBounds = new java.util.HashMap<String, LocalDate[]>();
+            for (var r : db.query("SELECT code, MIN(trade_date) AS a, MAX(trade_date) AS b"
+                    + " FROM " + AdjustmentFactorStore.TABLE
+                    + " WHERE market = :m GROUP BY code", market.name()).list(Row.class)) {
+                factorBounds.put(r.asString("code"),
+                    new LocalDate[]{r.asLocalDate("a"), r.asLocalDate("b")});
+            }
+
             db.execute("DELETE FROM " + TABLE_COVERAGE
                 + " WHERE market = :m AND period = :p AND adjust = :a",
                 market.name(), period.name(), ADJUST_NONE);
             db.execute("INSERT OR REPLACE INTO " + TABLE_COVERAGE
                 + " (market, code, period, adjust, first_date, last_date, bars)"
                 + " SELECT market, code, :p, 'NONE', MIN(trade_date), MAX(trade_date), COUNT(*)"
-                + " FROM " + period.table + " WHERE market = :m GROUP BY market, code",
+                + " FROM " + period.table
+                + " WHERE market = :m AND adjust = 'NONE' GROUP BY market, code",
                 period.name(), market.name());
+
+            for (var r : db.query("SELECT code FROM " + TABLE_COVERAGE
+                    + " WHERE market = :m AND period = :p AND adjust = :a",
+                market.name(), period.name(), ADJUST_NONE).list(Row.class)) {
+                String code = r.asString("code");
+                var bounds = factorBounds.get(code);
+                if (bounds == null) continue;
+                long nextVersion = priorVersions.getOrDefault(code, 0L) + 1;
+                db.execute("UPDATE " + TABLE_COVERAGE
+                        + " SET factor_first_date = :a, factor_last_date = :b,"
+                        + " factor_version = :v, updated_at = CURRENT_TIMESTAMP"
+                        + " WHERE market = :m AND code = :c AND period = :p AND adjust = :adj",
+                    bounds[0], bounds[1], nextVersion, market.name(), code,
+                    period.name(), ADJUST_NONE);
+            }
+
             var rows = db.query("SELECT COUNT(*) c FROM " + TABLE_COVERAGE
                 + " WHERE market = :m AND period = :p AND adjust = 'NONE'",
                 market.name(), period.name()).list(Row.class);
@@ -1191,17 +1224,35 @@ public final class KLineStore {
         }
     }
 
-    /** V3 覆盖账本刷新（须在 writeLock 内调用）— data_coverage 行重建自该码当前明细。 */
+    /**
+     * V3 覆盖账本刷新（须在 writeLock 内调用）— 只更新价格列，保留
+     * factor_first_date/factor_last_date/factor_version。旧实现 DELETE+INSERT
+     * 会把仍有效的复权因子覆盖和版本号一并清空（S2）。
+     */
     private void refreshCoverageLocked(String code, Market market, Period period) {
         try {
-            db.execute("DELETE FROM " + TABLE_COVERAGE
-                + " WHERE market = :m AND code = :c AND period = :p AND adjust = :a",
-                market.name(), code, period.name(), ADJUST_NONE);
-            db.execute("INSERT OR REPLACE INTO " + TABLE_COVERAGE
-                + " (market, code, period, adjust, first_date, last_date, bars)"
-                + " SELECT market, code, :p, 'NONE', MIN(trade_date), MAX(trade_date), COUNT(*)"
-                + " FROM " + period.table + " WHERE market = :m AND code = :c GROUP BY market, code",
-                period.name(), market.name(), code);
+            var row = db.query("SELECT MIN(trade_date) AS a, MAX(trade_date) AS b,"
+                    + " COUNT(*) AS n FROM " + period.table
+                    + " WHERE market = :m AND code = :c AND adjust = :a",
+                market.name(), code, ADJUST_NONE).one(Row.class);
+            int bars = row.isPresent() && row.get().asInt("n") != null ? row.get().asInt("n") : 0;
+            if (bars == 0) {
+                db.execute("DELETE FROM " + TABLE_COVERAGE
+                    + " WHERE market = :m AND code = :c AND period = :p AND adjust = :a",
+                    market.name(), code, period.name(), ADJUST_NONE);
+                return;
+            }
+            var first = row.get().asLocalDate("a");
+            var last = row.get().asLocalDate("b");
+            db.execute("INSERT OR IGNORE INTO " + TABLE_COVERAGE
+                    + " (market, code, period, adjust, factor_version)"
+                    + " VALUES (:m, :c, :p, 'NONE', 0)",
+                market.name(), code, period.name());
+            db.execute("UPDATE " + TABLE_COVERAGE
+                    + " SET first_date = :a, last_date = :b, bars = :n,"
+                    + " updated_at = CURRENT_TIMESTAMP"
+                    + " WHERE market = :m AND code = :c AND period = :p AND adjust = :a2",
+                first, last, bars, market.name(), code, period.name(), ADJUST_NONE);
         } catch (Exception e) {
             LOG.warn("KLineStore coverage refresh failed for {}:{}/{}: {}", market, code, period, e.getMessage());
         }

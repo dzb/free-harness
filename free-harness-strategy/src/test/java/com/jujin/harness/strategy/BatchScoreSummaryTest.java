@@ -2,6 +2,9 @@ package com.jujin.harness.strategy;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -9,6 +12,24 @@ import static org.junit.jupiter.api.Assertions.*;
  * 被 DB 事务拒绝而静默跳过的股票完全看不见 —— 现在查询数、股票数都要报出来。
  */
 class BatchScoreSummaryTest {
+
+    @Test
+    void bseEligibilityMatchesBatchBacktest() {
+        assertTrue(BatchScoreEngine.excludesBse(ScoringProfile.VALUE));
+        assertTrue(BatchScoreEngine.excludesBse(ScoringProfile.AIGU));
+        assertFalse(BatchScoreEngine.excludesBse(ScoringProfile.MOMENTUM));
+        assertFalse(BatchScoreEngine.excludesBse(ScoringProfile.GARP));
+    }
+
+    @Test
+    void valueNormalizationKeepsAllScoresAndUsesIndustryTags() {
+        var rows = List.of(
+            new StockScore("600001", "A", "银行", 0, 0, 0, 0, 80, 0, 0, 0, 0, 0),
+            new StockScore("600002", "B", "银行", 0, 0, 0, 0, 60, 0, 0, 0, 0, 0));
+        var out = BatchScoreEngine.normalizeValueScores(rows, code -> List.of("银行"));
+        assertEquals(2, out.size());
+        assertTrue(out.stream().allMatch(s -> s.industry().equals("银行")));
+    }
 
     @Test
     void summaryReportsBothExceptionAndRejectionCounts() {
