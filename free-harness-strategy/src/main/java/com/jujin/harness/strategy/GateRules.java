@@ -150,18 +150,37 @@ public final class GateRules {
      * DIVIDEND/ROE 为"越高越好"的强度。
      */
     public static boolean valueClassPass(StockFactors f) {
-        if (!VALUE_CLASS_ON) return true;
-        if (f == null) return false;
+        return valueClassRejectReason(f) == ValueClassReject.PASS
+            || valueClassRejectReason(f) == ValueClassReject.OFF;
+    }
+
+    /** 门禁细分原因：缺失与越界分开，便于统计和解释拒绝。 */
+    public enum ValueClassReject {
+        OFF, PASS, MISSING_VALUATION, NOT_CHEAP, PS_TOO_HIGH,
+        MISSING_DIVIDEND, DIVIDEND_TOO_LOW, ROE_TOO_LOW;
+
+        public boolean missing() {
+            return this == MISSING_VALUATION || this == MISSING_DIVIDEND;
+        }
+    }
+
+    public static ValueClassReject valueClassRejectReason(StockFactors f) {
+        if (!VALUE_CLASS_ON) return ValueClassReject.OFF;
+        if (f == null) return ValueClassReject.MISSING_VALUATION;
         boolean hasPe = f.has(Factor.PE), hasPb = f.has(Factor.PB);
-        if (!hasPe && !hasPb) return false;                 // 算不出估值 → 不是价值标的
+        if (!hasPe && !hasPb) return ValueClassReject.MISSING_VALUATION;
         double sum = 0; int n = 0;
         if (hasPe) { sum += 100 - f.get(Factor.PE); n++; }
         if (hasPb) { sum += 100 - f.get(Factor.PB); n++; }
-        if (n == 0 || sum / n < VALUE_CLASS_CHEAP) return false;
-        if (f.has(Factor.PS) && f.get(Factor.PS) > VALUE_CLASS_PS_MAX) return false;
-        if (!f.has(Factor.DIVIDEND) || f.get(Factor.DIVIDEND) < VALUE_CLASS_DIV) return false;
-        if (f.has(Factor.ROE) && f.get(Factor.ROE) < VALUE_CLASS_ROE) return false;
-        return true;
+        if (n == 0 || sum / n < VALUE_CLASS_CHEAP) return ValueClassReject.NOT_CHEAP;
+        if (f.has(Factor.PS) && f.get(Factor.PS) > VALUE_CLASS_PS_MAX)
+            return ValueClassReject.PS_TOO_HIGH;
+        if (!f.has(Factor.DIVIDEND)) return ValueClassReject.MISSING_DIVIDEND;
+        if (f.get(Factor.DIVIDEND) < VALUE_CLASS_DIV)
+            return ValueClassReject.DIVIDEND_TOO_LOW;
+        if (f.has(Factor.ROE) && f.get(Factor.ROE) < VALUE_CLASS_ROE)
+            return ValueClassReject.ROE_TOO_LOW;
+        return ValueClassReject.PASS;
     }
 
     private static Double dbl(com.jujin.freeway.commons.json.JsonObject o, String k) {

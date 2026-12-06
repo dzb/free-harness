@@ -271,7 +271,7 @@ public final class BatchFactorPipeline {
                 LOG.info("BatchFactor: panel skip {} — 当日数据未定稿，走实时计算", d);
                 continue;
             }
-            if (panelStore.load(d, publishLagDays).isPresent()) {
+            if (panelStore.exists(d, publishLagDays)) {
                 FactorPanelMetrics.hit();
                 continue;
             }

@@ -109,6 +109,8 @@ class BacktestPipelineTest {
         assertEquals(100, fill.shares(), 0.001);
         assertEquals(10.5, fill.price(), 0.0001, "实际成交价应为次日开盘价");
         assertEquals(1050.0, fill.amount(), 0.0001);
+        assertFalse(fill.orderId().isBlank(), "成交流水必须带原订单标识");
+        assertEquals(java.time.LocalDateTime.of(2026, 1, 6, 9, 30), fill.fillTime());
 
         // 对外 JSON 的 orders 也必须来自成交，而不是原订单
         var jsonOrder = (java.util.Map<?, ?>) ((java.util.List<?>) fillDay.toJson()

@@ -1,6 +1,7 @@
 package com.jujin.harness.backtest.execution;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -14,6 +15,8 @@ import java.util.Map;
 public record Fill(
     LocalDate signalDate,
     LocalDate fillDate,
+    String    orderId,    // 原策略/风控订单的稳定标识
+    LocalDateTime fillTime, // 模型成交时间（日线引擎按开盘 09:30 记录）
     String    code,
     String    name,
     FillType  type,
@@ -23,6 +26,13 @@ public record Fill(
     double    fee,        // 该笔费用
     String    reason
 ) {
+    /** 兼容旧 10 参构造。 */
+    public Fill(LocalDate signalDate, LocalDate fillDate, String code, String name,
+                FillType type, double shares, double price, double amount, double fee,
+                String reason) {
+        this(signalDate, fillDate, "", fillDate != null ? fillDate.atTime(9, 30) : null,
+            code, name, type, shares, price, amount, fee, reason);
+    }
 
     /** 现金流方向：买入类为负，卖出类为正。 */
     public double netCashFlow() {
@@ -37,6 +47,8 @@ public record Fill(
         var m = new LinkedHashMap<String, Object>();
         m.put("signalDate", signalDate != null ? signalDate.toString() : null);
         m.put("fillDate", fillDate != null ? fillDate.toString() : null);
+        m.put("fillTime", fillTime != null ? fillTime.toString() : null);
+        m.put("orderId", orderId);
         m.put("type", type.name());
         m.put("code", code);
         m.put("name", name);

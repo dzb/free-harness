@@ -84,5 +84,32 @@ class KLineMarketDataAccessCacheTest {
         }
     }
 
+    @Test
+    void twoHundredFiftyDaysUseOneWindowQueryPerDay() {
+        var db = Database.create(PoolConfig.defaults(
+            "jdbc:sqlite:" + dir.resolve("measure.db") + "?busy_timeout=10000", "sa", ""));
+        try {
+            var indexStore = new IndexKLineStore(db);
+            var bars = new ArrayList<KLineBar>();
+            var start = LocalDate.of(2024, 1, 1);
+            for (int i = 0; i < 300; i++) {
+                var d = start.plusDays(i);
+                bars.add(new IndexKLineStore.Bar(d, bd(100 + i), bd(101 + i),
+                    bd(99 + i), bd(100 + i), 1000));
+            }
+            indexStore.upsert("SH000905", bars);
+            var access = new KLineMarketDataAccess(null, indexStore, null, null, "SH000905");
+            for (int i = 0; i < 250; i++) {
+                assertTrue(access.benchmarkClose("SH000905", start.plusDays(i)).isPresent());
+            }
+            assertEquals(250, access.benchmarkWindowQueries(),
+                "250 个交易日应各取一次窗口，不得按同一日重复宽查询");
+            assertTrue(access.benchmarkWindowRows() >= 250 * 100,
+                "返回行数应可审计且覆盖每日窗口");
+        } finally {
+            db.close();
+        }
+    }
+
     private static BigDecimal bd(double v) { return BigDecimal.valueOf(v); }
 }

@@ -261,6 +261,22 @@ public final class FactorPanelStore {
             .resolve(asOf + ".jsonl.gz");
     }
 
+    /** 轻量命中检查：只读完成标记和文件大小，不解压整份面板。 */
+    public boolean exists(LocalDate asOf, int publishLagDays) {
+        if (!enabled) return false;
+        Path f = file(asOf, publishLagDays);
+        Path marker = f.resolveSibling(f.getFileName() + ".ok");
+        if (!Files.isRegularFile(f) || !Files.isRegularFile(marker)) return false;
+        try {
+            for (String line : Files.readAllLines(marker)) {
+                if (line.startsWith("size=")) {
+                    return Long.parseLong(line.substring(5)) == Files.size(f);
+                }
+            }
+        } catch (Exception ignored) { }
+        return false;
+    }
+
     public Optional<FactorPanel> load(LocalDate asOf, int publishLagDays) {
         if (!enabled) return Optional.empty();
         Path f = file(asOf, publishLagDays);
@@ -278,11 +294,13 @@ public final class FactorPanelStore {
         } catch (Exception e) {
             LOG.warn("FactorPanel: 读取失败，删除并回退冷算 {}: {}", f, e.getMessage());
             try { Files.deleteIfExists(f); } catch (Exception ignored) { /* best effort */ }
+            try { Files.deleteIfExists(f.resolveSibling(f.getFileName() + ".ok")); } catch (Exception ignored) { }
             return Optional.empty();
         }
         if (rows.isEmpty()) {
             LOG.warn("FactorPanel: 空面板，删除并回退冷算 {}", f);
             try { Files.deleteIfExists(f); } catch (Exception ignored) { /* best effort */ }
+            try { Files.deleteIfExists(f.resolveSibling(f.getFileName() + ".ok")); } catch (Exception ignored) { }
             return Optional.empty();
         }
         return Optional.of(new FactorPanel(PANEL_VERSION, publishLagDays, asOf, revision(), rows));
@@ -312,6 +330,10 @@ public final class FactorPanelStore {
             } catch (java.nio.file.AtomicMoveNotSupportedException e) {
                 Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING);
             }
+            // 完成标记：ensurePanels 命中时只读它，不再解压整份面板。
+            com.jujin.harness.kernel.AtomicWrite.write(
+                f.resolveSibling(f.getFileName() + ".ok"),
+                "size=" + Files.size(f) + "\nrows=" + panel.rows().size() + "\n");
             LOG.info("FactorPanel: saved {} rows → {}", panel.rows().size(), f);
         } catch (Exception e) {
             LOG.warn("FactorPanel: 写入失败（不影响回测）{}: {}", f, e.getMessage());
