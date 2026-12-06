@@ -102,17 +102,30 @@ class KLineMarketDataAccessCacheTest {
             indexStore.upsert("SH000905", bars);
             var access = new KLineMarketDataAccess(null, indexStore, null, null, "SH000905");
             assertEquals("SH000905", access.snapshotBenchmarkCode());
+            long heapBefore = usedHeapAfterGc();
             for (int i = 0; i < 250; i++) {
                 assertTrue(access.benchmarkClose("SH000905", start.plusDays(i)).isPresent());
             }
+            long heapAfter = usedHeapAfterGc();
             assertEquals(250, access.benchmarkWindowQueries(),
                 "250 个交易日应各取一次窗口，不得按同一日重复宽查询");
             assertTrue(access.benchmarkWindowRows() >= 250 * 100,
                 "返回行数应可审计且覆盖每日窗口");
+            assertTrue(heapAfter - heapBefore < 128L * 1024 * 1024,
+                "250 日窗口缓存不应保留超过 128MB 堆");
         } finally {
             db.close();
         }
     }
 
     private static BigDecimal bd(double v) { return BigDecimal.valueOf(v); }
+
+    private static long usedHeapAfterGc() {
+        System.gc();
+        try { Thread.sleep(50); } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        var rt = Runtime.getRuntime();
+        return rt.totalMemory() - rt.freeMemory();
+    }
 }

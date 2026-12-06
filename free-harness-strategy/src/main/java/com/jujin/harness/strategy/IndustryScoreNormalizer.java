@@ -82,7 +82,7 @@ public final class IndustryScoreNormalizer {
                 s.techScore(), s.fundamentalScore(), s.sentimentScore(), s.flowScore(),
                 normalized, s.momentumScore(), s.garpScore(), s.valuationScore(),
                 s.roadmapStage(), s.aiguScore(), s.entryTimingScore(), s.valuationFactors(),
-                s.scoreCoverage(), s.missingFactors());
+                s.scoreCoverage(), s.missingFactors(), s.factorContributions());
             out.add(new java.util.AbstractMap.SimpleEntry<>(adjusted, normalized));
         }
         return out;
