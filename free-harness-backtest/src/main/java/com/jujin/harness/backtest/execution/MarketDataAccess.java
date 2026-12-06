@@ -40,6 +40,11 @@ public interface MarketDataAccess {
         return List.of();
     }
 
+    /** 公司行动事件源是否可用；回测结果用它区分“无事件”和“没有事件数据”。 */
+    default boolean corporateEventSourceAvailable() {
+        return true;
+    }
+
     /** 向前回溯最近的有效价格（停牌时用） */
     OptionalDouble lastAvailablePrice(String code, Market market, LocalDate date, int maxLookback);
 

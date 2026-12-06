@@ -41,6 +41,9 @@ public final class BacktestPipeline {
     /** 待执行订单 → 信号生成日（IdentityHashMap，避免相同字段订单互相覆盖）。 */
     private final java.util.IdentityHashMap<Order, LocalDate> pendingSignalDates =
         new java.util.IdentityHashMap<>();
+    private final java.util.IdentityHashMap<Order, String> pendingOrderIds =
+        new java.util.IdentityHashMap<>();
+    private long orderSeq;
 
     /** 基准累计净值。 */
     private double benchmarkNav = 1.0;
@@ -112,6 +115,7 @@ public final class BacktestPipeline {
             }
             pendingOrders.clear();
             pendingSignalDates.clear();
+            pendingOrderIds.clear();
             return;
         }
 
@@ -135,10 +139,15 @@ public final class BacktestPipeline {
                     runId, pendingOrders.size() - fillable.size(), d);
             }
             var signalDates = new java.util.IdentityHashMap<Order, LocalDate>();
-            for (var o : fillable) signalDates.put(o, pendingSignalDates.getOrDefault(o, d));
-            portfolio.apply(fillable, snapshot, config, fillPrices, signalDates);
+            var orderIds = new java.util.IdentityHashMap<Order, String>();
+            for (var o : fillable) {
+                signalDates.put(o, pendingSignalDates.getOrDefault(o, d));
+                orderIds.put(o, pendingOrderIds.getOrDefault(o, ""));
+            }
+            portfolio.apply(fillable, snapshot, config, fillPrices, signalDates, orderIds);
             pendingOrders.clear();
             pendingSignalDates.clear();
+            pendingOrderIds.clear();
         }
         List<Order> todayFilled = List.copyOf(portfolio.executedToday());
         List<Fill> todayFills = portfolio.fillsToday();
@@ -154,13 +163,19 @@ public final class BacktestPipeline {
             portfolio.positions(), portfolio.availableCash());
         var fresh = dedupePending(orders, pendingOrders);
         pendingOrders.addAll(fresh);
-        for (var o : fresh) pendingSignalDates.put(o, d);
+        for (var o : fresh) {
+            pendingSignalDates.put(o, d);
+            pendingOrderIds.put(o, runId + "-o" + (++orderSeq));
+        }
         publish(new BacktestEvent.SignalsEvaluated(d, orders, 0));
 
         // 每日风控/金字塔加仓: 基于当日收盘评估, 生成订单次日开盘成交(T+1, 无前视)
         var riskOrders = dedupePending(portfolio.generateRiskOrders(snapshot, d), pendingOrders);
         pendingOrders.addAll(riskOrders);
-        for (var o : riskOrders) pendingSignalDates.put(o, d);
+        for (var o : riskOrders) {
+            pendingSignalDates.put(o, d);
+            pendingOrderIds.put(o, runId + "-o" + (++orderSeq));
+        }
 
         // ══ ⑤ 基准累积（每日一次） ══
         double benchChange = computeBenchmarkChange(marketDataAccess, config.benchmarkCode(), d);
@@ -206,7 +221,7 @@ public final class BacktestPipeline {
         return metrics == null ? "" : metrics.snapshot().stopReason();
     }
     public void reset() {
-        pendingOrders.clear(); pendingSignalDates.clear();
+        pendingOrders.clear(); pendingSignalDates.clear(); pendingOrderIds.clear();
         benchmarkNav = 1.0; benchmarkMissing = false;
         records.clear(); warmupRemaining = -1; metrics = null;
     }

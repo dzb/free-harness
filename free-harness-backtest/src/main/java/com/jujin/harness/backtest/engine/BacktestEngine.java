@@ -114,7 +114,12 @@ public final class BacktestEngine {
             computeAttribution(config, records, portfolio),
             com.jujin.harness.market.service.UniverseCoverage.UNKNOWN,
             com.jujin.harness.market.service.FactorCoverage.UNKNOWN,
-            outcome);
+            outcome,
+            new CorporateActionCoverage(portfolio.appliedCorporateEventCount(),
+                portfolio.corporateActionCodes().size(), market.corporateEventSourceAvailable(),
+                portfolio.appliedCorporateEventCount() == 0
+                    ? "no held-position corporate action in observed range"
+                    : "corporate actions applied before open fills/valuation"));
     }
 
     /**

@@ -97,6 +97,8 @@ class DiagnosisSearchIndexTest {
             .toList();
         assertEquals(2, hits.size(), "同日同股的相反风格应保留两个修订");
         assertEquals(2, hits.stream().map(h -> h.get("revision")).distinct().count());
+        assertTrue(hits.stream().allMatch(h -> ((Number) h.get("revisionCount")).intValue() == 2));
+        assertEquals(2, ((java.util.List<?>) hits.get(0).get("relatedRevisions")).size());
         assertTrue(hits.stream().anyMatch(h -> "BUY".equals(h.get("decision"))));
         assertTrue(hits.stream().anyMatch(h -> "SELL".equals(h.get("decision"))));
     }
@@ -111,6 +113,8 @@ class DiagnosisSearchIndexTest {
             .toList();
         assertEquals(2, hits.size(), "LIMIT 必须在 revision 合并之后生效");
         assertEquals(2, hits.stream().map(h -> h.get("revision")).distinct().count());
+        assertTrue(hits.stream().allMatch(h -> ((Number) h.get("revisionCount")).intValue() == 2));
+        assertEquals(2, ((java.util.List<?>) hits.get(0).get("relatedRevisions")).size());
     }
 
     @Test
