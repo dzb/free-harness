@@ -21,7 +21,7 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from factor_ic_study import load_bars, panel_files, rankdata  # noqa: E402
+from factor_ic_study import load_bars, load_industry_book, panel_files, rankdata  # noqa: E402
 from harness_layout import cache_dir, factor_panel_dir, market_db  # noqa: E402
 
 POS = {"STABILITY", "DIVIDEND", "CASH_QUALITY", "ACCUMULATION"}
@@ -182,7 +182,7 @@ def main() -> int:
     root = Path(args.panel_dir) if args.panel_dir else factor_panel_dir()
     db = market_db()
     bars = load_bars(db, start, date.fromordinal(end.toordinal() + 45))
-    industry = load_industry()
+    industry = load_industry_book()
     bench = load_index(db, "SH000906", start, date.fromordinal(end.toordinal() + 45))
     if not bench:
         print(f"missing SH000906 index in {db}", file=sys.stderr)
@@ -213,7 +213,7 @@ def main() -> int:
                 break
             exit_date = date.fromisoformat(dsb[kb + 1 + HOLD])
             rows = load_panel(d, p)
-            scored = composite(rows, args.neutral, industry)
+            scored = composite(rows, args.neutral, industry.map_at(d))
             scored.sort(key=lambda x: -x[1])
             picked = [c for c, _ in scored[:top_n]]
             weight = 1.0 / max(1, top_n)
@@ -299,6 +299,7 @@ def main() -> int:
             "script": "factor_portfolio_study", "db": str(db), "panel": str(root),
             "from": start.isoformat(), "to": end.isoformat(), "benchmark": "SH000906",
             "weights": "fixed 1/top_n; missing exit price freezes its weight at 0 return",
+            "industrySource": "stock_info_history.jsonl by effectiveFrom; current cache fallback",
         }, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0
 

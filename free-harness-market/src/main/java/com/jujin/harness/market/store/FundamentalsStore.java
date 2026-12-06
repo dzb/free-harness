@@ -56,6 +56,8 @@ public final class FundamentalsStore {
             code            VARCHAR(6)    NOT NULL,
             report_date     DATE          NOT NULL,
             visible_date    DATE          NOT NULL,
+            revision_id     VARCHAR(64)   NOT NULL DEFAULT 'legacy',
+            observed_date   DATE,
             publish_date    DATE,
             revenue         DECIMAL(20,4),
             net_profit      DECIMAL(20,4),
@@ -72,17 +74,18 @@ public final class FundamentalsStore {
             total_assets    DECIMAL(20,4),
             total_equity    DECIMAL(20,4),
             fetched_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (code, report_date, visible_date)
+            PRIMARY KEY (code, report_date, visible_date, revision_id)
         )""";
 
     private static final String VERSION_SQL = """
         INSERT OR REPLACE INTO fin_data_versions
-            (code, report_date, visible_date, publish_date, revenue, net_profit, roe, eps, bps,
-             gross_margin, net_margin, debt_ratio, current_ratio,
-             revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity)
-        VALUES (:code, :report_date, :visible_date, :publish_date, :revenue, :net_profit,
-            :roe, :eps, :bps, :gross_margin, :net_margin, :debt_ratio, :current_ratio,
-            :revenue_yoy, :profit_yoy, :op_cf_ps, :total_assets, :total_equity)""";
+            (code, report_date, visible_date, revision_id, observed_date, publish_date,
+             revenue, net_profit, roe, eps, bps, gross_margin, net_margin, debt_ratio,
+             current_ratio, revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity)
+        VALUES (:code, :report_date, :visible_date, :revision_id, :observed_date,
+            :publish_date, :revenue, :net_profit, :roe, :eps, :bps, :gross_margin,
+            :net_margin, :debt_ratio, :current_ratio, :revenue_yoy, :profit_yoy,
+            :op_cf_ps, :total_assets, :total_equity)""";
 
     private static final String MERGE_SQL = """
         INSERT OR REPLACE INTO fin_data (code, report_date, publish_date, revenue, net_profit, roe, eps, bps,
@@ -93,16 +96,21 @@ public final class FundamentalsStore {
             :revenue_yoy, :profit_yoy, :op_cf_ps, :total_assets, :total_equity)""";
 
     private static final String HISTORY_SQL = """
-        SELECT report_date, publish_date, visible_date, revenue, net_profit, roe, eps, bps,
+        SELECT report_date, publish_date, visible_date, observed_date,
+               revenue, net_profit, roe, eps, bps,
                gross_margin, net_margin, debt_ratio, current_ratio,
                revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity
         FROM (
             SELECT v.*, ROW_NUMBER() OVER (
-                       PARTITION BY report_date ORDER BY visible_date DESC) AS rn
+                       PARTITION BY report_date
+                       ORDER BY visible_date DESC, observed_date DESC, revision_id DESC) AS rn
             FROM fin_data_versions v
             WHERE code = :code AND
-                  ((publish_date IS NOT NULL AND publish_date <= :as_of)
-                   OR (publish_date IS NULL AND report_date <= :cutoff))
+                  ((observed_date IS NOT NULL AND observed_date <= :as_of)
+                   OR (observed_date IS NULL AND publish_date IS NOT NULL
+                       AND publish_date <= :as_of)
+                   OR (observed_date IS NULL AND publish_date IS NULL
+                       AND report_date <= :cutoff))
         ) WHERE rn = 1
         ORDER BY report_date DESC
         LIMIT :limit""";
@@ -111,11 +119,15 @@ public final class FundamentalsStore {
         SELECT revenue, net_profit, roe, eps
         FROM (
             SELECT v.*, ROW_NUMBER() OVER (
-                       PARTITION BY report_date ORDER BY visible_date DESC) AS rn
+                       PARTITION BY report_date
+                       ORDER BY visible_date DESC, observed_date DESC, revision_id DESC) AS rn
             FROM fin_data_versions v
             WHERE code = :code AND
-                  ((publish_date IS NOT NULL AND publish_date <= :as_of)
-                   OR (publish_date IS NULL AND report_date <= :cutoff))
+                  ((observed_date IS NOT NULL AND observed_date <= :as_of)
+                   OR (observed_date IS NULL AND publish_date IS NOT NULL
+                       AND publish_date <= :as_of)
+                   OR (observed_date IS NULL AND publish_date IS NULL
+                       AND report_date <= :cutoff))
         ) WHERE rn = 1
         ORDER BY report_date DESC
         LIMIT 1""";
@@ -135,13 +147,15 @@ public final class FundamentalsStore {
     private void ensureTable() {
         db.execute(DDL);
         db.execute(VERSIONS_DDL);
+        migrateVersionTableIfNeeded();
         // 旧库一次性把当前行迁入版本表；之后每次 upsert 都保留更正前版本。
         db.execute("""
             INSERT OR IGNORE INTO fin_data_versions
-                (code, report_date, visible_date, publish_date, revenue, net_profit, roe, eps, bps,
-                 gross_margin, net_margin, debt_ratio, current_ratio,
-                 revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity)
-            SELECT code, report_date, COALESCE(publish_date, report_date), publish_date,
+                (code, report_date, visible_date, revision_id, observed_date, publish_date,
+                 revenue, net_profit, roe, eps, bps, gross_margin, net_margin, debt_ratio,
+                 current_ratio, revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity)
+            SELECT code, report_date, COALESCE(publish_date, report_date), 'legacy',
+                   publish_date, publish_date,
                    revenue, net_profit, roe, eps, bps, gross_margin, net_margin, debt_ratio,
                    current_ratio, revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity
             FROM fin_data""");
@@ -149,6 +163,34 @@ public final class FundamentalsStore {
         db.execute("DROP INDEX IF EXISTS idx_fin_code");
         db.execute("CREATE INDEX IF NOT EXISTS idx_fin_date ON fin_data(report_date)");
         db.execute("CREATE INDEX IF NOT EXISTS idx_fin_publish_date ON fin_data(publish_date)");
+    }
+
+    /** 旧版本表没有 revision_id/observed_date：重建后把旧行标为 legacy。 */
+    private void migrateVersionTableIfNeeded() {
+        try {
+            db.query("SELECT revision_id FROM fin_data_versions LIMIT 0").list(Row.class);
+            return;
+        } catch (Exception missingRevision) {
+            // fall through
+        }
+        try {
+            db.execute("ALTER TABLE fin_data_versions RENAME TO fin_data_versions_legacy");
+            db.execute(VERSIONS_DDL);
+            db.execute("""
+                INSERT INTO fin_data_versions
+                    (code, report_date, visible_date, revision_id, observed_date, publish_date,
+                     revenue, net_profit, roe, eps, bps, gross_margin, net_margin, debt_ratio,
+                     current_ratio, revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity)
+                SELECT code, report_date, COALESCE(visible_date, publish_date, report_date),
+                       'legacy', publish_date, publish_date,
+                       revenue, net_profit, roe, eps, bps, gross_margin, net_margin, debt_ratio,
+                       current_ratio, revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity
+                FROM fin_data_versions_legacy""");
+            db.execute("DROP TABLE fin_data_versions_legacy");
+            LOG.info("fin_data_versions 已迁移：增加 revision_id/observed_date");
+        } catch (Exception e) {
+            LOG.warn("fin_data_versions 迁移失败: {}", e.getMessage());
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -191,26 +233,48 @@ public final class FundamentalsStore {
                         LocalDate reportDate = LocalDate.parse(ind.reportDate().substring(0, 10));
                         LocalDate publishDate = parseDate(ind.publishDate());
                         LocalDate visibleDate = publishDate != null ? publishDate : reportDate;
-                        db.query(VERSION_SQL)
-                            .bind("code", code)
-                            .bind("report_date", reportDate)
-                            .bind("visible_date", visibleDate)
-                            .bind("publish_date", publishDate)
-                            .bind("revenue", ind.revenue())
-                            .bind("net_profit", ind.netProfit())
-                            .bind("roe", ind.roe())
-                            .bind("eps", ind.eps())
-                            .bind("bps", ind.bps())
-                            .bind("gross_margin", ind.grossMargin())
-                            .bind("net_margin", ind.netMargin())
-                            .bind("debt_ratio", ind.debtRatio())
-                            .bind("current_ratio", ind.currentRatio())
-                            .bind("revenue_yoy", ind.revenueYoy())
-                            .bind("profit_yoy", ind.netProfitYoy())
-                            .bind("op_cf_ps", ind.opCashFlowPerShare())
-                            .bind("total_assets", ind.totalAssets())
-                            .bind("total_equity", ind.totalEquity())
-                            .execute();
+                        String revisionId = revisionId(ind, publishDate);
+                        boolean exists = db.query("SELECT 1 AS x FROM fin_data_versions"
+                                + " WHERE code = :c AND report_date = :r AND revision_id = :v")
+                            .bind("c", code).bind("r", reportDate).bind("v", revisionId)
+                            .one(Row.class).isPresent();
+                        if (!exists) {
+                            // 同一公告日的不同内容 = 同日更正：旧修订保留，实际首次观测
+                            // 记为今天，历史 as-of 仍看到旧版；不同公告日的更正则按公告日。
+                            boolean anyForReport = db.query("SELECT 1 AS x FROM fin_data_versions"
+                                    + " WHERE code = :c AND report_date = :r")
+                                .bind("c", code).bind("r", reportDate)
+                                .one(Row.class).isPresent();
+                            boolean sameVisible = db.query("SELECT 1 AS x FROM fin_data_versions"
+                                    + " WHERE code = :c AND report_date = :r AND visible_date = :v")
+                                .bind("c", code).bind("r", reportDate).bind("v", visibleDate)
+                                .one(Row.class).isPresent();
+                            LocalDate observed = anyForReport && sameVisible
+                                ? com.jujin.harness.market.TimeUtils.nowCn()
+                                : publishDate;
+                            db.query(VERSION_SQL)
+                                .bind("code", code)
+                                .bind("report_date", reportDate)
+                                .bind("visible_date", visibleDate)
+                                .bind("revision_id", revisionId)
+                                .bind("observed_date", observed)
+                                .bind("publish_date", publishDate)
+                                .bind("revenue", ind.revenue())
+                                .bind("net_profit", ind.netProfit())
+                                .bind("roe", ind.roe())
+                                .bind("eps", ind.eps())
+                                .bind("bps", ind.bps())
+                                .bind("gross_margin", ind.grossMargin())
+                                .bind("net_margin", ind.netMargin())
+                                .bind("debt_ratio", ind.debtRatio())
+                                .bind("current_ratio", ind.currentRatio())
+                                .bind("revenue_yoy", ind.revenueYoy())
+                                .bind("profit_yoy", ind.netProfitYoy())
+                                .bind("op_cf_ps", ind.opCashFlowPerShare())
+                                .bind("total_assets", ind.totalAssets())
+                                .bind("total_equity", ind.totalEquity())
+                                .execute();
+                        }
                     }
                 });
             } catch (Exception e) {
@@ -317,11 +381,12 @@ public final class FundamentalsStore {
     public Map<String, List<FinDataEntity>> loadAllRows() {
         try {
             var out = new java.util.LinkedHashMap<String, List<FinDataEntity>>();
-            String sql = "SELECT code, report_date, publish_date, visible_date, revenue,"
-                + " net_profit, roe, eps, bps, gross_margin, net_margin, debt_ratio,"
+            String sql = "SELECT code, report_date, publish_date, visible_date, observed_date,"
+                + " revenue, net_profit, roe, eps, bps, gross_margin, net_margin, debt_ratio,"
                 + " current_ratio, revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity"
                 + " FROM fin_data_versions"
-                + " ORDER BY code, report_date DESC, visible_date DESC";
+                + " ORDER BY code, report_date DESC, visible_date DESC, observed_date DESC,"
+                + " revision_id DESC";
             for (var e : db.query(sql).list(FinDataEntity.class)) {
                 out.computeIfAbsent(e.code(), k -> new java.util.ArrayList<>()).add(e);
             }
@@ -434,6 +499,13 @@ public final class FundamentalsStore {
                         .bind("code", code)
                         .bind("report_date", e.getKey())
                         .execute();
+                    db.query("UPDATE fin_data_versions SET observed_date = :p"
+                            + " WHERE code = :code AND report_date = :report_date"
+                            + " AND observed_date IS NULL")
+                        .bind("p", e.getValue())
+                        .bind("code", code)
+                        .bind("report_date", e.getKey())
+                        .execute();
                     db.query("UPDATE fin_data_versions SET publish_date = :p"
                             + " WHERE code = :code AND report_date = :report_date"
                             + " AND publish_date IS NULL")
@@ -484,6 +556,28 @@ public final class FundamentalsStore {
     // ═══════════════════════════════════════════════════════════════
     // Helpers
     // ═══════════════════════════════════════════════════════════════
+
+    /** 内容修订标识：同一报告期/公告日的不同内容必须保留为不同修订。 */
+    static String revisionId(FundamentalsClient.FinIndicator ind, LocalDate publishDate) {
+        String raw = String.join("|",
+            String.valueOf(publishDate),
+            String.valueOf(ind.revenue()), String.valueOf(ind.netProfit()),
+            String.valueOf(ind.roe()), String.valueOf(ind.eps()),
+            String.valueOf(ind.bps()), String.valueOf(ind.grossMargin()),
+            String.valueOf(ind.netMargin()), String.valueOf(ind.debtRatio()),
+            String.valueOf(ind.currentRatio()), String.valueOf(ind.revenueYoy()),
+            String.valueOf(ind.netProfitYoy()), String.valueOf(ind.opCashFlowPerShare()),
+            String.valueOf(ind.totalAssets()), String.valueOf(ind.totalEquity()));
+        try {
+            var digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            var sb = new StringBuilder();
+            for (byte b : digest) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(raw.hashCode());
+        }
+    }
 
     public static String formatAsJsonl(FinDataEntity e) {
         var sb = new StringBuilder(256);
