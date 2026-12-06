@@ -259,13 +259,10 @@ public final class BatchFactorPipeline {
                             java.util.function.Consumer<LocalDate> onDate) {
         if (!panelStore.enabled() || dates == null || dates.isEmpty()) return 0;
         var ordered = dates.stream().distinct().sorted().toList();
-        // 一次性装载全市场财报；每个评分日按 asOf/lag 在内存过滤。否则 5k 只 × N 日
-        // 各查一次 fin_data，是面板构建的主要成本之一。
-        var allFundamentals = finDataStore.loadAllRows();
-        if (allFundamentals.isEmpty()) {
-            LOG.warn("FactorPanel: 基本面预加载为空 — 回退逐股查询");
-            allFundamentals = null;
-        }
+        // 财报按需延迟到第一个真正缺失的面板日再全量装载：全热时一次都不读
+        // （审计跨模块：ensurePanels 旧实现先 loadAllRows 再查缓存，K 策略各读一遍全表）。
+        Map<String, List<com.jujin.harness.market.store.FinDataEntity>> allFundamentals = null;
+        boolean fundamentalsLoaded = false;
         KLineWindow window = null;
         int built = 0;
         for (LocalDate d : ordered) {
@@ -280,6 +277,14 @@ public final class BatchFactorPipeline {
             }
             FactorPanelMetrics.miss();
             try {
+                if (!fundamentalsLoaded) {
+                    fundamentalsLoaded = true;
+                    allFundamentals = finDataStore.loadAllRows();
+                    if (allFundamentals.isEmpty()) {
+                        LOG.warn("FactorPanel: 基本面预加载为空 — 回退逐股查询");
+                        allFundamentals = null;
+                    }
+                }
                 long t0 = System.nanoTime();
                 if (window == null) {
                     var batch = klineStore.batchQuery(Market.CN, KLineStore.Period.DAILY,
@@ -401,7 +406,8 @@ public final class BatchFactorPipeline {
                             GateRules.valueQualityPass(fundLines),
                             GateRules.momentumQualityPass(fundLines),
                             has20,
-                            has20 ? FactorEngine.momentumRaw20(bars) : 0));
+                            has20 ? FactorEngine.momentumRaw20(bars) : 0,
+                            has20 ? bars.get(Math.max(0, bars.size() - 20)).date() : null));
                     } catch (Exception e) {
                         failed.incrementAndGet();
                         LOG.debug("FactorPanel: row failed {}: {}", code, e.getMessage());
@@ -448,7 +454,8 @@ public final class BatchFactorPipeline {
             var f = new EnumMap<Factor, Double>(Factor.class);
             f.putAll(row.factors());
             factorEngine.applyTransient(id, asOf, f,
-                row.hasStockChg20() ? row.stockChg20() : Double.NaN);
+                row.hasStockChg20() ? row.stockChg20() : Double.NaN,
+                row.stockChg20Start(), asOf);
             var factors = StockFactors.of(f);
             if (factors.available() < 3) continue;
             gatePassed++;

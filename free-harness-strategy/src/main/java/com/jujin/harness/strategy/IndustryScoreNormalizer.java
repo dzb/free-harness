@@ -81,7 +81,8 @@ public final class IndustryScoreNormalizer {
             var adjusted = new StockScore(s.code(), s.name(), s.industry(),
                 s.techScore(), s.fundamentalScore(), s.sentimentScore(), s.flowScore(),
                 normalized, s.momentumScore(), s.garpScore(), s.valuationScore(),
-                s.roadmapStage(), s.aiguScore(), s.entryTimingScore(), s.valuationFactors());
+                s.roadmapStage(), s.aiguScore(), s.entryTimingScore(), s.valuationFactors(),
+                s.scoreCoverage(), s.missingFactors());
             out.add(new java.util.AbstractMap.SimpleEntry<>(adjusted, normalized));
         }
         return out;

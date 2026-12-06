@@ -106,6 +106,10 @@ public final class LiveBacktestMetrics {
     }
 
     public boolean isStopped() { return stopped.get(); }
+
+    /** 已维护的最大回撤（O(1)），供回撤守护逐日读取，避免每次重算完整快照。 */
+    public double maxDrawdown() { return maxDrawdown; }
+    public String stopReason() { return stopReason; }
     public void requestStop(String reason) { stopped.set(true); stopReason = reason; }
 
     // ═══════════════════════════════════════════════════════════════

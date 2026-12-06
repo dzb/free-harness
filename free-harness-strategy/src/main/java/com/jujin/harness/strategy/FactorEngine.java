@@ -110,7 +110,11 @@ public final class FactorEngine {
         Map<Factor, Double> f = computeStable(stock, asOf, bars, fundLines);
         double stockChg20 = bars != null && bars.size() >= 20
             ? momentumRaw20(bars) : Double.NaN;
-        applyTransient(stock, asOf, f, stockChg20);
+        LocalDate windowStart = bars != null && !bars.isEmpty()
+            ? bars.get(Math.max(0, bars.size() - 20)).date() : null;
+        LocalDate windowEnd = bars != null && !bars.isEmpty()
+            ? bars.get(bars.size() - 1).date() : null;
+        applyTransient(stock, asOf, f, stockChg20, windowStart, windowEnd);
         return StockFactors.of(f);
     }
 
@@ -196,6 +200,15 @@ public final class FactorEngine {
      */
     void applyTransient(StockIdentity stock, LocalDate asOf, Map<Factor, Double> f,
                         double stockChg20) {
+        applyTransient(stock, asOf, f, stockChg20, null, null);
+    }
+
+    /**
+     * @param windowStart 个股 20 日收益的起始交易日（与 stockChg20 同一窗口）
+     * @param windowEnd   个股 20 日收益的结束交易日
+     */
+    void applyTransient(StockIdentity stock, LocalDate asOf, Map<Factor, Double> f,
+                        double stockChg20, LocalDate windowStart, LocalDate windowEnd) {
         // 情绪
         double sent = ScoreUtils.scoreSentiment(newsCache.query(stock.code(), asOf));
         f.put(Factor.SENTIMENT, sent);
@@ -215,12 +228,21 @@ public final class FactorEngine {
         // 注: SECTOR_RS_ACCEL 因子已移除（无策略加权引用；价值侧展示经 SectorRSService 直接读取）。
         // MOMENTUM_CONFIRMED（动量×量能交互项）已移除（信息已被 MOMENTUM/VOLUME 各自权重覆盖）。
 
-        // 板块领导力: 个股20日涨跌幅 − 所属板块涨跌幅 = 超额收益
-        if (!Double.isNaN(stockChg20) && sectorHeat.isPresent()) {
-            double sectorChg = sectorHeat.getAsDouble();
-            double leadership = stockChg20 - sectorChg;
-            f.put(Factor.MOMENTUM_LEADERSHIP, ScoreUtils.clamp((leadership + 0.15) / 0.30 * 100));
+        // 板块领导力: 个股与板块使用同一 20 日窗口的累计收益；板块单日涨跌
+        // 不能与个股 20 日收益相减（F4）。窗口不完整时留空，不伪造超额。
+        if (!Double.isNaN(stockChg20) && windowStart != null && windowEnd != null) {
+            var sectorWindow = sectorHeatService.getStockSectorReturn(
+                stock.code(), windowStart, windowEnd);
+            if (sectorWindow.isPresent()) {
+                f.put(Factor.MOMENTUM_LEADERSHIP,
+                    leadershipIntensity(stockChg20, sectorWindow.getAsDouble()));
+            }
         }
+    }
+
+    /** 板块领导力强度：同窗口个股超额收益 [-15%, +15%] → 0-100。 */
+    static double leadershipIntensity(double stockChg, double sectorChg) {
+        return ScoreUtils.clamp((stockChg - sectorChg + 0.15) / 0.30 * 100);
     }
 
     /**
@@ -282,8 +304,10 @@ public final class FactorEngine {
         var sorted = dedupAndSort(lines);
         if (sorted.isEmpty()) return;
 
-        // 最新一期基本面快照
+        // 最新一期基本面快照；估值/分红用滚动十二个月（TTM），避免年报与季报切换时
+        // 营收和 EPS 随报告期长度跳变（F1）。其他质量指标仍用最新报告。
         Fund latest = parseFund(sorted.get(sorted.size() - 1).getValue());
+        Ttm ttm = ttmFund(sorted, latest);
         // 负净资产/微权益闸门: totalEquity<1亿 → ROE/PB等指标无意义
         boolean insolvent = latest != null
             && latest.totalEquity != null && latest.totalEquity < 1_0000_0000;
@@ -301,25 +325,26 @@ public final class FactorEngine {
             if (latest.debtRatio != null) f.put(Factor.DEBT, insolvent ? 0 : pctIntensity(latest.debtRatio, 100));
             if (latest.currentRatio != null) f.put(Factor.CURRENT_RATIO, insolvent ? 0 : pctIntensity(latest.currentRatio, 3));
 
-            // PS 市销率: shares=netProfit/EPS → PS=price/(revenue/shares)
+            // PS 市销率: 用 TTM 营收/TTM 净利/EPS 反推股本，避免季报营收未年化。
             if (!insolvent
-                    && latest.revenue != null && latest.revenue > 0
-                    && latest.netProfit != null && latest.netProfit > 0
-                    && latest.eps != null && latest.eps > 0) {
-                double shares = latest.netProfit / latest.eps;
-                double revenuePerShare = latest.revenue / shares;
+                    && ttm.revenue() != null && ttm.revenue() > 0
+                    && ttm.netProfit() != null && ttm.netProfit() > 0
+                    && ttm.eps() != null && ttm.eps() > 0) {
+                double shares = ttm.netProfit() / ttm.eps();
+                double revenuePerShare = ttm.revenue() / shares;
                 if (revenuePerShare > 0) {
                     double ps = price / revenuePerShare;
                     f.put(Factor.PS, psIntensity(ps));
                 }
             }
 
-            // 股息率: 年报 EPS × 30% 估算每股股息（A股平均分红率）
-            // 仅对企业有持续盈利的股票生效; EPS≤0 的不参与
-            if (latest.eps != null && latest.eps > 0
-                    && latest.netProfit != null && latest.netProfit > 0
+            // 股息率代理: TTM EPS × 30%（A股平均分红率）估算年化每股股息。
+            // 现有基本面快照没有实际每股派息字段；使用代理时名称/基数保持为
+            // 「TTM EPS × 30%」，不能把它当成已宣告分红。
+            if (ttm.eps() != null && ttm.eps() > 0
+                    && ttm.netProfit() != null && ttm.netProfit() > 0
                     && price > 0) {
-                double estDividend = latest.eps * 0.30;
+                double estDividend = ttm.eps() * 0.30;
                 double yield = estDividend / price * 100;
                 f.put(Factor.DIVIDEND, pctIntensity(yield, 5)); // 5%=满分
             }
@@ -336,18 +361,19 @@ public final class FactorEngine {
 
             // 规模因子 + 深度质量因子（12字段补全后新增）
             if (latest != null) {
-                if (latest.revenue != null && latest.revenue > 0) {
-                    f.put(Factor.REVENUE_SCALE, scaleIntensity(latest.revenue));
+                if (ttm.revenue() != null && ttm.revenue() > 0) {
+                    f.put(Factor.REVENUE_SCALE, scaleIntensity(ttm.revenue()));
                 }
-                if (latest.bps != null && latest.bps > 0 && latest.eps != null && latest.eps > 0
-                        && latest.netProfit != null && latest.netProfit > 0) {
-                    double shares = latest.netProfit / latest.eps;
+                if (latest.bps != null && latest.bps > 0
+                        && ttm.eps() != null && ttm.eps() > 0
+                        && ttm.netProfit() != null && ttm.netProfit() > 0) {
+                    double shares = ttm.netProfit() / ttm.eps();
                     double derivedEquity = shares * latest.bps;
                     f.put(Factor.ASSET_SCALE, scaleIntensity(derivedEquity));
                 }
                 // 深度质量: 从 JSON 提取 balance sheet + cash flow 字段
                 String latestJson = sorted.get(sorted.size() - 1).getValue();
-                computeDeepQuality(latestJson, latest.revenue, latest.netProfit, latest.eps, f);
+                computeDeepQuality(latestJson, ttm.revenue(), ttm.netProfit(), ttm.eps(), f);
             }
         }
     }
@@ -772,6 +798,50 @@ public final class FactorEngine {
     // ═══════════════════════════════════════════════════
     // 基础工具
     // ═══════════════════════════════════════════════════
+
+    /** 滚动十二个月估值基数；季度报告为累计口径时用“本期 + 上年年报 − 上年同期”。 */
+    private record Ttm(Double revenue, Double netProfit, Double eps) {}
+
+    private static Ttm ttmFund(List<Map.Entry<LocalDate, String>> sorted, Fund latest) {
+        if (latest == null || sorted.isEmpty()) return new Ttm(null, null, null);
+        var latestDate = sorted.get(sorted.size() - 1).getKey();
+        if (latestDate.getMonthValue() == 12) {
+            return new Ttm(latest.revenue, latest.netProfit, latest.eps);
+        }
+        Fund priorAnnual = findFund(sorted, LocalDate.of(latestDate.getYear() - 1, 12, 31));
+        Fund priorSame = findFund(sorted, latestDate.minusYears(1));
+        return new Ttm(
+            ttmMetric(latest.revenue,
+                priorAnnual != null ? priorAnnual.revenue : null,
+                priorSame != null ? priorSame.revenue : null, latestDate),
+            ttmMetric(latest.netProfit,
+                priorAnnual != null ? priorAnnual.netProfit : null,
+                priorSame != null ? priorSame.netProfit : null, latestDate),
+            ttmMetric(latest.eps,
+                priorAnnual != null ? priorAnnual.eps : null,
+                priorSame != null ? priorSame.eps : null, latestDate));
+    }
+
+    private static Double ttmMetric(Double latest, Double priorAnnual, Double priorSame,
+                                    LocalDate reportDate) {
+        if (latest == null) return null;
+        if (priorAnnual != null && priorSame != null) {
+            return latest + priorAnnual - priorSame;
+        }
+        // 缺上年年报或同期：按累计报告期年化（3/6/9 个月 → 12 个月）。
+        int month = reportDate.getMonthValue();
+        if (month <= 0 || month > 12) return null;
+        return latest * 12.0 / month;
+    }
+
+    private static Fund findFund(List<Map.Entry<LocalDate, String>> sorted, LocalDate date) {
+        for (int i = sorted.size() - 1; i >= 0; i--) {
+            if (sorted.get(i).getKey().equals(date)) {
+                return parseFund(sorted.get(i).getValue());
+            }
+        }
+        return null;
+    }
 
     private record Fund(Double roe, Double eps, Double bps, Double grossMargin,
                          Double netMargin, Double debtRatio, Double currentRatio,

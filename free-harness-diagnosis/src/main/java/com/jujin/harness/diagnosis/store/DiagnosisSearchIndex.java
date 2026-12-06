@@ -49,9 +49,21 @@ public final class DiagnosisSearchIndex {
     }
 
     private void ensureTable() {
-        db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS diagnosis_fts USING fts5("
-            + "code, name, date, decision, style, content, tokenize='unicode61')");
+        String ddl = "CREATE VIRTUAL TABLE IF NOT EXISTS diagnosis_fts USING fts5("
+            + "code, name, date, decision, style, content, revision UNINDEXED,"
+            + " tokenize='unicode61')";
+        db.execute(ddl);
         db.execute("CREATE TABLE IF NOT EXISTS diagnosis_fts_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+        // 旧索引没有 revision 列；FTS5 不支持 ALTER，丢弃后由 sanityCheck 从 JSONL 重建。
+        try {
+            db.query("SELECT revision FROM diagnosis_fts LIMIT 0").list(Row.class);
+        } catch (Exception missingRevision) {
+            LOG.info("诊断索引缺少 revision 列，重建 FTS 表");
+            db.execute("DROP TABLE IF EXISTS diagnosis_fts");
+            db.execute(ddl);
+            setMeta("indexed", "0");
+            checked = false;
+        }
     }
 
     /** 保存路径的写穿透（full 条目形状 = JsonlDiagnosisStore.serializeFull）。 */
@@ -66,10 +78,16 @@ public final class DiagnosisSearchIndex {
                 nz(full, "keyFactor"), nz(full, "dissentRuling"), nz(full, "invalidation"),
                 nz(full, "confidenceBasis"), nz(full, "debateSummary"), nz(full, "riskDebateSummary"),
                 nz(full, "industry"), nz(full, "conceptTags"));
-            db.execute("INSERT INTO diagnosis_fts(code, name, date, decision, style, content) "
-                    + "VALUES(?,?,?,?,?,?)",
+            String revision = nz(full, "_revision");
+            if (revision.isBlank()) {
+                // 兼容没有 _revision 的旧条目：timestamp+风格+正文指纹作为稳定修订键。
+                revision = nz(full, "timestamp") + "|" + nz(full, "investStyle")
+                    + "|" + Integer.toHexString(content.hashCode());
+            }
+            db.execute("INSERT INTO diagnosis_fts(code, name, date, decision, style, content, revision) "
+                    + "VALUES(?,?,?,?,?,?,?)",
                 code, nz(full, "name"), nz(full, "date"), nz(full, "decision"),
-                nz(full, "investStyle"), content);
+                nz(full, "investStyle"), content, revision);
             bumpMeta(1);
         } catch (Exception e) {
             LOG.warn("诊断索引写入失败（不影响主路径）: {}", e.getMessage());
@@ -89,11 +107,11 @@ public final class DiagnosisSearchIndex {
 
         // 路 1：FTS MATCH（短语转义；语法错误静默降级）
         try {
-            for (Row r : db.query("SELECT code, name, date, decision, style, content "
+            for (Row r : db.query("SELECT code, name, date, decision, style, content, revision "
                     + "FROM diagnosis_fts WHERE diagnosis_fts MATCH ? "
                     + "ORDER BY date DESC LIMIT ?", escapePhrase(q), limit)
                     .list(Row.class)) {
-                merged.putIfAbsent(r.asString("code") + "|" + r.asString("date"), rowToMap(r, 1.0));
+                merged.putIfAbsent(revisionKey(r), rowToMap(r, 1.0));
             }
         } catch (Exception e) {
             LOG.debug("FTS MATCH 失败（转 LIKE 兜底）: {}", e.getMessage());
@@ -102,11 +120,11 @@ public final class DiagnosisSearchIndex {
         // 路 2：LIKE 兜底（CJK 子串必经之路；不设 LIMIT 防截断 bug——cindy fts.ts 教训）
         try {
             String like = "%" + likeEscape(q) + "%";
-            for (Row r : db.query("SELECT code, name, date, decision, style, content "
+            for (Row r : db.query("SELECT code, name, date, decision, style, content, revision "
                     + "FROM diagnosis_fts WHERE content LIKE ? ESCAPE '\\' "
                     + "OR name LIKE ? ESCAPE '\\' OR code LIKE ? ESCAPE '\\' "
                     + "ORDER BY date DESC", like, like, like).list(Row.class)) {
-                String key = r.asString("code") + "|" + r.asString("date");
+                String key = revisionKey(r);
                 if (!merged.containsKey(key)) merged.put(key, rowToMap(r, 0.5));
             }
         } catch (Exception e) {
@@ -219,6 +237,13 @@ public final class DiagnosisSearchIndex {
         return v != null ? String.valueOf(v) : "";
     }
 
+    /** 修订键必须包含 revision：同日同股的相反风格/更正版本不能互相吞掉。 */
+    private static String revisionKey(Row r) {
+        String revision = r.asString("revision");
+        return r.asString("code") + "|" + r.asString("date") + "|"
+            + (revision != null && !revision.isBlank() ? revision : "-");
+    }
+
     private static Map<String, Object> rowToMap(Row r, double score) {
         var m = new LinkedHashMap<String, Object>();
         m.put("code", r.asString("code"));
@@ -226,6 +251,7 @@ public final class DiagnosisSearchIndex {
         m.put("date", r.asString("date"));
         m.put("decision", r.asString("decision"));
         m.put("style", r.asString("style"));
+        m.put("revision", r.asString("revision"));
         String content = r.asString("content");
         m.put("excerpt", content != null && content.length() > 200
             ? content.substring(0, 200) + "…" : content);
