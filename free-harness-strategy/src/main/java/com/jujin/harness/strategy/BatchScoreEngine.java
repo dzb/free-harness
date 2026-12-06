@@ -227,6 +227,7 @@ public final class BatchScoreEngine {
         int n = 0;
         if (f.has(Factor.PE)) { sum += 100 - f.get(Factor.PE); n++; }
         if (f.has(Factor.PB)) { sum += 100 - f.get(Factor.PB); n++; }
+        if (f.has(Factor.PS)) { sum += 100 - f.get(Factor.PS); n++; }
         return n == 0 ? 50 : sum / n;
     }
 

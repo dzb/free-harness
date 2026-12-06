@@ -31,41 +31,40 @@ public final class IndustryScoreNormalizer {
     public static List<Map.Entry<StockScore, Double>> normalize(
             List<Map.Entry<StockScore, Double>> scored,
             Function<String, List<String>> tagFn) {
-        // 按主标签分组
-        Map<String, List<Double>> groups = new HashMap<>();
+        // 用个股估值分（PE/PB cheapness）而不是综合分做同行分位。综合分里
+        // 已包含 ROE/成长等质量因素，拿总分中位数惩罚高分股票会把“质量更好的
+        // 同行”误伤成“更贵”，甚至让 90 分排到 75 分之后（审计 F2）。
+        Map<String, List<StockScore>> groups = new HashMap<>();
         Map<String, String> primaryOf = new HashMap<>();
         for (var e : scored) {
             var tags = tagFn.apply(e.getKey().code());
-            if (tags.isEmpty()) continue;
+            if (tags == null || tags.isEmpty()) continue;
             String primary = tags.get(0);
             primaryOf.put(e.getKey().code(), primary);
-            groups.computeIfAbsent(primary, k -> new ArrayList<>()).add(e.getValue());
+            groups.computeIfAbsent(primary, k -> new ArrayList<>()).add(e.getKey());
         }
-        // 每组中位数（<5 只的组无统计意义， Median 缺失=不调整）
-        Map<String, Double> medians = new HashMap<>();
+        Map<String, Double> medianValuation = new HashMap<>();
         for (var en : groups.entrySet()) {
-            if (en.getValue().size() < 5) continue;
-            var sorted = new ArrayList<>(en.getValue());
-            sorted.sort(Double::compareTo);
-            double median = sorted.get(sorted.size() / 2);
-            if (median > 0) medians.put(en.getKey(), median);
+            if (en.getValue().size() < 5) continue;   // 小组无统计意义
+            var vals = en.getValue().stream().map(StockScore::valuationScore).sorted().toList();
+            double median = vals.get(vals.size() / 2);
+            if (median > 0) medianValuation.put(en.getKey(), median);
         }
         var out = new ArrayList<Map.Entry<StockScore, Double>>(scored.size());
         for (var e : scored) {
-            Double median = medians.get(primaryOf.get(e.getKey().code()));
+            Double median = medianValuation.get(primaryOf.get(e.getKey().code()));
             if (median == null) { out.add(e); continue; }
-            double deviation = (e.getValue() - median) / median;
-            if (deviation > 0.15) {
-                double normalized = e.getValue() * (1 - (deviation - 0.15) * 0.5);
-                var s = e.getKey();
-                var adjusted = new StockScore(s.code(), s.name(), s.industry(),
-                    s.techScore(), s.fundamentalScore(), s.sentimentScore(), s.flowScore(),
-                    normalized, s.momentumScore(), s.garpScore(), s.valuationScore(),
-                    s.roadmapStage(), s.aiguScore());
-                out.add(new java.util.AbstractMap.SimpleEntry<>(adjusted, normalized));
-            } else {
-                out.add(e);
-            }
+            double valuation = e.getKey().valuationScore();
+            // 只惩罚“相对更贵”的估值；同样估值下质量/成长更高的股票得到相同调整，
+            // 不会再被总分中位数反超。估值更高（更便宜）不额外奖励。
+            double penalty = valuation < median ? (median - valuation) * 0.10 : 0.0;
+            double normalized = Math.max(0, e.getValue() - penalty);
+            var s = e.getKey();
+            var adjusted = new StockScore(s.code(), s.name(), s.industry(),
+                s.techScore(), s.fundamentalScore(), s.sentimentScore(), s.flowScore(),
+                normalized, s.momentumScore(), s.garpScore(), s.valuationScore(),
+                s.roadmapStage(), s.aiguScore(), s.entryTimingScore());
+            out.add(new java.util.AbstractMap.SimpleEntry<>(adjusted, normalized));
         }
         return out;
     }
