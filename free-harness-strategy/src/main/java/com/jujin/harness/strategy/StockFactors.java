@@ -47,10 +47,11 @@ public final class StockFactors {
         return scoreDetail(weights).score();
     }
 
-    /** 评分明细：分数、实际可用权重占比、缺项列表。 */
+    /** 评分明细：分数、实际可用权重占比、缺项列表、逐因子贡献。 */
     public ScoreDetail scoreDetail(Map<Factor, Double> weights) {
         double sum = 0, totalWeight = 0, availableWeight = 0;
         var missing = new java.util.ArrayList<Factor>();
+        var rawContributions = new java.util.EnumMap<Factor, Double>(Factor.class);
         for (var e : weights.entrySet()) {
             double w = e.getValue();
             if (w == 0) continue;
@@ -60,20 +61,28 @@ public final class StockFactors {
                 continue;
             }
             availableWeight += Math.abs(w);
-            sum += w * (get(e.getKey()) - Factor.NEUTRAL);
+            double contribution = w * (get(e.getKey()) - Factor.NEUTRAL);
+            sum += contribution;
+            rawContributions.put(e.getKey(), contribution);
+        }
+        var contributions = new java.util.EnumMap<Factor, Double>(Factor.class);
+        for (var e : rawContributions.entrySet()) {
+            contributions.put(e.getKey(),
+                totalWeight > 0 ? e.getValue() / totalWeight : 0.0);
         }
         double score = totalWeight == 0
             ? Factor.NEUTRAL
             : ScoreUtils.clamp(Factor.NEUTRAL + sum / totalWeight);
         double coverage = totalWeight == 0 ? 1.0 : availableWeight / totalWeight;
         return new ScoreDetail(score, coverage, availableWeight, totalWeight,
-            java.util.List.copyOf(missing));
+            java.util.List.copyOf(missing), java.util.Map.copyOf(contributions));
     }
 
     /** 一只股票对某策略的评分明细。 */
     public record ScoreDetail(double score, double coverage,
                               double availableWeight, double totalWeight,
-                              java.util.List<Factor> missing) {}
+                              java.util.List<Factor> missing,
+                              java.util.Map<Factor, Double> contributions) {}
 
 
     /** 有多少个因子有真实数据（非缺省填充）。 */

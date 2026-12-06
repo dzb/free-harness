@@ -69,6 +69,34 @@ class FactorEngineTest {
     }
 
     @Test
+    void dividendEventCacheCanBeInvalidatedAfterImport(@TempDir java.nio.file.Path dir) {
+        var db = Database.create(PoolConfig.defaults(
+            "jdbc:sqlite:" + dir.resolve("events2.db") + "?busy_timeout=10000", "sa", ""));
+        try {
+            var events = new com.jujin.harness.market.store.CorporateEventStore(db);
+            var engine = new FactorEngine(null, null, null, null, null, null, events);
+            var stock = com.jujin.harness.market.StockIdentity.of("600519",
+                com.jujin.harness.market.Market.CN);
+            var bars = risingBars(120, 30, 40, 1000, 1000, 0);
+            String fy = fund("2024-12-31", 40e8, 4e8, 4);
+            var before = engine.computeStable(stock, LocalDate.of(2025, 8, 1), bars, List.of(fy));
+            assertEquals(60.0, before.get(Factor.DIVIDEND), 1e-9,
+                "无事件源时仍用 TTM EPS×30% 代理");
+
+            events.upsertEvents("600519", com.jujin.harness.market.Market.CN,
+                List.of(new com.jujin.harness.market.store.CorporateEventStore.CorporateEvent(
+                    LocalDate.of(2025, 6, 1), new BigDecimal("4"), BigDecimal.ZERO,
+                    BigDecimal.ZERO, BigDecimal.ZERO, "test")));
+            engine.invalidateDividendCache();
+            var after = engine.computeStable(stock, LocalDate.of(2025, 8, 1), bars, List.of(fy));
+            assertEquals(100.0, after.get(Factor.DIVIDEND), 1e-9,
+                "事件导入并失效缓存后应改用实际分红");
+        } finally {
+            db.close();
+        }
+    }
+
+    @Test
     void valueClassRejectReasonSeparatesMissingAndOutOfRange() {
         var missing = new java.util.EnumMap<Factor, Double>(Factor.class);
         assertEquals(GateRules.ValueClassReject.MISSING_VALUATION,
