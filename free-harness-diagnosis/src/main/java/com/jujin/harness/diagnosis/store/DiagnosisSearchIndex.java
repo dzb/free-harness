@@ -107,9 +107,11 @@ public final class DiagnosisSearchIndex {
 
         // 路 1：FTS MATCH（短语转义；语法错误静默降级）
         try {
+            // 不在这里 LIMIT：截断发生在按 revision 合并之前，会把同日多个修订
+            // 提前压成一条，导致更早的股票永远不出现；最终统一在合并后截断。
             for (Row r : db.query("SELECT code, name, date, decision, style, content, revision "
                     + "FROM diagnosis_fts WHERE diagnosis_fts MATCH ? "
-                    + "ORDER BY date DESC LIMIT ?", escapePhrase(q), limit)
+                    + "ORDER BY date DESC", escapePhrase(q))
                     .list(Row.class)) {
                 merged.putIfAbsent(revisionKey(r), rowToMap(r, 1.0));
             }
