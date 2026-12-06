@@ -29,11 +29,29 @@ public record StockScore(
          * 同行估值分位所需的原始强度（仅 PE/PB/PS）；给 IndustryScoreNormalizer 用。
          * 旧缓存/测试没有该字段时为空，normalizer 会回退到 valuationScore。
          */
-        Map<Factor, Double> valuationFactors
+        Map<Factor, Double> valuationFactors,
+        /** 策略 id → 可用绝对权重占比（缺失因子按中性计入分母）。 */
+        Map<String, Double> scoreCoverage,
+        /** 策略 id → 缺失因子名。 */
+        Map<String, java.util.List<String>> missingFactors
 ) {
     public StockScore {
         valuationFactors = valuationFactors == null ? Map.of() : Map.copyOf(valuationFactors);
+        scoreCoverage = scoreCoverage == null ? Map.of() : Map.copyOf(scoreCoverage);
+        missingFactors = missingFactors == null ? Map.of() : Map.copyOf(missingFactors);
     }
+    /** 兼容 15 参构造（无评分覆盖度诊断）。 */
+    public StockScore(String code, String name, String industry,
+                      double techScore, double fundamentalScore,
+                      double sentimentScore, double flowScore,
+                      double valueScore, double momentumScore, double garpScore,
+                      double valuationScore, double roadmapStage, double aiguScore,
+                      double entryTimingScore, Map<Factor, Double> valuationFactors) {
+        this(code, name, industry, techScore, fundamentalScore, sentimentScore, flowScore,
+            valueScore, momentumScore, garpScore, valuationScore, roadmapStage, aiguScore,
+            entryTimingScore, valuationFactors, Map.of(), Map.of());
+    }
+
     /** 兼容旧构造器: 默认 entryTimingScore = 0。 */
     public StockScore(String code, String name, String industry,
                       double techScore, double fundamentalScore,
@@ -42,7 +60,7 @@ public record StockScore(
                       double valuationScore, double roadmapStage, double aiguScore) {
         this(code, name, industry, techScore, fundamentalScore, sentimentScore, flowScore,
              valueScore, momentumScore, garpScore, valuationScore, roadmapStage, aiguScore, 0,
-             Map.of());
+             Map.of(), Map.of(), Map.of());
     }
 
     /** 兼容旧构造器: 无原始估值因子。 */
@@ -54,7 +72,7 @@ public record StockScore(
                       double entryTimingScore) {
         this(code, name, industry, techScore, fundamentalScore, sentimentScore, flowScore,
              valueScore, momentumScore, garpScore, valuationScore, roadmapStage, aiguScore,
-             entryTimingScore, Map.of());
+             entryTimingScore, Map.of(), Map.of(), Map.of());
     }
 
     /** 按策略名获取对应的综合分。 */
@@ -71,6 +89,11 @@ public record StockScore(
     /** AIGU 入场时机评分: 优先使用 entryTimingScore, 回退到 aiguScore。 */
     public double entryTimingScore() {
         return entryTimingScore > 0 ? entryTimingScore : aiguScore;
+    }
+
+    /** 某策略的可用权重占比（无诊断时返回 1）。 */
+    public double coverageFor(String strategy) {
+        return scoreCoverage.getOrDefault(strategy, 1.0);
     }
 
     public Map<String, Object> toJson() {
@@ -96,6 +119,8 @@ public record StockScore(
         if (entryTimingScore > 0) {
             m.put("entryTimingScore", entryTimingScore);
         }
+        if (!scoreCoverage.isEmpty()) m.put("scoreCoverage", scoreCoverage);
+        if (!missingFactors.isEmpty()) m.put("missingFactors", missingFactors);
         return m;
     }
 
@@ -118,9 +143,16 @@ public record StockScore(
         double as = ScoringProfile.AIGU.score(factors);
         double valScore = cheapness(factors);
         double roadmap = factors.has(Factor.ROADMAP) ? factors.get(Factor.ROADMAP) : 10;
+        var coverage = new java.util.LinkedHashMap<String, Double>();
+        var missing = new java.util.LinkedHashMap<String, java.util.List<String>>();
+        for (var profile : ScoringProfile.values()) {
+            var detail = factors.scoreDetail(profile.weights());
+            coverage.put(profile.id(), Math.round(detail.coverage() * 10000) / 10000.0);
+            missing.put(profile.id(), detail.missing().stream().map(Enum::name).toList());
+        }
         return new StockScore(code, name,
             industry != null ? industry : "", tech, fund, sent, flow, vs, ms, gs, valScore,
-            roadmap, as, 0, valuationMap(factors));
+            roadmap, as, 0, valuationMap(factors), coverage, missing);
     }
 
     private static double mean(StockFactors f, Factor... fs) {

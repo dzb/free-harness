@@ -42,18 +42,25 @@ public final class BatchScoreEngine {
      */
     private final BatchReadPool readPool;
     private final com.jujin.harness.market.service.StockInfoEnricher stockInfoEnricher;
-    // EMA smoothing: 40% weight on previous score → dampen daily noise
-    private final java.util.concurrent.ConcurrentHashMap<String, Double> prevScoreCache = new java.util.concurrent.ConcurrentHashMap<>();
-    private static final double SMOOTH_FACTOR = 0.6;
+    private final SectorHeatService sectorHeatService;
+
+    /** 兼容旧 4 参构造（无板块标签依赖时不做同行调整）。 */
+    public BatchScoreEngine(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
+                            BatchReadPool readPool,
+                            com.jujin.harness.market.service.StockInfoEnricher stockInfoEnricher) {
+        this(stockInfoIndex, factorEngine, readPool, stockInfoEnricher, null);
+    }
 
     @Inject
     public BatchScoreEngine(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
                             BatchReadPool readPool,
-                            com.jujin.harness.market.service.StockInfoEnricher stockInfoEnricher) {
+                            com.jujin.harness.market.service.StockInfoEnricher stockInfoEnricher,
+                            SectorHeatService sectorHeatService) {
         this.stockInfoIndex = stockInfoIndex;
         this.factorEngine = factorEngine;
         this.readPool = readPool;
         this.stockInfoEnricher = stockInfoEnricher;
+        this.sectorHeatService = sectorHeatService;
     }
 
     public List<StockScore> scoreAll(int maxStocks, String strategy) {
@@ -90,8 +97,8 @@ public final class BatchScoreEngine {
                 var asOf = com.jujin.harness.market.TimeUtils.nowCn();
                 var identity = stockInfoIndex.getIdentity(code, asOf);
                 if (identity == null) continue;
-                if (def == ScoringProfile.VALUE
-                        && UniverseFilter.isBseCode(code)) continue;
+                // 与批量回测面板同口径：VALUE/AIGU 剔除北交所，MOMENTUM/GARP 保留。
+                if (excludesBse(def) && UniverseFilter.isBseCode(code)) continue;
                 if (isStStock(identity.name())) continue;
                 // 一次取够因子窗口的 K 线，流动性过滤复用同一批（旧实现要查两次）
                 var bars = kline.query(code, Market.CN, KLineStore.Period.DAILY,
@@ -100,7 +107,7 @@ public final class BatchScoreEngine {
                 // 严格版：被拒时抛 DbRejectedException，而不是静默返回空列表被当成"没财报"
                 var fundLines = fin.queryHistoryStrict(code, asOf, 90, 16);
                 if (!qualityGateOk(def, fundLines)) continue;
-                var score = scoreStock(identity, asOf, bars, fundLines);
+                var score = scoreStock(identity, asOf, bars, fundLines, def);
                 if (score != null) results.add(score);
             } catch (DbContention.DbRejectedException e) {
                 // 查询被并发写事务拒 → 单独计数；不再伪装成"未通过流动性/质量门"
@@ -111,6 +118,10 @@ public final class BatchScoreEngine {
             }
         }
 
+        if (def == ScoringProfile.VALUE) {
+            results = new ArrayList<>(normalizeValueScores(results,
+                code -> sectorHeatService != null ? sectorHeatService.getConceptTags(code) : List.of()));
+        }
         results.sort((a, b) -> Double.compare(b.compositeFor(strategy), a.compositeFor(strategy)));
 
         if (maxStocks > 0 && results.size() > maxStocks)
@@ -124,6 +135,21 @@ public final class BatchScoreEngine {
                 + "（建议排查并发写入）", dbRejectedQueries, dbRejectedStocks);
         }
         return results;
+    }
+
+    /** 与批量回测面板同口径：VALUE/AIGU 剔除北交所，MOMENTUM/GARP 保留。 */
+    static boolean excludesBse(ScoringProfile def) {
+        return def == ScoringProfile.VALUE || def == ScoringProfile.AIGU;
+    }
+
+    /** VALUE 同行估值调整 — 与 BatchFactorPipeline 同口径，供单测直接验证。 */
+    static List<StockScore> normalizeValueScores(List<StockScore> scores,
+                                                  java.util.function.Function<String, List<String>> tagFn) {
+        if (scores == null || scores.isEmpty()) return List.of();
+        var entries = new ArrayList<Map.Entry<StockScore, Double>>(scores.size());
+        for (var s : scores) entries.add(new AbstractMap.SimpleEntry<>(s, s.valueScore()));
+        return IndustryScoreNormalizer.normalize(entries, tagFn).stream()
+            .map(Map.Entry::getKey).toList();
     }
 
     /** 收尾日志格式（单独抽出便于单测断言）。 */
@@ -156,12 +182,13 @@ public final class BatchScoreEngine {
         var bars = readPool.klineStore().query(stock.code(), Market.CN,
             KLineStore.Period.DAILY, asOf.minusDays(400), asOf, KLineStore.ADJUST_QFQ);
         var fundLines = readPool.fundamentalsStore().queryHistory(stock.code(), asOf, 90, 16);
-        return scoreStock(stock, asOf, bars, fundLines);
+        return scoreStock(stock, asOf, bars, fundLines, null);
     }
 
     /** 用已取好的 K 线 + 基本面计算（批处理主路径：一次查询，流动性过滤与因子共用）。 */
     private StockScore scoreStock(StockIdentity stock, LocalDate asOf,
-                                  List<? extends KLineBar> bars, List<String> fundLines) {
+                                  List<? extends KLineBar> bars, List<String> fundLines,
+                                  ScoringProfile def) {
         // 行业 = 本地口径（peekCache → 地区降级），**零 API**：缓存未命中时不再触发
         // 东财 f127 在线富化 —— 全市场打分对每个缺缓存代码都会走一次 push2（CDN 偶发
         // 慢/超时），实测把整轮 run 拖成数小时并长期占住 HTTP worker；行业在此仅作展示/
@@ -179,16 +206,14 @@ public final class BatchScoreEngine {
         StockFactors factors = factorEngine.compute(stock, asOf, bars, fundLines);
 
         if (factors.available() < 3) return null;
+        // VALUE 与批量回测同口径：先过价值类别门，再做同行估值调整。
+        if (def == ScoringProfile.VALUE && !GateRules.valueClassPass(factors)) return null;
 
         double valueScore    = ScoringProfile.VALUE.score(factors);
         double garpScore     = ScoringProfile.GARP.score(factors);
-        double rawMomentum   = ScoringProfile.MOMENTUM.score(factors);
-        // EMA smoothing: 60% current + 40% previous → reduce rank churn
-        Double prev = prevScoreCache.get(stock.code());
-        double momentumScore = prev != null
-            ? rawMomentum * (1 - SMOOTH_FACTOR) + prev * SMOOTH_FACTOR
-            : rawMomentum;
-        prevScoreCache.put(stock.code(), momentumScore);
+        // 不再做进程内 EMA：历史 StockScore.fromFactors 用的是原始分，EMA 会让
+        // 同一数据版本的实时榜/回测榜不可对照（F5）。平滑若要做，应作为独立展示字段。
+        double momentumScore = ScoringProfile.MOMENTUM.score(factors);
 
         double fundamentalScore = mean(factors, Factor.ROE, Factor.GROSS_MARGIN,
             Factor.NET_MARGIN, Factor.STABILITY, Factor.CURRENT_RATIO);
@@ -201,11 +226,19 @@ public final class BatchScoreEngine {
         // 路线图用真实值（缺失才回退混沌 10）—— 右侧加仓/出货门依赖它，写死会静默关闭这些门
         double roadmap = factors.has(Factor.ROADMAP) ? factors.get(Factor.ROADMAP) : 10;
 
+        var coverage = new LinkedHashMap<String, Double>();
+        var missing = new LinkedHashMap<String, java.util.List<String>>();
+        for (var profile : ScoringProfile.values()) {
+            var detail = factors.scoreDetail(profile.weights());
+            coverage.put(profile.id(), Math.round(detail.coverage() * 10000) / 10000.0);
+            missing.put(profile.id(), detail.missing().stream().map(Enum::name).toList());
+        }
         return new StockScore(
             stock.code(), stock.name(), industry,
             round(techScore), round(fundamentalScore), round(sentimentScore), round(flowScore),
             round(valueScore), round(momentumScore), round(garpScore), round(valuationScore),
-            round(roadmap), round(aiguScore), 0, StockScore.valuationMap(factors));
+            round(roadmap), round(aiguScore), 0, StockScore.valuationMap(factors),
+            coverage, missing);
     }
 
     private static boolean qualityGateOk(ScoringProfile def, List<String> fundLines) {

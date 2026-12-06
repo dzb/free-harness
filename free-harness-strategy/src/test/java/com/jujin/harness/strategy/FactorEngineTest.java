@@ -63,6 +63,39 @@ class FactorEngineTest {
     }
 
     @Test
+    void psAndDividendUseTrailingTwelveMonthsAcrossReportPeriods() {
+        var engine = new FactorEngine(null, null, null, null, null, null);
+        var stock = com.jujin.harness.market.StockIdentity.of("600519",
+            com.jujin.harness.market.Market.CN);
+        // 稳定公司：年营收 40 亿、年净利 4 亿、年 EPS 4；季报分别为 10 亿/1 亿/1
+        var bars = risingBars(120, 30, 40, 1000, 1000, 0);
+        String fy2023 = fund("2023-12-31", 40e8, 4e8, 4);
+        String q1_2024 = fund("2024-03-31", 10e8, 1e8, 1);
+        String fy2024 = fund("2024-12-31", 40e8, 4e8, 4);
+        String q1_2025 = fund("2025-03-31", 10e8, 1e8, 1);
+        var asOf = LocalDate.of(2025, 6, 1);
+
+        var annual = engine.computeStable(stock, asOf, bars,
+            List.of(fy2023, q1_2024, fy2024));
+        var quarter = engine.computeStable(stock, asOf, bars,
+            List.of(fy2023, q1_2024, fy2024, q1_2025));
+
+        assertTrue(annual.containsKey(Factor.PS));
+        assertTrue(quarter.containsKey(Factor.PS));
+        assertEquals(annual.get(Factor.PS), quarter.get(Factor.PS), 1e-9,
+            "换季报不应改变 TTM 市销率强度");
+        assertEquals(annual.get(Factor.DIVIDEND), quarter.get(Factor.DIVIDEND), 1e-9,
+            "换季报不应改变 TTM 股息代理强度");
+    }
+
+    private static String fund(String reportDate, double revenue, double netProfit, double eps) {
+        return "{\"reportDate\":\"" + reportDate + "\","
+            + "\"revenue\":" + revenue + ",\"netProfit\":" + netProfit
+            + ",\"eps\":" + eps + ",\"bps\":20,\"roe\":20,"
+            + "\"totalEquity\":4000000000}";
+    }
+
+    @Test
     void distributionTopBeatsMainRally() {
         // 极高位(position≈0.99)+巨量(volRatio≈1.8)+60日大涨 → 出货 0, 不能是主升 80
         // （主升条件是出货条件的子集，放后则出货分支永不可达）

@@ -337,6 +337,27 @@ class BacktestPortfolioTest {
             "涨停价不能通过调仓加仓");
     }
 
+    @Test void cashBufferCapsSameDayBuys() {
+        var codes = List.of("600001", "600002", "600003", "600004", "600005");
+        var prices = new LinkedHashMap<String, Double>();
+        for (var c : codes) prices.put(c, 18.0);
+        var snap = new MarketSnapshot(T0, Market.CN, prices, Map.of(), Map.of(),
+            0, 0, 50, 0, 1, null, c -> List.of());
+        var orders = new ArrayList<Order>();
+        for (var c : codes) orders.add(new Order.Enter(c, c, 0, 18.0, "测试", 75, 1));
+
+        double cap = 10_000;
+        var buffered = new BacktestPortfolio(cap, 0.20, 0.15, false, new DefaultBroker(0, 0, 0));
+        buffered.apply(orders, snap, new BacktestConfig(T0, T0, cap, "000905", 0));
+        assertEquals(4, buffered.positionCount(), "15% 现金缓冲应挡住第 5 笔买入");
+        assertEquals(2_800, buffered.availableCash(), 0.01);
+
+        var unconstrained = new BacktestPortfolio(cap, 0.20, 0.0, false, new DefaultBroker(0, 0, 0));
+        unconstrained.apply(orders, snap, new BacktestConfig(T0, T0, cap, "000905", 0));
+        assertEquals(5, unconstrained.positionCount());
+        assertEquals(1_000, unconstrained.availableCash(), 0.01);
+    }
+
     @Test void testFeeDeduction() {
         var pm = new BacktestPortfolio(CAPITAL);
         var snapshot = dummySnapshot(T0, "000001", 10.0);

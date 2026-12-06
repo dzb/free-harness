@@ -30,11 +30,12 @@ public final class DrawdownGuard {
     /** 直接检查（无 EventBus 的定时任务入口也走这里）。 */
     public static boolean check(LiveBacktestMetrics metrics, double maxDrawdownPct) {
         if (metrics == null || metrics.isStopped()) return false;
-        var snap = metrics.snapshot();
-        if (snap.maxDrawdown() > maxDrawdownPct) {
-            metrics.requestStop("drawdown " + pct(snap.maxDrawdown()) + " > " + pct(maxDrawdownPct));
+        // 逐日检查只读已维护的回撤字段，不能调用 snapshot() 重算全部历史收益（O(D²)）。
+        double dd = metrics.maxDrawdown();
+        if (dd > maxDrawdownPct) {
+            metrics.requestStop("drawdown " + pct(dd) + " > " + pct(maxDrawdownPct));
             LOG.warn("DrawdownGuard: stopped backtest at drawdown={} (threshold={})",
-                pct(snap.maxDrawdown()), pct(maxDrawdownPct));
+                pct(dd), pct(maxDrawdownPct));
             return true;
         }
         return false;

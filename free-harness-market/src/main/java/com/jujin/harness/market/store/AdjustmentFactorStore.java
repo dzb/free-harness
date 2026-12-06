@@ -105,6 +105,11 @@ public final class AdjustmentFactorStore {
                 + " WHERE market = :m AND code = :c", market.name(), code).one(Row.class);
             java.time.LocalDate first = row.isPresent() ? row.get().asLocalDate("a") : null;
             java.time.LocalDate last = row.isPresent() ? row.get().asLocalDate("b") : null;
+            // 因子可能先于价格覆盖行写入（全量重建/直写脚本）——先补账本行再更新。
+            db.execute("INSERT OR IGNORE INTO " + KLineStore.TABLE_COVERAGE
+                + " (market, code, period, adjust, factor_version)"
+                + " VALUES (:m, :c, 'DAILY', 'NONE', 0)",
+                market.name(), code);
             db.execute("UPDATE " + KLineStore.TABLE_COVERAGE
                 + " SET factor_first_date = :a, factor_last_date = :b,"
                 + " factor_version = COALESCE(factor_version, 0) + 1,"

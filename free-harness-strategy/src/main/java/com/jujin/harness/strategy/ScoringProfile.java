@@ -39,6 +39,11 @@ public enum ScoringProfile {
         return factors.score(factorWeights);
     }
 
+    /** 策略权重（只读）— 供评分覆盖度/缺项诊断使用。 */
+    public Map<Factor, Double> weights() {
+        return java.util.Collections.unmodifiableMap(factorWeights);
+    }
+
     /** 根据 id 查找（严格版）：未知 id 返回 empty，调用方决定 fail-fast。 */
     public static java.util.Optional<ScoringProfile> find(String id) {
         if (id == null || id.isBlank()) return java.util.Optional.empty();

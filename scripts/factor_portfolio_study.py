@@ -21,8 +21,8 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from factor_ic_study import data_root, load_bars, panel_files, rankdata  # noqa: E402
-from harness_layout import factor_panel_dir  # noqa: E402
+from factor_ic_study import load_bars, panel_files, rankdata  # noqa: E402
+from harness_layout import cache_dir, factor_panel_dir, market_db  # noqa: E402
 
 POS = {"STABILITY", "DIVIDEND", "CASH_QUALITY", "ACCUMULATION"}
 NEG = {"PB", "PRICE52W", "MOMENTUM", "CHIP_PROFIT", "PS", "REVERSAL", "PE"}
@@ -48,7 +48,7 @@ def load_panel(day: date, path: Path):
 
 
 def load_industry() -> dict[str, str]:
-    p = data_root() / "data" / "cache" / "stock_info.jsonl"
+    p = cache_dir() / "stock_info.jsonl"
     out = {}
     if not p.exists():
         return out
@@ -87,12 +87,17 @@ def composite(rows, neutral="none", ind_map=None):
             continue
         groups = defaultdict(list)
         for code, v in pairs:
+            ind = ind_map.get(code)
             if neutral == "industry":
-                g = ind_map.get(code, "?")
+                if ind is None:
+                    continue          # 行业未知不归入 "?" 组
+                g = ind
             elif neutral == "size":
                 g = size_bucket.get(code, -1)
             else:
-                g = (ind_map.get(code, "?"), size_bucket.get(code, -1))
+                if ind is None:
+                    continue
+                g = (ind, size_bucket.get(code, -1))
             groups[g].append((code, v))
         m = {}
         for gvals in groups.values():
@@ -170,18 +175,20 @@ def main() -> int:
     ap.add_argument("--top", type=int, nargs="+", default=[20, 50])
     ap.add_argument("--filter", choices=["none", "ma200"], default="none")
     ap.add_argument("--neutral", choices=["none", "industry", "size", "both"], default="none")
+    ap.add_argument("--panel-dir", default=None)
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
     start, end = date.fromisoformat(args.start), date.fromisoformat(args.end)
-    root = factor_panel_dir()
-    bars = load_bars(data_root() / "data" / "market.db", start, end)
+    root = Path(args.panel_dir) if args.panel_dir else factor_panel_dir()
+    db = market_db()
+    bars = load_bars(db, start, date.fromordinal(end.toordinal() + 45))
     industry = load_industry()
-    bench = load_index(data_root() / "data" / "market.db", "SH000906", start, end)
+    bench = load_index(db, "SH000906", start, date.fromordinal(end.toordinal() + 45))
     if not bench:
-        print("missing SH000906 index", file=sys.stderr)
+        print(f"missing SH000906 index in {db}", file=sys.stderr)
         return 1
     files = panel_files(root, start, end)[::max(1, args.step)]
-    print(f"panels={len(files)} codes={len(bars)}", file=sys.stderr)
+    print(f"db={db}\npanel={root}\npanels={len(files)} codes={len(bars)}", file=sys.stderr)
 
     results = {}
     def ma200_ok(d: date) -> bool:
@@ -199,19 +206,23 @@ def main() -> int:
         i = 0
         while i < len(files):
             d, p = files[i]
+            # 组合窗口由基准交易日历决定，不能取最后一只有效股票的退出日。
+            dsb, _, closesb = bench
+            kb = bisect.bisect_left(dsb, d.isoformat())
+            if kb >= len(dsb) or dsb[kb] != d.isoformat() or kb + 1 + HOLD >= len(closesb):
+                break
+            exit_date = date.fromisoformat(dsb[kb + 1 + HOLD])
             rows = load_panel(d, p)
             scored = composite(rows, args.neutral, industry)
             scored.sort(key=lambda x: -x[1])
             picked = [c for c, _ in scored[:top_n]]
-            rets = []
-            exit_date = None
+            weight = 1.0 / max(1, top_n)
+            ret_sum = 0.0
+            valued = 0
+            valued_weight = 0.0
             if not ma200_ok(d):
-                # 市场过滤：空仓现金，持有期按基准交易日推进
-                ds, _, _ = bench
-                k = bisect.bisect_left(ds, d.isoformat())
-                if k + 1 + HOLD < len(ds):
-                    exit_date = date.fromisoformat(ds[k + 1 + HOLD])
-                periods.append((d, exit_date, 0, 0.0))
+                # 市场过滤：空仓现金，持有期仍按基准交易日推进
+                periods.append((d, exit_date, 0, 0.0, 0.0, 1.0))
             else:
                 for code in picked:
                     rec = bars.get(code)
@@ -225,17 +236,16 @@ def main() -> int:
                     exitp = closes[k + 1 + HOLD]
                     if entry <= 0 or exitp <= 0:
                         continue
-                    rets.append(exitp / entry - 1 - 2 * COST)
-                    exit_date = date.fromisoformat(ds[k + 1 + HOLD])
-                if rets:
-                    r = sum(rets) / len(rets)
-                    equity *= (1 + r)
-                    periods.append((d, exit_date, len(rets), r))
+                    # 固定 1/top_n 权重；缺退出价的仓位保留权重、按 0 收益冻结，
+                    # 不再把它的权重事后分给其他股票（R3）。
+                    ret_sum += weight * (exitp / entry - 1 - 2 * COST)
+                    valued += 1
+                    valued_weight += weight
+                periods.append((d, exit_date, valued, ret_sum,
+                                valued_weight, 1.0 - valued_weight))
+                equity *= (1 + ret_sum)
             # 非重叠：跳到 exit_date 之后的第一个 panel
-            if exit_date is not None:
-                while i < len(files) and files[i][0] <= exit_date:
-                    i += 1
-            else:
+            while i < len(files) and files[i][0] <= exit_date:
                 i += 1
         if not periods:
             print(f"top{top_n}: no periods")
@@ -244,9 +254,11 @@ def main() -> int:
         rets = [x[3] for x in periods]
         mean = sum(rets) / len(rets)
         sd = math.sqrt(sum((x - mean) ** 2 for x in rets) / len(rets)) if len(rets) > 1 else 0
+        min_coverage = min((x[4] for x in periods), default=0.0)
+        unvalued_periods = sum(1 for x in periods if x[5] > 0)
         b_rets = []
         b_timed = []
-        for d, ex, _, _ in periods:
+        for d, ex, _, _, _, _ in periods:
             if not bench:
                 continue
             ds, opens, closes = bench
@@ -273,12 +285,21 @@ def main() -> int:
         sharpe = mean / sd * math.sqrt(252 / HOLD) if sd > 0 else 0
         results[top_n] = dict(total=total, ann=ann, mdd=mdd, sharpe=sharpe,
                               periods=len(periods), avg_hold=HOLD, bench=bench_total,
-                              bench_timed=bench_timed)
+                              bench_timed=bench_timed,
+                              minCoverage=min_coverage, unvaluedPeriods=unvalued_periods,
+                              benchmark="SH000906", weight="fixed 1/top_n",
+                              db=str(db), panel=str(root))
         print(f"top{top_n}: total={total*100:.2f}% ann={ann*100:.2f}% maxDD={mdd*100:.2f}% "
               f"Sharpe={sharpe:.2f} periods={len(periods)} bench={bench_total*100:.2f}% "
-              f"bench_timed={bench_timed*100:.2f}%")
+              f"bench_timed={bench_timed*100:.2f}% minCoverage={min_coverage*100:.1f}% "
+              f"unvaluedPeriods={unvalued_periods}")
     if args.out:
         Path(args.out).write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
+        Path(str(args.out) + ".meta.json").write_text(json.dumps({
+            "script": "factor_portfolio_study", "db": str(db), "panel": str(root),
+            "from": start.isoformat(), "to": end.isoformat(), "benchmark": "SH000906",
+            "weights": "fixed 1/top_n; missing exit price freezes its weight at 0 return",
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0
 
 
