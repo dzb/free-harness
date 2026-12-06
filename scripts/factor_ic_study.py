@@ -111,6 +111,8 @@ def main() -> int:
 
     # 每个 panel 日：code -> (factors, fwd5/10/20)
     per_date = defaultdict(list)
+    eligible = defaultdict(int)
+    pooled = defaultdict(int)
     for d, p in files:
         with gzip.open(p, "rt", encoding="utf-8") as f:
             for line in f:
@@ -120,12 +122,22 @@ def main() -> int:
                     continue
                 code = row.get("c")
                 # 与组合研究同股票池：ST/北交所/非流动不进入 IC 样本。
-                if row.get("st") or row.get("bse") or not row.get("lq", True):
+                pooled["rows"] += 1
+                if row.get("st"):
+                    pooled["st"] += 1
+                    continue
+                if row.get("bse"):
+                    pooled["bse"] += 1
+                    continue
+                if not row.get("lq", True):
+                    pooled["illiquid"] += 1
                     continue
                 fac = row.get("f") or {}
                 rec = bars.get(code)
                 if not rec:
+                    pooled["noBars"] += 1
                     continue
+                eligible[d] += 1
                 ds, opens, closes = rec
                 i = bisect.bisect_left(ds, d.isoformat())
                 if i >= len(ds) or ds[i] != d.isoformat() or i + 1 >= len(ds):
@@ -140,12 +152,13 @@ def main() -> int:
                 per_date[d].append((fac, fw))
 
     factors = sorted({k for vals in per_date.values() for f, _ in vals for k in f})
-    print(f"factors={len(factors)} dates={len(per_date)}", file=sys.stderr)
+    print(f"factors={len(factors)} dates={len(per_date)} pool={dict(pooled)}", file=sys.stderr)
 
     out = []
     for fac in factors:
         ics = {5: [], 10: [], 20: []}
         cov = {5: [], 10: [], 20: []}
+        cov_ratio = {5: [], 10: [], 20: []}
         end_dates = {5: None, 10: None, 20: None}
         for d, vals in per_date.items():
             xs = {5: [], 10: [], 20: []}
@@ -168,6 +181,8 @@ def main() -> int:
                 if ic is not None:
                     ics[h].append(ic)
                     cov[h].append(len(xs[h]))
+                    if eligible.get(d, 0) > 0:
+                        cov_ratio[h].append(len(xs[h]) / eligible[d])
                     end_dates[h] = d
         def stat(v):
             if not v:
@@ -180,6 +195,8 @@ def main() -> int:
             row[f"ic{h}"] = stat(ics[h])
             row[f"dates{h}"] = len(ics[h])
             row[f"coverage{h}"] = round(sum(cov[h]) / len(cov[h]), 1) if cov[h] else 0
+            row[f"coverageRatio{h}"] = (round(sum(cov_ratio[h]) / len(cov_ratio[h]), 4)
+                                        if cov_ratio[h] else 0)
             row[f"end{h}"] = end_dates[h].isoformat() if end_dates[h] else None
         row["dates"] = row["dates20"]
         row["coverage"] = row["coverage20"]
@@ -199,6 +216,7 @@ def main() -> int:
             "script": "factor_ic_study", "db": str(db), "panel": str(root),
             "from": start.isoformat(), "to": end.isoformat(),
             "horizons": [5, 10, 20], "stockPool": "exclude ST/BSE/illiquid",
+            "poolCounts": dict(pooled),
         }, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0
 
