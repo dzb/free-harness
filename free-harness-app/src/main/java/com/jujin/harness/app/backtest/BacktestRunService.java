@@ -291,7 +291,7 @@ public final class BacktestRunService {
         try {
             BacktestResult r = com.jujin.harness.app.ops.MaintenanceGuard.withLease(
                 "backtest " + id, () -> execute(p));
-            var persisted = serializer.persistWithDigest(r);
+            var persisted = serializer.persistWithDigest(r, id);
             String resultFile = persisted.path();
             var m = r.metrics();
             var metrics = new com.jujin.harness.market.store.BacktestRunRepository.Metrics(

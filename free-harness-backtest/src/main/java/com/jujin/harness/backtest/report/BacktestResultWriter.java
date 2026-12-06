@@ -32,19 +32,33 @@ public final class BacktestResultWriter {
         return persistWithDigest(result).path();
     }
 
+    /** 以运行 ID 命名结果文件，便于仅凭文件名对齐 job。 */
+    public String persist(BacktestResult result, String runId) {
+        return persistWithDigest(result, runId).path();
+    }
+
     /** 持久化并返回内容指纹，供实验结果表绑定文件与摘要。 */
     public Persisted persistWithDigest(BacktestResult result) {
+        return persistWithDigest(result, null);
+    }
+
+    public Persisted persistWithDigest(BacktestResult result, String runId) {
         try {
             Files.createDirectories(outputDir);
 
-            var json = JsonUtils.toJson(result.toJson());
+            var payload = result.toJson();
+            if (runId != null && !runId.isBlank()) payload.put("runId", runId);
+            var json = JsonUtils.toJson(payload);
             var cfg = result.config();
             var now = com.jujin.harness.market.TimeUtils.nowCnDateTime().format(TS_FMT);
             var metrics = result.metrics();
 
             // 1. 带时间戳 + 随机短 id 的结果文件。秒级时间戳在同一秒内并发/连续跑两次
             //    会互相覆盖；原子写保证崩溃时不会留下半份 JSON。
-            String runSuffix = java.util.UUID.randomUUID().toString().substring(0, 8);
+            String runSuffix = runId == null || runId.isBlank()
+                ? java.util.UUID.randomUUID().toString().substring(0, 8)
+                : runId.replaceAll("[^A-Za-z0-9_-]", "_");
+            if (runSuffix.length() > 48) runSuffix = runSuffix.substring(0, 48);
             Path jsonPath = outputDir.resolve("result_" + now + "_" + runSuffix + ".json");
             String sha256 = sha256(json);
             com.jujin.harness.kernel.AtomicWrite.write(jsonPath, json);

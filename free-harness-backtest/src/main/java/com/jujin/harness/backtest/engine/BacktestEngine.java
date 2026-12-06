@@ -120,7 +120,7 @@ public final class BacktestEngine {
                 portfolio.appliedCorporateEventCount() == 0
                     ? "no held-position corporate action in observed range"
                     : "corporate actions applied before open fills/valuation"),
-            market.snapshotBenchmarkCode());
+            market.snapshotBenchmarkCode(), market.metrics());
     }
 
     /**

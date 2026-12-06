@@ -73,6 +73,12 @@ class FactorPanelStoreTest {
         store.save(panel("r1"));
         Files.writeString(f, "x", java.nio.file.StandardOpenOption.APPEND);
         assertFalse(store.exists(DATE, 90), "文件大小变化应视为未命中");
+
+        store.save(panel("r1"));
+        byte[] bytes = Files.readAllBytes(f);
+        bytes[0] ^= 1; // 同尺寸内容损坏
+        Files.write(f, bytes);
+        assertFalse(store.exists(DATE, 90), "同尺寸损坏必须由摘要识别");
     }
 
     @Test
