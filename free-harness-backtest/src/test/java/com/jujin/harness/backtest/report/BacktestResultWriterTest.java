@@ -18,6 +18,22 @@ class BacktestResultWriterTest {
     Path dataRoot;
 
     @Test
+    void persistedDigestMatchesFileBytes() throws Exception {
+        var writer = new BacktestResultWriter(dataRoot);
+        var cfg = BacktestConfig.standard(LocalDate.of(2026, 1, 5), LocalDate.of(2026, 1, 9));
+        var result = new BacktestResult(cfg, "momentum", List.of(), BacktestMetrics.EMPTY);
+
+        var persisted = writer.persistWithDigest(result);
+        var digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(Files.readAllBytes(Path.of(persisted.path())));
+        var sb = new StringBuilder();
+        for (byte b : digest) sb.append(String.format("%02x", b));
+        assertEquals(sb.toString(), persisted.sha256(), "返回摘要必须与落盘内容一致");
+        assertTrue(Files.readString(dataRoot.resolve("outputs/backtest/log.jsonl"))
+            .contains(persisted.sha256()), "运行日志也应带内容摘要");
+    }
+
+    @Test
     void consecutiveRunsInSameSecondGetDistinctFiles() throws Exception {
         var writer = new BacktestResultWriter(dataRoot);
         var cfg = BacktestConfig.standard(LocalDate.of(2026, 1, 5), LocalDate.of(2026, 1, 9));

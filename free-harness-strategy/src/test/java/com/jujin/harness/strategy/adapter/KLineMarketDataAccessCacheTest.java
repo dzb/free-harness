@@ -43,6 +43,7 @@ class KLineMarketDataAccessCacheTest {
             assertTrue(access.benchmarkClose("SH000905", d.minusDays(1)).isPresent());
             assertEquals(1, access.benchmarkWindowQueries(),
                 "同一交易日及前一日应复用同一窗口");
+            assertTrue(access.benchmarkWindowRows() > 0, "应记录窗口返回行数");
 
             assertTrue(access.benchmarkClose("SH000905", d.plusDays(1)).isPresent());
             assertEquals(2, access.benchmarkWindowQueries(), "新交易日才重新取窗口");

@@ -24,8 +24,16 @@ public final class BacktestResultWriter {
         this.outputDir = dataRoot.resolve("outputs/backtest");
     }
 
+    /** 持久化结果及其内容摘要；路径 + sha256 应一起写入回测运行表。 */
+    public record Persisted(String path, String sha256) {}
+
     /** 持久化完整的回测结果。 @return 结果文件路径（回测历史表的指针用） */
     public String persist(BacktestResult result) {
+        return persistWithDigest(result).path();
+    }
+
+    /** 持久化并返回内容指纹，供实验结果表绑定文件与摘要。 */
+    public Persisted persistWithDigest(BacktestResult result) {
         try {
             Files.createDirectories(outputDir);
 
@@ -38,6 +46,7 @@ public final class BacktestResultWriter {
             //    会互相覆盖；原子写保证崩溃时不会留下半份 JSON。
             String runSuffix = java.util.UUID.randomUUID().toString().substring(0, 8);
             Path jsonPath = outputDir.resolve("result_" + now + "_" + runSuffix + ".json");
+            String sha256 = sha256(json);
             com.jujin.harness.kernel.AtomicWrite.write(jsonPath, json);
 
             // 2. 运行日志（追加摘要）
@@ -50,12 +59,26 @@ public final class BacktestResultWriter {
                 metrics.totalReturn(), metrics.annualizedReturn(), metrics.sharpe(),
                 metrics.maxDrawdown(), metrics.sortino(), metrics.calmar(),
                 metrics.winRate(), metrics.totalTrades(), metrics.totalPeriods(), now);
+            logLine = logLine.substring(0, logLine.length() - 2)
+                + ",\"resultSha256\":\"" + sha256 + "\"}\n";
             Files.writeString(outputDir.resolve("log.jsonl"), logLine,
                 java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
 
-            return jsonPath.toString();
+            return new Persisted(jsonPath.toString(), sha256);
         } catch (IOException e) {
             throw new RuntimeException("Failed to persist backtest result", e);
+        }
+    }
+
+    private static String sha256(String text) {
+        try {
+            var digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            var sb = new StringBuilder();
+            for (byte b : digest) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
         }
     }
 }
