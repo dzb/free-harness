@@ -103,6 +103,8 @@ public final class BatchFactorPipeline {
     public List<Map.Entry<StockScore, Double>> computeAsOf(LocalDate asOf, ScoringProfile def,
                                                            int publishLagDays) {
         long t0 = System.nanoTime();
+        valueClassMissing.set(0);
+        valueClassOutOfRange.set(0);
 
         // ══ Phase 0: 因子面板命中/惰性构建 → 跳过普通批量路径 ══
         if (panelStore.enabled() && panelEligible(asOf)) {
@@ -169,10 +171,20 @@ public final class BatchFactorPipeline {
     }
 
     /** 统一收尾：日志 + 指标事件（冷路径与面板路径共用）。 */
+    private void countValueReject(GateRules.ValueClassReject reason) {
+        if (reason.missing()) valueClassMissing.incrementAndGet();
+        else valueClassOutOfRange.incrementAndGet();
+    }
+
+    /** 最近一次批量评分的价值门禁拒绝构成。 */
+    public int lastValueClassMissingCount() { return valueClassMissing.get(); }
+    public int lastValueClassOutOfRangeCount() { return valueClassOutOfRange.get(); }
+
     private List<Map.Entry<StockScore, Double>> finish(
             List<Map.Entry<StockScore, Double>> ranked, long t0) {
         long duration = (System.nanoTime() - t0) / 1_000_000;
-        LOG.info("BatchFactor: {} stocks scored in {}ms", ranked.size(), duration);
+        LOG.info("BatchFactor: {} stocks scored in {}ms (value-gate missing={}, outOfRange={})",
+            ranked.size(), duration, valueClassMissing.get(), valueClassOutOfRange.get());
         if (eventBus != null) {
             eventBus.publishEvent(new MetricEvent.DataCollectionComplete(ranked.size(), duration));
         }
@@ -405,6 +417,7 @@ public final class BatchFactorPipeline {
                             ? finDataStore.queryHistory(code, asOf, lag, 16)
                             : historyLines(allFundamentals.getOrDefault(code, List.of()), asOf, lag);
                         var stable = factorEngine.computeStable(id, asOf, bars, fundLines);
+                        var growth = factorEngine.growthDiagnostic(fundLines);
                         boolean has20 = bars.size() >= 20;
                         rows.put(code, new FactorPanel.Row(code, Map.copyOf(stable),
                             UniverseFilter.isLiquid(code, asOf, bars),
@@ -414,7 +427,8 @@ public final class BatchFactorPipeline {
                             GateRules.momentumQualityPass(fundLines),
                             has20,
                             has20 ? FactorEngine.momentumRaw20(bars) : 0,
-                            has20 ? bars.get(Math.max(0, bars.size() - 20)).date() : null));
+                            has20 ? bars.get(Math.max(0, bars.size() - 20)).date() : null,
+                            growth.computed() ? "" : growth.reason()));
                     } catch (Exception e) {
                         failed.incrementAndGet();
                         LOG.debug("FactorPanel: row failed {}: {}", code, e.getMessage());
@@ -467,7 +481,14 @@ public final class BatchFactorPipeline {
             if (factors.available() < 3) continue;
             gatePassed++;
 
-            if (def == ScoringProfile.VALUE && !GateRules.valueClassPass(factors)) continue;
+            if (def == ScoringProfile.VALUE) {
+                var reason = GateRules.valueClassRejectReason(factors);
+                if (reason != GateRules.ValueClassReject.PASS
+                        && reason != GateRules.ValueClassReject.OFF) {
+                    countValueReject(reason);
+                    continue;
+                }
+            }
             double custom = def.score(factors);
             var ss = StockScore.fromFactors(row.code(), id.name(), industryOf(id), factors);
             scored.add(new AbstractMap.SimpleEntry<>(ss, custom));
@@ -495,6 +516,10 @@ public final class BatchFactorPipeline {
      * 白白回退到逐股串行（单轮回测 1min → 12min）。覆盖率要用门禁前的数看。
      */
     private volatile int lastGatePassCount;
+    private final java.util.concurrent.atomic.AtomicInteger valueClassMissing =
+        new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.atomic.AtomicInteger valueClassOutOfRange =
+        new java.util.concurrent.atomic.AtomicInteger();
 
     /** 最近一次批量评分中，通过质量门禁（class gate 之前）的股票数。 */
     public int lastGatePassCount() { return lastGatePassCount; }
@@ -535,7 +560,14 @@ public final class BatchFactorPipeline {
                         if (factors.available() < 3) return;
                         gatePassed.incrementAndGet();   // 资产类别门禁之前的可用数 = 数据覆盖度
                         // 资产类别门禁（价值池与回测同口径，避免评分榜 ≠ 可买清单）
-                        if (def == ScoringProfile.VALUE && !GateRules.valueClassPass(factors)) return;
+                        if (def == ScoringProfile.VALUE) {
+                            var reason = GateRules.valueClassRejectReason(factors);
+                            if (reason != GateRules.ValueClassReject.PASS
+                                    && reason != GateRules.ValueClassReject.OFF) {
+                                countValueReject(reason);
+                                return;
+                            }
+                        }
 
                         double custom = def.score(factors);
                         var ss = StockScore.fromFactors(code, identity.name(),

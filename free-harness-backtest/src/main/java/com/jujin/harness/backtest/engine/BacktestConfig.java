@@ -16,9 +16,18 @@ public record BacktestConfig(
     LocalDate endDate,
     double   initialCapital,
     String   benchmarkCode,
-    int      warmupDays
+    int      warmupDays,
+    double   maxDrawdownPct   // 0=关闭回撤停止；默认 0.50
 ) {
     public static final String DEFAULT_BENCHMARK = IndexCode.DEFAULT_BENCHMARK;
+    public static final double DEFAULT_MAX_DRAWDOWN_PCT = 0.50;
+
+    /** 兼容旧 5 参构造：默认 50% 回撤停止。 */
+    public BacktestConfig(LocalDate startDate, LocalDate endDate, double initialCapital,
+                          String benchmarkCode, int warmupDays) {
+        this(startDate, endDate, initialCapital, benchmarkCode, warmupDays,
+            DEFAULT_MAX_DRAWDOWN_PCT);
+    }
 
     public static BacktestConfig standard(LocalDate startDate, LocalDate endDate) {
         return new BacktestConfig(startDate, endDate, 1.0, DEFAULT_BENCHMARK, 0);
@@ -35,6 +44,7 @@ public record BacktestConfig(
         else
             benchmarkCode = IndexCode.normalize(benchmarkCode); // 裸码 → 指数命名空间
         if (warmupDays < 0) warmupDays = 0;
+        if (maxDrawdownPct < 0) maxDrawdownPct = 0;
     }
 
     public Map<String, Object> toJson() {
@@ -44,6 +54,7 @@ public record BacktestConfig(
         m.put("initialCapital", initialCapital);
         m.put("benchmarkCode", benchmarkCode);
         m.put("warmupDays", warmupDays);
+        m.put("maxDrawdownPct", maxDrawdownPct);
         return m;
     }
 }

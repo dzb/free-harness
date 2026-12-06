@@ -32,14 +32,23 @@ public record FactorPanel(
         boolean momentumGatePass,
         boolean hasStockChg20,
         double stockChg20,
-        LocalDate stockChg20Start   // 20 日动量窗口起始交易日（板块超额同窗口用）
+        LocalDate stockChg20Start,  // 20 日动量窗口起始交易日（板块超额同窗口用）
+        String growthReason         // 成长因子不可用原因（空=可用）
     ) {
         /** 兼容旧 9 参构造（无窗口起点）。 */
         public Row(String code, Map<Factor, Double> factors, boolean liquid, boolean st,
                    boolean bse, boolean valueGatePass, boolean momentumGatePass,
                    boolean hasStockChg20, double stockChg20) {
             this(code, factors, liquid, st, bse, valueGatePass, momentumGatePass,
-                hasStockChg20, stockChg20, null);
+                hasStockChg20, stockChg20, null, "");
+        }
+
+        /** 兼容 10 参构造（无成长原因）。 */
+        public Row(String code, Map<Factor, Double> factors, boolean liquid, boolean st,
+                   boolean bse, boolean valueGatePass, boolean momentumGatePass,
+                   boolean hasStockChg20, double stockChg20, LocalDate stockChg20Start) {
+            this(code, factors, liquid, st, bse, valueGatePass, momentumGatePass,
+                hasStockChg20, stockChg20, stockChg20Start, "");
         }
     }
 
