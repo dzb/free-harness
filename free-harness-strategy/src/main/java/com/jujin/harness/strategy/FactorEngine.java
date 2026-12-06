@@ -52,11 +52,23 @@ public final class FactorEngine {
     private final NewsCache newsCache;
     private final SectorHeatService sectorHeatService;
     private final FundamentalsRefreshService fundamentalsRefreshService;
+    private final com.jujin.harness.market.store.CorporateEventStore corporateEventStore;
 
     /** 逆击检测器 — 无状态纯算法，实例字段复用。 */
     private final CounterStrikeDetector counterStrikeDetector = new CounterStrikeDetector();
     /** 量能分布检测器 — 使突击型逆击在核心因子管道中可用。 */
     private final VolumeProfileEngine volumeProfileEngine = new VolumeProfileEngine();
+
+    /** 兼容旧 6 参构造（无公司行动源时股息仍用代理）。 */
+    public FactorEngine(KLineStore klineStore,
+                        FundamentalsStore finDataStore,
+                        FundFlowCache fundFlowCache,
+                        NewsCache newsCache,
+                        SectorHeatService sectorHeatService,
+                        FundamentalsRefreshService fundamentalsRefreshService) {
+        this(klineStore, finDataStore, fundFlowCache, newsCache, sectorHeatService,
+            fundamentalsRefreshService, null);
+    }
 
     @Inject
     public FactorEngine(KLineStore klineStore,
@@ -64,13 +76,15 @@ public final class FactorEngine {
                         FundFlowCache fundFlowCache,
                          NewsCache newsCache,
                          SectorHeatService sectorHeatService,
-                         FundamentalsRefreshService fundamentalsRefreshService) {
+                         FundamentalsRefreshService fundamentalsRefreshService,
+                         com.jujin.harness.market.store.CorporateEventStore corporateEventStore) {
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
         this.fundFlowCache = fundFlowCache;
         this.newsCache = newsCache;
         this.sectorHeatService = sectorHeatService;
         this.fundamentalsRefreshService = fundamentalsRefreshService;
+        this.corporateEventStore = corporateEventStore;
     }
 
     /** 算某股票在 asOf 时点的全部客观因子强度。 */
@@ -182,7 +196,7 @@ public final class FactorEngine {
                 }
 
                 // 基本面 + 成长 + 稳定性 + PS + 股息率（复用 fundLines）
-                computeFundamentals(lines, price, f);
+                computeFundamentals(stock, asOf, lines, price, f);
             }
         }
 
@@ -297,7 +311,8 @@ public final class FactorEngine {
     // 基本面: PB/ROE/毛利/净利/负债/流动 + PS + 股息 + 成长 + 稳定性
     // ═══════════════════════════════════════════════════
 
-    private void computeFundamentals(List<String> lines, double price,
+    private void computeFundamentals(StockIdentity stock, LocalDate asOf,
+                                      List<String> lines, double price,
                                       Map<Factor, Double> f) {
         if (lines.isEmpty()) return;
 
@@ -338,10 +353,13 @@ public final class FactorEngine {
                 }
             }
 
-            // 股息率代理: TTM EPS × 30%（A股平均分红率）估算年化每股股息。
-            // 现有基本面快照没有实际每股派息字段；使用代理时名称/基数保持为
-            // 「TTM EPS × 30%」，不能把它当成已宣告分红。
-            if (ttm.eps() != null && ttm.eps() > 0
+            // 股息率：优先使用事件表中近十二个月的实际每股派息；没有事件记录时
+            // 才回退「TTM EPS × 30%」代理。代理口径与年度窗口在注释/文档中标明。
+            Double actualDividend = trailingDividend(stock, asOf);
+            if (actualDividend != null && price > 0) {
+                double yield = actualDividend / price * 100;
+                f.put(Factor.DIVIDEND, pctIntensity(yield, 5));
+            } else if (ttm.eps() != null && ttm.eps() > 0
                     && ttm.netProfit() != null && ttm.netProfit() > 0
                     && price > 0) {
                 double estDividend = ttm.eps() * 0.30;
@@ -798,6 +816,29 @@ public final class FactorEngine {
     // ═══════════════════════════════════════════════════
     // 基础工具
     // ═══════════════════════════════════════════════════
+
+    /**
+     * 近十二个月实际每股现金分红；null = 没有可用事件源，调用方回退代理。
+     * 有事件记录但窗口内为 0 时返回 0（真实“无分红”），不再用 EPS 代理。
+     */
+    private Double trailingDividend(StockIdentity stock, LocalDate asOf) {
+        if (corporateEventStore == null || stock == null || asOf == null) return null;
+        try {
+            var events = corporateEventStore.events(stock.code(), stock.market());
+            if (events.isEmpty()) return null;
+            LocalDate from = asOf.minusYears(1);
+            double sum = 0;
+            for (var e : events) {
+                if (e.exDate().isAfter(from) && !e.exDate().isAfter(asOf)) {
+                    sum += e.dividendPerShare().doubleValue();
+                }
+            }
+            return sum;
+        } catch (Exception e) {
+            LOG.debug("Dividend events unavailable for {}: {}", stock.code(), e.getMessage());
+            return null;
+        }
+    }
 
     /** 滚动十二个月估值基数；季度报告为累计口径时用“本期 + 上年年报 − 上年同期”。 */
     private record Ttm(Double revenue, Double netProfit, Double eps) {}

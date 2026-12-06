@@ -1,11 +1,14 @@
 package com.jujin.harness.strategy;
 
 import com.jujin.harness.market.KLineBar;
+import com.jujin.freeway.db.Database;
+import com.jujin.freeway.db.PoolConfig;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -60,6 +63,29 @@ class FactorEngineTest {
             "缺 2024Q1 时不能用 2023Q1 冒充一年同比");
         assertFalse(missingPrior.containsKey(Factor.REV_GROWTH),
             "缺 2024Q1 时不能用 2023Q1 冒充一年同比");
+    }
+
+    @Test
+    void actualCashDividendOverridesEpsProxy(@TempDir java.nio.file.Path dir) {
+        var db = Database.create(PoolConfig.defaults(
+            "jdbc:sqlite:" + dir.resolve("events.db") + "?busy_timeout=10000", "sa", ""));
+        try {
+            var events = new com.jujin.harness.market.store.CorporateEventStore(db);
+            events.upsertEvents("600519", com.jujin.harness.market.Market.CN,
+                List.of(new com.jujin.harness.market.store.CorporateEventStore.CorporateEvent(
+                    LocalDate.of(2025, 6, 1), new BigDecimal("4"), BigDecimal.ZERO,
+                    BigDecimal.ZERO, BigDecimal.ZERO, "test")));
+            var engine = new FactorEngine(null, null, null, null, null, null, events);
+            var stock = com.jujin.harness.market.StockIdentity.of("600519",
+                com.jujin.harness.market.Market.CN);
+            var bars = risingBars(120, 30, 40, 1000, 1000, 0);
+            String fy = fund("2024-12-31", 40e8, 4e8, 4);
+            var f = engine.computeStable(stock, LocalDate.of(2025, 8, 1), bars, List.of(fy));
+            // 实际每股派息 4 元 / 股价 40 = 10% → 股息强度满分
+            assertEquals(100.0, f.get(Factor.DIVIDEND), 1e-9);
+        } finally {
+            db.close();
+        }
     }
 
     @Test

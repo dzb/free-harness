@@ -50,6 +50,8 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
     private final Map<String, BenchmarkWindow> benchmarkWindows = new ConcurrentHashMap<>();
     private final java.util.concurrent.atomic.AtomicInteger benchmarkWindowQueries =
         new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.atomic.AtomicInteger benchmarkWindowRows =
+        new java.util.concurrent.atomic.AtomicInteger();
     private final String benchmarkCode;
 
     private record BenchmarkWindow(LocalDate anchor, List<KLineBar> bars) {}
@@ -138,6 +140,9 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
         var snapshot = new MarketSnapshot(date, market, prices,
             sectorHeat, suspensions, benchChange, 0.0, timingScore, drawdown60d, regime, this,
             sectorHeatService::getConceptTags, monthlyPhase);
+        // 只保留最近两个交易日：快照含上千只价格/停牌标记，按日期无限保留会在
+        // 长回测里积累内存；顺序回测最多需要当日与前一交易日。
+        snapshotCache.keySet().removeIf(d -> d.isBefore(date.minusDays(1)));
         snapshotCache.put(date, snapshot);
         return snapshot;
     }
@@ -226,8 +231,11 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
         return 0;
     }
 
-    /** 测试/观测：本次运行基准窗口的 SQL 次数。 */
+    /** 测试/观测：本次运行基准窗口的 SQL 次数与返回行数。 */
     int benchmarkWindowQueries() { return benchmarkWindowQueries.get(); }
+    int benchmarkWindowRows() { return benchmarkWindowRows.get(); }
+    /** 测试/观测：快照缓存保留的日期数。 */
+    int snapshotCacheSize() { return snapshotCache.size(); }
 
     private double benchmarkChange(LocalDate date, Market market) {
         double today = benchmarkClose(benchmarkCode, date).orElse(0);
@@ -266,6 +274,7 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
         }
         benchmarkWindowQueries.incrementAndGet();
         var bars = indexStore.query(code, date.minusDays(400), date.plusDays(10));
+        benchmarkWindowRows.addAndGet(bars.size());
         if (!bars.isEmpty()) benchmarkWindows.put(code, new BenchmarkWindow(date, bars));
         return bars;
     }
