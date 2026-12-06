@@ -2,8 +2,10 @@ package com.jujin.harness.backtest.execution;
 import com.jujin.harness.market.store.KLineStore;
 
 import com.jujin.harness.market.Market;
+import com.jujin.harness.market.store.CorporateEventStore;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.OptionalDouble;
 
 /**
@@ -31,6 +33,12 @@ public interface MarketDataAccess {
 
     /** 获取单只股票在指定日期的开盘价（用于 NextOpenFill）。 */
     OptionalDouble openPrice(String code, Market market, LocalDate date);
+
+    /** 当日除权除息事件；默认无事件（测试/轻量实现无需感知公司行动）。 */
+    default List<CorporateEventStore.CorporateEvent> corporateEvents(
+            String code, Market market, LocalDate date) {
+        return List.of();
+    }
 
     /** 向前回溯最近的有效价格（停牌时用） */
     OptionalDouble lastAvailablePrice(String code, Market market, LocalDate date, int maxLookback);

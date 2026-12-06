@@ -10,6 +10,8 @@ import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
 
 import com.jujin.harness.backtest.execution.*;
 import com.jujin.harness.market.Market;
+import com.jujin.harness.market.store.CorporateEventStore;
+import java.math.BigDecimal;
 import com.jujin.harness.strategy.StockScore;
 import com.jujin.harness.strategy.policy.ExitRule;
 import java.time.LocalDate;
@@ -287,6 +289,68 @@ class BacktestPortfolioTest {
         var enter = new Order.Enter("000001", "测试", 1000, 10.0, "买入", 80);
         pm.apply(List.of(enter), snapshot, config);
         assertTrue(pm.todayFees() > 0, "应扣除手续费");
+    }
+
+    @Test void corporateBonusKeepsEconomicValue() {
+        var pm = new BacktestPortfolio(CAPITAL, 1.0, 0.0, false, null);
+        var t0 = T0;
+        var t1 = T0.plusDays(1);
+        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "买入", 80)),
+            dummySnapshot(t0, "000001", 10.0), BacktestConfig.standard(t0, t1));
+        double before = pm.nav();
+
+        var event = new CorporateEventStore.CorporateEvent(t1,
+            BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO, "test");
+        var access = new MarketDataAccess() {
+            @Override public MarketSnapshot snapshot(LocalDate d, Market m) { return null; }
+            @Override public OptionalDouble closingPrice(String c, Market m, LocalDate d) { return OptionalDouble.empty(); }
+            @Override public OptionalDouble openPrice(String c, Market m, LocalDate d) { return OptionalDouble.empty(); }
+            @Override public OptionalDouble lastAvailablePrice(String c, Market m, LocalDate d, int ml) { return OptionalDouble.empty(); }
+            @Override public List<CorporateEventStore.CorporateEvent> corporateEvents(
+                    String c, Market m, LocalDate d) { return t1.equals(d) ? List.of(event) : List.of(); }
+        };
+        pm.applyCorporateActions(t1, access, Market.CN);
+        var pos = pm.positions().get(0);
+        assertEquals(200, pos.shares(), 0.001, "1:1 送股应翻倍 100 股底仓");
+        assertEquals(5.0, pos.avgCost(), 0.02, "送股后成本应摊薄（含少量买入费）");
+
+        pm.revalue(dummySnapshot(t1, "000001", 5.0));
+        assertEquals(before, pm.nav(), 0.01, "除权日经济价值应守恒");
+    }
+
+    @Test void corporateCashDividendAndRightsAreAccounted() {
+        var pm = new BacktestPortfolio(CAPITAL, 1.0, 0.0, false, null);
+        var t0 = T0;
+        var t1 = T0.plusDays(1);
+        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "买入", 80)),
+            dummySnapshot(t0, "000001", 10.0), BacktestConfig.standard(t0, t1));
+        double cashBefore = pm.availableCash();
+
+        var dividend = new CorporateEventStore.CorporateEvent(t1,
+            BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, "test");
+        pm.applyCorporateActions(t1, eventAccess(t1, dividend), Market.CN);
+        assertEquals(cashBefore + 100.0, pm.availableCash(), 0.01, "100 股 × 1 元分红");
+        pm.applyCorporateActions(t1, eventAccess(t1, dividend), Market.CN);
+        assertEquals(cashBefore + 100.0, pm.availableCash(), 0.01, "同一事件不能重复入账");
+
+        var rights = new CorporateEventStore.CorporateEvent(t1.plusDays(1),
+            BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("0.5"), new BigDecimal("4"), "test");
+        pm.applyCorporateActions(t1.plusDays(1), eventAccess(t1.plusDays(1), rights), Market.CN);
+        var pos = pm.positions().get(0);
+        assertEquals(150, pos.shares(), 0.001, "0.5 配股比例应增加 50 股");
+        assertTrue(pm.availableCash() < cashBefore + 100.0, "配股应扣减现金");
+    }
+
+    private static MarketDataAccess eventAccess(LocalDate date,
+                                                CorporateEventStore.CorporateEvent event) {
+        return new MarketDataAccess() {
+            @Override public MarketSnapshot snapshot(LocalDate d, Market m) { return null; }
+            @Override public OptionalDouble closingPrice(String c, Market m, LocalDate d) { return OptionalDouble.empty(); }
+            @Override public OptionalDouble openPrice(String c, Market m, LocalDate d) { return OptionalDouble.empty(); }
+            @Override public OptionalDouble lastAvailablePrice(String c, Market m, LocalDate d, int ml) { return OptionalDouble.empty(); }
+            @Override public List<CorporateEventStore.CorporateEvent> corporateEvents(
+                    String c, Market m, LocalDate d) { return date.equals(d) ? List.of(event) : List.of(); }
+        };
     }
 
     @Test void testRevalueUpdatesNav() {
