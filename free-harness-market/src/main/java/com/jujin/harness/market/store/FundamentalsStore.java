@@ -469,6 +469,52 @@ public final class FundamentalsStore {
         }
     }
 
+    /**
+     * 财报历史可回放范围：最早/最晚实际观测日、版本数、覆盖代码/季度数，
+     * 以及旧迁移遗留修订数（legacy>0 表示迁移前同公告日旧版不可还原）。
+     */
+    public ReplayCoverage replayCoverage() {
+        try {
+            var r = db.query("""
+                SELECT MIN(COALESCE(observed_date, visible_date, report_date)) AS a,
+                       MAX(COALESCE(observed_date, visible_date, report_date)) AS b,
+                       COUNT(*) AS versions,
+                       COUNT(DISTINCT code) AS codes,
+                       COUNT(DISTINCT report_date) AS quarters,
+                       SUM(CASE WHEN revision_id = 'legacy' THEN 1 ELSE 0 END) AS legacy
+                FROM fin_data_versions""").one(Row.class);
+            if (r.isEmpty()) return ReplayCoverage.EMPTY;
+            return new ReplayCoverage(
+                r.get().asLocalDate("a"), r.get().asLocalDate("b"),
+                nzLong(r.get().asLong("versions")), nzLong(r.get().asLong("codes")),
+                nzLong(r.get().asLong("quarters")), nzLong(r.get().asLong("legacy")));
+        } catch (Exception e) {
+            LOG.warn("FundamentalsStore replayCoverage failed: {}", e.getMessage());
+            return ReplayCoverage.EMPTY;
+        }
+    }
+
+    private static long nzLong(Long v) { return v == null ? 0 : v; }
+
+    public record ReplayCoverage(LocalDate replayFrom, LocalDate replayTo,
+                                 long versions, long codes, long quarters,
+                                 long legacyRevisions) {
+        public static final ReplayCoverage EMPTY = new ReplayCoverage(
+            null, null, 0, 0, 0, 0);
+
+        public java.util.Map<String, Object> toJson() {
+            var m = new java.util.LinkedHashMap<String, Object>();
+            m.put("replayFrom", replayFrom != null ? replayFrom.toString() : null);
+            m.put("replayTo", replayTo != null ? replayTo.toString() : null);
+            m.put("versions", versions);
+            m.put("codes", codes);
+            m.put("quarters", quarters);
+            m.put("legacyRevisions", legacyRevisions);
+            m.put("completeHistory", legacyRevisions == 0);
+            return m;
+        }
+    }
+
     /** 当前股票还有多少财务行未记录公告日期。 */
     public int missingPublishDateCount(String code) {
         try {
