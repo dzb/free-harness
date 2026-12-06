@@ -287,6 +287,24 @@ class KLineStoreTest {
         assertTrue(after.stream().noneMatch(r -> r.code().equals("600123")), "删除后 coverage 行应移除");
     }
     @Test
+    void factorFirstThenPriceKeepsCoverageBoundary() {
+        String code = "601998";
+        var d1 = LocalDate.of(2026, 3, 2);
+        var d2 = LocalDate.of(2026, 3, 3);
+        // 先写因子（覆盖行尚不存在），再写价格：最终边界/版本应一致
+        factors.upsertFactors(code, Market.CN, List.of(
+            new AdjustmentFactorStore.Factor(d1, BigDecimal.ONE)));
+        store.upsert(List.of(bar(d1), bar(d2)), code, Market.CN,
+            KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
+
+        var c = coverage(code);
+        assertEquals(d1, c.factorFirstDate());
+        assertEquals(d1, c.factorLastDate());
+        assertEquals(1, c.factorVersion(), "先因子后价格不应重置版本");
+        assertEquals(d2, c.lastDate());
+    }
+
+    @Test
     void priceWritesDoNotClearFactorCoverage() {
         String code = "601999";
         var d1 = LocalDate.of(2026, 3, 2);
