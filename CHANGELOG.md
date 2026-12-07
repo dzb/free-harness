@@ -28,7 +28,8 @@
   收敛到 TuiTheme（OpenCode 语义色、truecolor/256/NO_COLOR）；回复/工具区
   改用长分割线，移除 agent 字样；工具摘要移到正文后并收紧起始间距；
   TUI 新增多账号列表/切换，pf/chat 自动带当前账号；启动 K 线门槛改为老股票
-  1 年、次新股按自身历史 120 根，启动页逐只显示未就绪原因（notReadyReason）。
+  1 年、次新股按自身历史 120 根，启动页逐只显示未就绪原因（notReadyReason）；
+  对话新增 `tui_command` 只读视图工具。
 
 ## 0.1.10 — 2026-12-07
 
