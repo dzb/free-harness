@@ -38,9 +38,10 @@ public final class FundamentalsClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(FundamentalsClient.class);
 
-    private static final String DATACENTER_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get";
-    /** 备用入口：同一东财 datacenter API 的备用域名（主域名超时/不可达时回退）。 */
-    private static final String BACKUP_DATACENTER_URL = "https://datacenter.eastmoney.com/api/data/v1/get";
+    // 2026-12-07 实测：datacenter-web 主域名持续连接超时，datacenter 域名正常。
+    // 默认先走可用域名，失败再回退旧主域名；两者是同一 datacenter API 口径。
+    private static final String DATACENTER_URL = "https://datacenter.eastmoney.com/api/data/v1/get";
+    private static final String BACKUP_DATACENTER_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get";
 
     /** 分页拉取页数上限: 2 页 × 20 期 = 40 期, 足够覆盖 2020-01 起（≈27 期）。 */
     private static final int MAX_PAGES = 2;
@@ -87,7 +88,7 @@ public final class FundamentalsClient {
         } catch (IOException e) {
             if (primaryUrl == null || !primaryUrl.startsWith(DATACENTER_URL)) throw e;
             String backupUrl = backupUrl(primaryUrl);
-            LOG.warn("Fundamentals primary host failed ({}), retry backup host", e.getMessage());
+            LOG.warn("Fundamentals active host failed ({}), retry fallback host", e.getMessage());
             var backup = HttpRequest.newBuilder(URI.create(backupUrl))
                 .timeout(Duration.ofSeconds(10))
                 .header("User-Agent", DataUtils.UA)
