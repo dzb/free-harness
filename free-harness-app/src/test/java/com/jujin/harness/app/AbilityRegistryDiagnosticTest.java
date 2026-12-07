@@ -91,7 +91,7 @@ class AbilityRegistryDiagnosticTest {
                 + " names = " + face.tools().stream().map(t -> t.name()).sorted().toList());
             // 文档（AGENTS.md / ChatAgent 注释）写死的核心工具数以此为准：
             // 含默认开启的 web_search/web_fetch；runner 注入的 tool_search/tool_invoke 不计入。
-            assertEquals(62, face.tools().size(),
+            assertEquals(64, face.tools().size(),
                 "chat 核心工具面数量变化了——同步 AGENTS.md 与 ChatAgent 注释: "
                     + face.tools().stream().map(t -> t.name()).sorted().toList());
             var chatNames = face.tools().stream().map(t -> t.name()).toList();
@@ -99,6 +99,8 @@ class AbilityRegistryDiagnosticTest {
             assertTrue(chatNames.contains("get_job_status"), "异步进度必须可查询");
             assertTrue(chatNames.contains("screen_fundamentals"), "基本面筛选必须进对话工具面");
             assertTrue(chatNames.contains("batch_valuations"), "批量估值必须进对话工具面");
+            assertTrue(chatNames.contains("screen_strategy"), "策略评分筛选必须进对话工具面");
+            assertTrue(chatNames.contains("aigu_diagnose"), "AIGU 二次确认必须可调用");
         } catch (Exception e) {
             throw new RuntimeException(e);
         } finally {
