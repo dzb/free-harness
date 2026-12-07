@@ -25,6 +25,17 @@
   行业历史存储说明和市值口径（估算股本 × 前复权价）。
 - 清理 Java/配置文件的尾随空白。
 
+## 0.1.11 后续补丁
+
+- `get_job_status` 持久化 `requestedPhases`；未请求阶段显示 `not_requested`，不再把
+  上一轮的 done 或本轮未跑的 pending 当成当前结果。
+- 基本面全市场报告增加 `latestReportCovered/latestReportTotal/latestReportRatio`。
+- 日线/财报缺口增加分类摘要：`internal/lateStart/withoutLatestBar` 与
+  `missingQuarter/staleLatestReport`。
+- 基本面接入东财可用域名并保留旧域名回退；常规回填检查最新报告期，避免“历史公告
+  日期齐全但最新季报未采到”时误判完成。
+- 基本面回填串行执行，避免 SQLite 跨线程事务冲突；取消后不再继续排队执行。
+
 ## 兼容与升级提示
 
 - 版本号统一升级到 `0.1.11`（模块、前端、vendor 坐标）。
@@ -34,7 +45,7 @@
 
 ## 验证
 
-- 全量后端测试：**1659 通过，0 失败，0 错误**。
+- 全量后端测试：**1663 通过，0 失败，0 错误**。
 - 结构检查：通过。
 - 研究脚本自动化测试：**6 项通过**。
 - `/healthz` 与 `/api/runtime/build-info` 构建后验证。
