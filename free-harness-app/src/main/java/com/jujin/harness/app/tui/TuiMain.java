@@ -573,12 +573,11 @@ public final class TuiMain {
             url.append("&attachmentIds=").append(java.net.URLEncoder.encode(ids.toString()));
         pendingAttachments.clear();
         // 用户输入与 agent 回复之间留出明确的视觉边界：空行 + 低对比标题。
-        println(terminal, "");
         divider(terminal);
         try {
             streamChat(url.toString(), terminal);
         } finally {
-            divider(terminal);
+            println(terminal, "");
         }
     }
 
@@ -625,7 +624,6 @@ public final class TuiMain {
 
     /** 折叠态的结尾摘要：次数 + 工具分布 + /trace 入口。 */
     private void printToolSummary(Terminal terminal) {
-        println(terminal, "");
         divider(terminal);
         var b = new AttributedStringBuilder();
         b.append("  🔧 本轮工具调用 " + turnToolCount + " 次",
@@ -850,8 +848,7 @@ public final class TuiMain {
                     waiter.stop();
                     flushDeltaTail(terminal);
                     if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
-                    if (!traceExpanded && turnToolCount > 0) printToolSummary(terminal);
-                    else if (traceExpanded && turnToolCount > 0) divider(terminal);
+                    boolean hasTools = turnToolCount > 0;
                     @SuppressWarnings("unchecked")
                     var data = (Map<String, Object>) ev.get("data");
                     if (data != null) {
@@ -861,6 +858,10 @@ public final class TuiMain {
                         boolean alreadyShown = textStreamed && !finalText.isEmpty()
                             && finalText.equals(streamedAll.toString().strip());
                         renderChat(data, terminal, alreadyShown);
+                    }
+                    if (hasTools) {
+                        if (!traceExpanded) printToolSummary(terminal);
+                        else divider(terminal);
                     }
                 }
                 case ERROR -> {
