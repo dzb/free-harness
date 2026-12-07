@@ -116,13 +116,21 @@ public final class BatchDiagnosisService {
                     catch (Exception e) { return null; }
                 })
                 .filter(Objects::nonNull)
-                .filter(d -> strategy == null
-                    ? Files.isRegularFile(scoresFile(d))
-                    : Files.isRegularFile(scoresFile(d, strategy)))
+                .filter(d -> hasScores(d, strategy))
                 .max(Comparator.naturalOrder());
         } catch (Exception e) {
             LOG.warn("latestScoreDate scan failed: {}", e.getMessage());
             return Optional.empty();
+        }
+    }
+
+    /** 评分文件存在且有内容；空文件/失败批次不能作为“最近日期”。 */
+    private boolean hasScores(LocalDate date, String strategy) {
+        Path f = strategy == null ? scoresFile(date) : scoresFile(date, strategy);
+        try {
+            return Files.isRegularFile(f) && Files.size(f) > 0;
+        } catch (Exception e) {
+            return false;
         }
     }
 

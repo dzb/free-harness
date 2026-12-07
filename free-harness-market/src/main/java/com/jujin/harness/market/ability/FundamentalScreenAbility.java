@@ -114,8 +114,7 @@ public final class FundamentalScreenAbility implements Ability {
             if (id != null && com.jujin.harness.market.service.UniverseFilter.isStStock(id.name())) continue;
             hits.add(new Row(e.getKey(), id != null ? id.name() : e.getKey(),
                 row.reportDate(), pe, pb, epsGrowth, revenueGrowth, roe, cap,
-                (epsGrowth == null ? 0 : epsGrowth) + (revenueGrowth == null ? 0 : revenueGrowth)
-                    - Math.max(0, pe - 5) * 0.15));
+                score(epsGrowth, revenueGrowth, pe)));
         }
         hits.sort(Comparator.comparingDouble(Row::score).reversed()
             .thenComparing(Row::code));
@@ -131,6 +130,10 @@ public final class FundamentalScreenAbility implements Ability {
               .append(" ROE=").append(fmt(r.roe())).append("%")
               .append(" 市值=").append(fmt(r.marketCapYi())).append("亿")
               .append(" 报告期=").append(r.reportDate()).append('\n');
+        }
+        if (hits.stream().anyMatch(r -> (r.epsGrowth() != null && Math.abs(r.epsGrowth()) > 1000)
+                || (r.revenueGrowth() != null && Math.abs(r.revenueGrowth()) > 1000))) {
+            sb.append("注：同比绝对值 >1000% 的异常基数项仅按 ±1000% 计入排序。\n");
         }
         sb.append("source=local:fin_data+kline_daily asOf=")
           .append(com.jujin.harness.market.TimeUtils.nowCn())
@@ -149,6 +152,17 @@ public final class FundamentalScreenAbility implements Ability {
     }
 
     /** 同一报告期股本（股）：优先权益/BPS，其次净利/EPS。 */
+    /** 排序分：同比做缩尾，避免低基数异常值霸榜；展示仍保留原始值。 */
+    private static double score(Double epsGrowth, Double revenueGrowth, Double pe) {
+        double growth = capGrowth(epsGrowth) + capGrowth(revenueGrowth);
+        return growth - Math.max(0, pe == null ? 0 : pe - 5) * 0.15;
+    }
+
+    private static double capGrowth(Double v) {
+        if (v == null) return 0;
+        return Math.max(-1000.0, Math.min(1000.0, v));
+    }
+
     private static Double sharesFrom(FinDataEntity row) {
         if (row == null) return null;
         if (row.totalEquity() != null && row.bps() != null && row.bps().signum() > 0) {
