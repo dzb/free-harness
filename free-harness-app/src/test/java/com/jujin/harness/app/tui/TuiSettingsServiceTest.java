@@ -17,6 +17,15 @@ class TuiSettingsServiceTest {
     }
 
     @Test
+    void activeAccountDefaultsToDefaultAndPersists(@TempDir Path dir) throws Exception {
+        var settings = new TuiSettingsService(dir);
+        assertEquals("default", settings.activeAccount());
+        settings.setActiveAccount("B");
+        assertEquals("B", new TuiSettingsService(dir).activeAccount());
+        assertTrue(Files.readString(dir.resolve("config.json")).contains("TUI_ACTIVE_ACCOUNT"));
+    }
+
+    @Test
     void persistsInPrettyJsonAndIsRemembered(@TempDir Path dir) throws Exception {
         var settings = new TuiSettingsService(dir);
         settings.setTraceExpanded(true);

@@ -26,7 +26,8 @@
   基本面筛选工具；batch_quotes/batch_valuations 参数容错与筛选工具发现关键词；screen_strategy
   动量/AIGU 评分筛选与 AIGU 二次确认；评分日期自动回退/滞后标记；TUI 颜色
   收敛到 TuiTheme（OpenCode 语义色、truecolor/256/NO_COLOR）；回复/工具区
-  改用长分割线，移除 agent 字样；工具摘要移到正文后并收紧起始间距。
+  改用长分割线，移除 agent 字样；工具摘要移到正文后并收紧起始间距；
+  TUI 新增多账号列表/切换，pf/chat 自动带当前账号。
 
 ## 0.1.10 — 2026-12-07
 

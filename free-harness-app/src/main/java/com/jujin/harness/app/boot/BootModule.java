@@ -301,7 +301,8 @@ public final class BootModule implements ModuleEx {
 
         @Override public void handle(HttpExchange ctx) throws Exception {
             if (!admin.require(ctx)) return;
-            ctx.sendJson(200, Map.of("traceExpanded", settings.traceExpanded()));
+            ctx.sendJson(200, Map.of("traceExpanded", settings.traceExpanded(),
+                "activeAccount", settings.activeAccount()));
         }
     }
 
@@ -321,12 +322,15 @@ public final class BootModule implements ModuleEx {
             try {
                 var body = JsonUtils.parseObject(ctx.bodyText());
                 Boolean expanded = body != null ? body.getBoolean("traceExpanded") : null;
-                if (expanded == null) {
-                    ctx.sendJson(400, Map.of("error", "traceExpanded 必填（true/false）"));
+                String account = body != null ? body.getString("activeAccount") : null;
+                if (expanded == null && (account == null || account.isBlank())) {
+                    ctx.sendJson(400, Map.of("error", "traceExpanded 或 activeAccount 至少一个"));
                     return;
                 }
-                settings.setTraceExpanded(expanded);
-                ctx.sendJson(200, Map.of("traceExpanded", expanded, "applied", true));
+                if (expanded != null) settings.setTraceExpanded(expanded);
+                if (account != null && !account.isBlank()) settings.setActiveAccount(account.strip());
+                ctx.sendJson(200, Map.of("traceExpanded", settings.traceExpanded(),
+                    "activeAccount", settings.activeAccount(), "applied", true));
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", DataUtils.errorMessage(e)));
             }

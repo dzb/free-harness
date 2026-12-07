@@ -20,4 +20,9 @@ class TuiThemeTest {
             assertFalse(TuiTheme.BODY.isEmpty(), "默认应启用颜色");
         }
     }
+
+    @Test
+    void defaultPromptHidesDefaultAccountSuffix() {
+        assertEquals("local", new TuiMain("http://localhost:1").promptLabel());
+    }
 }

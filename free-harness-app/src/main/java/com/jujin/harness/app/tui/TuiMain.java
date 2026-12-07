@@ -61,7 +61,7 @@ public final class TuiMain {
         "/diag", "/val", "/inv", "/bt", "/search", "/alerts", "/pf", "/memory",
         "/roles", "/metrics", "/health", "/tools", "/trace", "/margin", "/north",
         "/setup", "/key", "/web", "/status",
-        "/backfill", "/coverage",
+        "/accounts", "/account", "/backfill", "/coverage",
         "/new", "/sessions", "/switch", "/attach", "/help", "/quit"
     };
 
@@ -109,6 +109,7 @@ public final class TuiMain {
         try {
             var r = Json.parse(getRaw("/api/settings/tui"));
             if (r.get("traceExpanded") instanceof Boolean b) traceExpanded = b;
+            if (r.get("activeAccount") instanceof String a && !a.isBlank()) activeAccountId = a.strip();
         } catch (Exception ignored) {
             // 偏好读不到不影响使用
         }
@@ -188,7 +189,7 @@ public final class TuiMain {
             try {
                 String line = reader.readLine(
                     new AttributedStringBuilder()
-                        .append(CYAN + "local" + R + ACCENT + " ❯ " + R).toAnsi());
+                        .append(CYAN + tui.promptLabel() + R + ACCENT + " ❯ " + R).toAnsi());
                 if (line == null || line.strip().isEmpty()) continue;
                 line = line.strip();
                 if (line.startsWith("/")) {
@@ -473,8 +474,14 @@ public final class TuiMain {
                 row(terminal, "板块热度就绪", str(summary, "sectorHeatReady"), total);
                 row(terminal, "五维全就绪", str(summary, "allFiveReady"), total);
             }
+            case "/accounts" -> accountsCommand(terminal);
+            case "/account" -> {
+                if (parts.length < 2) { accountsCommand(terminal); break; }
+                switchAccount(parts[1], terminal);
+            }
             case "/pf" -> {
-                var data = Json.parse(getRaw("/api/portfolio"));
+                var data = Json.parse(getRaw("/api/portfolio?account="
+                    + java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8)));
                 header(terminal, "持仓（" + str(data, "account") + "）");
                 metric(terminal, "现金", str(data, "cash"));
                 metric(terminal, "盈亏", str(data, "pnl") + " (" + str(data, "pnlPct") + ")");
@@ -495,7 +502,7 @@ public final class TuiMain {
                 // 日常诊断默认 quick（与前端一致——token 1/5、时长 1/3）；回测/正式记录用 light/full
                 String mode = parts.length > 3 ? parts[3] : "quick";
                 // 账户上下文（第 4 参缺省 local——与 web/chat 同源；长期记忆按账户召回）
-                String account = parts.length > 4 ? parts[4] : ChatAgent.DEFAULT_USER_ID;
+                String account = parts.length > 4 ? parts[4] : activeAccountId;
                 String[] stock = resolveStock(parts[1], terminal);
                 if (stock == null) break;
                 String code = stock[0], name = stock[1];
@@ -554,6 +561,51 @@ public final class TuiMain {
         return "";
     }
 
+    /** 提示符显示当前账号：local / local[A]。 */
+    String promptLabel() {
+        return "default".equals(activeAccountId) ? "local" : "local[" + activeAccountId + "]";
+    }
+
+    private void accountsCommand(Terminal terminal) throws Exception {
+        var data = Json.parse(getRaw("/api/accounts"));
+        @SuppressWarnings("unchecked")
+        var list = (List<Map<String, Object>>) data.get("accounts");
+        header(terminal, "账号（当前 " + activeAccountId + "）");
+        if (list == null || list.isEmpty()) {
+            dim(terminal, "  暂无账号");
+            return;
+        }
+        for (var a : list) {
+            String id = str(a, "id");
+            var b = new AttributedStringBuilder();
+            b.append(id.equals(activeAccountId) ? "  * " : "    ", TuiTheme.fg(TuiTheme.Role.PRIMARY));
+            b.append(str(a, "id"), TuiTheme.fg(TuiTheme.Role.INFO));
+            b.append("  ").append(str(a, "name"), TuiTheme.fg(TuiTheme.Role.TEXT));
+            b.append("  风格=").append(str(a, "investStyle"));
+            b.append("  现金=").append(str(a, "cash"));
+            b.append("  初始=").append(str(a, "initialCash"));
+            terminal.writer().println(b.toAnsi());
+        }
+        dim(terminal, "  切换：/account <id>");
+    }
+
+    private void switchAccount(String id, Terminal terminal) throws Exception {
+        try {
+            Json.parse(getRaw("/api/accounts/"
+                + java.net.URLEncoder.encode(id, StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            err(terminal, "账号不存在或不可用: " + id);
+            return;
+        }
+        activeAccountId = id;
+        try {
+            postJson("/api/settings/tui", Map.of("activeAccount", id));
+        } catch (Exception ignored) {
+            dim(terminal, "  （当前会话已切换，偏好保存失败）");
+        }
+        println(terminal, GREEN + "  ✓ 当前账号: " + id + R);
+    }
+
     // ── chat（含 HITL）──
 
     private void chat(String message, Terminal terminal) throws Exception {
@@ -566,7 +618,8 @@ public final class TuiMain {
         }
         var url = new StringBuilder(baseUrl).append("/api/chat/stream?userId=")
             .append(ChatAgent.DEFAULT_USER_ID)
-            .append("&message=").append(java.net.URLEncoder.encode(message, StandardCharsets.UTF_8));
+            .append("&message=").append(java.net.URLEncoder.encode(message, StandardCharsets.UTF_8))
+            .append("&accountId=").append(java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8));
         if (!activeSessionId.isEmpty())
             url.append("&sessionId=").append(java.net.URLEncoder.encode(activeSessionId));
         if (ids.length() > 0)
@@ -886,6 +939,8 @@ public final class TuiMain {
     // 非流式 TEXT 整段渲染。只覆盖子集：标题/粗体/行内 code/列表。
 
     private final StringBuilder deltaBuf = new StringBuilder();
+    /** 当前 TUI 账号；local 为默认本地账号。 */
+    private String activeAccountId = "default";
 
     /** 单行 markdown → ANSI（标题/粗体/行内 code）。基础色由调用方设置。 */
     static String md(String line) {
