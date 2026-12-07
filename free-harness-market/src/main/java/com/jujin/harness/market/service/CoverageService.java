@@ -346,11 +346,16 @@ public final class CoverageService {
         }
         LocalDate min = null, max = null;
         int missingQuarters = 0;
+        int preListingCodes = 0;
         var entries = new ArrayList<Map<String, Object>>();
+        var firstTrades = firstTradeDates();
         for (var r : rows) {
             if (r.firstDate() != null && (min == null || r.firstDate().isBefore(min))) min = r.firstDate();
             if (r.lastDate() != null && (max == null || r.lastDate().isAfter(max))) max = r.lastDate();
-            int expected = quartersBetween(r.firstDate(), r.lastDate());
+            LocalDate effectiveFirst = effectiveFirstReport(r, firstTrades);
+            if (effectiveFirst != null && r.firstDate() != null
+                    && effectiveFirst.isAfter(r.firstDate())) preListingCodes++;
+            int expected = quartersBetween(effectiveFirst, r.lastDate());
             if (r.quarters() < expected) {
                 missingQuarters++;
                 if (entries.size() < MAX_GAP_ENTRIES) {
@@ -372,6 +377,7 @@ public final class CoverageService {
         int latestCovered = ((Number) latest.get("latestReportCovered")).intValue();
         out.put("latestReportTotal", total);
         out.put("latestReportRatio", coveredRatio(total, latestCovered));
+        out.put("preListingCodes", preListingCodes);
         int staleLatest = Math.max(0, total - latestCovered);
         out.put("staleLatestReport", staleLatest);
         var g = gaps(missingQuarters, entries, missingQuarters > entries.size());
@@ -385,6 +391,29 @@ public final class CoverageService {
     static double coveredRatio(int total, int covered) {
         if (total <= 0) return 0.0;
         return Math.round(Math.min(1.0, (double) covered / total) * 1000.0) / 1000.0;
+    }
+
+    /** 日线首笔交易日映射（财报覆盖以上市后应披露季度为准）。 */
+    private Map<String, LocalDate> firstTradeDates() {
+        var out = new LinkedHashMap<String, LocalDate>();
+        if (klineStore == null) return out;
+        try {
+            for (var r : klineStore.coverageRows(Market.CN,
+                    KLineStore.Period.DAILY, KLineStore.ADJUST_NONE)) {
+                if (r.code() != null && r.firstDate() != null) out.put(r.code(), r.firstDate());
+            }
+        } catch (Exception e) {
+            LOG.debug("CoverageService firstTradeDates failed: {}", e.getMessage());
+        }
+        return out;
+    }
+
+    static LocalDate effectiveFirstReport(FundamentalsStore.CoverageRow row,
+                                          Map<String, LocalDate> firstTrades) {
+        if (row == null) return null;
+        LocalDate first = row.firstDate();
+        LocalDate listed = firstTrades != null ? firstTrades.get(row.code()) : null;
+        return listed != null && (first == null || listed.isAfter(first)) ? listed : first;
     }
 
     /** 最新报告期的覆盖：latest 可能只有少数公司已披露，必须单独给出只数。 */
@@ -420,11 +449,12 @@ public final class CoverageService {
             out.put("gaps", gaps(1, List.of(Map.of("code", code, "note", "无季报数据")), false));
             return out;
         }
-        int expected = quartersBetween(row.firstDate(), row.lastDate());
+        LocalDate effectiveFirst = effectiveFirstReport(row, firstTradeDates());
+        int expected = quartersBetween(effectiveFirst, row.lastDate());
         var entries = new ArrayList<Map<String, Object>>();
         if (row.quarters() < expected && fundamentals != null) {
             var have = fundamentals.quarterEnds(code);
-            LocalDate q = lastQuarterEndBefore(row.firstDate());
+            LocalDate q = lastQuarterEndBefore(effectiveFirst);
             while (q != null && !q.isAfter(row.lastDate())) {
                 if (!have.contains(q)) {
                     var e = new LinkedHashMap<String, Object>();
