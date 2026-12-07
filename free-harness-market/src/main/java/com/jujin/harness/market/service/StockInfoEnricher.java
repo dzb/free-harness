@@ -58,14 +58,22 @@ public final class StockInfoEnricher {
 
     private final Path infoFile;
     private final HttpClientFacade http;
+    private final com.jujin.harness.market.store.IndustryHistoryStore industryHistory;
 
     /** 富化缓存 — code → (industry, conceptTags, createdAt)。 */
     private final ConcurrentHashMap<String, CacheEntry> cache = new ConcurrentHashMap<>();
 
-    @Inject
+    /** 测试/无库场景：只写 JSONL。 */
     public StockInfoEnricher(HttpClientFacade http) {
+        this(http, null);
+    }
+
+    @Inject
+    public StockInfoEnricher(HttpClientFacade http,
+                             com.jujin.harness.market.store.IndustryHistoryStore industryHistory) {
         this.infoFile = com.jujin.harness.kernel.DataLayout.cacheDir().resolve("stock_info.jsonl");
         this.http = http;
+        this.industryHistory = industryHistory;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -121,6 +129,9 @@ public final class StockInfoEnricher {
 
     /** 预热缓存 — 从 stock_info.jsonl 加载已有富化数据。 */
     public void warmup() {
+        if (industryHistory != null) {
+            industryHistory.importJsonl(infoFile.resolveSibling("stock_info_history.jsonl"));
+        }
         if (!Files.exists(infoFile)) return;
         try {
             int count = 0;
@@ -252,6 +263,12 @@ public final class StockInfoEnricher {
                 String old = all.get(e.getKey());
                 if (old == null || changed(old, e.getValue())) {
                     appendHistory(e.getKey(), e.getValue());
+                    if (industryHistory != null && e.getValue().industry() != null
+                            && !e.getValue().industry().isBlank()) {
+                        industryHistory.record(e.getKey(), e.getValue().industry(),
+                            e.getValue().createdAt().atZone(java.time.ZoneId.systemDefault())
+                                .toLocalDate());
+                    }
                 }
                 all.put(e.getKey(), lineFor(e.getKey(), e.getValue()));
             }
