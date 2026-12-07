@@ -130,20 +130,31 @@ public final class ValuationService {
                 currentEps != null && currentEps.signum() <= 0));
     }
 
-    /** 批量估值：供候选股比较；单只失败以 note 标记，不中断其它股票。 */
+    /** 批量估值：4 路并发；单只失败以 note 标记，不中断其它股票。 */
     public List<Valuation> snapshotBatch(List<String> codes, int years) {
-        if (codes == null) return List.of();
-        var out = new ArrayList<Valuation>(codes.size());
-        for (String code : codes) {
-            if (code == null || code.isBlank()) continue;
-            try {
-                out.add(snapshot(code, years));
-            } catch (Exception e) {
-                out.add(new Valuation(code, null, "无", null, null, null, null, null, null,
-                    null, 0, 0, "估值失败: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName())));
+        if (codes == null || codes.isEmpty()) return List.of();
+        var valid = codes.stream().filter(c -> c != null && !c.isBlank()).toList();
+        var futures = new ArrayList<java.util.concurrent.Future<Valuation>>(valid.size());
+        try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            for (String code : valid) {
+                futures.add(executor.submit(() -> {
+                    try {
+                        return snapshot(code, years);
+                    } catch (Exception e) {
+                        return new Valuation(code, null, "无", null, null, null, null, null, null,
+                            null, 0, 0, "估值失败: "
+                                + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
+                    }
+                }));
             }
+            var out = new ArrayList<Valuation>(futures.size());
+            for (var f : futures) {
+                try { out.add(f.get()); }
+                catch (Exception e) { out.add(new Valuation("", null, "无", null, null, null,
+                    null, null, null, null, 0, 0, "估值任务失败: " + e.getMessage())); }
+            }
+            return out;
         }
-        return out;
     }
 
     public record Valuation(
