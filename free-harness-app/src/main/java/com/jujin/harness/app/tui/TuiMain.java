@@ -597,13 +597,19 @@ public final class TuiMain {
             err(terminal, "账号不存在或不可用: " + id);
             return;
         }
+        boolean changed = !id.equals(activeAccountId);
         activeAccountId = id;
+        if (changed) {
+            // 同一会话历史可能含上一个账号的持仓/自选；切账号时开新会话，避免上下文串账。
+            activeSessionId = "";
+        }
         try {
             postJson("/api/settings/tui", Map.of("activeAccount", id));
         } catch (Exception ignored) {
             dim(terminal, "  （当前会话已切换，偏好保存失败）");
         }
-        println(terminal, GREEN + "  ✓ 当前账号: " + id + R);
+        println(terminal, GREEN + "  ✓ 当前账号: " + id + R
+            + (changed ? "（新会话开始，避免上下文串账号）" : ""));
     }
 
     // ── chat（含 HITL）──
@@ -625,7 +631,7 @@ public final class TuiMain {
         if (ids.length() > 0)
             url.append("&attachmentIds=").append(java.net.URLEncoder.encode(ids.toString()));
         pendingAttachments.clear();
-        // 用户输入与 agent 回复之间留出明确的视觉边界：空行 + 低对比标题。
+        // 用户输入与 agent 回复之间用长分割线做明确视觉边界。
         divider(terminal);
         try {
             streamChat(url.toString(), terminal);

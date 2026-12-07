@@ -168,9 +168,12 @@ def main() -> int:
     asset = load_panel_asset_scale(panel, day)
     with_contrib = [r for r in rows if contribution(r, args.strategy)]
     ranked = sorted(asset.items(), key=lambda kv: kv[1])
+    unique_values = sorted({v for _, v in ranked})
+    rank_of = {v: i for i, v in enumerate(unique_values)}
     size_bucket = {}
-    for idx, (code, _) in enumerate(ranked):
-        size_bucket[code] = idx * 5 // max(1, len(ranked))
+    for code, value in ranked:
+        # 同值必须同桶；按唯一值排名保留原 O(n log n) 去重语义。
+        size_bucket[code] = rank_of[value] * 5 // max(1, len(unique_values))
     regime = market_regime(day)
 
     report = {

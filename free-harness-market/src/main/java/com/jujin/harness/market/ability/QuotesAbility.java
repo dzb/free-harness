@@ -429,8 +429,13 @@ public final class QuotesAbility implements Ability {
                     } else {
                         var obj = com.jujin.freeway.commons.json.JsonUtils.parseObject(text);
                         if (obj != null) {
-                            addCode(out, obj.getString("code"));
-                            if (out.isEmpty()) addCode(out, obj.getString("symbol"));
+                            var nested = obj.getArray("codes");
+                            if (nested != null) {
+                                addCodes(out, nested);
+                            } else {
+                                addCode(out, obj.getString("code"));
+                                if (out.isEmpty()) addCode(out, obj.getString("symbol"));
+                            }
                         }
                     }
                 } catch (Exception ignored) {

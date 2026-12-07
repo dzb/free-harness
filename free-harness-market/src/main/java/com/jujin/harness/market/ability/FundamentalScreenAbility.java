@@ -97,9 +97,11 @@ public final class FundamentalScreenAbility implements Ability {
             Double epsGrowth = row.profitYoy() != null ? row.profitYoy().doubleValue() : null;
             Double revenueGrowth = row.revenueYoy() != null ? row.revenueYoy().doubleValue() : null;
             Double roe = row.roe() != null ? row.roe().doubleValue() : null;
-            Double cap = ttmEps != null && ttmEps.signum() > 0 && row.netProfit() != null
-                ? row.netProfit().doubleValue() / ttmEps.doubleValue() * price[0].doubleValue() / 1e8
-                : null;
+            // 市值必须用同一报告期的权益/每股净资产（或净利/EPS）反推股本；
+            // 不能用 latest 净利 / TTM EPS，两者报告期不同会把股本算错。
+            Double shares = sharesFrom(row);
+            Double cap = shares != null
+                ? shares * price[0].doubleValue() / 1e8 : null;
             if (pe == null || pe > peMax) continue;
             if (pb == null || pb > pbMax) continue;
             if (epsMin != null && (epsGrowth == null || epsGrowth < epsMin)) continue;
@@ -108,6 +110,8 @@ public final class FundamentalScreenAbility implements Ability {
             if (capMin != null && (cap == null || cap < capMin)) continue;
             if (capMax != null && (cap == null || cap > capMax)) continue;
             var id = stockIndex != null ? stockIndex.getIdentity(e.getKey()) : null;
+            if (stockIndex != null && id == null) continue; // 退市/未知代码不进横截面
+            if (id != null && com.jujin.harness.market.service.UniverseFilter.isStStock(id.name())) continue;
             hits.add(new Row(e.getKey(), id != null ? id.name() : e.getKey(),
                 row.reportDate(), pe, pb, epsGrowth, revenueGrowth, roe, cap,
                 (epsGrowth == null ? 0 : epsGrowth) + (revenueGrowth == null ? 0 : revenueGrowth)
@@ -142,6 +146,20 @@ public final class FundamentalScreenAbility implements Ability {
     private static Double optional(JsonObject args, String key) {
         if (args == null || args.get(key) == null) return null;
         try { return args.getDouble(key); } catch (Exception e) { return null; }
+    }
+
+    /** 同一报告期股本（股）：优先权益/BPS，其次净利/EPS。 */
+    private static Double sharesFrom(FinDataEntity row) {
+        if (row == null) return null;
+        if (row.totalEquity() != null && row.bps() != null && row.bps().signum() > 0) {
+            double shares = row.totalEquity().doubleValue() / row.bps().doubleValue();
+            if (shares > 0) return shares;
+        }
+        if (row.netProfit() != null && row.eps() != null && row.eps().signum() != 0) {
+            double shares = row.netProfit().doubleValue() / row.eps().doubleValue();
+            if (shares > 0) return shares;
+        }
+        return null;
     }
 
     private static String fmt(Double v) {

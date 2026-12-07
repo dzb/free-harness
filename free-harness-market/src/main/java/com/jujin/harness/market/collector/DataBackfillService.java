@@ -64,7 +64,6 @@ public final class DataBackfillService {
     private static final long API_DELAY_MS = 200;
     /** 公告日期轻量查询不拉取指标，使用更短间隔；其他阶段仍使用 API_DELAY_MS。 */
     private static final long PUBLISH_DATE_DELAY_MS = 50;
-    private static final int PUBLISH_DATE_CONCURRENCY = 4;
     /** 因子引擎需要至少 120 根日 K（用于 MOMENTUM/PRICE52W）。 */
     private static final int MIN_DAILY_BARS_FOR_FACTORS = 120;
     private static final int MAX_CONSECUTIVE_ERRORS = 10;
