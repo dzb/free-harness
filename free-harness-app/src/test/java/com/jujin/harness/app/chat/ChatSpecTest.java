@@ -55,5 +55,9 @@ class ChatSpecTest {
             "研究简报必须在对话面");
         assertFalse(ChatAgent.SPEC.denies("thesis_save"));
         assertFalse(ChatAgent.SPEC.denies("get_research_brief"));
+        assertFalse(ChatAgent.SPEC.denies("backfill_data"),
+            "深度回填必须能从对话触发，审批由 owner 策略处理");
+        assertFalse(ChatAgent.SPEC.denies("get_job_status"),
+            "异步任务进度必须能从对话查询");
     }
 }
