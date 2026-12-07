@@ -23,7 +23,7 @@
 
 | 项目 | 状态 | 当前实现与回归 |
 | --- | --- | --- |
-| S1 财报可见性/修订 | 已修复 | 版本表增加 `revision_id`、`observed_date`，旧表启动迁移；同公告日不同内容保留修订；结果/数据状态输出 `replayCoverage`（replayFrom/legacy 修订数）；单股与批量历史对照测试；`FundamentalsStoreTest`、`FundamentalsStoreMigrationTest`、`BatchFactorPipelineTest` |
+| S1 财报可见性/修订 | 已修复 | 版本表增加 `revision_id`、`observed_date`，旧表启动迁移；结果输出 `replayCoverage`（全局/单股 replayFrom、legacy 修订数）；单股、冷面板、暖面板逐季版本与稳定因子对照；`FundamentalsStoreTest`、`FundamentalsStoreMigrationTest`、`BatchFactorPipelineTest` |
 | S2 复权覆盖账本 | 已修复 | 价格写入只更新价格列，因子边界/版本保留；全量重建从两张事实表计算；`KLineStoreTest` 覆盖价格先写/因子先写/重建 |
 | S3 旧库迁移 | 已修复 | SQLite 主库与 WAL/SHM 一致迁移；拆库失败只清理本次新建文件；`DataLayoutTest`、`DatabaseSplitMigrationTest` |
 | S4 全文检索修订 | 已修复 | JSONL/FTS 增加稳定 `_revision`，MATCH/LIKE 按修订合并，合并后才截断；结果带 `revisionCount`/`relatedRevisions`；`DiagnosisSearchIndexTest` |
@@ -47,13 +47,13 @@
 | 跨模块：研究路径 | 已修复 | 研究命令统一 `market_db()/cache_dir()`，元数据写入实际库路径、面板目录和区间 |
 | 跨模块：回撤守护 | 已修复 | 读取已维护的 O(1) 回撤值，不再逐日重算完整指标快照 |
 
-**本轮验证。** 全量后端测试 **1658 个通过，0 失败**，结构检查通过；研究脚本自动化测试 **6 项通过**（`python3 -m unittest discover -s scripts/tests`），CI 已新增 Python research job。修复后的 `main` 与基线证据的差异以本节和代码回归为准，不再用基线脚本的预期直接判断新结果。
+**本轮验证。** 全量后端测试 **1659 个通过，0 失败**，结构检查通过；研究脚本自动化测试 **6 项通过**（`python3 -m unittest discover -s scripts/tests`），CI 已新增 Python research job。修复后的 `main` 与基线证据的差异以本节和代码回归为准，不再用基线脚本的预期直接判断新结果。
 
 **残余验收边界（逐项）。** 下列不是未实现的编号发现，而是当前实现仍无法满足的验收子项；在对应触发条件下才影响结果。
 
 | 编号 | 残余边界 | 当前处理/影响 | 建议后续 |
 | --- | --- | --- | --- |
-| S1 | 迁移前同公告日旧修订已被旧主键覆盖，无法还原 | 迁移后新修订完整；`replayCoverage` 会标出 legacy 修订数，提示可回放历史不完整 | 保留边界；如需完整历史需外部版本档案 |
+| S1 | 迁移前同公告日旧修订已被旧主键覆盖，无法还原；`replayCoverage` 能标明范围和 legacy 修订数 | 迁移后新修订完整；单股/冷面板/暖面板已对齐；更早版本只能依赖外部历史档案 | 保留边界；接入外部版本档案时可导入到版本表 |
 | R2 | 行业历史已入 `stock_industry_history`，但只能从首次记录开始；早于首条回退当前缓存。`ASSET_SCALE` 已改为当日市值口径，但总股本仍由净利润/EPS 估算，不是交易所股本 | 历史早期行业归属与股本精度仍受限；口径须标注为估算总市值 | 接入真实股本历史后替换估算；更早行业需外部档案回填 |
 
 

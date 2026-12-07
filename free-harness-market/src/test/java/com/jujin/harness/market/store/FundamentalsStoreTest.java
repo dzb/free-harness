@@ -128,6 +128,8 @@ class FundamentalsStoreTest {
         assertTrue(coverage.quarters() > 0);
         assertTrue(coverage.versions() > 0);
         assertTrue(coverage.toJson().containsKey("completeHistory"));
+        assertEquals(1, store.replayCoverage("600008").codes());
+        assertEquals(2, store.replayCoverage("600008").versions());
     }
 
     @Test
