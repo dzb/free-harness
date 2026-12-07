@@ -159,6 +159,7 @@ SSE 进度事件照旧（`ResearchOrchestrationAbility` 合成事件模式）。
 | `get_fund_flow` | market-data | 资金流：`source/asOf/degraded`（源 eastmoney；源端通常滞后 1 天，**>2 天**判落后） | chat / 诊断内部 |
 | `lookup_stock` | quotes | 名称/代码检索：`source=local-index asOf=—`；无命中如实标 `degraded=true（本地股票索引无匹配）` | chat / 诊断内部 |
 | `aigu_diagnose` | aigu-framework | 艾古框架诊断（`{code, asOf?, preset?=framework\|calibrated\|calibrated-pressure\|theory}`）：结论/基元（P、上方筹码、量比、RSI、52周位置、ATR）/最近 HVN/箱体/波浪/仓位系数/离场信号 + 触发·否决·黄牌·空头镜像·观察项；与策略、BiasHunter 共用同一 `AiguAssessment`。只读 | chat / 诊断 agent 模式 |
+| `backfill_data` | data-router | 深度补数（`{code\|all, phases?, since?}`）：异步启动、single-flight、断点续补；`since` 早于地板明确拒绝；写操作，**必须经 HITL 审批**。触发后立即返回，可继续对话，用 `get_job_status(kind=backfill)` 查进度 | chat |
 | `get_job_status(kind=backfill)` | data-router | 补数进度（`{phase?}`）：running/status/sinceDate/各阶段 completed/total/errorCount + `pausedReason`/`pausedUntil`（暂停到期自动续跑）；**不含 doneCodes/errors 明细** | chat |
 | `get_pulse` | pulse | 个股快照（`{code}`）：一次返回行情（price/changePct/quoteAsOf + `source/asOf/degraded`）与**最近一次**诊断（decision/confidence/position/at）；无诊断时 `lastDiagnosis:null` + hint。**只读，不触发新诊断**；停牌（无成交）时 asOf 回退本地最后交易日 | chat |
 | `get_diagnosis_trend` | diagnosis-history | 历史诊断走势（`{code, limit?=10(≤50)}`）：按时间列出决策/置信度 + `trend`（首次/维持/转向，bullish/bearish/neutral 口径同 `get_sentiment`）+ `changes`（真正换向的点）+ `confidenceDelta`。**只读历史，不触发新诊断**；无历史返回 `{state:"none", hint}` | chat |
