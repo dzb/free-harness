@@ -20,6 +20,8 @@ public final class ChatModule implements ModuleEx {
         binder.bind(ChatSessionStore.class).to(ChatSessionStore.class);
         binder.bind(ChatAgent.class).to(ChatAgent.class);
         binder.bind(SessionConsolidator.class).to(SessionConsolidator.class);
+        binder.contribute(com.jujin.harness.agent.ability.Ability.class)
+            .addDeferred(com.jujin.harness.app.tui.TuiCommandAbility.class);
 
         // ── Chat endpoints ─────────────────────────────────────
         var routes = binder.contribute(Route.class);

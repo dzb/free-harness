@@ -74,7 +74,7 @@ public final class ChatAgent {
     static final int HISTORY_MSG_TRUNCATE = 1_500;
 
     /**
-     * Chat = 核心研究面：64 个核心工具（含默认开启的 web_search/web_fetch；开关走
+     * Chat = 核心研究面：65 个核心工具（含默认开启的 web_search/web_fetch；开关走
      * /api/settings/web）+ MCP 元工具。
      *
      * <p>长尾能力（回测标定、数据补采/重建、系统自检、艾古专项、反思/记忆列表）不常驻
@@ -87,7 +87,7 @@ public final class ChatAgent {
             "batch-analyze", "portfolio", "research", "brief", "research-reports", "macro", "moneyflow",
             "research-schedule", "memory",
             "data-router", "invalidation", "screen", "fundamental-screen",
-            "aigu-framework", "strategy-screen",
+            "aigu-framework", "strategy-screen", "tui-commands",
             "ops-status", "mcp-external"),
         java.util.Set.of(
             // 数据面：data_status/ensure_data/backfill_data/get_job_status 在对话面；
@@ -1030,6 +1030,8 @@ public final class ChatAgent {
             + "失效条件复核 → `list_invalidations`/`settle_invalidation`。\n");
         sb.append("- 批量分析自选（\"把自选都分析一遍\"）→ `batch_analyze`（异步），进度 `get_batch_status`。\n");
         sb.append("- 过往认知 → `memory_search`；值得长期保留的认知用 `memory_write` 沉淀。\n");
+        sb.append("- TUI 只读视图（账号/持仓/预警/状态/指标/角色/工具目录/覆盖）→ `tui_command`；"
+            + "会话切换、附件、密钥等客户端命令不能由对话代执行。\n");
         sb.append("\n## 输出\n直接用中文纯文本回答；不要输出 JSON、字段名或过程说明。"
             + "若网关强制 JSON，只输出 {\"reply\":\"<完整中文回答>\"}。\n");
         // 数据口径段固定放在**最后**：前缀仍逐字节稳定（prompt 缓存不失效）
