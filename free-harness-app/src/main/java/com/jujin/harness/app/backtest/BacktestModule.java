@@ -72,6 +72,9 @@ public final class BacktestModule implements ModuleEx {
         b.bind(ParameterCalibrationService.class).to(ParameterCalibrationService.class);
         b.bind(KLineMarketDataAccess.class).to(KLineMarketDataAccess.class);
         b.bind(BatchDiagnosisService.class).to(BatchDiagnosisService.class);
+        // 策略评分筛选（依赖 batch score 文件；随服务绑定注册）
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
+            .addDeferred(com.jujin.harness.app.diagnosis.StrategyScreenAbility.class);
         // 回测能力（agent 工具面）
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.app.backtest.BacktestAbility.class);
