@@ -17,4 +17,12 @@ class BackfillFreshnessTest {
         assertEquals(LocalDate.of(2025, 9, 30),
             DataBackfillService.expectedLatestReportDate(LocalDate.of(2026, 2, 1)));
     }
+
+    @Test
+    void quarterCountMatchesCoverageBasis() {
+        assertEquals(28, DataBackfillService.quartersBetween(
+            LocalDate.of(2019, 12, 31), LocalDate.of(2026, 9, 30)));
+        assertEquals(1, DataBackfillService.quartersBetween(
+            LocalDate.of(2026, 9, 30), LocalDate.of(2026, 9, 30)));
+    }
 }
