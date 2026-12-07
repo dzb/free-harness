@@ -1,0 +1,40 @@
+# free-harness v0.1.11 发版说明
+
+发布日期：2026-12-07
+
+本版在 0.1.10 基础上开放对话内深度回填，并完成 0.1.10 变动面的审计打磨。
+
+## 对话内深度回填
+
+- chat 工具面恢复 `backfill_data`：支持单股或全市场、`since` 起点、按阶段补
+  `kline_daily` / `fundamentals`；任务异步启动，断点续补。
+- `backfill_data` 为写操作，必须经 HITL 审批；批准后才启动后台任务。
+- 工具面新增只读 `get_job_status`，可查 backfill/rebuild 进度；触发后可继续对话。
+- 现有 `DataBackfillService` 已具备 single-flight、进度持久化和暂停续跑，不需要额外
+  Agent 会话级 Job 框架。
+
+## 审计打磨
+
+- 行业历史评分改为预加载 `asOf` 快照，避免逐股 SQL；行业历史继续写入
+  `stock_industry_history`，研究脚本按日期回放。
+- 成交时间按 `code@date` 缓存，减少分钟文件重复解压，并输出 `fillTimeCacheSize`。
+- 空财报版本库不再误报 `completeHistory=true`。
+- 回测结果 runId 清洗后全为非法字符时回退 UUID。
+- `factor_exposure_report.py` 市场状态只查一次、规模分桶去除 O(n²)；删除死代码。
+- 修正 chat 提示词轮数与 `CHAT_MAX_TURNS` 不一致；同步工具面计数（60）、
+  行业历史存储说明和市值口径（估算股本 × 前复权价）。
+- 清理 Java/配置文件的尾随空白。
+
+## 兼容与升级提示
+
+- 版本号统一升级到 `0.1.11`（模块、前端、vendor 坐标）。
+- 无破坏性 API/配置格式变更；新增工具字段为附加字段。
+- 历史行业库与 0.1.10 数据兼容，启动时继续导入基线；面板 v7 继续有效。
+- `v0.1.10` 标签保持不变，本版为新标签。
+
+## 验证
+
+- 全量后端测试：**1659 通过，0 失败，0 错误**。
+- 结构检查：通过。
+- 研究脚本自动化测试：**6 项通过**。
+- `/healthz` 与 `/api/runtime/build-info` 构建后验证。
