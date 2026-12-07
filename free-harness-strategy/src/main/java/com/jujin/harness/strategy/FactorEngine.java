@@ -396,12 +396,14 @@ public final class FactorEngine {
                 if (ttm.revenue() != null && ttm.revenue() > 0) {
                     f.put(Factor.REVENUE_SCALE, scaleIntensity(ttm.revenue()));
                 }
-                if (latest.bps != null && latest.bps > 0
-                        && ttm.eps() != null && ttm.eps() > 0
-                        && ttm.netProfit() != null && ttm.netProfit() > 0) {
+                if (ttm.eps() != null && ttm.eps() > 0
+                        && ttm.netProfit() != null && ttm.netProfit() > 0
+                        && price > 0) {
+                    // 市值规模 = (净利润/EPS 估算总股本) × 当日收盘价。
+                    // 价格随日变化，避免把账面净资产当成市值暴露（R2）。
                     double shares = ttm.netProfit() / ttm.eps();
-                    double derivedEquity = shares * latest.bps;
-                    f.put(Factor.ASSET_SCALE, scaleIntensity(derivedEquity));
+                    double marketCap = shares * price;
+                    f.put(Factor.ASSET_SCALE, scaleIntensity(marketCap));
                 }
                 // 深度质量: 从 JSON 提取 balance sheet + cash flow 字段
                 String latestJson = sorted.get(sorted.size() - 1).getValue();

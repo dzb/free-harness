@@ -89,7 +89,21 @@ def load_industry_book():
                 continue
             if r.get("code") and r.get("industry"):
                 current[r["code"]] = r["industry"]
-    history = defaultdict(list)
+    history = defaultdict(set)
+    db = market_db()
+    if db.exists():
+        try:
+            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+            for code, industry, d in con.execute(
+                    "SELECT code, industry, effective_date FROM stock_industry_history"
+                    " WHERE market='CN'").fetchall():
+                try:
+                    history[code].add((date.fromisoformat(str(d)[:10]), industry))
+                except Exception:
+                    continue
+            con.close()
+        except Exception:
+            pass
     hist_file = cache / "stock_info_history.jsonl"
     if hist_file.exists():
         for line in hist_file.read_text(encoding="utf-8").splitlines():
@@ -99,10 +113,11 @@ def load_industry_book():
             except Exception:
                 continue
             if r.get("code") and r.get("industry"):
-                history[r["code"]].append((d, r["industry"]))
-    for vals in history.values():
-        vals.sort()
-    return IndustryBook(current, history)
+                history[r["code"]].add((d, r["industry"]))
+    out = defaultdict(list)
+    for code, vals in history.items():
+        out[code] = sorted(vals)
+    return IndustryBook(current, out)
 
 
 class IndustryBook:

@@ -224,6 +224,8 @@ public final class DataModule implements ModuleEx {
                 () -> c.extension(com.jujin.harness.agent.ability.AnalysisAbility.class).all()));
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
         b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
+        b.bind(com.jujin.harness.market.store.IndustryHistoryStore.class)
+            .to(com.jujin.harness.market.store.IndustryHistoryStore.class);
         b.bind(AlertService.class).to(AlertService.class);
         b.bind(DataFeed.class).to(DataFeed.class);
         b.bind(MarketDataFacade.class).to(MarketDataFacade.class);
