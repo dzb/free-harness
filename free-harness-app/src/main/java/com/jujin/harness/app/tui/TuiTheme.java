@@ -12,6 +12,7 @@ final class TuiTheme {
 
     enum Role {
         TEXT(255, 0xe0, 0xe0, 0xe0),
+        EMPHASIS(180, 0xe5, 0xc0, 0x7b),
         MUTED(245, 0x6a, 0x6a, 0x6a),
         SUBTLE(238, 0x4b, 0x4c, 0x5c),
         PRIMARY(216, 0xfa, 0xb2, 0x83),
@@ -42,7 +43,8 @@ final class TuiTheme {
     static final String RED = ansi(Role.ERROR);
     static final String ACCENT = ansi(Role.PRIMARY);
     static final String CODE = ansi(Role.CODE);
-    static final String BODY = ansi(Role.TEXT);
+    /** 正文用 OpenCode 的 emphasized yellow（截图中正文色）。 */
+    static final String BODY = ansi(Role.EMPHASIS);
     static final String MUTED = ansi(Role.MUTED);
     static final String BORDER = ansi(Role.BORDER);
     static final String STRONG = ansi(Role.STRONG);
