@@ -69,7 +69,11 @@ public final class CorporateEventSyncService {
         try {
             if (hiThink == null || !hiThink.enabled()) return 0;
             var acts = hiThink.corporateActions(code);
-            if (acts.isEmpty()) return 0;
+            if (acts.isEmpty()) {
+                eventStore.markCoverage(code, Market.CN,
+                    CorporateEventStore.CoverageStatus.EMPTY, 0, "hithink", "source returned no events");
+                return 0;
+            }
             var evs = new ArrayList<CorporateEventStore.CorporateEvent>(acts.size());
             for (var a : acts) {
                 evs.add(new CorporateEventStore.CorporateEvent(
@@ -77,6 +81,8 @@ public final class CorporateEventSyncService {
                     BigDecimal.ZERO, BigDecimal.ZERO, "hithink"));
             }
             eventStore.upsertEvents(code, Market.CN, evs);
+            eventStore.markCoverage(code, Market.CN,
+                CorporateEventStore.CoverageStatus.COVERED, evs.size(), "hithink", "");
             var diff = compareWithCurrent(code, evs);
             double maxDiff = ((Number) diff.get("maxDiffAbs")).doubleValue();
             int compared = ((Number) diff.getOrDefault("comparedDates", 0)).intValue();
@@ -89,6 +95,9 @@ public final class CorporateEventSyncService {
             LOG.info("Event-driven factor sync {}: {} events -> {} daily factors", code, evs.size(), n);
             return n;
         } catch (Exception e) {
+            eventStore.markCoverage(code, Market.CN,
+                CorporateEventStore.CoverageStatus.ERROR, 0, "hithink",
+                com.jujin.harness.market.DataUtils.errorMessage(e));
             LOG.warn("Event-driven factor sync failed for {}: {}", code, e.getMessage());
             return 0;
         }
