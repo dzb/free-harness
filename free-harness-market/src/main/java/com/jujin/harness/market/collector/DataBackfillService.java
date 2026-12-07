@@ -2100,12 +2100,27 @@ public final class DataBackfillService {
                 }
             }
         } else {
-            if (!finDataStore.query(code, com.jujin.harness.market.TimeUtils.nowCn()).isBlank()) {
+            // 不含 since 的常规补数也要检查最新报告期，不能只看公告日期是否齐全：
+            // 旧逻辑在“历史行都有 pub_date、但最新季报未采到”时直接 return，造成
+            // 回填显示完成但对最新财报没有写入。
+            var latest = finDataStore.latestReportDate(code);
+            var expected = expectedLatestReportDate(com.jujin.harness.market.TimeUtils.nowCn());
+            if (latest.isPresent() && !latest.get().isBefore(expected)) {
                 patchPublishDates(code);
                 if (finDataStore.missingPublishDateCount(code) == 0) return;
             }
         }
         dataFeed.collect(DataTopic.FINANCIALS, code, Market.CN);
+    }
+
+    /** 按 A 股法定披露截止日估算当前应已可得的最新报告期（用于常规补数判新鲜）。 */
+    static LocalDate expectedLatestReportDate(LocalDate today) {
+        int year = today.getYear();
+        int month = today.getMonthValue();
+        if (month >= 11) return LocalDate.of(year, 9, 30); // 三季报（10/31 截止）
+        if (month >= 9) return LocalDate.of(year, 6, 30);  // 中报（8/31 截止）
+        if (month >= 5) return LocalDate.of(year, 3, 31);  // 一季报（4/30 截止）
+        return LocalDate.of(year - 1, 9, 30);              // 年报未截止前，上一年三季报
     }
 
     private void patchPublishDates(String code) throws IOException, InterruptedException {
