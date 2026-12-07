@@ -55,6 +55,9 @@ class QuotesAbilityBatchTest {
                 "{\"codes\":\"600519，000001\"}")));
         assertEquals(List.of("600519"),
             QuotesAbility.parseCodes(JsonUtils.parseObject("{\"code\":\"600519\"}")));
+        assertEquals(List.of("600519", "000858"),
+            QuotesAbility.parseCodes(JsonUtils.parseObject(
+                "{\"codes\":\"[\\\"600519\\\",\\\"000858\\\"]\"}")));
     }
 
     @Test

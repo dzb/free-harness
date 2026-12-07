@@ -204,21 +204,10 @@ public final class QuotesAbility implements Ability {
             .readOnly().timeoutMs(60_000)
             .executor(args -> {
                 if (valuation == null) return "估值服务不可用";
-                var codes = new ArrayList<String>();
-                if (args != null && args.getArray("codes") != null) {
-                    var arr = args.getArray("codes");
-                    for (int i = 0; i < arr.size(); i++) {
-                        String c = TickerNormalizer.normalize(String.valueOf(arr.getString(i)), Market.CN);
-                        if (!c.isEmpty()) codes.add(c);
-                    }
-                } else if (args != null && args.getString("codes") != null) {
-                    for (String c : args.getString("codes").split(",")) {
-                        String n = TickerNormalizer.normalize(c.trim(), Market.CN);
-                        if (!n.isEmpty()) codes.add(n);
-                    }
-                }
+                var codes = parseCodes(args);
                 if (codes.size() < 2 || codes.size() > MAX_BATCH) {
-                    return "需要 2–20 只股票，当前 " + codes.size();
+                    return "需要 2–20 只股票，当前 " + codes.size()
+                        + "。codes 请传数组，例如 [\"600519\",\"000858\"]";
                 }
                 int years = 5;
                 if (args != null && args.get("years") instanceof Number n) years = Math.max(1, Math.min(10, n.intValue()));
@@ -428,22 +417,46 @@ public final class QuotesAbility implements Ability {
         if (args == null) return out;
         Object raw = args.get("codes");
         if (raw instanceof com.jujin.freeway.commons.json.JsonArray arr) {
-            for (int i = 0; i < arr.size(); i++) {
-                Object el = arr.get(i);
-                String text;
-                if (el instanceof JsonObject obj) {
-                    text = obj.getString("code");
-                    if (text == null) text = obj.getString("symbol");
-                } else {
-                    text = el != null ? String.valueOf(el) : null;
-                }
-                addCode(out, text);
-            }
+            addCodes(out, arr);
         } else if (raw != null) {
-            for (String c : String.valueOf(raw).split("[,，;；\\s]+")) addCode(out, c);
+            String text = String.valueOf(raw).strip();
+            // 模型有时把数组再序列化成字符串："[\"600519\",\"000858\"]"
+            if (text.startsWith("[") || text.startsWith("{")) {
+                try {
+                    var arr = com.jujin.freeway.commons.json.JsonUtils.parseArray(text);
+                    if (arr != null) {
+                        addCodes(out, arr);
+                    } else {
+                        var obj = com.jujin.freeway.commons.json.JsonUtils.parseObject(text);
+                        if (obj != null) {
+                            addCode(out, obj.getString("code"));
+                            if (out.isEmpty()) addCode(out, obj.getString("symbol"));
+                        }
+                    }
+                } catch (Exception ignored) {
+                    for (String c : text.split("[,，;；\\s]+")) addCode(out, c);
+                }
+            } else {
+                for (String c : text.split("[,，;；\\s]+")) addCode(out, c);
+            }
         }
         if (out.isEmpty()) addCode(out, args.getString("code"));
         return out.stream().distinct().toList();
+    }
+
+    private static void addCodes(List<String> out,
+                                 com.jujin.freeway.commons.json.JsonArray arr) {
+        for (int i = 0; i < arr.size(); i++) {
+            Object el = arr.get(i);
+            String text;
+            if (el instanceof JsonObject obj) {
+                text = obj.getString("code");
+                if (text == null) text = obj.getString("symbol");
+            } else {
+                text = el != null ? String.valueOf(el) : null;
+            }
+            addCode(out, text);
+        }
     }
 
     private static void addCode(List<String> out, String text) {
