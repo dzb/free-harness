@@ -225,6 +225,11 @@ public final class DataRouterAbility implements Ability {
                                 sb.append(", covered=").append(m.get("covered"))
                                   .append('/').append(m.get("total"));
                             }
+                            if (m.containsKey("latestReportCovered")) {
+                                sb.append(", latestReport=").append(m.get("latestReport"))
+                                  .append(" (").append(m.get("latestReportCovered"))
+                                  .append('/').append(m.get("latestReportTotal")).append(')');
+                            }
                             Object gaps = m.get("gaps");
                             if (gaps instanceof java.util.Map<?, ?> g) {
                                 sb.append(", 缺口=").append(g.get("total")).append(" 处");
@@ -407,6 +412,16 @@ public final class DataRouterAbility implements Ability {
                 sb.append("{\"running\":").append(backfill.isRunning())
                   .append(",\"status\":\"").append(p.status).append("\"");
                 if (p.sinceDate != null) sb.append(",\"sinceDate\":\"").append(p.sinceDate).append("\"");
+                if (!p.requestedPhases.isEmpty()) {
+                    sb.append(",\"requestedPhases\":[");
+                    boolean firstRequested = true;
+                    for (String rp : p.requestedPhases) {
+                        if (!firstRequested) sb.append(',');
+                        firstRequested = false;
+                        sb.append('"').append(rp).append('"');
+                    }
+                    sb.append(']');
+                }
                 if (backfill.currentSource() != null) {
                     sb.append(",\"source\":\"").append(backfill.currentSource()).append("\"");
                 }
@@ -427,7 +442,7 @@ public final class DataRouterAbility implements Ability {
                     if (!first) sb.append(',');
                     first = false;
                     sb.append("\"").append(e.getKey()).append("\":{")
-                      .append("\"status\":\"").append(ph.status).append("\",")
+                      .append("\"status\":\"").append(p.phaseStatus(e.getKey())).append("\",")
                       .append("\"completed\":").append(ph.completed).append(',')
                       .append("\"total\":").append(ph.total).append(',')
                       .append("\"errorCount\":").append(ph.errors.size()).append(',')
