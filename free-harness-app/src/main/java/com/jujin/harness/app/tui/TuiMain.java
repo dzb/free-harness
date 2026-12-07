@@ -2162,11 +2162,18 @@ public final class TuiMain {
      * （2026-11-19 设计变更）：没配 LLM 也能进主界面，配置走 /setup。
      */
     void showStartupStatus(Terminal terminal) {
-        Map<String, Object> st;
-        try {
-            st = Json.parse(getRaw("/api/boot/status"));
-        } catch (Exception e) {
-            return;   // 状态读不到不影响进界面
+        Map<String, Object> st = fetchBootStatus();
+        if (st == null) return;
+        // 后端刚通过 health 时，K线/财报 store 可能还在预热：稍等再判，
+        // 避免把“刚启动的几秒”误报成“数据仍在准备”。
+        for (int i = 0; i < 12 && !Boolean.TRUE.equals(st.get("ready"))
+                && allWatchlistNotReady(st); i++) {
+            try { Thread.sleep(250L); } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+            st = fetchBootStatus();
+            if (st == null) return;
         }
         if (Boolean.TRUE.equals(st.get("ready"))) {
             println(terminal, GREEN + "  ✓ 数据就绪" + R);
@@ -2174,6 +2181,24 @@ public final class TuiMain {
         }
         println(terminal, statusLine(st, barWidth(terminal, 4), "  "));
         hint(terminal, "数据仍在准备 — 输入 /setup 查看进度或配置密钥");
+    }
+
+    private Map<String, Object> fetchBootStatus() {
+        try {
+            return Json.parse(getRaw("/api/boot/status"));
+        } catch (Exception e) {
+            return null;   // 状态读不到不影响进界面
+        }
+    }
+
+    private static boolean allWatchlistNotReady(Map<String, Object> st) {
+        Object raw = st.get("watchlist");
+        if (!(raw instanceof List<?> list) || list.isEmpty()) return false;
+        for (Object o : list) {
+            if (o instanceof Map<?, ?> m
+                    && Boolean.TRUE.equals(m.get("klineReady"))) return false;
+        }
+        return true;
     }
 
     // ── /key /web /status（密钥闭环 TUI 面）──────────────────
