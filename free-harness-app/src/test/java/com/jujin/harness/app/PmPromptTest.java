@@ -52,6 +52,17 @@ class PmPromptTest {
     }
 
     @Test
+    void decisionStyleDoesNotPreselectHoldTier() {
+        for (String style : STYLES) {
+            String p = DiagnosisPrompts.pm(Market.CN, style);
+            assertFalse(p.contains("审慎稳健 = lean HOLD"),
+                style + ": risk preference must not bias the decision tier");
+            assertTrue(p.contains("决策风格只约束仓位与执行节奏"),
+                style + ": decision tier must be evidence-led");
+        }
+    }
+
+    @Test
     void injectsStyleSpecificHoldPolicy() {
         assertTrue(DiagnosisPrompts.pm(Market.CN, "momentum").contains("不得以 HOLD 回避判断"));
         assertTrue(DiagnosisPrompts.pm(Market.CN, "quant").contains("要求方向性下注"));
