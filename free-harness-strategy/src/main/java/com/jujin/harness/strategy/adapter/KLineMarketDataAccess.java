@@ -55,6 +55,8 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
         new java.util.concurrent.atomic.AtomicInteger();
     private final java.util.concurrent.atomic.AtomicInteger benchmarkWindowRows =
         new java.util.concurrent.atomic.AtomicInteger();
+    private final com.jujin.harness.market.minute.MinuteStore minuteStore =
+        com.jujin.harness.market.minute.MinuteStore.fromEnvironment();
     private final String benchmarkCode;
 
     private record BenchmarkWindow(LocalDate anchor, List<KLineBar> bars) {}
@@ -113,6 +115,24 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
     @Override
     public String snapshotBenchmarkCode() {
         return benchmarkCode;
+    }
+
+    @Override
+    public FillTime fillTime(String code, java.time.LocalDate date) {
+        try {
+            for (var period : new com.jujin.harness.market.minute.MinutePeriod[]{
+                    com.jujin.harness.market.minute.MinutePeriod.M1,
+                    com.jujin.harness.market.minute.MinutePeriod.M5}) {
+                var bars = minuteStore.load(code, period, date);
+                if (!bars.isEmpty()) {
+                    return new FillTime(date.atTime(bars.get(0).time()),
+                        "MINUTE_" + period.key().toUpperCase());
+                }
+            }
+        } catch (Exception e) {
+            LOG.debug("Minute fill time unavailable for {}@{}: {}", code, date, e.getMessage());
+        }
+        return new FillTime(date.atTime(9, 30), "MODEL_OPEN");
     }
 
     @Override

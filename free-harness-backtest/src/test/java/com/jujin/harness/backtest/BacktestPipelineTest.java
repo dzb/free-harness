@@ -122,6 +122,40 @@ class BacktestPipelineTest {
     }
 
     @Test
+    void fillTimeUsesMinuteSourceWhenAvailable() {
+        var start = LocalDate.of(2026, 1, 5);
+        var end = LocalDate.of(2026, 1, 8);
+        var config = new BacktestConfig(start, end, 1_000_000, "000905", 0);
+        var engine = new BacktestEngine();
+        var market = new ScriptedMarket(10.0, 10.5, 10.5, 10.5, 10.5) {
+            @Override
+            public com.jujin.harness.backtest.execution.MarketDataAccess.FillTime fillTime(
+                    String code, LocalDate date) {
+                return new com.jujin.harness.backtest.execution.MarketDataAccess.FillTime(
+                    date.atTime(9, 31), "MINUTE_M1");
+            }
+        };
+        var portfolio = new BacktestPortfolio(config.initialCapital(), 1.0, 0.0,
+            false, new DefaultBroker(0, 0, 0));
+        var provider = new SignalProvider() {
+            @Override
+            public List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,
+                                        List<Position> holdings, double availableCash) {
+                if (date.equals(start) && holdings.isEmpty()) {
+                    return List.of(new Order.Enter("000001", "测试股", 0,
+                        snapshot.price("000001"), "测试", 75));
+                }
+                return List.of();
+            }
+        };
+        var result = engine.runPipelined(config, provider, market, portfolio, null);
+        var fill = result.records().stream().filter(r -> !r.fills().isEmpty())
+            .findFirst().orElseThrow().fills().get(0);
+        assertEquals("MINUTE_M1", fill.fillTimeSource());
+        assertEquals(java.time.LocalDateTime.of(2026, 1, 6, 9, 31), fill.fillTime());
+    }
+
+    @Test
     void ordersWithoutFillPriceAreDroppedNotFilledAtClose() {
         var start = LocalDate.of(2026, 1, 5);
         var end = LocalDate.of(2026, 1, 7);

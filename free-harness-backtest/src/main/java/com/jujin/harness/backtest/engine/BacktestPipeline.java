@@ -142,11 +142,13 @@ public final class BacktestPipeline {
             }
             var signalDates = new java.util.IdentityHashMap<Order, LocalDate>();
             var orderIds = new java.util.IdentityHashMap<Order, String>();
+            var fillTimes = new java.util.IdentityHashMap<Order, MarketDataAccess.FillTime>();
             for (var o : fillable) {
                 signalDates.put(o, pendingSignalDates.getOrDefault(o, d));
                 orderIds.put(o, pendingOrderIds.getOrDefault(o, ""));
+                fillTimes.put(o, marketDataAccess.fillTime(orderCode(o), d));
             }
-            portfolio.apply(fillable, snapshot, config, fillPrices, signalDates, orderIds);
+            portfolio.apply(fillable, snapshot, config, fillPrices, signalDates, orderIds, fillTimes);
             pendingOrders.clear();
             pendingSignalDates.clear();
             pendingOrderIds.clear();
