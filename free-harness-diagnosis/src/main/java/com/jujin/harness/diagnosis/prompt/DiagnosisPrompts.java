@@ -130,7 +130,7 @@ public final class DiagnosisPrompts {
         1. 核心理念: your reasoning must flow from this principle
         2. 单票上限: your llm_pm_position must NOT exceed this limit
         3. 止损容差 / 持仓周期: align stop loss and horizon with philosophy
-        4. 决策风格: match — "审慎稳健" = lean HOLD; "果断激进" = lean action
+        4. 决策风格只约束仓位与执行节奏, 不预设 BUY/HOLD/SELL 档位；档位必须由证据与下方 HOLD 规则决定。
         5. 分析维度权重: the raw analyst reports are annotated with [权重 N.N] and
            自评置信度. Give proportionally more weight to high-weight, high-confidence
            reports. Explicitly discount reports whose weight is low for this style,

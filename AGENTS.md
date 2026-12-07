@@ -399,6 +399,7 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 - `AUDIT-2026-11-19-R4.md` — 第三 / 四轮审计合并报告：r3 复核、r4 结构收敛、门禁变化、残留清单
 - `docs/data-layer-v2.md` — CN 日线 raw+复权因子 V2 设计
 - `docs/data-layer-v3.md` — 事实/派生分层 × 覆盖账本 × 事件驱动因子（现行契约）
+- `docs/agent-harness-prompt-audit-2026-12-07.md` — Agent Harness 结构与系统提示词审计、修正及验收记录
 - `docs/agent-autonomy-design.md` — agent 自主能力设计（已实施）：复核层 / 长自由循环 /
   经验闭环 / 心跳
 - `docs/memory-design.md` — 记忆线设计（M1/M2/M3 已实施）：身份域 principal /
