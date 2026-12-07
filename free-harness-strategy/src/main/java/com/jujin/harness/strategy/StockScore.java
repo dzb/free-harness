@@ -113,6 +113,65 @@ public record StockScore(
         return scoreCoverage.getOrDefault(strategy, 1.0);
     }
 
+    /** 从评分文件 JSON 还原，保留 coverage/缺项/贡献（旧文件字段缺失时为空）。 */
+    public static StockScore fromJson(com.jujin.freeway.commons.json.JsonObject obj) {
+        if (obj == null) return null;
+        var code = obj.getString("code");
+        if (code == null) return null;
+        var valuationFactors = new java.util.LinkedHashMap<Factor, Double>();
+        var vf = obj.getObject("valuationFactors");
+        if (vf != null) {
+            for (var key : vf.keySet()) {
+                try {
+                    Double v = vf.getDouble(key);
+                    if (v != null) valuationFactors.put(Factor.valueOf(key), v);
+                } catch (Exception ignored) { }
+            }
+        }
+        var coverage = new java.util.LinkedHashMap<String, Double>();
+        var cov = obj.getObject("scoreCoverage");
+        if (cov != null) for (var key : cov.keySet()) {
+            Double v = cov.getDouble(key);
+            if (v != null) coverage.put(key, v);
+        }
+        var missing = new java.util.LinkedHashMap<String, java.util.List<String>>();
+        var miss = obj.getObject("missingFactors");
+        if (miss != null) for (var key : miss.keySet()) {
+            var arr = miss.getArray(key);
+            if (arr == null) continue;
+            var vals = new java.util.ArrayList<String>();
+            for (int i = 0; i < arr.size(); i++) {
+                String v = arr.getString(i);
+                if (v != null) vals.add(v);
+            }
+            missing.put(key, java.util.List.copyOf(vals));
+        }
+        var contributions = new java.util.LinkedHashMap<String, java.util.Map<String, Double>>();
+        var contrib = obj.getObject("factorContributions");
+        if (contrib != null) for (var key : contrib.keySet()) {
+            var inner = contrib.getObject(key);
+            if (inner == null) continue;
+            var vals = new java.util.LinkedHashMap<String, Double>();
+            for (var f : inner.keySet()) {
+                Double v = inner.getDouble(f);
+                if (v != null) vals.put(f, v);
+            }
+            contributions.put(key, java.util.Map.copyOf(vals));
+        }
+        return new StockScore(code, obj.getString("name") != null ? obj.getString("name") : code,
+            obj.getString("industry") != null ? obj.getString("industry") : "",
+            dbl(obj, "techScore"), dbl(obj, "fundamentalScore"),
+            dbl(obj, "sentimentScore"), dbl(obj, "flowScore"),
+            dbl(obj, "valueScore"), dbl(obj, "momentumScore"), dbl(obj, "garpScore"),
+            dbl(obj, "valuationScore"), dbl(obj, "roadmapStage"), dbl(obj, "aiguScore"),
+            dbl(obj, "entryTimingScore"), valuationFactors, coverage, missing, contributions);
+    }
+
+    private static double dbl(com.jujin.freeway.commons.json.JsonObject obj, String key) {
+        Double v = obj.getDouble(key);
+        return v != null ? v : 0.0;
+    }
+
     public Map<String, Object> toJson() {
         var m = new LinkedHashMap<String, Object>();
         m.put("code", code);

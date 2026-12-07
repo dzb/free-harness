@@ -267,6 +267,11 @@ public final class BatchDiagnosisService {
     private StockScore parseScoreLine(String json) {
         try {
             var obj = JsonUtils.parseObject(json);
+            var parsed = StockScore.fromJson(obj);
+            if (parsed != null && (parsed.valueScore() != 0 || parsed.momentumScore() != 0
+                    || parsed.garpScore() != 0 || parsed.aiguScore() != 0)) {
+                return parsed;
+            }
             var code = nvl(obj.getString("code"), "");
             var name = nvl(obj.getString("name"), "");
             var industry = nvl(obj.getString("industry"), "");
