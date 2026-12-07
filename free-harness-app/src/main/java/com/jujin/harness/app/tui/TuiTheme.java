@@ -43,8 +43,10 @@ final class TuiTheme {
     static final String RED = ansi(Role.ERROR);
     static final String ACCENT = ansi(Role.PRIMARY);
     static final String CODE = ansi(Role.CODE);
-    /** 正文用 OpenCode 的 emphasized yellow（截图中正文色）。 */
-    static final String BODY = ansi(Role.EMPHASIS);
+    /** 正文普通文字：OpenCode text（白灰）。 */
+    static final String BODY = ansi(Role.TEXT);
+    /** 加粗/标题：OpenCode emphasized yellow。 */
+    static final String EMPHASIS = ansi(Role.EMPHASIS);
     static final String MUTED = ansi(Role.MUTED);
     static final String BORDER = ansi(Role.BORDER);
     static final String STRONG = ansi(Role.STRONG);
