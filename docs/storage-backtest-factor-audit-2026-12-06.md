@@ -30,7 +30,7 @@
 | S5 回测结果文件 | 已修复 | 运行 ID 写入文件名/结果头，`AtomicWrite` 原子发布，SHA-256 与文件同记录绑定；`BacktestResultWriterTest`、`BacktestRunRepositoryTest` |
 | B1 公司行动 | 已修复 | 持仓送转/分红/配股在开盘成交与估值前入账；结果披露应用事件数、影响持仓及 COVERED/EMPTY/UNKNOWN/ERROR 覆盖分布，区分“同步成功无事件”与“没有事件数据”；`BacktestPortfolioTest`、`CorporateEventStoreTest` |
 | B2 风控终止 | 已修复 | 输出请求/实际观察区间、停止原因和持仓；年化按实际观察期；主回测/标定/定时入口均可配置 `maxDrawdownPct`，标定报告记录阈值；`BacktestOutcomeTest`、`BacktestRunRankingTest` |
-| B3 成交流水 | 已修复 | `Fill` 记录信号日/成交日/订单 ID/模型成交时间/实际数量/价格/金额/费用；JSON 由成交生成；`BacktestPipelineTest` |
+| B3 成交流水 | 已修复 | `Fill` 记录信号日/成交日/订单 ID/成交时间与来源/实际数量/价格/金额/费用；有分钟线时取首根 M1/M5，缺失才回退 MODEL_OPEN；`BacktestPipelineTest` |
 | B4 减仓状态 | 已修复 | 减半成交后才标记，清仓/重建重置；加仓次数跨部分减仓保留；`BacktestPortfolioTest` |
 | B5 现金缓冲 | 已修复 | 买入/加仓/回补统一受现金−净值×buffer 约束；同日竞争现金用例 |
 | B6 基准读取 | 已修复 | 指数窗口按日缓存，稀疏历史按时间回溯；结果标注 `benchmarkRoles` 并输出 `dataAccessMetrics`（SQL/行数/缓存）；250 日查询/行数/堆增量回归；快照预填上限可配置；`KLineMarketDataAccessCacheTest` |
@@ -47,14 +47,13 @@
 | 跨模块：研究路径 | 已修复 | 研究命令统一 `market_db()/cache_dir()`，元数据写入实际库路径、面板目录和区间 |
 | 跨模块：回撤守护 | 已修复 | 读取已维护的 O(1) 回撤值，不再逐日重算完整指标快照 |
 
-**本轮验证。** 全量后端测试 **1655 个通过，0 失败**，结构检查通过；研究脚本自动化测试 **6 项通过**（`python3 -m unittest discover -s scripts/tests`），CI 已新增 Python research job。修复后的 `main` 与基线证据的差异以本节和代码回归为准，不再用基线脚本的预期直接判断新结果。
+**本轮验证。** 全量后端测试 **1656 个通过，0 失败**，结构检查通过；研究脚本自动化测试 **6 项通过**（`python3 -m unittest discover -s scripts/tests`），CI 已新增 Python research job。修复后的 `main` 与基线证据的差异以本节和代码回归为准，不再用基线脚本的预期直接判断新结果。
 
 **残余验收边界（逐项）。** 下列不是未实现的编号发现，而是当前实现仍无法满足的验收子项；在对应触发条件下才影响结果。
 
 | 编号 | 残余边界 | 当前处理/影响 | 建议后续 |
 | --- | --- | --- | --- |
 | S1 | 迁移前同公告日旧修订已被旧主键覆盖，无法还原 | 迁移后新修订完整；`replayCoverage` 会标出 legacy 修订数，提示可回放历史不完整 | 保留边界；如需完整历史需外部版本档案 |
-| B3 | `fillTime` 是日线引擎模型成交时间（09:30），不是真实日内成交回报时间；订单 ID 已补 | 日线回测可对账，分钟级时序不可复现 | 接入分钟/逐笔成交时间与真实回报 |
 | R2 | 行业历史从本版本开始记录；早于首条记录回退当前缓存；市值列仍是 ASSET_SCALE 账面净资产代理 | 历史早期行业归属可能不精确，市值暴露不是真实市值 | 补历史行业档案，改用当日市值口径 |
 
 
