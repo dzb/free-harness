@@ -2109,7 +2109,8 @@ public final class DataBackfillService {
             // 回填显示完成但对最新财报没有写入。
             var latest = finDataStore.latestReportDate(code);
             var expected = expectedLatestReportDate(com.jujin.harness.market.TimeUtils.nowCn());
-            if (latest.isPresent() && !latest.get().isBefore(expected)) {
+            if (latest.isPresent() && !latest.get().isBefore(expected)
+                    && !hasFundamentalGap(code)) {
                 patchPublishDates(code);
                 if (finDataStore.missingPublishDateCount(code) == 0) return;
             }
@@ -2125,6 +2126,29 @@ public final class DataBackfillService {
         if (month >= 9) return LocalDate.of(year, 6, 30);  // 中报（8/31 截止）
         if (month >= 5) return LocalDate.of(year, 3, 31);  // 一季报（4/30 截止）
         return LocalDate.of(year - 1, 9, 30);              // 年报未截止前，上一年三季报
+    }
+
+    /** 本地已有报告期是否缺季（按上市日/首份报告之后的季度边界判断）。 */
+    private boolean hasFundamentalGap(String code) {
+        try {
+            var first = finDataStore.earliestDate(code);
+            var last = finDataStore.latestReportDate(code);
+            if (first.isEmpty() || last.isEmpty()) return true;
+            var listed = klineStore.earliestDate(code, Market.CN,
+                com.jujin.harness.market.store.KLineStore.Period.DAILY);
+            var effective = listed.isPresent() && listed.get().isAfter(first.get())
+                ? listed.get() : first.get();
+            int expected = quartersBetween(effective, last.get());
+            return finDataStore.count(code) < expected;
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    static int quartersBetween(LocalDate from, LocalDate to) {
+        if (from == null || to == null || to.isBefore(from)) return 0;
+        return (int) (java.time.temporal.ChronoUnit.MONTHS.between(
+            from.withDayOfMonth(1), to.withDayOfMonth(1)) / 3) + 1;
     }
 
     private void patchPublishDates(String code) throws IOException, InterruptedException {
