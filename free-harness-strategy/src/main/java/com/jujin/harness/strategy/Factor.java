@@ -48,7 +48,7 @@ public enum Factor {
 
     // ── 规模 (价值型偏好大公司=稳定性, 越大越好) ──
     REVENUE_SCALE,// 营收规模 log10 归一化 强度: 越高规模越大
-    ASSET_SCALE,  // 市值规模（估算股本×收盘价）log10 归一化 强度: 越高市值越大
+    ASSET_SCALE,  // 市值规模（估算股本×前复权价）log10 归一化 强度: 越高市值越大
 
     // ── 深度质量 (12字段补全后新增) ──
     CASH_QUALITY,    // 现金质量 opCFps/eps 强度: 越高利润现金含量越高

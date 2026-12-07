@@ -29,4 +29,3 @@ url = "../vendor"
 "free-harness-testkit" = "vendor:0.1.10"
 "org.junit.jupiter:junit-jupiter" = "6.1.3"
 "org.xerial:sqlite-jdbc" = "3.53.2.1"
-
