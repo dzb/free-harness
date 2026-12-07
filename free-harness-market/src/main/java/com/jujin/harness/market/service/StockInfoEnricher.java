@@ -130,7 +130,9 @@ public final class StockInfoEnricher {
     /** 预热缓存 — 从 stock_info.jsonl 加载已有富化数据。 */
     public void warmup() {
         if (industryHistory != null) {
+            // 旧变更历史优先；当前缓存作为首次观测基线（enrichedAt 作为生效日）。
             industryHistory.importJsonl(infoFile.resolveSibling("stock_info_history.jsonl"));
+            industryHistory.importJsonl(infoFile);
         }
         if (!Files.exists(infoFile)) return;
         try {

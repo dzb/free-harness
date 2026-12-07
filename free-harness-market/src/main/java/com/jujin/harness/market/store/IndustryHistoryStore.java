@@ -112,6 +112,7 @@ public final class IndustryHistoryStore {
                     String code = o.getString("code");
                     String industry = o.getString("industry");
                     String raw = o.getString("effectiveFrom");
+                    if (raw == null) raw = o.getString("enrichedAt");
                     if (code == null || industry == null || raw == null) continue;
                     LocalDate d;
                     try {
