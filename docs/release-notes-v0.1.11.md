@@ -47,6 +47,10 @@
 - 新增 `screen_strategy`（momentum/aigu 批量评分筛选）与 chat 内 `aigu_diagnose`；
   AIGU 候选需二次诊断确认，评分文件读取保留 coverage/缺项/贡献；自动回退最近评分日期并
   标记 staleDays；补 `docs/screen-strategy.md` 与 Agent 调用示例。
+- TUI 新增 `/accounts` 列表、`/account <id>` 切换；提示符显示当前账号，`/pf`、chat、
+  `/diag` 自动带当前账号并持久化 `TUI_ACTIVE_ACCOUNT`。
+- 启动就绪 K 线门槛改为：老股票 ≥250 根（约 1 年），上市不足 1 年按自身历史 ≥120 根；
+  修复次新股最早 K 线晚于 since 导致启动页长期 15/16。
 
 ## 兼容与升级提示
 
