@@ -121,9 +121,13 @@ class ProgressVisibilityTest {
         p.phases.get("kline_daily").status = "done";
         p.phases.put("fundamentals", new DataBackfillService.PhaseProgress());
         p.phases.get("fundamentals").status = "pending";
+        p.phases.put("news", new DataBackfillService.PhaseProgress());
+        p.phases.get("news").status = "done";
 
         assertEquals("done", p.phaseStatus("kline_daily"));
         assertEquals("not_requested", p.phaseStatus("fundamentals"));
+        assertEquals("not_requested", p.phaseStatus("news"),
+            "未请求的阶段即使旧一轮 done，也不能冒充本轮完成");
     }
 
     @Test

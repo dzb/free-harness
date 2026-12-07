@@ -2242,11 +2242,12 @@ public final class DataBackfillService {
         public String phaseStatus(String name) {
             var ph = phases.get(name);
             if (ph == null) return "pending";
+            if (!requestedPhases.isEmpty() && !requestedPhases.contains(name)) {
+                return "not_requested";
+            }
             String s = ph.status;
             boolean finished = "completed".equals(status) || "cancelled".equals(status);
-            if ("pending".equals(s)
-                    && ((!requestedPhases.isEmpty() && !requestedPhases.contains(name))
-                        || (requestedPhases.isEmpty() && finished))) {
+            if ("pending".equals(s) && requestedPhases.isEmpty() && finished) {
                 return "not_requested";
             }
             return s;
