@@ -127,7 +127,8 @@ public final class FundamentalScreenAbility implements Ability {
               .append(" 市值=").append(fmt(r.marketCapYi())).append("亿")
               .append(" 报告期=").append(r.reportDate()).append('\n');
         }
-        sb.append("source=local:fin_data+kline_daily asOf=").append(LocalDate.now())
+        sb.append("source=local:fin_data+kline_daily asOf=")
+          .append(com.jujin.harness.market.TimeUtils.nowCn())
           .append("；PE/PB 为绝对口径，历史分位请用 batch_valuations 核实候选。");
         return sb.toString();
     }
