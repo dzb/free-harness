@@ -51,8 +51,10 @@ public final class BootstrapService {
         "stock_info", "kline_daily", "kline_weekly", "kline_monthly",
         "fundamentals", "news", "fundflow", "announcements");
 
-    /** 启动就绪至少 1 年日线（A 股约 250 个交易日）。 */
+    /** 老股票启动就绪至少 1 年日线（A 股约 250 个交易日）。 */
     static final int MIN_KLINE_BARS = 250;
+    /** 上市不足 1 年的次新股：至少半年日线即可进入诊断（因子引擎下限 120）。 */
+    static final int MIN_KLINE_BARS_RECENT = 120;
     static final int FUNDAMENTALS_QUARTERS = 16;
 
     private final AccountStore accounts;
@@ -540,15 +542,22 @@ public final class BootstrapService {
         if (klineStore == null) return false;
         var earliest = klineStore.earliestDate(code, Market.CN, KLineStore.Period.DAILY);
         long bars = klineStore.count(code, Market.CN, KLineStore.Period.DAILY);
-        return klineReadyFor(earliest.orElse(null), bars);
+        return klineReadyFor(earliest.orElse(null), bars, com.jujin.harness.market.TimeUtils.nowCn());
     }
 
     /**
-     * K 线就绪：至少 250 根（约 1 年）即可诊断。不能用“最早一根必须早于 since”判定：
-     * 2023 年后上市的次新股，最早 K 线天然晚于 since，否则会永远卡在 15/16。
+     * K 线就绪判定：
+     * <ul>
+     *   <li>老股票：至少 250 根（约 1 年）；</li>
+     *   <li>上市不足 1 年：至少 120 根（半年，因子引擎下限），按自身上市后历史判断；</li>
+     *   <li>不能用“最早一根必须早于 since”：次新股最早 K 线天然晚于 since，否则会永久卡住。</li>
+     * </ul>
      */
-    static boolean klineReadyFor(LocalDate earliest, long bars) {
-        return earliest != null && bars >= MIN_KLINE_BARS;
+    static boolean klineReadyFor(LocalDate earliest, long bars, LocalDate today) {
+        if (earliest == null || today == null) return false;
+        boolean listedWithinOneYear = earliest.isAfter(today.minusYears(1));
+        int minimum = listedWithinOneYear ? MIN_KLINE_BARS_RECENT : MIN_KLINE_BARS;
+        return bars >= minimum;
     }
 
     private boolean fundamentalsReady(String code, LocalDate since) {
