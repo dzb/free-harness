@@ -36,6 +36,16 @@ class QuotesAbilityBatchTest {
     }
 
     @Test
+    void batchValuationsRequiresService() throws Exception {
+        var a = new QuotesAbility(null, null, null, null, null);
+        var tool = a.tools(Ability.Bindings.NONE).stream()
+            .filter(t -> t.name().equals("batch_valuations")).findFirst().orElseThrow();
+        String out = String.valueOf(tool.execute(
+            JsonUtils.parseObject("{\"codes\":[\"600519\",\"000001\"]}")));
+        assertTrue(out.contains("估值服务不可用"), out);
+    }
+
+    @Test
     void rowsCarryThreePiece() throws Exception {
         var q = StockQuote.builder(StockIdentity.of("600519", Market.CN))
             .name("贵州茅台").curPrice(new BigDecimal("1460"))

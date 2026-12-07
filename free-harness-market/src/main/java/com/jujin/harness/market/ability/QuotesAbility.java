@@ -195,6 +195,48 @@ public final class QuotesAbility implements Ability {
                     : ToolReply.ok(text);
             })
             .build());
+        out.add(ToolDef.builder("batch_valuations")
+            .description("**用户要在多只候选股之间比较贵不贵时用这个**（2–20 只，不要循环 get_valuation_history）。"
+                + "一次返回每只 PE(TTM)/PB 的当前值与近 N 年分位、股息率、样本点与数据说明；"
+                + "用于低估值/价值/逆向筛选后的核实。")
+            .param("codes", "string[]，2–20 个 6 位代码（也接受逗号分隔字符串）")
+            .param("years", "回看年数，缺省 5", false)
+            .readOnly().timeoutMs(60_000)
+            .executor(args -> {
+                if (valuation == null) return "估值服务不可用";
+                var codes = new ArrayList<String>();
+                if (args != null && args.getArray("codes") != null) {
+                    var arr = args.getArray("codes");
+                    for (int i = 0; i < arr.size(); i++) {
+                        String c = TickerNormalizer.normalize(String.valueOf(arr.getString(i)), Market.CN);
+                        if (!c.isEmpty()) codes.add(c);
+                    }
+                } else if (args != null && args.getString("codes") != null) {
+                    for (String c : args.getString("codes").split(",")) {
+                        String n = TickerNormalizer.normalize(c.trim(), Market.CN);
+                        if (!n.isEmpty()) codes.add(n);
+                    }
+                }
+                if (codes.size() < 2 || codes.size() > MAX_BATCH) {
+                    return "需要 2–20 只股票，当前 " + codes.size();
+                }
+                int years = 5;
+                if (args != null && args.get("years") instanceof Number n) years = Math.max(1, Math.min(10, n.intValue()));
+                var vals = valuation.snapshotBatch(codes, years);
+                var sb = new StringBuilder("批量估值（本地财报×前复权价，已校正送转）：\n");
+                for (var v : vals) {
+                    sb.append(v.code()).append("  PE=").append(v.peTtm())
+                      .append("（分位 ").append(v.pePercentile() == null ? "—" : v.pePercentile() + "%").append("）")
+                      .append("  PB=").append(v.pb())
+                      .append("（分位 ").append(v.pbPercentile() == null ? "—" : v.pbPercentile() + "%").append("）")
+                      .append("  股息率=").append(v.dividendYield() == null ? "—" : v.dividendYield() + "%")
+                      .append("  samples=").append(v.samplePoints())
+                      .append("  note=").append(v.note()).append('\n');
+                }
+                sb.append("source=local:fin_data+kline_daily; 价格源随单只回退；分位基于月末采样。");
+                return sb.toString();
+            })
+            .build());
         out.add(ToolDef.builder("get_valuation_history")
             .description("获取估值证据：PE(TTM)与PB的当前值、近5年分位与区间，近12个月股息率。"
                 + "价值/逆向风格判断安全边际、需要\"估值贵不贵\"证据时用本工具——"
