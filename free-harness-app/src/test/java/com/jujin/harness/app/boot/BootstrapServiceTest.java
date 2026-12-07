@@ -56,6 +56,15 @@ class BootstrapServiceTest {
     }
 
     @Test
+    void postSinceIpoWithEnoughBarsIsReady() {
+        // 301358 湖南裕能 2023-02-09 上市，since=2023-01-01；不能因为最早 K 线晚于
+        // since 就永远判未就绪（这正是 TUI 长期停在 15/16 的原因）。
+        assertTrue(BootstrapService.klineReadyFor(java.time.LocalDate.of(2023, 2, 9), 929));
+        assertFalse(BootstrapService.klineReadyFor(java.time.LocalDate.of(2023, 2, 9), 119));
+        assertFalse(BootstrapService.klineReadyFor(null, 929));
+    }
+
+    @Test
     void skipStockPersistsAndMarksDegraded(@TempDir Path dir) {
         Path file = dir.resolve("runtime/boot.json");
         var service = bare(file);

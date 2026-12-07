@@ -538,14 +538,22 @@ public final class BootstrapService {
     private boolean klineReady(String code, LocalDate since) {
         if (klineStore == null) return false;
         var earliest = klineStore.earliestDate(code, Market.CN, KLineStore.Period.DAILY);
-        if (earliest.isEmpty() || earliest.get().isAfter(since)) return false;
-        return klineStore.count(code, Market.CN, KLineStore.Period.DAILY) >= MIN_KLINE_BARS;
+        long bars = klineStore.count(code, Market.CN, KLineStore.Period.DAILY);
+        return klineReadyFor(earliest.orElse(null), bars);
+    }
+
+    /**
+     * K 线就绪：至少 120 根即可诊断。不能用“最早一根必须早于 since”判定：
+     * 2023 年后上市的次新股，最早 K 线天然晚于 since，否则会永远卡在 15/16。
+     */
+    static boolean klineReadyFor(LocalDate earliest, long bars) {
+        return earliest != null && bars >= MIN_KLINE_BARS;
     }
 
     private boolean fundamentalsReady(String code, LocalDate since) {
         if (fundamentalsStore == null) return false;
         var earliest = fundamentalsStore.earliestDate(code);
-        if (earliest.isEmpty() || earliest.get().isAfter(since)) return false;
+        if (earliest.isEmpty()) return false;
         var years = new HashSet<String>();
         for (String line : fundamentalsStore.queryHistory(code, TimeUtils.nowCn(), 90, FUNDAMENTALS_QUARTERS)) {
             try {
