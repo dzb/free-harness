@@ -55,9 +55,11 @@ public final class BacktestResultWriter {
 
             // 1. 带时间戳 + 随机短 id 的结果文件。秒级时间戳在同一秒内并发/连续跑两次
             //    会互相覆盖；原子写保证崩溃时不会留下半份 JSON。
-            String runSuffix = runId == null || runId.isBlank()
-                ? java.util.UUID.randomUUID().toString().substring(0, 8)
+            String runSuffix = runId == null ? ""
                 : runId.replaceAll("[^A-Za-z0-9_-]", "_");
+            if (runSuffix.isBlank() || runSuffix.replace("_", "").isBlank()) {
+                runSuffix = java.util.UUID.randomUUID().toString().substring(0, 8);
+            }
             if (runSuffix.length() > 48) runSuffix = runSuffix.substring(0, 48);
             Path jsonPath = outputDir.resolve("result_" + now + "_" + runSuffix + ".json");
             String sha256 = sha256(json);

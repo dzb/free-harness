@@ -1008,7 +1008,8 @@ public final class ChatAgent {
         sb.append("## 会话规则\n");
         sb.append("- 写入类工具（自选/预警/memory_write/结案/回测提交）仅在用户本轮明确要求时调用；"
             + "调用立即生效。\n");
-        sb.append("- 本会话最多 3 轮工具调用：需要的只读查询一次并行发起，拿到结果直接回答。\n");
+        sb.append("- 本会话最多 ").append(CHAT_MAX_TURNS)
+            .append(" 轮工具调用：需要的只读查询一次并行发起，拿到结果直接回答。\n");
         sb.append('\n').append(com.jujin.harness.diagnosis.prompt.StyleDirectives.dataImmunity()).append('\n');
         sb.append("\n## 工具选择（优先用专用工具）\n");
         sb.append("- 单只股票\"现在怎么样/上次诊断说什么\" → `get_pulse`（行情+最近诊断一次拿全）；"

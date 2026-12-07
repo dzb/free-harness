@@ -25,6 +25,8 @@ class BacktestResultWriterTest {
         var persisted = writer.persistWithDigest(result, "bt-abc/1");
         assertTrue(persisted.path().contains("bt-abc_1"), persisted.path());
         assertTrue(Files.readString(Path.of(persisted.path())).contains("\"runId\":\"bt-abc/1\""));
+        var fallback = writer.persistWithDigest(result, "///");
+        assertFalse(fallback.path().endsWith("_.json"), "全非法 runId 必须回退 UUID");
     }
 
     @Test
