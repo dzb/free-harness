@@ -47,6 +47,31 @@ class ChatSessionStoreTest {
     }
 
     @Test
+    void accountsHaveIndependentCurrentSessions(@TempDir Path dir) {
+        sandbox(dir);
+        var m = new ChatSessionStore(true);
+        String a = m.getOrCreateSession("userAcc", "A");
+        String b = m.getOrCreateSession("userAcc", "B");
+        assertNotEquals(a, b, "账号 A/B 不能共用当前会话");
+        assertEquals(a, m.currentSessionId("userAcc", "A"));
+        assertEquals(b, m.currentSessionId("userAcc", "B"));
+        assertNull(m.useSession("userAcc", "A", b), "不能把 B 的会话切到 A");
+        assertEquals(a, m.useSession("userAcc", "A", a));
+        m.addMessage(a, new ChatMessage(ChatMessage.Role.USER, "A 的持仓", LocalDateTime.now()));
+        assertEquals(1, m.getUserSessions("userAcc", "A").size());
+        var bSessions = m.getUserSessions("userAcc", "B");
+        assertEquals(1, bSessions.size());
+        assertNotEquals(a, bSessions.get(0).sessionId(), "B 不应看到 A 的会话");
+
+        // 重启后账户索引仍指向各自会话
+        var m2 = new ChatSessionStore(true);
+        assertEquals(a, m2.currentSessionId("userAcc", "A"), "history 在未建会话时也能从索引恢复");
+        assertEquals(a, m2.getOrCreateSession("userAcc", "A"));
+        assertEquals(b, m2.getOrCreateSession("userAcc", "B"));
+        assertEquals("A", m2.sessionAccount(a));
+    }
+
+    @Test
     void noPersistModeIsMemoryOnly(@TempDir Path dir) {
         sandbox(dir);
         var m = new ChatSessionStore(false);

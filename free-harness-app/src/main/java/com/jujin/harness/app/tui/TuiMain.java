@@ -181,8 +181,8 @@ public final class TuiMain {
         }
         var reader = reader0;
         tui.loadStatus(terminal);
-        tui.restoreSession(terminal);
         tui.loadPrefs();
+        tui.restoreSession(terminal);
 
         while (true) {
             tui.pollDiagnosisEvents(terminal);   // 异步诊断完成通知（有则打印一行）
@@ -407,7 +407,8 @@ public final class TuiMain {
                 backtest(parts[1], parts[2], parts[3], terminal);
             }
             case "/new" -> {
-                var resp = postJson("/api/chat/session/new?userId=" + ChatAgent.DEFAULT_USER_ID, Map.of());
+                var resp = postJson("/api/chat/session/new?userId=" + ChatAgent.DEFAULT_USER_ID
+                    + "&accountId=" + java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8), Map.of());
                 activeSessionId = str(resp, "sessionId");
                 println(terminal, GREEN + "  ✓ 新会话 " + activeSessionId + R);
             }
@@ -599,17 +600,14 @@ public final class TuiMain {
         }
         boolean changed = !id.equals(activeAccountId);
         activeAccountId = id;
-        if (changed) {
-            // 同一会话历史可能含上一个账号的持仓/自选；切账号时开新会话，避免上下文串账。
-            activeSessionId = "";
-        }
+        activeSessionId = "";
         try {
             postJson("/api/settings/tui", Map.of("activeAccount", id));
         } catch (Exception ignored) {
             dim(terminal, "  （当前会话已切换，偏好保存失败）");
         }
-        println(terminal, GREEN + "  ✓ 当前账号: " + id + R
-            + (changed ? "（新会话开始，避免上下文串账号）" : ""));
+        println(terminal, GREEN + "  ✓ 当前账号: " + id + R);
+        if (changed) restoreSession(terminal);
     }
 
     // ── chat（含 HITL）──
@@ -1529,7 +1527,8 @@ public final class TuiMain {
     // ── 多会话与附件 ──
 
     private void listSessions(Terminal terminal) throws Exception {
-        var data = Json.parse(getRaw("/api/chat/history?userId=" + ChatAgent.DEFAULT_USER_ID));
+        var data = Json.parse(getRaw("/api/chat/history?userId=" + ChatAgent.DEFAULT_USER_ID
+            + "&accountId=" + java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8)));
         @SuppressWarnings("unchecked")
         var sessions = (List<Map<String, Object>>) data.get("sessions");
         if (sessions == null || sessions.isEmpty()) { dim(terminal, "  （无会话——直接输入文字开始）"); return; }
@@ -1551,7 +1550,8 @@ public final class TuiMain {
     }
 
     private void switchSession(String ref, Terminal terminal) throws Exception {
-        var data = Json.parse(getRaw("/api/chat/history?userId=" + ChatAgent.DEFAULT_USER_ID));
+        var data = Json.parse(getRaw("/api/chat/history?userId=" + ChatAgent.DEFAULT_USER_ID
+            + "&accountId=" + java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8)));
         @SuppressWarnings("unchecked")
         var sessions = (List<Map<String, Object>>) data.get("sessions");
         String target = null;
@@ -1566,6 +1566,7 @@ public final class TuiMain {
         }
         if (target == null) { err(terminal, "会话不存在: " + ref); return; }
         var resp = postJson("/api/chat/session/switch?userId=" + ChatAgent.DEFAULT_USER_ID
+            + "&accountId=" + java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8)
             + "&sessionId=" + java.net.URLEncoder.encode(target), Map.of());
         activeSessionId = str(resp, "sessionId");
         @SuppressWarnings("unchecked")
@@ -1608,10 +1609,11 @@ public final class TuiMain {
     /** 启动时恢复当前会话 id（不打印历史——REPL 不刷屏）。 */
     private void restoreSession(Terminal terminal) {
         try {
-            var data = Json.parse(getRaw("/api/chat/history?userId=" + ChatAgent.DEFAULT_USER_ID));
+            var data = Json.parse(getRaw("/api/chat/history?userId=" + ChatAgent.DEFAULT_USER_ID
+                + "&accountId=" + java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8)));
             String current = str(data, "current");
+            activeSessionId = current;
             if (!current.isEmpty()) {
-                activeSessionId = current;
                 dim(terminal, "  会话 " + current.substring(0, Math.min(13, current.length()))
                     + " · /sessions 查看 · /new 新建");
             }
