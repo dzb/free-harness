@@ -474,7 +474,7 @@ public final class AccountStore {
             INSERT INTO account_alerts(code, name, target, direction, triggered, created_at)
             VALUES(?,?,?,?,0,?)
             ON CONFLICT(code) DO UPDATE SET name=excluded.name, target=excluded.target,
-              direction=excluded.direction, triggered=0""",
+              direction=excluded.direction, triggered=0, created_at=excluded.created_at""",
             code.strip(), name == null || name.isBlank() ? code.strip() : name.strip(),
             target.toPlainString(), dir, Instant.now().toString());
     }
