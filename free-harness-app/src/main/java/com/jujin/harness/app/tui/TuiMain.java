@@ -2008,6 +2008,8 @@ public final class TuiMain {
                 "设置与数据准备：LLM 供应商/模型 → 联网（可选）→ 生效状态"),
             new Item("设置", "/key llm|search", "改密钥（掩码输入，保存即热生效）"),
             new Item("设置", "/web on|off", "打开/关闭联网搜索"),
+            new Item("账号", "/accounts", "列出本地账号（* 为当前；自选/持仓/盈亏各自独立）"),
+            new Item("账号", "/account <id>", "切换当前账号；pf/chat/diag 自动使用当前账号"),
             new Item("设置", "/status", "脱敏查看 LLM / 联网 / 数据就绪度"),
             new Item("设置", "/trace [on|off]",
                 "查看上一轮工具轨迹；on/off 切换实时展开（默认折叠，记住偏好）"),
