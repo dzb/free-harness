@@ -145,7 +145,7 @@ public final class TuiMain {
         tui.reader = reader0;
         // 多行输入：软换行续行提示 + Ctrl-J 插入换行；输入随内容增高，超出终端高度由 JLine 滚动
         reader0.setVariable(LineReader.SECONDARY_PROMPT_PATTERN,
-            "\u001b[38;5;245m  … \u001b[0m");
+            TuiTheme.MUTED + "  … " + TuiTheme.RESET);
         reader0.option(LineReader.Option.BRACKETED_PASTE, true);
         try {
             if (reader0 instanceof org.jline.reader.impl.LineReaderImpl impl) {
@@ -188,7 +188,7 @@ public final class TuiMain {
             try {
                 String line = reader.readLine(
                     new AttributedStringBuilder()
-                        .append(BODY + "local" + R + ACCENT + " ❯ " + R).toAnsi());
+                        .append(CYAN + "local" + R + ACCENT + " ❯ " + R).toAnsi());
                 if (line == null || line.strip().isEmpty()) continue;
                 line = line.strip();
                 if (line.startsWith("/")) {
@@ -574,12 +574,11 @@ public final class TuiMain {
         pendingAttachments.clear();
         // 用户输入与 agent 回复之间留出明确的视觉边界：空行 + 低对比标题。
         println(terminal, "");
-        println(terminal, TuiTheme.BORDER + "  ─── " + R
-            + TuiTheme.CYAN + "agent" + R + TuiTheme.BORDER + " ───" + R);
+        divider(terminal);
         try {
             streamChat(url.toString(), terminal);
         } finally {
-            println(terminal, TuiTheme.BORDER + "  ─────────────" + R);
+            divider(terminal);
         }
     }
 
@@ -618,9 +617,16 @@ public final class TuiMain {
         lastToolTrace.add(entry);
     }
 
+    /** 长分割线：正文/工具块与相邻内容之间的视觉边界。 */
+    private void divider(Terminal terminal) {
+        int width = Math.max(20, terminalWidth(terminal) - 4);
+        println(terminal, TuiTheme.BORDER + "  " + "─".repeat(width) + R);
+    }
+
     /** 折叠态的结尾摘要：次数 + 工具分布 + /trace 入口。 */
     private void printToolSummary(Terminal terminal) {
         println(terminal, "");
+        divider(terminal);
         var b = new AttributedStringBuilder();
         b.append("  🔧 本轮工具调用 " + turnToolCount + " 次",
             TuiTheme.fg(TuiTheme.Role.MUTED));
@@ -782,6 +788,7 @@ public final class TuiMain {
                     String args = str(ev, "argsSummary");
                     String ms = str(ev, "elapsedMs");   // 旧协议才有耗时
                     turnToolCount++;
+                    if (traceExpanded && turnToolCount == 1) divider(terminal);
                     turnToolCounts.merge(tool, 1, Integer::sum);
                     rememberTool("→ " + tool + (args.isBlank() ? "" : " " + args)
                         + (ms.isBlank() ? "" : "  " + ms + "ms"));
@@ -844,6 +851,7 @@ public final class TuiMain {
                     flushDeltaTail(terminal);
                     if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
                     if (!traceExpanded && turnToolCount > 0) printToolSummary(terminal);
+                    else if (traceExpanded && turnToolCount > 0) divider(terminal);
                     @SuppressWarnings("unchecked")
                     var data = (Map<String, Object>) ev.get("data");
                     if (data != null) {
@@ -880,12 +888,12 @@ public final class TuiMain {
 
     /** 单行 markdown → ANSI（标题/粗体/行内 code）。基础色由调用方设置。 */
     static String md(String line) {
-        String base = "\u001b[38;5;250m";
+        String base = TuiTheme.BODY;
         // 标题（#/##/###）→ 加粗 + 青
         if (line.matches("^#{1,4}\\s+.*")) {
             String head = line.replaceFirst("^#+\\s*", "");
             head = inline(head);
-            return "\u001b[1;38;5;110m" + head + "\u001b[0m" + base;
+            return TuiTheme.BOLD + TuiTheme.STRONG + head + TuiTheme.RESET + base;
         }
         return base + inline(line) + "\u001b[0m";
     }
@@ -903,11 +911,11 @@ public final class TuiMain {
         s = sb.toString();
         // 粗体：**x** → 亮白加粗（重点更醒目），恢复后回正文色
         s = s.replaceAll("\\*\\*([^*]+)\\*\\*",
-            "\u001b[1;38;5;255m$1\u001b[22;38;5;250m");
+            TuiTheme.BOLD + TuiTheme.STRONG + "$1" + "\u001b[22m" + TuiTheme.BODY);
         // 恢复 code span（蓝青）
         for (int i = 0; i < codes.size(); i++)
             s = s.replace("\u0000" + i + "\u0000",
-                "\u001b[38;5;117m" + codes.get(i) + "\u001b[22;38;5;250m");
+                TuiTheme.CODE + codes.get(i) + "\u001b[22m" + TuiTheme.BODY);
         return s;
     }
 
@@ -1278,9 +1286,9 @@ public final class TuiMain {
 
     private static String styleCode(int style, boolean heading) {
         return switch (style) {
-            case ST_BOLD -> "\u001b[1;38;5;255m";
-            case ST_CODE -> "\u001b[38;5;117m";
-            default -> heading ? "\u001b[1;38;5;110m" : "\u001b[38;5;250m";
+            case ST_BOLD -> TuiTheme.BOLD + TuiTheme.STRONG;
+            case ST_CODE -> TuiTheme.CODE;
+            default -> heading ? TuiTheme.BOLD + TuiTheme.STRONG : TuiTheme.BODY;
         };
     }
 
@@ -1356,7 +1364,7 @@ public final class TuiMain {
 
     /** 一行表格（ASCII 边框 + 按对齐方式补空格）。 */
     private static String tableRowLine(java.util.List<String> cells, int[] widths, char[] aligns) {
-        var sb = new StringBuilder("\u001b[38;5;250m  |");
+        var sb = new StringBuilder(TuiTheme.BODY + "  |");
         for (int c = 0; c < widths.length; c++) {
             String cell = c < cells.size() ? cells.get(c) : "";
             int pad = Math.max(0, widths[c] - displayWidth(cell));
@@ -1376,7 +1384,7 @@ public final class TuiMain {
 
     /** 分隔线（ASCII 短横；与数据行同列宽，保证每根 | 位置一致）。 */
     private static String tableSeparatorLine(int[] widths) {
-        var sb = new StringBuilder("\u001b[38;5;238m  |");
+        var sb = new StringBuilder(TuiTheme.BORDER + "  |");
         for (int w : widths) sb.append("-".repeat(w + 2)).append('|');
         return sb.append("\u001b[0m").toString();
     }
@@ -2484,7 +2492,7 @@ public final class TuiMain {
         if (lastToolTrace.isEmpty()) { dim(terminal, "  上一轮没有工具调用"); return; }
         header(terminal, "上一轮工具轨迹（" + turnToolCount + " 次）");
         for (String entry : lastToolTrace) {
-            println(terminal, "\u001b[38;5;250m  " + entry.replace("\n", "\n  ") + R);
+            println(terminal, TuiTheme.BODY + "  " + entry.replace("\n", "\n  ") + R);
         }
         dim(terminal, "  提示: /trace on 可让之后的工具调用实时展开");
     }

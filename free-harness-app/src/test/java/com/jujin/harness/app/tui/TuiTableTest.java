@@ -151,7 +151,7 @@ class TuiTableTest {
             "| **贵州茅台** | 正常 |");
         var rendered = TuiMain.renderTable(lines);
 
-        assertTrue(rendered.get(2).contains("\u001b[1;38;5;255m贵州茅台"),
+        assertTrue(rendered.get(2).contains(TuiTheme.BOLD + TuiTheme.STRONG + "贵州茅台"),
             "格子里 **粗体** 仍渲染: " + rendered.get(2));
         assertFalse(rendered.get(2).contains("**"), "粗体标记不得裸露");
         assertFalse(strip(rendered.get(2)).contains("**"), "粗体标记必须消除");
@@ -171,7 +171,7 @@ class TuiTableTest {
         assertTrue(TuiMain.isTableRow("  | A | B |"), "允许前导空格");
         assertTrue(TuiMain.isTableRow("| A | B"), "尾竖线可省略");
         // 非表格行渲染路径不变
-        assertEquals("\u001b[38;5;250m- 列表项保持原样\u001b[0m", TuiMain.md("- 列表项保持原样"));
+        assertEquals(TuiTheme.BODY + "- 列表项保持原样\u001b[0m", TuiMain.md("- 列表项保持原样"));
     }
 
     @Test
