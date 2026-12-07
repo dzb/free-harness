@@ -52,7 +52,7 @@
 - 启动就绪 K 线门槛改为：老股票 ≥250 根（约 1 年），上市不足 1 年按自身历史 ≥120 根；
   修复次新股最早 K 线晚于 since 导致启动页长期 15/16。
 - `/api/boot/status` 每只自选补充 `klineBars/klineRequired/fundamentalsYears/notReadyReason`；
-  TUI 启动页逐只显示未就绪股票与具体原因（最多前 8 只），不再只报 `15/16`。
+  TUI 启动页、`/status`、`/setup` 逐只显示未就绪股票与具体原因（最多前 8 只），不再只报 `15/16`。
 
 ## 兼容与升级提示
 
