@@ -43,6 +43,8 @@
 - 新增 `batch_valuations`（2–20 只批量 PE/PB 分位与股息率）和
   `screen_fundamentals`（本地财报+收盘价筛低估值/成长/ROE/市值），chat 工具面 62 项；
   `batch_quotes` 兼容对象数组/逗号串，筛选工具描述补低估值/成长/筛选器关键词。
+- 新增 `screen_strategy`（momentum/aigu 批量评分筛选）与 chat 内 `aigu_diagnose`；
+  AIGU 候选需二次诊断确认，评分文件读取保留 coverage/缺项/贡献。
 
 ## 兼容与升级提示
 
