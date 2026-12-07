@@ -20,4 +20,3 @@ url = "../vendor"
 
 [deps-dev]
 "org.junit.jupiter:junit-jupiter" = "6.1.3"
-

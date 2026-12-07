@@ -16,7 +16,7 @@
 - 新增 `stock_industry_history` 表，按 `(market, code, effective_date)` 保存行业分类，支持 `industryAt` 与 `snapshotAt` 按日期回放。
 - 启动时导入旧 `stock_info_history.jsonl`，并把当前 `stock_info.jsonl` 的 `enrichedAt` 作为首次观测基线；行业变化时自动追加新记录。
 - 研究脚本优先从数据库读取历史行业，JSONL 仅作回退。
-- `ASSET_SCALE` 从账面净资产代理改为 **净利润/EPS 估算总股本 × 当日收盘价** 的市值口径；面板版本升至 `v7`。
+- `ASSET_SCALE` 从账面净资产代理改为 **净利润/EPS 估算总股本 × 当日可用的前复权收盘价** 的市值口径；面板版本升至 `v7`。
 - 由于总股本仍为估算值，输出与研究脚本明确标注“估算总市值”；更早于首条行业记录的分类仍回退当前缓存。
 
 ## B3 · 分钟级成交时间

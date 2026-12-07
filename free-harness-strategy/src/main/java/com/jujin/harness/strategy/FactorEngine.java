@@ -399,7 +399,7 @@ public final class FactorEngine {
                 if (ttm.eps() != null && ttm.eps() > 0
                         && ttm.netProfit() != null && ttm.netProfit() > 0
                         && price > 0) {
-                    // 市值规模 = (净利润/EPS 估算总股本) × 当日收盘价。
+                    // 市值规模 = (净利润/EPS 估算总股本) × 当日可用的前复权收盘价。
                     // 价格随日变化，避免把账面净资产当成市值暴露（R2）。
                     double shares = ttm.netProfit() / ttm.eps();
                     double marketCap = shares * price;

@@ -173,7 +173,7 @@ public record PanelRow(
 | 类别 | 因子 | 来源 | 面板 |
 |---|---|---|---|
 | 稳定 | MOMENTUM / PRICE52W / VOLUME / VOL_PRICE_DIV / REVERSAL / ACCUMULATION / COUNTER_STRIKE / SUPPLY_EXHAUST / ROADMAP / CHIP_PROFIT / OVERHEAD_PRESSURE | K 线 | ✅ |
-| 稳定 | PE / PB / PS / ROE / GROSS_MARGIN / NET_MARGIN / STABILITY / DEBT / CURRENT_RATIO / EPS_GROWTH / REV_GROWTH / REVENUE_SCALE / ASSET_SCALE（估算市值）/ CASH_QUALITY / EQUITY_MULTIPLIER / TRUE_PROFIT / SECTOR_EARNINGS | 财报 + 当日收盘价 | ✅ |
+| 稳定 | PE / PB / PS / ROE / GROSS_MARGIN / NET_MARGIN / STABILITY / DEBT / CURRENT_RATIO / EPS_GROWTH / REV_GROWTH / REVENUE_SCALE / ASSET_SCALE（估算市值，前复权价）/ CASH_QUALITY / EQUITY_MULTIPLIER / TRUE_PROFIT / SECTOR_EARNINGS | 财报 + 当日可用的前复权收盘价 | ✅ |
 | 瞬时 | SENTIMENT | `NewsCache.query(code, asOf)` | ❌ 现算 |
 | 瞬时 | FLOW | `FundFlowCache.query(code, asOf)` | ❌ 现算 |
 | 瞬时 | SECTOR_HEAT / MOMENTUM_LEADERSHIP | `SectorHeatService.getStockSectorHeatValue(code, asOf)` | ❌ 现算 |

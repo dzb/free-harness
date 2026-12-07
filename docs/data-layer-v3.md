@@ -160,7 +160,7 @@ agent 工具共用同一份实现）。
 - **体积**：缺口清单只给前 `MAX_GAP_ENTRIES=20` 条 + 总数 `gaps.total`（对齐
   `/api/boot/status` 的精简做法），全市场响应保持在 KB 级。
 - **agent 工具**：`data_status`（只读，可选 `code`/`topic`）与 `backfill_data`
-  （`{code|all, phases, since}`，异步启动深补）。`data_status` 传 `code` 时每个 topic 行下补
+  （`{code|all, phases, since}`，异步启动深补；写操作，需 HITL 审批）。`data_status` 传 `code` 时每个 topic 行下补
   「最早 X，缺口 N 段」。`backfill_data` 的 `since` 早于地板
   （`collect.kline.earliest`，默认 2015-01-01）→ **明确报错**，不静默钳制；
   放宽到默认窗口（`collect.historyYears`）以外时写审计日志（谁/范围/时间）。

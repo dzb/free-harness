@@ -4,7 +4,7 @@
 用法:
   python3 scripts/factor_exposure_report.py --strategy value --date 2026-12-05
 不估算收益；读取当日 scores_<strategy>.jsonl 与 FactorPanel 的 ASSET_SCALE
-（净利润/EPS 估算股本 × 当日收盘价，作为市值五分位）。
+（净利润/EPS 估算股本 × 当日前复权收盘价，作为估算市值五分位）。
 """
 from __future__ import annotations
 
@@ -167,11 +167,11 @@ def main() -> int:
         return 1
     asset = load_panel_asset_scale(panel, day)
     with_contrib = [r for r in rows if contribution(r, args.strategy)]
-    size_values = sorted(v for v in asset.values())
+    ranked = sorted(asset.items(), key=lambda kv: kv[1])
     size_bucket = {}
-    for code, v in asset.items():
-        idx = size_values.index(v)
-        size_bucket[code] = idx * 5 // max(1, len(size_values))
+    for idx, (code, _) in enumerate(ranked):
+        size_bucket[code] = idx * 5 // max(1, len(ranked))
+    regime = market_regime(day)
 
     report = {
         "date": day.isoformat(),
@@ -180,9 +180,9 @@ def main() -> int:
         "panel": str(panel),
         "stocks": len(rows),
         "withContributions": len(with_contrib),
-        "marketRegime": market_regime(day),
+        "marketRegime": regime,
         "byMarketState": summarize(with_contrib, args.strategy,
-                                    lambda r: market_regime(day), "UNKNOWN"),
+                                    lambda r: regime, "UNKNOWN"),
         "byIndustry": summarize(with_contrib, args.strategy,
                                 lambda r: r.get("industry") or "UNKNOWN", "UNKNOWN"),
         "bySizeQuintile": summarize(with_contrib, args.strategy,

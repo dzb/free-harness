@@ -47,6 +47,7 @@ public final class BatchFactorPipeline {
     private final FactorEngine factorEngine;
     private final StockInfoIndex stockInfoIndex;
     private final SectorHeatService sectorHeatService;
+    private final com.jujin.harness.market.store.IndustryHistoryStore industryHistory;
     private final EventBus eventBus;
     /** 因子面板 — 默认关闭；打开后同一 (date, lag) 的稳定因子跨策略复用。 */
     private final FactorPanelStore panelStore;
@@ -63,9 +64,10 @@ public final class BatchFactorPipeline {
                                 FactorEngine factorEngine,
                                 StockInfoIndex stockInfoIndex,
                                 SectorHeatService sectorHeatService,
-                                EventBus eventBus) {
+                                EventBus eventBus,
+                                com.jujin.harness.market.store.IndustryHistoryStore industryHistory) {
         this(klineStore, finDataStore, factorEngine, stockInfoIndex,
-            sectorHeatService, eventBus, FactorPanelStore.fromEnvironment());
+            sectorHeatService, eventBus, FactorPanelStore.fromEnvironment(), industryHistory);
     }
 
     /** 测试用：可注入临时面板目录/开关。 */
@@ -75,12 +77,14 @@ public final class BatchFactorPipeline {
                         StockInfoIndex stockInfoIndex,
                         SectorHeatService sectorHeatService,
                         EventBus eventBus,
-                        FactorPanelStore panelStore) {
+                        FactorPanelStore panelStore,
+                        com.jujin.harness.market.store.IndustryHistoryStore industryHistory) {
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
         this.factorEngine = factorEngine;
         this.stockInfoIndex = stockInfoIndex;
         this.sectorHeatService = sectorHeatService;
+        this.industryHistory = industryHistory;
         this.eventBus = eventBus;
         this.panelStore = panelStore;
     }
@@ -459,6 +463,8 @@ public final class BatchFactorPipeline {
                                                                 LocalDate asOf) {
         var scored = new ArrayList<Map.Entry<StockScore, Double>>();
         int gatePassed = 0;
+        var industryAsOf = industryHistory != null
+            ? industryHistory.snapshotAt(asOf) : Map.<String, String>of();
 
         for (var row : panel.rows().values()) {
             var id = stockInfoIndex.getIdentity(row.code(), asOf);
@@ -490,7 +496,7 @@ public final class BatchFactorPipeline {
                 }
             }
             double custom = def.score(factors);
-            var ss = StockScore.fromFactors(row.code(), id.name(), industryOf(id), factors);
+            var ss = StockScore.fromFactors(row.code(), id.name(), industryOf(id, industryAsOf), factors);
             scored.add(new AbstractMap.SimpleEntry<>(ss, custom));
         }
         lastGatePassCount = gatePassed;
@@ -531,6 +537,8 @@ public final class BatchFactorPipeline {
         var fundCache = new ConcurrentHashMap<String, List<String>>();
         var skipped = new java.util.concurrent.atomic.AtomicInteger();
         var gatePassed = new java.util.concurrent.atomic.AtomicInteger();
+        var industryAsOf = industryHistory != null
+            ? industryHistory.snapshotAt(asOf) : Map.<String, String>of();
         int factorFail = 0;
 
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -571,7 +579,7 @@ public final class BatchFactorPipeline {
 
                         double custom = def.score(factors);
                         var ss = StockScore.fromFactors(code, identity.name(),
-                            industryOf(identity), factors);
+                            industryOf(identity, industryAsOf), factors);
                         scored.add(new AbstractMap.SimpleEntry<>(ss, custom));
                     } catch (Exception e) {
                         // 坏股票跳过, 但必须可见 — DB 半路故障时静默产出残缺评分表当真实用
@@ -618,7 +626,9 @@ public final class BatchFactorPipeline {
         return true;
     }
 
-    private String industryOf(StockIdentity id) {
+    private String industryOf(StockIdentity id, Map<String, String> industryAsOf) {
+        String historical = industryAsOf.get(id.code());
+        if (historical != null && !historical.isBlank()) return historical;
         try { return stockInfoIndex.getCore(id).industry(); }
         catch (Exception e) { return ""; }
     }

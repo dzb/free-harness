@@ -19,23 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from factor_ic_study import (bar_at, load_bars, load_industry_book, market_calendar,
                              panel_files, pearson, rankdata)  # noqa: E402
-from harness_layout import cache_dir, factor_panel_dir, market_db  # noqa: E402
-
-
-def load_industry() -> dict[str, str]:
-    p = cache_dir() / "stock_info.jsonl"
-    out = {}
-    if not p.exists():
-        return out
-    with open(p, encoding="utf-8") as f:
-        for line in f:
-            try:
-                r = json.loads(line)
-            except Exception:
-                continue
-            if r.get("code") and r.get("industry"):
-                out[r["code"]] = r["industry"]
-    return out
+from harness_layout import factor_panel_dir, market_db  # noqa: E402
 
 
 def group_ic(xs, ys, groups, min_group=20):
@@ -165,7 +149,7 @@ def main() -> int:
         Path(str(args.out) + ".meta.json").write_text(json.dumps({
             "script": "factor_neutral_ic", "db": str(db), "panel": str(root),
             "from": start.isoformat(), "to": end.isoformat(),
-            "sizeColumn": "ASSET_SCALE (estimated market cap: netProfit/EPS shares × close)",
+            "sizeColumn": "ASSET_SCALE (estimated market cap: netProfit/EPS shares × QFQ close)",
             "industryUnknown": "excluded from industry-neutral groups; count per factor",
             "industrySource": "market.db stock_industry_history by effective_date; JSONL/current cache fallback",
         }, ensure_ascii=False, indent=2), encoding="utf-8")

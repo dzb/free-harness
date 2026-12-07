@@ -31,7 +31,8 @@
     ├── consensus/{code}.jsonl         #   一致预期
     ├── sectors/{source}_{type}.jsonl  #   板块快照（date-keyed upsert）
     ├── stocks.jsonl                   #   股票名索引（StockInfoIndex，~6000 只）
-    └── stock_info.jsonl               #   行业/概念富化（StockInfoEnricher 5min TTL + 落盘）
+    ├── stock_info.jsonl               #   行业/概念富化（StockInfoEnricher 5min TTL + 落盘）
+    └── stock_info_history.jsonl       #   行业变更历史（启动导入 stock_industry_history）
 
 $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重定向）
 ├── config.toml / config.json          # 统一配置（TOML 优先；AppConfigLoader 摊平 + 别名）
@@ -231,6 +232,7 @@ curl -s http://127.0.0.1:$(cat $XDG_RUNTIME_DIR/free-harness/http.port)/api/boot
 | `factor_daily` | 每日复权因子 `factor = qfq/raw` | `(code, trade_date)` |
 | `fin_data` | 财务数据（revenue/np/roe/eps/负债率等） | `(code, report_date)` |
 | `corporate_events` | 开放事件表（hithink 同步 / 手动 POST `/api/data/factors/{code}`），事件法生成因子 | — |
+| `stock_industry_history` | 行业分类按生效日历史（StockInfoEnricher 维护；回测/研究按 asOf 回放） | PK `(market, code, effective_date)` |
 | `research_reports` | 卖方研报元数据（东财；标题/机构/分析师/评级/预测 EPS/PE/PDF 链接，不存全文） | PK `info_code`；索引 `(code, publish_date)` |
 | `research_report_fetch` | 研报按代码的抓取时间（24h 缓存判定，空结果也写入） | PK `code` |
 | `macro_series` | 宏观核心序列（CPI/PPI/PMI/GDP/M2；period `yyyy-MM`/`yyyy-Qn`） | PK `(series, period)` |
