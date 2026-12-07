@@ -39,6 +39,8 @@ public final class FundamentalsClient {
     private static final Logger LOG = LoggerFactory.getLogger(FundamentalsClient.class);
 
     private static final String DATACENTER_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get";
+    /** 备用入口：同一东财 datacenter API 的备用域名（主域名超时/不可达时回退）。 */
+    private static final String BACKUP_DATACENTER_URL = "https://datacenter.eastmoney.com/api/data/v1/get";
 
     /** 分页拉取页数上限: 2 页 × 20 期 = 40 期, 足够覆盖 2020-01 起（≈27 期）。 */
     private static final int MAX_PAGES = 2;
@@ -70,6 +72,30 @@ public final class FundamentalsClient {
         Double totalEquity          // 归母权益 TOTAL_EQUITY
     ) {}
 
+    /** 备用域名映射（包内可见，便于回归测试）。 */
+    static String backupUrl(String primaryUrl) {
+        return primaryUrl != null && primaryUrl.startsWith(DATACENTER_URL)
+            ? primaryUrl.replace(DATACENTER_URL, BACKUP_DATACENTER_URL)
+            : primaryUrl;
+    }
+
+    /** 主域名超时/不可达时，用备用域名重试同一请求（同一 API 口径）。 */
+    private HttpResponse<String> sendDataCenter(HttpRequest primary, String primaryUrl)
+            throws IOException, InterruptedException {
+        try {
+            return http.send(primary, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            if (primaryUrl == null || !primaryUrl.startsWith(DATACENTER_URL)) throw e;
+            String backupUrl = backupUrl(primaryUrl);
+            LOG.warn("Fundamentals primary host failed ({}), retry backup host", e.getMessage());
+            var backup = HttpRequest.newBuilder(URI.create(backupUrl))
+                .timeout(Duration.ofSeconds(10))
+                .header("User-Agent", DataUtils.UA)
+                .header("Referer", "https://data.eastmoney.com/").GET().build();
+            return http.send(backup, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        }
+    }
+
     /**
      * Compute trailing 12-month EPS for A-share stocks by decomposing cumulative
      * quarterly reports into single-quarter EPS and summing the most recent 4 quarters.
@@ -87,7 +113,7 @@ public final class FundamentalsClient {
                 .header("User-Agent", DataUtils.UA)
                 .header("Referer", "https://data.eastmoney.com/").GET().build();
             FETCH_LIMITER.acquire();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        var resp = sendDataCenter(req, url);
             if (resp.statusCode() != 200) return null;
 
             JsonObject root = JsonUtils.parseObject(resp.body());
@@ -164,7 +190,7 @@ public final class FundamentalsClient {
             .header("User-Agent", DataUtils.UA)
             .header("Referer", "https://data.eastmoney.com/").GET().build();
         FETCH_LIMITER.acquire();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        var resp = sendDataCenter(req, url);
         if (resp.statusCode() != 200) return Map.of();
 
         var result = JsonUtils.parseObject(resp.body());
@@ -223,7 +249,7 @@ public final class FundamentalsClient {
             .header("User-Agent", DataUtils.UA)
             .header("Referer", "https://data.eastmoney.com/").GET().build();
         FETCH_LIMITER.acquire();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        var resp = sendDataCenter(req, url);
         if (resp.statusCode() != 200) return List.of();
         if (market != Market.CN)
             return parseGmain(JsonUtils.parseObject(resp.body()));
@@ -248,7 +274,7 @@ public final class FundamentalsClient {
                 .header("User-Agent", DataUtils.UA)
                 .header("Referer", "https://data.eastmoney.com/").GET().build();
             FETCH_LIMITER.acquire();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        var resp = sendDataCenter(req, url);
             if (resp.statusCode() != 200) break;
             var items = parseLicp(JsonUtils.parseObject(resp.body()));
             if (items.isEmpty()) break;          // 无更多页
@@ -278,7 +304,7 @@ public final class FundamentalsClient {
                     .header("User-Agent", DataUtils.UA)
                     .header("Referer", "https://data.eastmoney.com/").GET().build();
                 FETCH_LIMITER.acquire();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        var resp = sendDataCenter(req, url);
                 if (resp.statusCode() != 200) break;
                 var pageMap = parseBalanceSheet(JsonUtils.parseObject(resp.body()));
                 if (pageMap.isEmpty()) break;
