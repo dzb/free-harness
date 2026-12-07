@@ -85,7 +85,7 @@ id = "free-harness-agent"
 version = "0.1.11"
 source = "local:../vendor"
 url = "file:../vendor/free-harness-agent/0.1.11/free-harness-agent-0.1.11.jar"
-sha256 = "fec577f8f05087659adab1a027a8b1a7625a9bce296f9ec43d01085a52b1a280"
+sha256 = "b353e88013d254c0add6aa173434f900c399cd45abf6bec68ac9834967b479bb"
 meta-sha256 = "1ece0fc3d8ba5c55b0306a18e9261d4848ea84449e9d63e300d64653f5636443"
 depth = 2
 [[artifacts]]
