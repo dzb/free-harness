@@ -56,6 +56,16 @@ class BootstrapServiceTest {
     }
 
     @Test
+    void notReadyReasonShowsBarsAndFundamentalYears() {
+        var kline = new BootstrapService.KlineReadiness(
+            java.time.LocalDate.of(2020, 1, 2), 180, 250, false);
+        assertEquals("日线 180 根 < 250；财报年度 1 < 2",
+            BootstrapService.notReadyReason(kline, 1));
+        assertTrue(BootstrapService.notReadyReason(
+            new BootstrapService.KlineReadiness(java.time.LocalDate.of(2020, 1, 2), 300, 250, true), 2).isEmpty());
+    }
+
+    @Test
     void postSinceIpoWithEnoughBarsIsReady() {
         // 301358 湖南裕能 2023-02-09 上市，since=2023-01-01；不能因为最早 K 线晚于
         // since 就永远判未就绪（这正是 TUI 长期停在 15/16 的原因）。

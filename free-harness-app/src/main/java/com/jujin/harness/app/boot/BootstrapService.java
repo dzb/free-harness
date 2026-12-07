@@ -127,19 +127,28 @@ public final class BootstrapService {
         boolean hasActive = false;
         for (String code : codes) {
             boolean isSkipped = skipped.contains(code);
-            boolean kline = klineReady(code, since);
-            boolean fund = fundamentalsReady(code, since);
+            var kline = klineReadiness(code);
+            int fundYears = fundamentalYears(code);
+            boolean klineOk = kline.ready();
+            boolean fundOk = fundYears >= FUNDAMENTALS_MIN_YEARS;
             if (!isSkipped) {
                 hasActive = true;
-                if (!kline) allKline = false;
-                if (!fund) allFundamentals = false;
+                if (!klineOk) allKline = false;
+                if (!fundOk) allFundamentals = false;
             }
             var row = new LinkedHashMap<String, Object>();
             row.put("code", code);
             row.put("name", name(code));
-            row.put("klineReady", kline);
-            row.put("fundamentalsReady", fund);
+            row.put("klineReady", klineOk);
+            row.put("klineBars", kline.bars());
+            row.put("klineRequired", kline.required());
+            if (kline.earliest() != null) row.put("klineEarliest", kline.earliest().toString());
+            row.put("fundamentalsReady", fundOk);
+            row.put("fundamentalsYears", fundYears);
+            row.put("fundamentalsRequired", FUNDAMENTALS_MIN_YEARS);
             row.put("skipped", isSkipped);
+            String reason = notReadyReason(kline, fundYears);
+            if (!reason.isEmpty()) row.put("notReadyReason", reason);
             codesJson.add(row);
         }
 
@@ -538,11 +547,18 @@ public final class BootstrapService {
         return new ArrayList<>(out);
     }
 
-    private boolean klineReady(String code, LocalDate since) {
-        if (klineStore == null) return false;
+    private static final int FUNDAMENTALS_MIN_YEARS = 2;
+
+    /** K 线就绪明细：既给 boolean，也给 TUI 展示“差多少”的数字。 */
+    record KlineReadiness(LocalDate earliest, long bars, int required, boolean ready) {}
+
+    private KlineReadiness klineReadiness(String code) {
+        if (klineStore == null) return new KlineReadiness(null, 0, MIN_KLINE_BARS, false);
         var earliest = klineStore.earliestDate(code, Market.CN, KLineStore.Period.DAILY);
         long bars = klineStore.count(code, Market.CN, KLineStore.Period.DAILY);
-        return klineReadyFor(earliest.orElse(null), bars, com.jujin.harness.market.TimeUtils.nowCn());
+        LocalDate today = com.jujin.harness.market.TimeUtils.nowCn();
+        int required = klineMinBars(earliest.orElse(null), today);
+        return new KlineReadiness(earliest.orElse(null), bars, required, bars >= required);
     }
 
     /**
@@ -553,17 +569,21 @@ public final class BootstrapService {
      *   <li>不能用“最早一根必须早于 since”：次新股最早 K 线天然晚于 since，否则会永久卡住。</li>
      * </ul>
      */
-    static boolean klineReadyFor(LocalDate earliest, long bars, LocalDate today) {
-        if (earliest == null || today == null) return false;
+    static int klineMinBars(LocalDate earliest, LocalDate today) {
+        if (earliest == null || today == null) return MIN_KLINE_BARS;
         boolean listedWithinOneYear = earliest.isAfter(today.minusYears(1));
-        int minimum = listedWithinOneYear ? MIN_KLINE_BARS_RECENT : MIN_KLINE_BARS;
-        return bars >= minimum;
+        return listedWithinOneYear ? MIN_KLINE_BARS_RECENT : MIN_KLINE_BARS;
     }
 
-    private boolean fundamentalsReady(String code, LocalDate since) {
-        if (fundamentalsStore == null) return false;
+    static boolean klineReadyFor(LocalDate earliest, long bars, LocalDate today) {
+        if (earliest == null || today == null) return false;
+        return bars >= klineMinBars(earliest, today);
+    }
+
+    private int fundamentalYears(String code) {
+        if (fundamentalsStore == null) return 0;
         var earliest = fundamentalsStore.earliestDate(code);
-        if (earliest.isEmpty()) return false;
+        if (earliest.isEmpty()) return 0;
         var years = new HashSet<String>();
         for (String line : fundamentalsStore.queryHistory(code, TimeUtils.nowCn(), 90, FUNDAMENTALS_QUARTERS)) {
             try {
@@ -576,7 +596,23 @@ public final class BootstrapService {
                 // 单行损坏不影响整体判定
             }
         }
-        return years.size() >= 2;
+        return years.size();
+    }
+
+    /** 给 TUI/Web 的明确阻塞原因；就绪返回空串。 */
+    static String notReadyReason(KlineReadiness kline, int fundYears) {
+        var reasons = new ArrayList<String>();
+        if (kline != null && !kline.ready()) {
+            if (kline.bars() <= 0) {
+                reasons.add("无日线（要求 ≥" + kline.required() + " 根）");
+            } else {
+                reasons.add("日线 " + kline.bars() + " 根 < " + kline.required());
+            }
+        }
+        if (fundYears < FUNDAMENTALS_MIN_YEARS) {
+            reasons.add("财报年度 " + fundYears + " < " + FUNDAMENTALS_MIN_YEARS);
+        }
+        return String.join("；", reasons);
     }
 
     private boolean benchmarkReady() {

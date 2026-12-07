@@ -2180,7 +2180,50 @@ public final class TuiMain {
             return;
         }
         println(terminal, statusLine(st, barWidth(terminal, 4), "  "));
+        var issues = readinessIssues(st);
+        int shown = Math.min(issues.size(), 8);
+        for (int i = 0; i < shown; i++) {
+            var issue = issues.get(i);
+            var b = new AttributedStringBuilder();
+            b.append("  ! ", TuiTheme.fg(TuiTheme.Role.WARNING));
+            b.append(issue.code(), TuiTheme.fg(TuiTheme.Role.INFO));
+            b.append(" ").append(issue.name(), TuiTheme.fg(TuiTheme.Role.TEXT));
+            b.append("  ").append(issue.reason(), TuiTheme.fg(TuiTheme.Role.MUTED));
+            terminal.writer().println(b.toAnsi());
+        }
+        if (issues.size() > shown) {
+            dim(terminal, "  … 另有 " + (issues.size() - shown) + " 只未就绪");
+        }
         hint(terminal, "数据仍在准备 — 输入 /setup 查看进度或配置密钥");
+    }
+
+    record ReadinessIssue(String code, String name, String reason) {}
+
+    /** 把 /api/boot/status 中未就绪的自选展开成“代码 + 原因”，供启动页逐只显示。 */
+    static List<ReadinessIssue> readinessIssues(Map<String, Object> status) {
+        var out = new ArrayList<ReadinessIssue>();
+        Object raw = status != null ? status.get("watchlist") : null;
+        if (!(raw instanceof List<?> rows)) return out;
+        for (Object o : rows) {
+            if (!(o instanceof Map<?, ?> row)) continue;
+            if (Boolean.TRUE.equals(row.get("skipped"))) continue;
+            boolean kline = Boolean.TRUE.equals(row.get("klineReady"));
+            boolean fund = Boolean.TRUE.equals(row.get("fundamentalsReady"));
+            if (kline && fund) continue;
+            String reason = row.get("notReadyReason") != null
+                ? String.valueOf(row.get("notReadyReason")) : "";
+            if (reason.isBlank()) {
+                var parts = new ArrayList<String>();
+                if (!kline) parts.add("日线未就绪");
+                if (!fund) parts.add("财报未就绪");
+                reason = String.join("；", parts);
+            }
+            out.add(new ReadinessIssue(
+                row.get("code") != null ? String.valueOf(row.get("code")) : "",
+                row.get("name") != null ? String.valueOf(row.get("name")) : "",
+                reason));
+        }
+        return out;
     }
 
     private Map<String, Object> fetchBootStatus() {
