@@ -91,6 +91,7 @@ class ProgressVisibilityTest {
         p.windowIndex = 2;
         p.windowTotal = 4;
         p.sinceDate = "2019-01-01";
+        p.requestedPhases.addAll(java.util.List.of("kline_daily", "fundamentals"));
 
         var json = p.toJson();
         assertEquals("windows", json.get("stage"));
@@ -98,6 +99,8 @@ class ProgressVisibilityTest {
         assertEquals(5532, json.get("probesTotal"));
         assertEquals(2, json.get("windowIndex"));
         assertEquals(4, json.get("windowTotal"));
+        assertEquals(java.util.List.of("kline_daily", "fundamentals"),
+            json.get("requestedPhases"));
 
         var back = DataBackfillService.BackfillProgress.fromJson(
             JsonUtils.parseObject(JsonUtils.toJson(json)));
@@ -106,6 +109,21 @@ class ProgressVisibilityTest {
         assertEquals(5532, back.probesTotal);
         assertEquals(2, back.windowIndex);
         assertEquals(4, back.windowTotal);
+        assertTrue(back.requestedPhases.containsAll(java.util.List.of("kline_daily", "fundamentals")));
+    }
+
+    @Test
+    void completedJobMarksUnrequestedPendingPhaseAsNotRequested() {
+        var p = new DataBackfillService.BackfillProgress();
+        p.status = "completed";
+        p.requestedPhases.add("kline_daily");
+        p.phases.put("kline_daily", new DataBackfillService.PhaseProgress());
+        p.phases.get("kline_daily").status = "done";
+        p.phases.put("fundamentals", new DataBackfillService.PhaseProgress());
+        p.phases.get("fundamentals").status = "pending";
+
+        assertEquals("done", p.phaseStatus("kline_daily"));
+        assertEquals("not_requested", p.phaseStatus("fundamentals"));
     }
 
     @Test
