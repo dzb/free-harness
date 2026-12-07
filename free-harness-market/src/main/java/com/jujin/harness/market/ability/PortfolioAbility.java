@@ -198,6 +198,8 @@ public final class PortfolioAbility implements Ability {
                     for (var a : alerts.list(acct)) alertByCode.put(a.code(), a);
                 }
                 var sb = new StringBuilder("自选（").append(items.size()).append(" 只）:\n");
+                var watchCodes = new java.util.HashSet<String>();
+                for (var item : items) watchCodes.add(item.code());
                 for (var item : items) {
                     var id = stockName(item.code());
                     sb.append("- ").append(item.code());
@@ -219,7 +221,16 @@ public final class PortfolioAbility implements Ability {
                     if (item.note().contains("lastDiagnosis=null")
                             || item.note().contains("无历史诊断")) {
                         sb.append("  ⚠ 注记含“无历史诊断”快照，可能已过期；请用最新诊断更新 note。\n");
+                    } else if (item.note().contains("PE ") || item.note().contains("PB ")
+                            || item.note().contains("现价")) {
+                        sb.append("  ⚠ 注记含估值/价格快照，使用前请用最新数据复核。\n");
                     }
+                }
+                long orphanAlerts = alertByCode.keySet().stream()
+                    .filter(c -> !watchCodes.contains(c)).count();
+                if (orphanAlerts > 0) {
+                    sb.append("另有 ").append(orphanAlerts)
+                      .append(" 条价格预警不在自选名单（用 /alerts 查看，建议清理或重新挂到自选）\n");
                 }
                 return sb.toString();
             })
