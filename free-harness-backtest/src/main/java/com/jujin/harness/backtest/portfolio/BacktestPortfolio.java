@@ -86,6 +86,8 @@ public final class BacktestPortfolio {
     private final Set<String> appliedCorporateActions = new HashSet<>();
     private int appliedCorporateEventCount;
     private final Set<String> corporateActionCodes = new HashSet<>();
+    /** 本轮回测曾持有的全部代码（公司行动覆盖统计用）。 */
+    private final Set<String> heldCodes = new HashSet<>();
     private final double singleMaxPct;   // 单票上限(1.0=无限制)
     private final double cashBufferPct;  // 现金缓冲(0.0=无缓冲)
     private final boolean contrarian;    // true=价值逆向(恐慌时加仓)
@@ -384,6 +386,7 @@ public final class BacktestPortfolio {
     /** 已应用公司行动事件数 / 受影响持仓数（结果披露用）。 */
     public int appliedCorporateEventCount() { return appliedCorporateEventCount; }
     public Set<String> corporateActionCodes() { return Set.copyOf(corporateActionCodes); }
+    public Set<String> heldCodes() { return Set.copyOf(heldCodes); }
 
     public double todayFees() { return todayFees; }
 
@@ -451,6 +454,7 @@ public final class BacktestPortfolio {
         var pos = new Position(e.code(), e.name(), "", shares, price,
             snapshot.date(), snapshot.date().plusDays(1), price);
         holdings.put(e.code(), pos);
+        heldCodes.add(e.code());
         // 新的持仓周期：上一轮减半标记与加仓节奏不得带入
         reducedHalf.remove(e.code());
         lastAddDate.remove(e.code());

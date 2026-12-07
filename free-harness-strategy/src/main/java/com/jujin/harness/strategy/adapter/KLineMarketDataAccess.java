@@ -103,6 +103,14 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
     }
 
     @Override
+    public com.jujin.harness.market.store.CorporateEventStore.Coverage corporateEventCoverage(
+            String code, com.jujin.harness.market.Market market) {
+        return corporateEventStore == null
+            ? com.jujin.harness.market.store.CorporateEventStore.Coverage.UNKNOWN
+            : corporateEventStore.coverage(code, market);
+    }
+
+    @Override
     public String snapshotBenchmarkCode() {
         return benchmarkCode;
     }

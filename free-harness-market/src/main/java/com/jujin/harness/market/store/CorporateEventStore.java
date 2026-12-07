@@ -48,12 +48,34 @@ public final class CorporateEventStore {
         + "    PRIMARY KEY (market, code, ex_date)\n"
         + ")";
 
+    private static final String COVERAGE_TABLE = "corporate_event_coverage";
+
+    private static final String COVERAGE_DDL =
+        "CREATE TABLE IF NOT EXISTS " + COVERAGE_TABLE + " (\n"
+        + "    market     CHAR(2)     NOT NULL,\n"
+        + "    code       CHAR(6)     NOT NULL,\n"
+        + "    status     VARCHAR(16) NOT NULL,\n"
+        + "    events     INT         NOT NULL DEFAULT 0,\n"
+        + "    source     VARCHAR(32) NOT NULL DEFAULT 'manual',\n"
+        + "    checked_at TIMESTAMP   DEFAULT CURRENT_TIMESTAMP,\n"
+        + "    note       TEXT,\n"
+        + "    PRIMARY KEY (market, code)\n"
+        + ")";
+
+    public enum CoverageStatus { COVERED, EMPTY, ERROR, UNKNOWN }
+
+    public record Coverage(CoverageStatus status, int events, String source, String note) {
+        public static final Coverage UNKNOWN = new Coverage(
+            CoverageStatus.UNKNOWN, 0, "", "");
+    }
+
     private final Database db;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public CorporateEventStore(Database db) {
         this.db = db;
         db.execute(DDL);
+        db.execute(COVERAGE_DDL);
     }
 
     /** 除权除息事件（开放参数）。 */
@@ -96,6 +118,41 @@ public final class CorporateEventStore {
             return n;
         } finally {
             DbWriteGate.LOCK.unlock();
+        }
+    }
+
+    /** 记录事件同步覆盖：成功但无事件 = EMPTY，失败 = ERROR，不能都当作“无事件”。 */
+    public void markCoverage(String code, Market market, CoverageStatus status,
+                             int events, String source, String note) {
+        if (code == null || market == null || status == null || status == CoverageStatus.UNKNOWN) return;
+        DbWriteGate.LOCK.lock();
+        try {
+            db.execute("INSERT OR REPLACE INTO " + COVERAGE_TABLE
+                    + " (market, code, status, events, source, checked_at, note)"
+                    + " VALUES (:m, :c, :s, :n, :src, :ts, :note)",
+                market.name(), code, status.name(), events,
+                source != null ? source : "unknown", java.sql.Timestamp.from(Instant.now()),
+                note);
+        } catch (Exception e) {
+            LOG.warn("Corporate event coverage write failed for {}: {}", code, e.getMessage());
+        } finally {
+            DbWriteGate.LOCK.unlock();
+        }
+    }
+
+    public Coverage coverage(String code, Market market) {
+        try {
+            var row = db.query("SELECT status, events, source, checked_at, note FROM "
+                    + COVERAGE_TABLE + " WHERE market = :m AND code = :c",
+                market.name(), code).one(Row.class);
+            if (row.isEmpty()) return Coverage.UNKNOWN;
+            return new Coverage(
+                CoverageStatus.valueOf(row.get().asString("status")),
+                row.get().asInt("events") != null ? row.get().asInt("events") : 0,
+                row.get().asString("source"),
+                row.get().asString("note"));
+        } catch (Exception e) {
+            return Coverage.UNKNOWN;
         }
     }
 

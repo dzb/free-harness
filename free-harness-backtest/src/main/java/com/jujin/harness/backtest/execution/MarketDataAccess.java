@@ -45,6 +45,11 @@ public interface MarketDataAccess {
         return true;
     }
 
+    /** 单股事件同步覆盖状态（COVERED/EMPTY/ERROR/UNKNOWN）。 */
+    default CorporateEventStore.Coverage corporateEventCoverage(String code, Market market) {
+        return CorporateEventStore.Coverage.UNKNOWN;
+    }
+
     /** 快照/择时使用的指数代码；绩效基准由 BacktestConfig 单独给出。 */
     default String snapshotBenchmarkCode() {
         return null;
