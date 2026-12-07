@@ -45,6 +45,13 @@ public interface MarketDataAccess {
         return true;
     }
 
+    /** 成交时间及来源；MINUTE_* 表示取到了分钟线，MODEL_OPEN 为日线模型回退。 */
+    record FillTime(java.time.LocalDateTime at, String source) {}
+
+    default FillTime fillTime(String code, LocalDate date) {
+        return new FillTime(date.atTime(9, 30), "MODEL_OPEN");
+    }
+
     /** 单股事件同步覆盖状态（COVERED/EMPTY/ERROR/UNKNOWN）。 */
     default CorporateEventStore.Coverage corporateEventCoverage(String code, Market market) {
         return CorporateEventStore.Coverage.UNKNOWN;

@@ -16,7 +16,8 @@ public record Fill(
     LocalDate signalDate,
     LocalDate fillDate,
     String    orderId,    // 原策略/风控订单的稳定标识
-    LocalDateTime fillTime, // 模型成交时间（日线引擎按开盘 09:30 记录）
+    LocalDateTime fillTime, // 成交时间（有分钟线时取实际首根分钟，否则模型开盘）
+    String    fillTimeSource, // MINUTE_M1/MINUTE_M5/MODEL_OPEN
     String    code,
     String    name,
     FillType  type,
@@ -31,7 +32,7 @@ public record Fill(
                 FillType type, double shares, double price, double amount, double fee,
                 String reason) {
         this(signalDate, fillDate, "", fillDate != null ? fillDate.atTime(9, 30) : null,
-            code, name, type, shares, price, amount, fee, reason);
+            "MODEL_OPEN", code, name, type, shares, price, amount, fee, reason);
     }
 
     /** 现金流方向：买入类为负，卖出类为正。 */
@@ -48,6 +49,7 @@ public record Fill(
         m.put("signalDate", signalDate != null ? signalDate.toString() : null);
         m.put("fillDate", fillDate != null ? fillDate.toString() : null);
         m.put("fillTime", fillTime != null ? fillTime.toString() : null);
+        m.put("fillTimeSource", fillTimeSource);
         m.put("orderId", orderId);
         m.put("type", type.name());
         m.put("code", code);
