@@ -213,7 +213,10 @@ public final class CoverageService {
             out.put("latest", null);
             out.put("covered", 0);
             out.put("total", universe != null ? universe.size() : 0);
-            out.put("gaps", gaps(0, List.of(), false));
+            var g = gaps(0, List.of(), false);
+            g.put("scope", "internal");
+            g.put("kinds", kinds(0, 0, 0));
+            out.put("gaps", g);
             return out;
         }
 
@@ -225,9 +228,13 @@ public final class CoverageService {
         var prefix = new TradingDayPrefix(min, max, d -> TradingCalendar.isTradingDay(d, market));
 
         int suspects = 0;
+        int lateStart = 0;
+        int withoutLatest = 0;
         var entries = new ArrayList<Map<String, Object>>();
         var suspectCodes = new ArrayList<String>();
         for (var r : rows) {
+            if (r.firstDate() != null && min != null && r.firstDate().isAfter(min)) lateStart++;
+            if (r.lastDate() != null && max != null && r.lastDate().isBefore(max)) withoutLatest++;
             int expected = prefix.count(r.firstDate(), r.lastDate());
             if (!isGap(expected, r.bars())) continue;
             suspects++;
@@ -246,8 +253,12 @@ public final class CoverageService {
         out.put("latest", max != null ? max.toString() : null);
         out.put("covered", rows.size());
         out.put("total", universe != null ? universe.size() : rows.size());
+        out.put("lateStart", lateStart);
+        out.put("withoutLatestBar", withoutLatest);
         var g = gaps(suspects, entries, suspects > entries.size());
         g.put("codes", suspectCodes);   // 仅前 MAX_GAP_ENTRIES 个，总数看 total
+        g.put("scope", "internal");     // 只统计本地首末之间；上市前/退市后未计入
+        g.put("kinds", kinds(suspects, lateStart, withoutLatest));
         out.put("gaps", g);
         return out;
     }
@@ -296,6 +307,14 @@ public final class CoverageService {
         return out;
     }
 
+    private static Map<String, Object> kinds(int internal, int lateStart, int withoutLatest) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("internal", internal);
+        m.put("lateStart", lateStart);
+        m.put("withoutLatestBar", withoutLatest);
+        return m;
+    }
+
     private static Map<String, Object> gaps(int total, List<Map<String, Object>> entries,
                                             boolean truncated) {
         var g = new LinkedHashMap<String, Object>();
@@ -319,7 +338,10 @@ public final class CoverageService {
             out.putAll(latestReportStats(rows));
             out.put("latestReportTotal", total);
             out.put("latestReportRatio", coveredRatio(total, 0));
-            out.put("gaps", gaps(0, List.of(), false));
+            out.put("staleLatestReport", total);
+            var g0 = gaps(0, List.of(), false);
+            g0.put("kinds", Map.of("missingQuarter", 0, "staleLatestReport", total));
+            out.put("gaps", g0);
             return out;
         }
         LocalDate min = null, max = null;
@@ -350,7 +372,12 @@ public final class CoverageService {
         int latestCovered = ((Number) latest.get("latestReportCovered")).intValue();
         out.put("latestReportTotal", total);
         out.put("latestReportRatio", coveredRatio(total, latestCovered));
-        out.put("gaps", gaps(missingQuarters, entries, missingQuarters > entries.size()));
+        int staleLatest = Math.max(0, total - latestCovered);
+        out.put("staleLatestReport", staleLatest);
+        var g = gaps(missingQuarters, entries, missingQuarters > entries.size());
+        g.put("kinds", Map.of("missingQuarter", missingQuarters,
+            "staleLatestReport", staleLatest));
+        out.put("gaps", g);
         return out;
     }
 
