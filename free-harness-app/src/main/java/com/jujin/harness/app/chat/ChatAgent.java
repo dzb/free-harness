@@ -1049,6 +1049,8 @@ public final class ChatAgent {
             + "AIGU 候选必须再调 `aigu_diagnose` 确认，不能只看 aiguScore。\n");
         sb.append("- 自选/预警 → `list_watchlist`（含预警状态）/`watchlist_add`（可带 "
             + "note/trigger/alertTarget）/`watchlist_set_context`/`watchlist_remove`；"
+            + "note 只写长期逻辑，不要把 lastDiagnosis/现价/分位等会过期的快照写进去；"
+            + "预警目标价必须与现价方向一致（跌破价低于现价、升破价高于现价）。"
             + "失效条件复核 → `list_invalidations`/`settle_invalidation`。\n");
         sb.append("- 批量分析自选（\"把自选都分析一遍\"）→ `batch_analyze`（异步），进度 `get_batch_status`。\n");
         sb.append("- 过往认知 → `memory_search`；值得长期保留的认知用 `memory_write` 沉淀。\n");

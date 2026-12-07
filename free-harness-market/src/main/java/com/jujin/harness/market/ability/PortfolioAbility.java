@@ -35,6 +35,7 @@ public final class PortfolioAbility implements Ability {
     private final AccountStore accounts;
     private final AlertService alerts;
     private final com.jujin.harness.market.service.StockInfoIndex stockIndex;
+    private final KLineStore klineStore;
 
     /** 组合风险取数口（单测注入；不联网）。 */
     interface RiskSource {
@@ -52,6 +53,7 @@ public final class PortfolioAbility implements Ability {
         this.accounts = accounts;
         this.alerts = alerts;
         this.stockIndex = stockIndex;
+        this.klineStore = klineStore;
         this.riskSource = accounts == null ? null : new RiskSource() {
             @Override public List<AccountStore.Lot> holdings(String account) {
                 return accounts.holdings(account);
@@ -83,7 +85,53 @@ public final class PortfolioAbility implements Ability {
         this.accounts = null;
         this.alerts = null;
         this.stockIndex = null;
+        this.klineStore = null;
         this.riskSource = source;
+    }
+
+    /** 最新本地收盘（只用于预警参数合理性，不触网）。 */
+    private BigDecimal lastClose(String code) {
+        if (klineStore == null || code == null) return null;
+        try {
+            var bars = klineStore.query(code, com.jujin.harness.market.Market.CN,
+                com.jujin.harness.market.store.KLineStore.Period.DAILY,
+                com.jujin.harness.market.TimeUtils.nowCn().minusDays(15),
+                com.jujin.harness.market.TimeUtils.nowCn());
+            if (bars == null || bars.isEmpty()) return null;
+            return bars.get(bars.size() - 1).close();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 新建/修改预警时拒绝方向与现价明显矛盾的参数。 */
+    private String alertTargetIssue(String code, BigDecimal target, String direction) {
+        BigDecimal price = lastClose(code);
+        if (price == null || price.signum() <= 0) return "";
+        if ("below".equals(direction) && target.compareTo(price) >= 0) {
+            return "跌破目标 " + target.toPlainString() + " 不低于现价 "
+                + price.toPlainString() + "，会立即触发";
+        }
+        if ("above".equals(direction) && target.compareTo(price) <= 0) {
+            return "升破目标 " + target.toPlainString() + " 不高于现价 "
+                + price.toPlainString() + "，会立即触发";
+        }
+        return "";
+    }
+
+    /** 已存在预警的参数异常提示：距现价过远，通常是录入错误。 */
+    private String suspiciousAlert(String code, BigDecimal target, String direction) {
+        BigDecimal price = lastClose(code);
+        if (price == null || price.signum() <= 0 || target == null) return "";
+        BigDecimal ratio = target.divide(price, 2, RoundingMode.HALF_UP);
+        boolean wrongSide = "above".equals(direction)
+            ? ratio.compareTo(new BigDecimal("0.67")) < 0
+            : ratio.compareTo(new BigDecimal("1.5")) > 0;
+        if (wrongSide) {
+            return "预警目标价与现价方向异常：目标 " + target.toPlainString()
+                + " / 现价 " + price.toPlainString() + "（" + ratio + " 倍），可能参数错误";
+        }
+        return "";
     }
 
     @Override public String id() { return "portfolio"; }
@@ -164,6 +212,13 @@ public final class PortfolioAbility implements Ability {
                           .append(alert.targetPrice().toPlainString());
                         if (alert.triggered()) sb.append("（已触发）");
                         sb.append('\n');
+                        String suspicious = suspiciousAlert(item.code(), alert.targetPrice(),
+                            alert.direction());
+                        if (!suspicious.isEmpty()) sb.append("  ⚠ ").append(suspicious).append('\n');
+                    }
+                    if (item.note().contains("lastDiagnosis=null")
+                            || item.note().contains("无历史诊断")) {
+                        sb.append("  ⚠ 注记含“无历史诊断”快照，可能已过期；请用最新诊断更新 note。\n");
                     }
                 }
                 return sb.toString();
@@ -174,7 +229,7 @@ public final class PortfolioAbility implements Ability {
                 + "（用户提到「放进自选，因为它…」「到 X 价提醒我」时一并记下）。"
                 + "仅当用户本轮明确要求时调用。")
             .param("codes", "6 位代码，逗号分隔（如 600519,000858）")
-            .param("note", "string", false, "关注理由（为什么加入）")
+            .param("note", "string", false, "关注理由（为什么加入）；只写长期逻辑，不要写 lastDiagnosis/现价等易过期快照")
             .param("trigger", "string", false, "触发条件（什么情况需要复核/行动）")
             .param("alertTarget", "string", false, "价格预警目标价（数字；给了就建预警）")
             .param("alertDirection", "string", false, "above(升破)|below(跌破，默认)")
@@ -202,6 +257,10 @@ public final class PortfolioAbility implements Ability {
                     if (dir == null || dir.isBlank()) dir = "below";
                     if (!"above".equals(dir) && !"below".equals(dir))
                         return "已加入自选，但 alertDirection 只能是 above|below";
+                    for (String c : codes) {
+                        String bad = alertTargetIssue(c, price, dir);
+                        if (!bad.isEmpty()) return "已加入自选，但预警未创建：" + bad;
+                    }
                     if (alerts != null)
                         for (String c : codes)
                             alerts.add(acct, c, stockName(c) != null ? stockName(c) : c, price, dir);
@@ -213,7 +272,7 @@ public final class PortfolioAbility implements Ability {
             .description("更新一只自选股的关注理由/触发条件/价格预警（至少给一个；省略=保留原值，"
                 + "空字符串=清空）。预警传空 alertTarget 即移除。不改变自选名单。")
             .param("code", "6 位股票代码")
-            .param("note", "string", false, "关注理由")
+            .param("note", "string", false, "关注理由；只写长期逻辑，不要写 lastDiagnosis/现价等易过期快照")
             .param("trigger", "string", false, "触发条件（可观测/可执行，如「跌破 20 日线」）")
             .param("alertTarget", "string", false, "价格预警目标价（数字；空字符串=移除预警）")
             .param("alertDirection", "string", false, "above(升破)|below(跌破，默认)")
@@ -244,6 +303,8 @@ public final class PortfolioAbility implements Ability {
                         if (dir == null || dir.isBlank()) dir = "below";
                         if (!"above".equals(dir) && !"below".equals(dir))
                             return "已更新语境，但 alertDirection 只能是 above|below";
+                        String bad = alertTargetIssue(c, price, dir);
+                        if (!bad.isEmpty()) return "已更新语境，但预警未创建：" + bad;
                         if (alerts != null)
                             alerts.add(acct, c, stockName(c) != null ? stockName(c) : c, price, dir);
                     }

@@ -49,6 +49,9 @@
   标记 staleDays；补 `docs/screen-strategy.md` 与 Agent 调用示例。
 - TUI 新增 `/accounts` 列表、`/account <id>` 切换；提示符显示当前账号，`/pf`、chat、
   `/diag` 自动带当前账号并持久化 `TUI_ACTIVE_ACCOUNT`。
+- 自选预警校验：新建/修改时拒绝方向与现价矛盾的参数（跌破价必须低于现价、
+  升破价必须高于现价）；`list_watchlist` 对已有异常目标价（与现价方向/距离明显不符）
+  显示警告，并提示含 `lastDiagnosis=null` 的注记可能过期。
 - 账号级独立会话：session meta 记 `accountId`，当前会话索引按
   `{userId}.{accountId}.session` 隔离；history/new/switch/delete 均带 accountId，
   TUI/Web 切账号直接加载该账号自己的会话，不再在发送时清空历史兜底。
