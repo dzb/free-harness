@@ -43,19 +43,19 @@ import com.jujin.harness.kernel.DataLayout;
 public final class TuiMain {
 
     // ── 颜色体系 ──
-    private static final String R = "\u001b[0m";
-    private static final String DIM = "\u001b[2m";
-    private static final String BOLD = "\u001b[1m";
-    private static final String GREEN = "\u001b[38;5;114m";
-    private static final String CYAN = "\u001b[38;5;81m";
-    private static final String YELLOW = "\u001b[38;5;179m";
-    private static final String RED = "\u001b[38;5;174m";
-    /** 柔和强调色（标题/提示符），替代刺眼的亮青。 */
-    private static final String ACCENT = "\u001b[38;5;110m";
-    /** 行内代码（蓝青，比正文亮一档但不抢眼）。 */
-    private static final String CODE = "\u001b[38;5;117m";
-    /** 正文：柔白灰。 */
-    private static final String BODY = "\u001b[38;5;250m";
+    private static final String R = TuiTheme.RESET;
+    private static final String DIM = TuiTheme.DIM;
+    private static final String BOLD = TuiTheme.BOLD;
+    private static final String GREEN = TuiTheme.GREEN;
+    private static final String CYAN = TuiTheme.CYAN;
+    private static final String YELLOW = TuiTheme.YELLOW;
+    private static final String RED = TuiTheme.RED;
+    /** OpenCode 主色橙（标题/提示符）。 */
+    private static final String ACCENT = TuiTheme.ACCENT;
+    /** 行内代码色。 */
+    private static final String CODE = TuiTheme.CODE;
+    /** 正文。 */
+    private static final String BODY = TuiTheme.BODY;
 
     private static final String[] COMMANDS = {
         "/diag", "/val", "/inv", "/bt", "/search", "/alerts", "/pf", "/memory",
@@ -333,11 +333,11 @@ public final class TuiMain {
                 for (var a : abilities)
                     if (a.get("tools") instanceof List<?> tl) toolCount += tl.size();
             var b = new AttributedStringBuilder();
-            b.append("  ✓ ", AttributedStyle.DEFAULT.foreground(114));
+            b.append("  ✓ ", TuiTheme.fg(TuiTheme.Role.SUCCESS));
             b.append("connected · " + abilities.size() + " abilities · " + toolCount + " tools",
-                AttributedStyle.DEFAULT.foreground(245));
-            b.append("  ·  ", AttributedStyle.DEFAULT.foreground(238));
-            b.append("/help", AttributedStyle.DEFAULT.foreground(110));
+                TuiTheme.fg(TuiTheme.Role.MUTED));
+            b.append("  ·  ", TuiTheme.fg(TuiTheme.Role.SUBTLE));
+            b.append("/help", TuiTheme.fg(TuiTheme.Role.PRIMARY));
             terminal.writer().println(b.toAnsi());
         } catch (Exception ignored) { toolCount = 0; }
     }
@@ -374,10 +374,10 @@ public final class TuiMain {
                 header(terminal, "诊断历史: " + parts[1]);
                 for (var r : results) {
                     var b = new AttributedStringBuilder();
-                    b.append("  ").append(str(r, "date"), AttributedStyle.DEFAULT.foreground(245));
-                    b.append("  ").append(str(r, "code"), AttributedStyle.DEFAULT.foreground(75));
-                    b.append(" ").append(str(r, "name"), AttributedStyle.DEFAULT.foreground(250));
-                    b.append("  [").append(str(r, "decision"), AttributedStyle.DEFAULT.foreground(179)).append("]");
+                    b.append("  ").append(str(r, "date"), TuiTheme.fg(TuiTheme.Role.MUTED));
+                    b.append("  ").append(str(r, "code"), TuiTheme.fg(TuiTheme.Role.INFO));
+                    b.append(" ").append(str(r, "name"), TuiTheme.fg(TuiTheme.Role.TEXT));
+                    b.append("  [").append(str(r, "decision"), TuiTheme.fg(TuiTheme.Role.WARNING)).append("]");
                     terminal.writer().println(b.toAnsi());
                 }
             }
@@ -390,13 +390,13 @@ public final class TuiMain {
                 header(terminal, "判断验证账本 (" + data.get("count") + " 条)");
                 for (var t : tickets) {
                     var b = new AttributedStringBuilder();
-                    b.append("  #").append(str(t, "id"), AttributedStyle.DEFAULT.foreground(75));
+                    b.append("  #").append(str(t, "id"), TuiTheme.fg(TuiTheme.Role.INFO));
                     b.append(" ").append(str(t, "code")).append(" ").append(str(t, "name"));
                     b.append(" [").append(str(t, "decision")).append("]");
                     b.append("  ").append(str(t, "verdict"),
                         "pending".equals(str(t, "verdict"))
-                            ? AttributedStyle.DEFAULT.foreground(179)
-                            : AttributedStyle.DEFAULT.foreground(245));
+                            ? TuiTheme.fg(TuiTheme.Role.WARNING)
+                            : TuiTheme.fg(TuiTheme.Role.MUTED));
                     terminal.writer().println(b.toAnsi());
                     dim(terminal, "    " + str(t, "invalidation"));
                 }
@@ -439,8 +439,8 @@ public final class TuiMain {
                     header(terminal, "复盘记忆 " + parts[1] + " (" + entries.size() + " 条)");
                     for (var e : entries) {
                         var b = new AttributedStringBuilder();
-                        b.append("  ").append(str(e, "date"), AttributedStyle.DEFAULT.foreground(245));
-                        b.append(" [").append(str(e, "decision"), AttributedStyle.DEFAULT.foreground(179)).append("]");
+                        b.append("  ").append(str(e, "date"), TuiTheme.fg(TuiTheme.Role.MUTED));
+                        b.append(" [").append(str(e, "decision"), TuiTheme.fg(TuiTheme.Role.WARNING)).append("]");
                         b.append(" conf=").append(str(e, "confidence"));
                         b.append(DIM + "  收益 " + str(e, "rawReturn") + " · 持仓 " + str(e, "holdingDays") + R);
                         terminal.writer().println(b.toAnsi());
@@ -483,7 +483,7 @@ public final class TuiMain {
                 if (holdings == null || holdings.isEmpty()) dim(terminal, "  （空仓）");
                 else for (var h : holdings) {
                     var b = new AttributedStringBuilder();
-                    b.append("  ").append(str(h, "code"), AttributedStyle.DEFAULT.foreground(75));
+                    b.append("  ").append(str(h, "code"), TuiTheme.fg(TuiTheme.Role.INFO));
                     b.append(" ").append(str(h, "name")).append("  ")
                       .append(str(h, "quantity")).append(" 股 @ ").append(str(h, "cost"));
                     terminal.writer().println(b.toAnsi());
@@ -574,11 +574,12 @@ public final class TuiMain {
         pendingAttachments.clear();
         // 用户输入与 agent 回复之间留出明确的视觉边界：空行 + 低对比标题。
         println(terminal, "");
-        println(terminal, DIM + "  ─── agent ───" + R);
+        println(terminal, TuiTheme.BORDER + "  ─── " + R
+            + TuiTheme.CYAN + "agent" + R + TuiTheme.BORDER + " ───" + R);
         try {
             streamChat(url.toString(), terminal);
         } finally {
-            println(terminal, DIM + "  ─────────────" + R);
+            println(terminal, TuiTheme.BORDER + "  ─────────────" + R);
         }
     }
 
@@ -622,7 +623,7 @@ public final class TuiMain {
         println(terminal, "");
         var b = new AttributedStringBuilder();
         b.append("  🔧 本轮工具调用 " + turnToolCount + " 次",
-            AttributedStyle.DEFAULT.foreground(245));
+            TuiTheme.fg(TuiTheme.Role.MUTED));
         var names = new StringBuilder();
         int shown = 0;
         for (var e : turnToolCounts.entrySet()) {
@@ -630,8 +631,8 @@ public final class TuiMain {
             if (names.length() > 0) names.append("、");
             names.append(e.getKey()).append(" ×").append(e.getValue());
         }
-        if (names.length() > 0) b.append("：" + names, AttributedStyle.DEFAULT.foreground(250));
-        b.append("  · /trace 查看详情", AttributedStyle.DEFAULT.foreground(245));
+        if (names.length() > 0) b.append("：" + names, TuiTheme.fg(TuiTheme.Role.TEXT));
+        b.append("  · /trace 查看详情", TuiTheme.fg(TuiTheme.Role.MUTED));
         println(terminal, b.toAnsi());
     }
 
@@ -788,9 +789,9 @@ public final class TuiMain {
                     if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
                     if (traceExpanded) {
                         var b = new AttributedStringBuilder();
-                        b.append("  🔧 ").append(tool, AttributedStyle.DEFAULT.foreground(81));
-                        if (!args.isBlank()) b.append(" " + args, AttributedStyle.DEFAULT.foreground(245));
-                        if (!ms.isBlank()) b.append("  " + ms + "ms", AttributedStyle.DEFAULT.foreground(245));
+                        b.append("  🔧 ").append(tool, TuiTheme.fg(TuiTheme.Role.ACCENT));
+                        if (!args.isBlank()) b.append(" " + args, TuiTheme.fg(TuiTheme.Role.MUTED));
+                        if (!ms.isBlank()) b.append("  " + ms + "ms", TuiTheme.fg(TuiTheme.Role.MUTED));
                         println(terminal, b.toAnsi());
                     }
                     waiter.start("工具执行中：" + tool + "（第 " + turnToolCount + " 次）");
@@ -808,9 +809,9 @@ public final class TuiMain {
                     if (traceExpanded) {
                         // 展开态：结果摘要用亮灰（此前 238 在深色背景上几乎看不清）
                         var b = new AttributedStringBuilder();
-                        b.append("  ↳ ", AttributedStyle.DEFAULT.foreground(245));
-                        if (!summary.isBlank()) b.append(summary, AttributedStyle.DEFAULT.foreground(250));
-                        if (!ms.isBlank()) b.append("（" + ms + "ms）", AttributedStyle.DEFAULT.foreground(245));
+                        b.append("  ↳ ", TuiTheme.fg(TuiTheme.Role.MUTED));
+                        if (!summary.isBlank()) b.append(summary, TuiTheme.fg(TuiTheme.Role.TEXT));
+                        if (!ms.isBlank()) b.append("（" + ms + "ms）", TuiTheme.fg(TuiTheme.Role.MUTED));
                         println(terminal, b.toAnsi());
                     }
                     waiter.start("等待模型响应");
@@ -831,11 +832,11 @@ public final class TuiMain {
                     long hit = Long.parseLong(str(ev, "cacheHit").isEmpty() ? "-1" : str(ev, "cacheHit"));
                     long comp = Long.parseLong(str(ev, "completion").isEmpty() ? "-1" : str(ev, "completion"));
                     var b = new AttributedStringBuilder();
-                    b.append("  ⚡ ", AttributedStyle.DEFAULT.foreground(238));
+                    b.append("  ⚡ ", TuiTheme.fg(TuiTheme.Role.SUBTLE));
                     if (hit >= 0 && prompt > 0)
                         b.append("cache " + Math.round(hit * 100f / prompt) + "%  ",
-                            AttributedStyle.DEFAULT.foreground(114));
-                    b.append(fmtTokens(prompt + comp) + " tok", AttributedStyle.DEFAULT.foreground(238));
+                            TuiTheme.fg(TuiTheme.Role.SUCCESS));
+                    b.append(fmtTokens(prompt + comp) + " tok", TuiTheme.fg(TuiTheme.Role.SUBTLE));
                     println(terminal, b.toAnsi());
                 }
                 case RESULT -> {
@@ -1468,10 +1469,10 @@ public final class TuiMain {
             String sid = str(ssn, "sessionId");
             boolean current = sid.equals(str(data, "current"));
             var b = new AttributedStringBuilder();
-            b.append("  ").append(String.valueOf(i), AttributedStyle.DEFAULT.foreground(238));
-            b.append(current ? " ● " : "   ", AttributedStyle.DEFAULT.foreground(114));
+            b.append("  ").append(String.valueOf(i), TuiTheme.fg(TuiTheme.Role.SUBTLE));
+            b.append(current ? " ● " : "   ", TuiTheme.fg(TuiTheme.Role.SUCCESS));
             b.append(str(ssn, "preview").isEmpty() ? "（新会话）" : str(ssn, "preview"),
-                AttributedStyle.DEFAULT.foreground(250));
+                TuiTheme.fg(TuiTheme.Role.TEXT));
             b.append(DIM + "  " + str(ssn, "messageCount") + "条 · " + sid.substring(0, Math.min(13, sid.length())) + R);
             terminal.writer().println(b.toAnsi());
             i++;
@@ -1515,8 +1516,8 @@ public final class TuiMain {
             Map.of("userId", ChatAgent.DEFAULT_USER_ID, "name", name, "mime", mime, "base64", b64));
         pendingAttachments.add(Map.of("id", str(resp, "attachmentId"), "name", str(resp, "name")));
         var b = new AttributedStringBuilder();
-        b.append("  📎 ", AttributedStyle.DEFAULT.foreground(179));
-        b.append(str(resp, "name"), AttributedStyle.DEFAULT.foreground(250));
+        b.append("  📎 ", TuiTheme.fg(TuiTheme.Role.WARNING));
+        b.append(str(resp, "name"), TuiTheme.fg(TuiTheme.Role.TEXT));
         b.append(DIM + "（" + str(resp, "kind") + "，待发 " + pendingAttachments.size() + " 个）" + R);
         terminal.writer().println(b.toAnsi());
     }
@@ -1561,8 +1562,8 @@ public final class TuiMain {
                 pendingSessionId = str(resp, "sessionId");
                 pendingToolName = str(resp, "toolName");
                 var b = new AttributedStringBuilder();
-                b.append("  ⏸ 需要批准: ", AttributedStyle.DEFAULT.foreground(179));
-                b.append(pendingToolName, AttributedStyle.BOLD.foreground(179));
+                b.append("  ⏸ 需要批准: ", TuiTheme.fg(TuiTheme.Role.WARNING));
+                b.append(pendingToolName, TuiTheme.bold(TuiTheme.Role.WARNING));
                 terminal.writer().println(b.toAnsi());
                 String args = str(resp, "toolArgsJson");
                 if (!args.isBlank() && !args.equals("{}")) dim(terminal, "    参数: " + args);
@@ -1592,8 +1593,8 @@ public final class TuiMain {
         String reply = str(resp, "text");
         var b = new AttributedStringBuilder();
         b.append("  " + (allow ? "✓ 已批准 · " : "✗ 已拒绝 · "),
-            AttributedStyle.DEFAULT.foreground(allow ? 114 : 174));
-        b.append(reply.replace("\n", "\n  "), AttributedStyle.DEFAULT.foreground(250));
+            TuiTheme.fg(allow ? TuiTheme.Role.SUCCESS : TuiTheme.Role.ERROR));
+        b.append(reply.replace("\n", "\n  "), TuiTheme.fg(TuiTheme.Role.TEXT));
         terminal.writer().println(b.toAnsi());
     }
 
@@ -1664,9 +1665,9 @@ public final class TuiMain {
                 if ("done".equals(status)) {
                     sealLive(terminal);
                     var b = new AttributedStringBuilder();
-                    b.append("  ").append(bar(pct < 0 ? 100 : pct), AttributedStyle.DEFAULT.foreground(114));
-                    b.append(" ").append(String.valueOf(pct < 0 ? 100 : pct) + "%", AttributedStyle.DEFAULT.foreground(238));
-                    b.append(" ✓ ").append(label, AttributedStyle.DEFAULT.foreground(250));
+                    b.append("  ").append(bar(pct < 0 ? 100 : pct), TuiTheme.fg(TuiTheme.Role.SUCCESS));
+                    b.append(" ").append(String.valueOf(pct < 0 ? 100 : pct) + "%", TuiTheme.fg(TuiTheme.Role.SUBTLE));
+                    b.append(" ✓ ").append(label, TuiTheme.fg(TuiTheme.Role.TEXT));
                     terminal.writer().println(b.toAnsi());
                     // manager/ask 完成时保留摘要
                     if ("manager".equals(node) || ask) {
@@ -1698,27 +1699,27 @@ public final class TuiMain {
         var extra = ev.get("extra") != null ? (Map<String, Object>) ev.get("extra") : Map.<String, Object>of();
         println(terminal, "");
         var b = new AttributedStringBuilder();
-        b.append("  ══ 诊断完成 ══", AttributedStyle.BOLD.foreground(114));
+        b.append("  ══ 诊断完成 ══", TuiTheme.bold(TuiTheme.Role.SUCCESS));
         boolean degraded = "true".equalsIgnoreCase(str(extra, "degraded"));
-        if (degraded) b.append("  ⚠ 降级", AttributedStyle.BOLD.foreground(174));
+        if (degraded) b.append("  ⚠ 降级", TuiTheme.bold(TuiTheme.Role.ERROR));
         terminal.writer().println(b.toAnsi());
         b = new AttributedStringBuilder();
         String diagName = str(extra, "tickerName");
         if (!diagName.isBlank())
-            b.append("  ").append(diagName, AttributedStyle.DEFAULT.foreground(250));
-        b.append("  决策=", AttributedStyle.DEFAULT.foreground(245));
-        b.append(str(extra, "decision"), AttributedStyle.BOLD.foreground(114));
-        b.append("  置信=", AttributedStyle.DEFAULT.foreground(245));
-        b.append(str(extra, "confidence") + "%", AttributedStyle.DEFAULT.foreground(250));
-        b.append("  仓位=", AttributedStyle.DEFAULT.foreground(245));
-        b.append(str(extra, "position") + "%", AttributedStyle.DEFAULT.foreground(250));
+            b.append("  ").append(diagName, TuiTheme.fg(TuiTheme.Role.TEXT));
+        b.append("  决策=", TuiTheme.fg(TuiTheme.Role.MUTED));
+        b.append(str(extra, "decision"), TuiTheme.bold(TuiTheme.Role.SUCCESS));
+        b.append("  置信=", TuiTheme.fg(TuiTheme.Role.MUTED));
+        b.append(str(extra, "confidence") + "%", TuiTheme.fg(TuiTheme.Role.TEXT));
+        b.append("  仓位=", TuiTheme.fg(TuiTheme.Role.MUTED));
+        b.append(str(extra, "position") + "%", TuiTheme.fg(TuiTheme.Role.TEXT));
         terminal.writer().println(b.toAnsi());
 
         String keyFactor = str(extra, "keyFactor");
         if (!keyFactor.isBlank()) {
             var kb = new AttributedStringBuilder();
-            kb.append("  ★ ", AttributedStyle.DEFAULT.foreground(179));
-            kb.append(keyFactor, AttributedStyle.DEFAULT.foreground(250));
+            kb.append("  ★ ", TuiTheme.fg(TuiTheme.Role.WARNING));
+            kb.append(keyFactor, TuiTheme.fg(TuiTheme.Role.TEXT));
             terminal.writer().println(kb.toAnsi());
         }
         Object reasoning = extra.get("reasoning");
@@ -1751,7 +1752,7 @@ public final class TuiMain {
         header(terminal, "agent 工具面（" + abilities.size() + " abilities）");
         for (var a : abilities) {
             var b = new AttributedStringBuilder();
-            b.append("  ").append(str(a, "title"), AttributedStyle.DEFAULT.foreground(250));
+            b.append("  ").append(str(a, "title"), TuiTheme.fg(TuiTheme.Role.TEXT));
             b.append(DIM + " (" + str(a, "id") + ")" + R);
             terminal.writer().println(b.toAnsi());
             dim(terminal, "    " + str(a, "whenToUse"));
@@ -1760,7 +1761,7 @@ public final class TuiMain {
                     String tn = String.valueOf((t instanceof Map<?, ?> tm) ? tm.get("name") : t);
                     String td = (t instanceof Map<?, ?> tm) ? String.valueOf(tm.get("description")) : "";
                     var tb = new AttributedStringBuilder();
-                    tb.append("    ").append(tn, AttributedStyle.DEFAULT.foreground(81));
+                    tb.append("    ").append(tn, TuiTheme.fg(TuiTheme.Role.ACCENT));
                     if (td.length() > 90) td = td.substring(0, 90) + "…";
                     tb.append(DIM + "  " + td + R);
                     terminal.writer().println(tb.toAnsi());
@@ -1786,8 +1787,8 @@ public final class TuiMain {
                 lastRight = rightKey;
             }
             var b = new AttributedStringBuilder();
-            b.append("  ").append(str(r, "id"), AttributedStyle.DEFAULT.foreground(75));
-            b.append("  ").append(str(r, "displayName"), AttributedStyle.DEFAULT.foreground(250));
+            b.append("  ").append(str(r, "id"), TuiTheme.fg(TuiTheme.Role.INFO));
+            b.append("  ").append(str(r, "displayName"), TuiTheme.fg(TuiTheme.Role.TEXT));
             b.append(DIM + " (" + str(r, "identity") + ")" + R);
             terminal.writer().println(b.toAnsi());
             dim(terminal, "      " + str(r, "duty"));
@@ -1805,9 +1806,9 @@ public final class TuiMain {
             var hitPct = llm.get("cacheHitPercent");
             if (hitPct != null && !"‑1".equals(String.valueOf(hitPct)) && !"-1".equals(String.valueOf(hitPct))) {
                 var b = new AttributedStringBuilder();
-                b.append("  prompt-cache 命中率: ", AttributedStyle.DEFAULT.foreground(245));
+                b.append("  prompt-cache 命中率: ", TuiTheme.fg(TuiTheme.Role.MUTED));
                 int pct = ((Number) hitPct).intValue();
-                b.append(pct + "%", AttributedStyle.DEFAULT.foreground(pct >= 80 ? 114 : pct >= 50 ? 179 : 174));
+                b.append(pct + "%", TuiTheme.fg(pct >= 80 ? TuiTheme.Role.SUCCESS : pct >= 50 ? TuiTheme.Role.WARNING : TuiTheme.Role.ERROR));
                 terminal.writer().println(b.toAnsi());
                 dim(terminal, "    基准：直连官方 ≥80%——显著回落即 prompt 前缀被改动破坏");
             }
@@ -1862,18 +1863,18 @@ public final class TuiMain {
         if (displayWidth(title) > Math.max(12, cols - 8)) {
             for (String part : wrapProse(title, Math.max(8, cols - 4))) {
                 println(t, new AttributedStringBuilder()
-                    .append("  " + part, AttributedStyle.BOLD.foreground(110)).toAnsi());
+                    .append("  " + part, TuiTheme.bold(TuiTheme.Role.PRIMARY)).toAnsi());
             }
             println(t, new AttributedStringBuilder()
                 .append("  " + "─".repeat(Math.max(4, cols - 4)),
-                    AttributedStyle.DEFAULT.foreground(238)).toAnsi());
+                    TuiTheme.fg(TuiTheme.Role.SUBTLE)).toAnsi());
             return;
         }
         println(t, "");
         var b = new AttributedStringBuilder();
-        b.append("  " + title, AttributedStyle.BOLD.foreground(110));
+        b.append("  " + title, TuiTheme.bold(TuiTheme.Role.PRIMARY));
         int lineWidth = Math.max(4, Math.min(50, cols - 4) - displayWidth(title));
-        b.append("  " + "─".repeat(lineWidth), AttributedStyle.DEFAULT.foreground(238));
+        b.append("  " + "─".repeat(lineWidth), TuiTheme.fg(TuiTheme.Role.SUBTLE));
         t.writer().println(b.toAnsi());
     }
 
@@ -1883,17 +1884,17 @@ public final class TuiMain {
         double pct = total > 0 ? n * 100.0 / total : 0;
         var b = new AttributedStringBuilder();
         b.append("  ").append(pct >= 95 ? "✓" : pct >= 60 ? "◐" : "✗",
-            AttributedStyle.DEFAULT.foreground(pct >= 95 ? 114 : pct >= 60 ? 179 : 174));
-        b.append(" ").append(label, AttributedStyle.DEFAULT.foreground(250));
+            TuiTheme.fg(pct >= 95 ? TuiTheme.Role.SUCCESS : pct >= 60 ? TuiTheme.Role.WARNING : TuiTheme.Role.ERROR));
+        b.append(" ").append(label, TuiTheme.fg(TuiTheme.Role.TEXT));
         b.append("  " + n + "/" + total + " (" + String.format("%.1f", pct) + "%)",
-            AttributedStyle.DEFAULT.foreground(pct >= 95 ? 245 : 179));
+            TuiTheme.fg(pct >= 95 ? TuiTheme.Role.MUTED : TuiTheme.Role.WARNING));
         t.writer().println(b.toAnsi());
     }
 
     private static void metric(Terminal t, String label, String value) {
         var b = new AttributedStringBuilder();
-        b.append("  " + label + ": ", AttributedStyle.DEFAULT.foreground(245));
-        b.append(value, AttributedStyle.BOLD.foreground(255));
+        b.append("  " + label + ": ", TuiTheme.fg(TuiTheme.Role.MUTED));
+        b.append(value, TuiTheme.bold(TuiTheme.Role.STRONG));
         t.writer().println(b.toAnsi());
     }
 
@@ -1965,12 +1966,12 @@ public final class TuiMain {
                 group = it.group();
                 println(t, "");
                 println(t, new AttributedStringBuilder().append("  " + group,
-                    AttributedStyle.DEFAULT.foreground(245)).toAnsi());
+                    TuiTheme.fg(TuiTheme.Role.MUTED)).toAnsi());
             }
             var b = new AttributedStringBuilder();
-            b.append("    " + it.cmd(), AttributedStyle.DEFAULT.foreground(110));
+            b.append("    " + it.cmd(), TuiTheme.fg(TuiTheme.Role.PRIMARY));
             int pad = Math.max(2, col - displayWidth(it.cmd()) + 2);
-            b.append(" ".repeat(pad) + it.desc(), AttributedStyle.DEFAULT.foreground(245));
+            b.append(" ".repeat(pad) + it.desc(), TuiTheme.fg(TuiTheme.Role.MUTED));
             t.writer().println(b.toAnsi());
         }
         dim(t, "\n  直接输入文字 = 对话（工具循环 + 审批）");
@@ -1981,15 +1982,15 @@ public final class TuiMain {
         int width = Math.max(28, Math.min(52, terminalWidth(t) - 4));
         println(t, "");
         var b = new AttributedStringBuilder();
-        b.append("  free-harness", AttributedStyle.BOLD.foreground(252));
-        b.append("  ·  agent terminal\n", AttributedStyle.DEFAULT.foreground(245));
-        b.append("  " + "─".repeat(width), AttributedStyle.DEFAULT.foreground(238));
+        b.append("  free-harness", TuiTheme.bold(TuiTheme.Role.TEXT));
+        b.append("  ·  agent terminal\n", TuiTheme.fg(TuiTheme.Role.MUTED));
+        b.append("  " + "─".repeat(width), TuiTheme.fg(TuiTheme.Role.SUBTLE));
         t.writer().println(b.toAnsi());
     }
 
     private static void err(Terminal t, String msg) {
         t.writer().println(new AttributedStringBuilder()
-            .append("  ✗ " + msg, AttributedStyle.DEFAULT.foreground(174)).toAnsi());
+            .append("  ✗ " + msg, TuiTheme.fg(TuiTheme.Role.ERROR)).toAnsi());
     }
 
     // ── 首启（/setup，幂等）─────────────────────────────────
@@ -2026,7 +2027,7 @@ public final class TuiMain {
 
         if (Boolean.TRUE.equals(status.get("ready"))) {
             terminal.writer().println(new AttributedStringBuilder()
-                .append("  ✅ 数据已就绪（无需初始化）", AttributedStyle.DEFAULT.foreground(78)).toAnsi());
+                .append("  ✅ 数据已就绪（无需初始化）", TuiTheme.fg(TuiTheme.Role.SUCCESS)).toAnsi());
             if ("running".equals(backgroundStage(status))) {
                 dim(terminal, "  后台全市场补数仍在进行（不影响使用）");
             }
@@ -2067,7 +2068,7 @@ public final class TuiMain {
                 if (Boolean.TRUE.equals(st.get("ready"))) {
                     clearLine(terminal);
                     terminal.writer().println(new AttributedStringBuilder()
-                        .append("  ✅ 初始化完成 — 现在可以 /diag <代码>", AttributedStyle.DEFAULT.foreground(78)).toAnsi());
+                        .append("  ✅ 初始化完成 — 现在可以 /diag <代码>", TuiTheme.fg(TuiTheme.Role.SUCCESS)).toAnsi());
                     return;
                 }
                 if ("failed".equals(str(st, "stage"))) {
@@ -2516,30 +2517,31 @@ public final class TuiMain {
 
         if (W >= 44) {
             var b1 = new AttributedStringBuilder();
-            b1.append("  融资余额 ", AttributedStyle.DEFAULT.foreground(245));
-            b1.append(balance, AttributedStyle.BOLD.foreground(255));
-            b1.append(" 亿   两融余额 ", AttributedStyle.DEFAULT.foreground(245));
-            b1.append(total, AttributedStyle.DEFAULT.foreground(250));
-            b1.append(" 亿", AttributedStyle.DEFAULT.foreground(245));
+            b1.append("  融资余额 ", TuiTheme.fg(TuiTheme.Role.MUTED));
+            b1.append(balance, TuiTheme.bold(TuiTheme.Role.STRONG));
+            b1.append(" 亿   两融余额 ", TuiTheme.fg(TuiTheme.Role.MUTED));
+            b1.append(total, TuiTheme.fg(TuiTheme.Role.TEXT));
+            b1.append(" 亿", TuiTheme.fg(TuiTheme.Role.MUTED));
             println(terminal, b1.toAnsi());
             var b2 = new AttributedStringBuilder();
             if (pct != null) {
-                b2.append("  占流通 " + pct + " · ", AttributedStyle.DEFAULT.foreground(245));
+                b2.append("  占流通 " + pct + " · ", TuiTheme.fg(TuiTheme.Role.MUTED));
             }
-            b2.append("当日净买入 ", AttributedStyle.DEFAULT.foreground(245));
-            b2.append(net, AttributedStyle.BOLD.foreground(dbl(latest.get("financingNetYi")) >= 0 ? 114 : 174));
-            b2.append(" 亿 · " + date, AttributedStyle.DEFAULT.foreground(245));
+            b2.append("当日净买入 ", TuiTheme.fg(TuiTheme.Role.MUTED));
+            b2.append(net, TuiTheme.bold(dbl(latest.get("financingNetYi")) >= 0 ? TuiTheme.Role.SUCCESS : TuiTheme.Role.ERROR));
+            b2.append(" 亿 · " + date, TuiTheme.fg(TuiTheme.Role.MUTED));
             println(terminal, b2.toAnsi());
         } else {
-            println(terminal, metricLine("融资余额", balance, "亿", 255, true));
-            println(terminal, metricLine("两融余额", total, "亿", 250, false));
-            if (pct != null) println(terminal, metricLine("占流通", pct, null, 250, false));
-            int netColor = dbl(latest.get("financingNetYi")) >= 0 ? 114 : 174;
+            println(terminal, metricLine("融资余额", balance, "亿", TuiTheme.Role.STRONG, true));
+            println(terminal, metricLine("两融余额", total, "亿", TuiTheme.Role.TEXT, false));
+            if (pct != null) println(terminal, metricLine("占流通", pct, null, TuiTheme.Role.TEXT, false));
+            TuiTheme.Role netColor = dbl(latest.get("financingNetYi")) >= 0
+            ? TuiTheme.Role.SUCCESS : TuiTheme.Role.ERROR;
             if (W >= 40) {
                 println(terminal, metricLine("当日净买入", net, "亿 · " + date, netColor, true));
             } else {
                 println(terminal, metricLine("当日净买入", net, "亿", netColor, true));
-                println(terminal, metricLine("日期", date, null, 245, false));
+                println(terminal, metricLine("日期", date, null, TuiTheme.Role.MUTED, false));
             }
         }
 
@@ -2551,21 +2553,21 @@ public final class TuiMain {
             if (W >= 62) {
                 var c = new AttributedStringBuilder();
                 c.append("  1日 " + d1 + " 亿 · 5日净买入 " + d5 + " 亿 · 10日净买入 " + d10 + " 亿",
-                    AttributedStyle.DEFAULT.foreground(250));
+                    TuiTheme.fg(TuiTheme.Role.TEXT));
                 println(terminal, c.toAnsi());
             } else if (W >= 40) {
                 println(terminal, new AttributedStringBuilder()
                     .append("  1日 " + d1 + " 亿 · 5日 " + d5 + " 亿",
-                        AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                        TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
                 println(terminal, new AttributedStringBuilder()
-                    .append("  10日 " + d10 + " 亿", AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                    .append("  10日 " + d10 + " 亿", TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
             } else {
                 println(terminal, new AttributedStringBuilder()
-                    .append("  1日 " + d1 + " 亿", AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                    .append("  1日 " + d1 + " 亿", TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
                 println(terminal, new AttributedStringBuilder()
-                    .append("  5日 " + d5 + " 亿", AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                    .append("  5日 " + d5 + " 亿", TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
                 println(terminal, new AttributedStringBuilder()
-                    .append("  10日 " + d10 + " 亿", AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                    .append("  10日 " + d10 + " 亿", TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
             }
         }
 
@@ -2578,7 +2580,7 @@ public final class TuiMain {
         if (shown > 0) {
             println(terminal, "");
             println(terminal, new AttributedStringBuilder()
-                .append("  融资净买入（亿，左旧右新）", AttributedStyle.DEFAULT.foreground(245)).toAnsi());
+                .append("  融资净买入（亿，左旧右新）", TuiTheme.fg(TuiTheme.Role.MUTED)).toAnsi());
             double maxAbs = 0;
             for (int i = points.size() - shown; i < points.size(); i++) {
                 maxAbs = Math.max(maxAbs, Math.abs(dbl(points.get(i).get("financingNetYi"))));
@@ -2588,13 +2590,13 @@ public final class TuiMain {
                 var p = points.get(i);
                 double v = dbl(p.get("financingNetYi"));
                 var row = new AttributedStringBuilder();
-                row.append("  " + strMap(p, "date").substring(5), AttributedStyle.DEFAULT.foreground(245));
+                row.append("  " + strMap(p, "date").substring(5), TuiTheme.fg(TuiTheme.Role.MUTED));
                 row.append(String.format(" %+8.2f  ", v),
-                    AttributedStyle.DEFAULT.foreground(v >= 0 ? 114 : 174));
+                    TuiTheme.fg(v >= 0 ? TuiTheme.Role.SUCCESS : TuiTheme.Role.ERROR));
                 if (barWidth > 0) {
                     int len = maxAbs <= 0 ? 0 : (int) Math.round(Math.abs(v) / maxAbs * barWidth);
                     row.append("█".repeat(Math.max(v == 0 ? 0 : 1, len)),
-                        AttributedStyle.DEFAULT.foreground(v >= 0 ? 114 : 174));
+                        TuiTheme.fg(v >= 0 ? TuiTheme.Role.SUCCESS : TuiTheme.Role.ERROR));
                 }
                 println(terminal, row.toAnsi());
             }
@@ -2607,13 +2609,13 @@ public final class TuiMain {
                     int maxSpark = Math.max(4, Math.min(spark.size(), W - 22));
                     var tail = spark.subList(spark.size() - maxSpark, spark.size());
                     println(terminal, new AttributedStringBuilder()
-                        .append("  余额趋势 " + sparkline(tail) + "  ", AttributedStyle.DEFAULT.foreground(250))
+                        .append("  余额趋势 " + sparkline(tail) + "  ", TuiTheme.fg(TuiTheme.Role.TEXT))
                         .append(String.format("%.0f–%.0f 亿", min, max),
-                            AttributedStyle.DEFAULT.foreground(245)).toAnsi());
+                            TuiTheme.fg(TuiTheme.Role.MUTED)).toAnsi());
                 } else {
                     println(terminal, new AttributedStringBuilder()
                         .append(String.format("  余额 %.0f→%.0f 亿", spark.get(0), spark.get(spark.size() - 1)),
-                            AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                            TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
                 }
             }
             for (String line : wrapStyledMarkdown(
@@ -2625,12 +2627,11 @@ public final class TuiMain {
     }
 
     private static String metricLine(String label, String value, String suffix,
-                                     int color, boolean bold) {
+                                     TuiTheme.Role color, boolean bold) {
         var b = new AttributedStringBuilder();
-        b.append("  " + label + " ", AttributedStyle.DEFAULT.foreground(245));
-        b.append(value, bold ? AttributedStyle.BOLD.foreground(color)
-            : AttributedStyle.DEFAULT.foreground(color));
-        if (suffix != null) b.append(" " + suffix, AttributedStyle.DEFAULT.foreground(245));
+        b.append("  " + label + " ", TuiTheme.fg(TuiTheme.Role.MUTED));
+        b.append(value, bold ? TuiTheme.bold(color) : TuiTheme.fg(color));
+        if (suffix != null) b.append(" " + suffix, TuiTheme.fg(TuiTheme.Role.MUTED));
         return b.toAnsi();
     }
 
@@ -2663,28 +2664,28 @@ public final class TuiMain {
             String deals = String.format("%,d", (long) dbl(turnover.get("totalDeals")));
             if (W >= 56) {
                 var b = new AttributedStringBuilder();
-                b.append("  " + date + " 成交 ", AttributedStyle.DEFAULT.foreground(245));
-                b.append(total + " 亿", AttributedStyle.BOLD.foreground(255));
-                b.append("   沪 " + sh + " / 深 " + sz + " 亿", AttributedStyle.DEFAULT.foreground(250));
-                b.append("   " + deals + " 笔", AttributedStyle.DEFAULT.foreground(245));
+                b.append("  " + date + " 成交 ", TuiTheme.fg(TuiTheme.Role.MUTED));
+                b.append(total + " 亿", TuiTheme.bold(TuiTheme.Role.STRONG));
+                b.append("   沪 " + sh + " / 深 " + sz + " 亿", TuiTheme.fg(TuiTheme.Role.TEXT));
+                b.append("   " + deals + " 笔", TuiTheme.fg(TuiTheme.Role.MUTED));
                 println(terminal, b.toAnsi());
             } else if (W >= 50) {
                 println(terminal, new AttributedStringBuilder()
-                    .append("  " + date + " 成交 ", AttributedStyle.DEFAULT.foreground(245))
-                    .append(total + " 亿", AttributedStyle.BOLD.foreground(255)).toAnsi());
+                    .append("  " + date + " 成交 ", TuiTheme.fg(TuiTheme.Role.MUTED))
+                    .append(total + " 亿", TuiTheme.bold(TuiTheme.Role.STRONG)).toAnsi());
                 println(terminal, new AttributedStringBuilder()
                     .append("  沪 " + sh + " / 深 " + sz + " 亿 · " + deals + " 笔",
-                        AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                        TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
             } else {
                 println(terminal, new AttributedStringBuilder()
                     .append("  " + date + " 成交 " + total + " 亿",
-                        AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                        TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
                 println(terminal, new AttributedStringBuilder()
-                    .append("  沪 " + sh + " 亿", AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                    .append("  沪 " + sh + " 亿", TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
                 println(terminal, new AttributedStringBuilder()
-                    .append("  深 " + sz + " 亿", AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                    .append("  深 " + sz + " 亿", TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
                 println(terminal, new AttributedStringBuilder()
-                    .append("  " + deals + " 笔", AttributedStyle.DEFAULT.foreground(245)).toAnsi());
+                    .append("  " + deals + " 笔", TuiTheme.fg(TuiTheme.Role.MUTED)).toAnsi());
             }
         }
         @SuppressWarnings("unchecked")
@@ -2692,7 +2693,7 @@ public final class TuiMain {
         if (!rows.isEmpty()) {
             println(terminal, "");
             println(terminal, new AttributedStringBuilder()
-                .append("  活跃股（按成交额，亿）", AttributedStyle.DEFAULT.foreground(245)).toAnsi());
+                .append("  活跃股（按成交额，亿）", TuiTheme.fg(TuiTheme.Role.MUTED)).toAnsi());
             double max = 0;
             for (Object o : rows) if (o instanceof Map<?, ?> m) max = Math.max(max, dbl(m.get("turnoverYi")));
             int i = 1;
@@ -2705,56 +2706,56 @@ public final class TuiMain {
                 if (W >= 64) {
                     int barWidth = Math.max(4, Math.min(20, W - 54));
                     var b = new AttributedStringBuilder();
-                    b.append(String.format("  %2d ", i++), AttributedStyle.DEFAULT.foreground(245));
-                    b.append(padDisplay(name, 12), AttributedStyle.DEFAULT.foreground(250));
-                    b.append(" " + channel + " ", AttributedStyle.DEFAULT.foreground(245));
-                    b.append(String.format("%6.2f", amt), AttributedStyle.DEFAULT.foreground(250));
+                    b.append(String.format("  %2d ", i++), TuiTheme.fg(TuiTheme.Role.MUTED));
+                    b.append(padDisplay(name, 12), TuiTheme.fg(TuiTheme.Role.TEXT));
+                    b.append(" " + channel + " ", TuiTheme.fg(TuiTheme.Role.MUTED));
+                    b.append(String.format("%6.2f", amt), TuiTheme.fg(TuiTheme.Role.TEXT));
                     int len = max <= 0 ? 0 : (int) Math.round(amt / max * barWidth);
                     b.append("  " + "█".repeat(Math.max(amt > 0 ? 1 : 0, len)),
-                        AttributedStyle.DEFAULT.foreground(110));
+                        TuiTheme.fg(TuiTheme.Role.PRIMARY));
                     if (m.get("mutualRatio") != null) {
                         b.append(String.format("  占比 %.1f%%", dbl(m.get("mutualRatio"))),
-                            AttributedStyle.DEFAULT.foreground(245));
+                            TuiTheme.fg(TuiTheme.Role.MUTED));
                     }
                     b.append(String.format("  %+.2f%%", ch),
-                        AttributedStyle.DEFAULT.foreground(ch >= 0 ? 114 : 174));
+                        TuiTheme.fg(ch >= 0 ? TuiTheme.Role.SUCCESS : TuiTheme.Role.ERROR));
                     println(terminal, b.toAnsi());
                 } else if (W >= 40) {
                     var b1 = new AttributedStringBuilder();
-                    b1.append(String.format("  %2d ", i++), AttributedStyle.DEFAULT.foreground(245));
-                    b1.append(name, AttributedStyle.DEFAULT.foreground(250));
+                    b1.append(String.format("  %2d ", i++), TuiTheme.fg(TuiTheme.Role.MUTED));
+                    b1.append(name, TuiTheme.fg(TuiTheme.Role.TEXT));
                     b1.append("  " + channel + "  " + String.format("%.2f", amt) + " 亿",
-                        AttributedStyle.DEFAULT.foreground(245));
+                        TuiTheme.fg(TuiTheme.Role.MUTED));
                     b1.append(String.format("  %+.2f%%", ch),
-                        AttributedStyle.DEFAULT.foreground(ch >= 0 ? 114 : 174));
+                        TuiTheme.fg(ch >= 0 ? TuiTheme.Role.SUCCESS : TuiTheme.Role.ERROR));
                     println(terminal, b1.toAnsi());
                     int barWidth = Math.max(4, Math.min(16, W - 24));
                     var b2 = new AttributedStringBuilder();
                     int len = max <= 0 ? 0 : (int) Math.round(amt / max * barWidth);
                     b2.append("      " + "█".repeat(Math.max(amt > 0 ? 1 : 0, len)),
-                        AttributedStyle.DEFAULT.foreground(110));
+                        TuiTheme.fg(TuiTheme.Role.PRIMARY));
                     if (m.get("mutualRatio") != null) {
                         b2.append(String.format("  占比 %.1f%%", dbl(m.get("mutualRatio"))),
-                            AttributedStyle.DEFAULT.foreground(245));
+                            TuiTheme.fg(TuiTheme.Role.MUTED));
                     }
                     println(terminal, b2.toAnsi());
                 } else {
                     println(terminal, new AttributedStringBuilder()
                         .append(String.format("  %2d ", i++) + name + " " + channel,
-                            AttributedStyle.DEFAULT.foreground(250)).toAnsi());
+                            TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
                     println(terminal, new AttributedStringBuilder()
                         .append("     " + String.format("%.2f", amt) + " 亿",
-                            AttributedStyle.DEFAULT.foreground(250))
+                            TuiTheme.fg(TuiTheme.Role.TEXT))
                         .append(String.format("  %+.2f%%", ch),
-                            AttributedStyle.DEFAULT.foreground(ch >= 0 ? 114 : 174)).toAnsi());
+                            TuiTheme.fg(ch >= 0 ? TuiTheme.Role.SUCCESS : TuiTheme.Role.ERROR)).toAnsi());
                     int barWidth = Math.max(4, Math.min(12, W - 18));
                     var b3 = new AttributedStringBuilder();
                     int len = max <= 0 ? 0 : (int) Math.round(amt / max * barWidth);
                     b3.append("     " + "█".repeat(Math.max(amt > 0 ? 1 : 0, len)),
-                        AttributedStyle.DEFAULT.foreground(110));
+                        TuiTheme.fg(TuiTheme.Role.PRIMARY));
                     if (m.get("mutualRatio") != null) {
                         b3.append(String.format("  占比 %.1f%%", dbl(m.get("mutualRatio"))),
-                            AttributedStyle.DEFAULT.foreground(245));
+                            TuiTheme.fg(TuiTheme.Role.MUTED));
                     }
                     println(terminal, b3.toAnsi());
                 }
@@ -2850,7 +2851,7 @@ public final class TuiMain {
                     terminal.writer().println(new AttributedStringBuilder()
                         .append("  ✓ " + code + " 诊断完成（" + decision
                             + (conf != null ? " · " + conf : "") + "）— 输入 \"" + code + "诊断结果\" 查看",
-                            AttributedStyle.DEFAULT.foreground(114)).toAnsi());
+                            TuiTheme.fg(TuiTheme.Role.SUCCESS)).toAnsi());
                     terminal.flush();
                 }
             }
