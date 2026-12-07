@@ -181,7 +181,8 @@ public final class ScreenAbility implements Ability {
                 + "gain（days 日累计涨幅落在 [minPct, maxPct]%，days 默认 20）；"
                 + "volumeSurge（最新成交量 ≥ days 日均量 × ratio，days 默认 5，ratio 默认 1.5）。"
                 + "例：用户问「最近 3 周一直上涨的股票」→ criteria=continuousUp, days=15, limit=10。"
-                + "同一轮对话内结果缓存 30 秒。只做筛选，不构成买入建议。")
+                + "同一轮对话内结果缓存 30 秒。只做技术面筛选；低估值/成长/基本面筛选请用 screen_fundamentals，"
+                + "不要用本工具冒充估值筛选。不构成买入建议。")
             .param("criteria", "string", false,
                 "maGoldenCross / continuousUp / newHigh / gain / volumeSurge（默认 maGoldenCross）")
             .param("days", "integer", false, "窗口天数：连涨天数 / 新高窗口 / 涨幅窗口 / 均量天数")
