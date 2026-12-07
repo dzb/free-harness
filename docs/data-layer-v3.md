@@ -155,6 +155,7 @@ agent 工具共用同一份实现）。
   不逐股扫明细；**单码查询**才逐段定位（按日历枚举应有交易日 − 实际存在集合，
   相邻缺失合并成段）→ `gaps.segments[{from,to}]`。
 - **基本面**：按连续季报判定——首尾之间的应有季数 vs 实际不同 `report_date` 数，
+  上市前的 pre-IPO 报告期不计入应有季度（以日线首笔交易日为上市起点），
   缺季即缺口；单码查询列到具体缺失季度。全市场汇总额外给出
   `latestReport` / `latestReportCovered` / `latestReportTotal`，并分为
   `kinds.missingQuarter` 与 `kinds.staleLatestReport`，避免把“最新报告期只有少数
