@@ -44,14 +44,14 @@ public final class FundamentalScreenAbility implements Ability {
     @Override public String id() { return "fundamental-screen"; }
     @Override public String title() { return "基本面筛选"; }
     @Override public String whenToUse() {
-        return "用户要找低估值、成长、高 ROE、PE/PB 合理的股票，或问「基本面选股/筛选器/PE 分位/PB 分位/股息率」时使用；"
+        return "用户要找低估值、成长、高 ROE、PE/PB 合理的股票，或问「基本面选股/筛选器/PE/PB/股息率」时使用；"
             + "先做全市场本地初筛，再用 batch_valuations 核实估值分位。";
     }
 
     @Override public List<ToolDef> tools(Bindings run) {
         return List.of(ToolDef.builder("screen_fundamentals")
-            .description("**找低估值/成长/高 ROE/基本面选股/筛选器时用这个**；支持 PE/PB 分位相关筛选、"
-                + "股息率、市值、营收/净利同比；基于本地财报与最新收盘价，"
+            .description("**找低估值/成长/高 ROE/基本面选股/筛选器时用这个**；支持 PE/PB 上限、"
+                + "市值、营收/净利同比；基于本地财报与最新收盘价，"
                 + "不触网、毫秒到秒级。支持 PE/PB 上限、营收/净利同比下限、ROE 下限、"
                 + "市值区间；结果按成长与估值综合排序并截断。估值是绝对 PE/PB，"
                 + "需要历史分位时对候选调用 batch_valuations。"
