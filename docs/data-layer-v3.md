@@ -148,14 +148,17 @@ repair(target, what, since):
 agent 工具共用同一份实现）。
 
 - **日线**：只读覆盖账本 `data_coverage`（一码一行 first/last/bars），用交易日历推算
-  `first_date → last_date` 之间**应有交易日数**，与实际 `bars` 比对；
+  `first_date → last_date` 之间**应有交易日数**，与实际 `bars` 比对；缺口带
+  `scope=internal` 与 `kinds.internal/lateStart/withoutLatestBar` 分类，上市前/退市后
+  不冒充内部缺口；
   差 > `max(5, 1%)` 判缺口。全市场聚合只报「疑似缺口：应有 N 根，实有 M 根」，
   不逐股扫明细；**单码查询**才逐段定位（按日历枚举应有交易日 − 实际存在集合，
   相邻缺失合并成段）→ `gaps.segments[{from,to}]`。
 - **基本面**：按连续季报判定——首尾之间的应有季数 vs 实际不同 `report_date` 数，
   缺季即缺口；单码查询列到具体缺失季度。全市场汇总额外给出
-  `latestReport` / `latestReportCovered` / `latestReportTotal`，避免把“最新报告期只有
-  少数公司披露”误读成全市场已覆盖。
+  `latestReport` / `latestReportCovered` / `latestReportTotal`，并分为
+  `kinds.missingQuarter` 与 `kinds.staleLatestReport`，避免把“最新报告期只有少数
+  公司披露”误读成全市场已覆盖。
 - **新闻/资金流/公告**：源端是滚动窗口，只报**实际能到 XXXX-XX**（`note` 字段写明），
   抽样上限 `MAX_CACHE_FILES=500` 个文件，超出标 `truncated:true`——不假装扫全量、
   也不假装成功。

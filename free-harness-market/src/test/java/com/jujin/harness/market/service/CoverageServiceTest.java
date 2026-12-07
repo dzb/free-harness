@@ -152,6 +152,14 @@ class CoverageServiceTest {
         Map<String, Object> report = svc.report("CN", null);
 
         assertTrue(report.containsKey("universe"));
+        var klineSection = (Map<?, ?>) report.get("kline");
+        var klineGaps = (Map<?, ?>) klineSection.get("gaps");
+        assertTrue(klineGaps.get("kinds") instanceof Map<?, ?>,
+            "日线缺口必须带分类摘要");
+        var fundamentalsSection = (Map<?, ?>) report.get("fundamentals");
+        var finGaps = (Map<?, ?>) fundamentalsSection.get("gaps");
+        assertTrue(finGaps.get("kinds") instanceof Map<?, ?>,
+            "财报缺口必须带分类摘要");
         for (String topic : List.of("kline", "fundamentals", "news", "fundflow", "announcements")) {
             assertTrue(report.containsKey(topic), "报告缺 section: " + topic);
         }
