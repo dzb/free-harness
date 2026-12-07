@@ -115,7 +115,7 @@ def main() -> int:
             ix, iy, ig = [], [], []
             size_vals = [(f.get("ASSET_SCALE"), code, f, y) for code, f, y in rows
                          if isinstance(f.get("ASSET_SCALE"), (int, float))]
-            # 当日账面净资产代理五分位（不是总/流通市值；输出列名已标注代理）
+            # 当日估算市值（净利润/EPS 估股本 × 收盘价）五分位
             size_vals.sort(key=lambda t: t[0])
             bucket = {t[1]: (i * 5 // max(1, len(size_vals))) for i, t in enumerate(size_vals)}
             for code, f, y in rows:
@@ -154,7 +154,7 @@ def main() -> int:
                        "unknownIndustrySamples": unknown_industry})
 
     result.sort(key=lambda x: -(x["industry"][0] or -9))
-    print(f"{'factor':24} {'raw':>9} {'ind':>9} {'assetScaleProxy':>15} {'indIR':>7} {'indHit':>7} {'n':>5}")
+    print(f"{'factor':24} {'raw':>9} {'ind':>9} {'estMarketCap':>15} {'indIR':>7} {'indHit':>7} {'n':>5}")
     for x in result:
         r, i, s = x["raw"], x["industry"], x["sizeProxy"]
         fmt = lambda t: "   -   " if t[0] is None else f"{t[0]:+.4f}"
@@ -165,9 +165,9 @@ def main() -> int:
         Path(str(args.out) + ".meta.json").write_text(json.dumps({
             "script": "factor_neutral_ic", "db": str(db), "panel": str(root),
             "from": start.isoformat(), "to": end.isoformat(),
-            "sizeColumn": "assetScaleProxy (book equity proxy, not market cap)",
+            "sizeColumn": "ASSET_SCALE (estimated market cap: netProfit/EPS shares × close)",
             "industryUnknown": "excluded from industry-neutral groups; count per factor",
-            "industrySource": "stock_info_history.jsonl by effectiveFrom; current cache fallback",
+            "industrySource": "market.db stock_industry_history by effective_date; JSONL/current cache fallback",
         }, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0
 

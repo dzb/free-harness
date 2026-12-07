@@ -3,7 +3,8 @@
 
 用法:
   python3 scripts/factor_exposure_report.py --strategy value --date 2026-12-05
-不估算收益；读取当日 scores_<strategy>.jsonl 与 FactorPanel 的 ASSET_SCALE。
+不估算收益；读取当日 scores_<strategy>.jsonl 与 FactorPanel 的 ASSET_SCALE
+（净利润/EPS 估算股本 × 当日收盘价，作为市值五分位）。
 """
 from __future__ import annotations
 
