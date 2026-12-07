@@ -2142,6 +2142,13 @@ public final class TuiMain {
                     hint(terminal, "可重试 /setup（已采数据不会重拉）");
                     return;
                 }
+                if ("completed".equals(phaseStatus(st))) {
+                    clearLine(terminal);
+                    println(terminal, statusLine(st, barWidth(terminal, 4), "  "));
+                    printReadinessIssues(terminal, st);
+                    hint(terminal, "采集已完成，但仍有股票未就绪 — 按上方原因补数或跳过");
+                    return;
+                }
             }
         } catch (InterruptedException e) {
             // Ctrl-C 离开准备页 = 跳过（P2-A）：后端在延迟后仍未就绪会自己开始准备
@@ -2180,20 +2187,7 @@ public final class TuiMain {
             return;
         }
         println(terminal, statusLine(st, barWidth(terminal, 4), "  "));
-        var issues = readinessIssues(st);
-        int shown = Math.min(issues.size(), 8);
-        for (int i = 0; i < shown; i++) {
-            var issue = issues.get(i);
-            var b = new AttributedStringBuilder();
-            b.append("  ! ", TuiTheme.fg(TuiTheme.Role.WARNING));
-            b.append(issue.code(), TuiTheme.fg(TuiTheme.Role.INFO));
-            b.append(" ").append(issue.name(), TuiTheme.fg(TuiTheme.Role.TEXT));
-            b.append("  ").append(issue.reason(), TuiTheme.fg(TuiTheme.Role.MUTED));
-            terminal.writer().println(b.toAnsi());
-        }
-        if (issues.size() > shown) {
-            dim(terminal, "  … 另有 " + (issues.size() - shown) + " 只未就绪");
-        }
+        printReadinessIssues(terminal, st);
         hint(terminal, "数据仍在准备 — 输入 /setup 查看进度或配置密钥");
     }
 
@@ -2224,6 +2218,23 @@ public final class TuiMain {
                 reason));
         }
         return out;
+    }
+
+    private void printReadinessIssues(Terminal terminal, Map<String, Object> status) {
+        var issues = readinessIssues(status);
+        int shown = Math.min(issues.size(), 8);
+        for (int i = 0; i < shown; i++) {
+            var issue = issues.get(i);
+            var b = new AttributedStringBuilder();
+            b.append("  ! ", TuiTheme.fg(TuiTheme.Role.WARNING));
+            b.append(issue.code(), TuiTheme.fg(TuiTheme.Role.INFO));
+            b.append(" ").append(issue.name(), TuiTheme.fg(TuiTheme.Role.TEXT));
+            b.append("  ").append(issue.reason(), TuiTheme.fg(TuiTheme.Role.MUTED));
+            terminal.writer().println(b.toAnsi());
+        }
+        if (issues.size() > shown) {
+            dim(terminal, "  … 另有 " + (issues.size() - shown) + " 只未就绪");
+        }
     }
 
     private Map<String, Object> fetchBootStatus() {
@@ -2956,6 +2967,7 @@ public final class TuiMain {
         try {
             var boot = Json.parse(getRaw("/api/boot/status"));
             println(terminal, "  数据   : " + statusLine(boot, barWidth(terminal, 8), ""));
+            printReadinessIssues(terminal, boot);
         } catch (Exception e) {
             println(terminal, "  数据   : 状态不可读（" + e.getMessage() + "）");
         }
@@ -3117,6 +3129,12 @@ public final class TuiMain {
         String reason = blockingReason(status);
         if (tier(status) == 2) line += " · 待配置: " + reason;
         return line;
+    }
+
+    private static String phaseStatus(Map<String, Object> status) {
+        Object p = status != null ? status.get("phases") : null;
+        return p instanceof Map<?, ?> m && m.get("status") != null
+            ? String.valueOf(m.get("status")) : "";
     }
 
     static boolean llmConfigured(Map<String, Object> status) {
