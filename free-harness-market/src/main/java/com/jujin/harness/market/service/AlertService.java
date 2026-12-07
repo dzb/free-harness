@@ -117,19 +117,40 @@ public final class AlertService {
         try {
             String json = Files.readString(file);
             JsonArray arr = JsonUtils.parseArray(json);
-            int migrated = 0;
+            // 旧 alerts.json 没有账户/时间语义，同 code 多条不同目标无法判断哪条可信；
+            // 不能简单 last-win（000538 的 46/27 就是这样留下错误 27）。
+            var ambiguous = new java.util.HashSet<String>();
+            var byCode = new java.util.LinkedHashMap<String, java.util.Set<String>>();
             for (int i = 0; i < arr.size(); i++) {
                 JsonObject a = arr.getObject(i);
                 if (a == null) continue;
                 String code = a.getString("code");
                 String target = a.getString("target");
                 if (code == null || target == null) continue;
+                byCode.computeIfAbsent(code, k -> new java.util.LinkedHashSet<>())
+                    .add(new BigDecimal(target).stripTrailingZeros().toPlainString());
+            }
+            for (var e : byCode.entrySet())
+                if (e.getValue().size() > 1) ambiguous.add(e.getKey());
+            int migrated = 0;
+            var done = new java.util.HashSet<String>();
+            for (int i = 0; i < arr.size(); i++) {
+                JsonObject a = arr.getObject(i);
+                if (a == null) continue;
+                String code = a.getString("code");
+                String target = a.getString("target");
+                if (code == null || target == null || ambiguous.contains(code)) continue;
+                if (!done.add(code)) continue; // 同 code 同目标只迁移一次
                 accounts.alertSet(AccountStore.DEFAULT_ID, code, a.getString("name"),
                     new BigDecimal(target), a.getString("direction"));
                 if (Boolean.TRUE.equals(a.get("triggered"))) {
                     accounts.alertMarkTriggered(AccountStore.DEFAULT_ID, code);
                 }
                 migrated++;
+            }
+            if (!ambiguous.isEmpty()) {
+                LOG.warn("AlertService: 跳过 {} 个旧预警歧义代码（同 code 多目标）: {}",
+                    ambiguous.size(), ambiguous);
             }
             Files.move(file, file.resolveSibling(file.getFileName() + ".bak-migrated"),
                 StandardCopyOption.REPLACE_EXISTING);

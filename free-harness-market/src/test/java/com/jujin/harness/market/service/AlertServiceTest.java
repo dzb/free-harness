@@ -53,6 +53,19 @@ class AlertServiceTest {
     }
 
     @Test
+    void legacyDuplicateConflictingTargetsAreSkipped() throws Exception {
+        Files.writeString(root.resolve("alerts.json"), """
+            [{"code":"000538","name":"云南白药","target":"46","direction":"below","triggered":false},
+             {"code":"000538","name":"云南白药","target":"27","direction":"below","triggered":false},
+             {"code":"600519","name":"贵州茅台","target":"1500","direction":"below","triggered":false}]
+            """, StandardCharsets.UTF_8);
+        var alerts = new AlertService(root, accounts);
+        var list = alerts.list();
+        assertEquals(1, list.size(), "歧义代码不能 last-win 留下错误目标");
+        assertEquals("600519", list.get(0).code());
+    }
+
+    @Test
     void checkTriggersOnceAndPersists() {
         var alerts = new AlertService(root, accounts);
         alerts.add("600519", "贵州茅台", new BigDecimal("1500"), "below");
