@@ -141,7 +141,7 @@ id = "free-harness-strategy"
 version = "0.1.11"
 source = "local:../vendor"
 url = "file:../vendor/free-harness-strategy/0.1.11/free-harness-strategy-0.1.11.jar"
-sha256 = "381cf9c0eb6eded636c9c63a96057bcb4b5383949d7dd967d63f4ee7e873c3ef"
+sha256 = "cdc97586becfede15f630d162a18b848e380e553d35c26b5f1923d57c9fac3c4"
 meta-sha256 = "b38942c0872649d6accd59d1dfba5c69218fe11bd8d96f6c4a8eac977f789fca"
 depth = 1
 [[artifacts]]
