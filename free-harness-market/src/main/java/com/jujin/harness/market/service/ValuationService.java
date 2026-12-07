@@ -51,8 +51,9 @@ public final class ValuationService {
 
     private static final Logger LOG = LoggerFactory.getLogger(ValuationService.class);
 
+    // 2026-12-07：datacenter-web 主域名持续超时；使用可用域名，避免估值批量调用等 10s。
     private static final String DIVIDEND_URL =
-        "https://datacenter-web.eastmoney.com/api/data/v1/get";
+        "https://datacenter.eastmoney.com/api/data/v1/get";
 
     private final QuoteService quotes;
     private final FundamentalsStore finData;
@@ -127,6 +128,22 @@ public final class ValuationService {
             divYield, divCount,
             monthEnds.size(), note(rows.size(), ttmSeries.size(), actions.size(),
                 currentEps != null && currentEps.signum() <= 0));
+    }
+
+    /** 批量估值：供候选股比较；单只失败以 note 标记，不中断其它股票。 */
+    public List<Valuation> snapshotBatch(List<String> codes, int years) {
+        if (codes == null) return List.of();
+        var out = new ArrayList<Valuation>(codes.size());
+        for (String code : codes) {
+            if (code == null || code.isBlank()) continue;
+            try {
+                out.add(snapshot(code, years));
+            } catch (Exception e) {
+                out.add(new Valuation(code, null, "无", null, null, null, null, null, null,
+                    null, 0, 0, "估值失败: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName())));
+            }
+        }
+        return out;
     }
 
     public record Valuation(

@@ -208,6 +208,8 @@ public final class DataModule implements ModuleEx {
             .to(com.jujin.harness.market.ability.ScreenAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.market.ability.ScreenAbility.class);
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
+            .addDeferred(com.jujin.harness.market.ability.FundamentalScreenAbility.class);
         // 惰性 provider（审计 2026-11-13 E2E 实测）：AbilityRegistry 若在 bind 阶段直接
         // .to(Class)，HttpModule 解析 route handler 会过早实例化它——此时跨模块
         // （DiagnosisModule/BacktestModule）的 class contribution 尚未 realize，
