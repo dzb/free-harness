@@ -74,11 +74,13 @@
 
 ## 验证
 
-- TUI 颜色收敛到 `TuiTheme`：参考 OpenCode 暗色语义色，支持 truecolor、
+- TUI 颜色收敛到 `TuiTheme`：默认 OpenCode 暗色语义色，支持 truecolor、
   256 色回退与 `NO_COLOR`；用户提示/工具名分色，正文用 emphasized 黄。
+- TUI 新增 `/theme [opencode|classic]` 主题切换并持久化 `TUI_THEME`；classic
+  恢复原有 250/110/117/255/238 配色。新增主题只需在 `TuiTheme` 增加 palette。
 - TUI 用户输入与回复之间改用长分割线，不再显示 `agent` 字样；工具调用块前后
   也加分割线，减少正文与工具轨迹混淆；工具摘要移到正文后，避免摘要与正文无间隙。
-- 全量后端测试：**1678 通过，0 失败，0 错误**。
+- 全量后端测试：**1683 通过，0 失败，0 错误**。
 - 结构检查：通过。
 - 研究脚本自动化测试：**6 项通过**。
 - `/healthz` 与 `/api/runtime/build-info` 构建后验证。
