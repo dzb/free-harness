@@ -893,7 +893,7 @@ public final class TuiMain {
         if (line.matches("^#{1,4}\\s+.*")) {
             String head = line.replaceFirst("^#+\\s*", "");
             head = inline(head);
-            return TuiTheme.BOLD + TuiTheme.STRONG + head + TuiTheme.RESET + base;
+            return TuiTheme.BOLD + TuiTheme.EMPHASIS + head + TuiTheme.RESET + base;
         }
         return base + inline(line) + "\u001b[0m";
     }
@@ -911,7 +911,7 @@ public final class TuiMain {
         s = sb.toString();
         // 粗体：**x** → 亮白加粗（重点更醒目），恢复后回正文色
         s = s.replaceAll("\\*\\*([^*]+)\\*\\*",
-            TuiTheme.BOLD + TuiTheme.STRONG + "$1" + "\u001b[22m" + TuiTheme.BODY);
+            TuiTheme.BOLD + TuiTheme.EMPHASIS + "$1" + "\u001b[22m" + TuiTheme.BODY);
         // 恢复 code span（蓝青）
         for (int i = 0; i < codes.size(); i++)
             s = s.replace("\u0000" + i + "\u0000",
@@ -1286,9 +1286,9 @@ public final class TuiMain {
 
     private static String styleCode(int style, boolean heading) {
         return switch (style) {
-            case ST_BOLD -> TuiTheme.BOLD + TuiTheme.STRONG;
+            case ST_BOLD -> TuiTheme.BOLD + TuiTheme.EMPHASIS;
             case ST_CODE -> TuiTheme.CODE;
-            default -> heading ? TuiTheme.BOLD + TuiTheme.STRONG : TuiTheme.BODY;
+            default -> heading ? TuiTheme.BOLD + TuiTheme.EMPHASIS : TuiTheme.BODY;
         };
     }
 

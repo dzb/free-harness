@@ -151,7 +151,7 @@ class TuiTableTest {
             "| **贵州茅台** | 正常 |");
         var rendered = TuiMain.renderTable(lines);
 
-        assertTrue(rendered.get(2).contains(TuiTheme.BOLD + TuiTheme.STRONG + "贵州茅台"),
+        assertTrue(rendered.get(2).contains(TuiTheme.BOLD + TuiTheme.EMPHASIS + "贵州茅台"),
             "格子里 **粗体** 仍渲染: " + rendered.get(2));
         assertFalse(rendered.get(2).contains("**"), "粗体标记不得裸露");
         assertFalse(strip(rendered.get(2)).contains("**"), "粗体标记必须消除");

@@ -20,14 +20,14 @@ class TuiMarkdownTest {
         String out = TuiMain.md("### 估值证据");
         assertTrue(out.contains("估值证据"), out);
         assertFalse(out.contains("###"), out);
-        assertTrue(out.contains(TuiTheme.BOLD + TuiTheme.STRONG), "标题用强文本色");
+        assertTrue(out.contains(TuiTheme.BOLD + TuiTheme.EMPHASIS), "标题用强调黄色");
     }
 
     @Test
     void codeSpanRendersCyanAndIsProtectedFromBold() {
         String out = TuiMain.md("调用 `get_valuation_history` 与 **结论**");
         assertTrue(out.contains(TuiTheme.CODE + "get_valuation_history" + "\u001b[22m"), out);
-        assertTrue(out.contains(TuiTheme.BOLD + "结论" + "\u001b[22m"), out);
+        assertTrue(out.contains(TuiTheme.BOLD + TuiTheme.EMPHASIS + "结论" + "\u001b[22m"), out);
         assertFalse(out.contains("`"), out);
     }
 
@@ -42,7 +42,7 @@ class TuiMarkdownTest {
     void chineseBoldAdjacentToCjkWorks() {
         // 中文词边界：**结论** 前后无空格也必须渲染（常见 markdown 解析坑）
         String out = TuiMain.md("这是**重点结论**请看");
-        assertTrue(out.contains(TuiTheme.BOLD + "重点结论" + "\u001b[22m"), out);
+        assertTrue(out.contains(TuiTheme.BOLD + TuiTheme.EMPHASIS + "重点结论" + "\u001b[22m"), out);
         assertFalse(out.contains("**"), out);
     }
 
