@@ -115,11 +115,7 @@ public final class BacktestEngine {
             com.jujin.harness.market.service.UniverseCoverage.UNKNOWN,
             com.jujin.harness.market.service.FactorCoverage.UNKNOWN,
             outcome,
-            new CorporateActionCoverage(portfolio.appliedCorporateEventCount(),
-                portfolio.corporateActionCodes().size(), market.corporateEventSourceAvailable(),
-                portfolio.appliedCorporateEventCount() == 0
-                    ? "no held-position corporate action in observed range"
-                    : "corporate actions applied before open fills/valuation"),
+            corporateCoverage(portfolio, market),
             market.snapshotBenchmarkCode(), market.metrics());
     }
 
@@ -161,6 +157,27 @@ public final class BacktestEngine {
         double unexplained = netPnl - (realizedTotal + unrealizedTotal - fees);
         return new com.jujin.harness.backtest.report.BacktestAttribution(
             List.copyOf(entries), realizedTotal, unrealizedTotal, fees, netPnl, unexplained);
+    }
+
+    private CorporateActionCoverage corporateCoverage(BacktestPortfolio portfolio,
+                                                     MarketDataAccess market) {
+        int covered = 0, empty = 0, unknown = 0, error = 0;
+        for (String code : portfolio.heldCodes()) {
+            var status = market.corporateEventCoverage(code, Market.CN).status();
+            switch (status) {
+                case COVERED -> covered++;
+                case EMPTY -> empty++;
+                case ERROR -> error++;
+                default -> unknown++;
+            }
+        }
+        return new CorporateActionCoverage(
+            portfolio.appliedCorporateEventCount(), portfolio.corporateActionCodes().size(),
+            market.corporateEventSourceAvailable(),
+            portfolio.appliedCorporateEventCount() == 0
+                ? "no held-position corporate action in observed range"
+                : "corporate actions applied before open fills/valuation",
+            covered, empty, unknown, error);
     }
 
     private static int countTradingDays(LocalDate start, LocalDate end) {
