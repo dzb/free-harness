@@ -257,6 +257,10 @@ public final class FundamentalsClient {
 
         // CN: 利润表 + 资产负债表合并（均分页拉取以覆盖 2020-01 起历史）
         var indicators = fetchLicpPages(apiCode);
+        if (indicators.isEmpty()) {
+            // 券商/部分 ST 代码不在 RPT_LICO_FN_CPD 中，F10 主指标表仍有同一报告期数据。
+            indicators = fetchF10MainPages(apiCode);
+        }
         if (indicators.isEmpty()) return List.of();
         var bs = fetchBalanceSheetPages(apiCode);
         if (!bs.isEmpty()) indicators = mergeBalanceSheet(indicators, bs);
@@ -284,6 +288,54 @@ public final class FundamentalsClient {
             if (items.size() < 20) break;        // 不足一页 = 最后一页
         }
         // 只保留 2020-01 起的报告期（丢弃更早的, 不超拉历史）
+        return byDate.values().stream()
+            .filter(it -> it.reportDate() != null && it.reportDate().length() >= 10
+                && !LocalDate.parse(it.reportDate().substring(0, 10)).isBefore(COVER_SINCE))
+            .toList();
+    }
+
+    /** 备用：F10 主要财务指标（覆盖 LICO 不返回的券商/特殊代码）。 */
+    private List<FinIndicator> fetchF10MainPages(String code) throws IOException, InterruptedException {
+        var byDate = new LinkedHashMap<String, FinIndicator>();
+        for (int page = 1; page <= MAX_PAGES; page++) {
+            String url = DATACENTER_URL + "?reportName=RPT_F10_FINANCE_MAINFINADATA&columns=ALL"
+                + "&filter=(SECURITY_CODE=%22" + URLEncoder.encode(code, StandardCharsets.UTF_8) + "%22)"
+                + "&pageNumber=" + page + "&pageSize=20"
+                + "&sortColumns=REPORT_DATE&sortTypes=-1&source=HSF10&client=PC";
+            var req = HttpRequest.newBuilder().uri(URI.create(url))
+                .timeout(Duration.ofSeconds(10))
+                .header("User-Agent", DataUtils.UA)
+                .header("Referer", "https://data.eastmoney.com/").GET().build();
+            FETCH_LIMITER.acquire();
+            var resp = sendDataCenter(req, url);
+            if (resp.statusCode() != 200) break;
+            var root = JsonUtils.parseObject(resp.body());
+            var result = root != null ? root.getObject("result") : null;
+            var data = result != null ? result.getArray("data") : null;
+            if (data == null || data.isEmpty()) break;
+            for (int i = 0; i < data.size(); i++) {
+                var r = data.getObject(i);
+                if (r == null) continue;
+                String reportDate = r.getString("REPORT_DATE");
+                if (reportDate == null) continue;
+                Double revenue = dbl(r, "TOTALOPERATEREVE");
+                if (revenue == null) revenue = dbl(r, "OPERATE_INCOME_PK");
+                Double netProfit = dbl(r, "PARENTNETPROFIT");
+                Double netMargin = dbl(r, "XSJLL");
+                byDate.putIfAbsent(reportDate, new FinIndicator(
+                    reportDate, r.getString("NOTICE_DATE"),
+                    r.getString("REPORT_TYPE") != null ? r.getString("REPORT_TYPE") : "F10",
+                    revenue, dbl(r, "TOTALOPERATEREVETZ"),
+                    netProfit, dbl(r, "PARENTNETPROFITTZ"),
+                    dbl(r, "XSMLL"), netMargin,
+                    dbl(r, "ROEJQ"), dbl(r, "ZZCJLL"),
+                    dbl(r, "EPSJB"), dbl(r, "BPS"),
+                    dbl(r, "ZCFZL"), dbl(r, "LD"),
+                    dbl(r, "MGJYXJJE"), dbl(r, "TOTAL_ASSETS_PK"),
+                    dbl(r, "TOTAL_EQUITY_PK")));
+            }
+            if (data.size() < 20) break;
+        }
         return byDate.values().stream()
             .filter(it -> it.reportDate() != null && it.reportDate().length() >= 10
                 && !LocalDate.parse(it.reportDate().substring(0, 10)).isBefore(COVER_SINCE))
