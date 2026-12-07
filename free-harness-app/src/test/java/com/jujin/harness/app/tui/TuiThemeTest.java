@@ -22,6 +22,24 @@ class TuiThemeTest {
     }
 
     @Test
+    void classicPaletteRestoresOriginal256ColorsAndCanSwitchBack() {
+        try {
+            assertTrue(TuiTheme.setTheme("classic"));
+            assertEquals("classic", TuiTheme.themeId());
+            if (System.getenv("NO_COLOR") == null) {
+                assertTrue(TuiTheme.HEADING.contains("38;5;110"), TuiTheme.HEADING);
+                assertTrue(TuiTheme.BODY.contains("38;5;250"), TuiTheme.BODY);
+                assertTrue(TuiTheme.EMPHASIS.contains("38;5;255"), TuiTheme.EMPHASIS);
+            }
+        } finally {
+            assertTrue(TuiTheme.setTheme("opencode"));
+        }
+        assertEquals("opencode", TuiTheme.themeId());
+        assertTrue(TuiTheme.isTheme("classic"));
+        assertFalse(TuiTheme.setTheme("not-a-theme"));
+    }
+
+    @Test
     void defaultPromptHidesDefaultAccountSuffix() {
         assertEquals("local", new TuiMain("http://localhost:1").promptLabel());
     }

@@ -302,7 +302,7 @@ public final class BootModule implements ModuleEx {
         @Override public void handle(HttpExchange ctx) throws Exception {
             if (!admin.require(ctx)) return;
             ctx.sendJson(200, Map.of("traceExpanded", settings.traceExpanded(),
-                "activeAccount", settings.activeAccount()));
+                "activeAccount", settings.activeAccount(), "theme", settings.theme()));
         }
     }
 
@@ -323,14 +323,20 @@ public final class BootModule implements ModuleEx {
                 var body = JsonUtils.parseObject(ctx.bodyText());
                 Boolean expanded = body != null ? body.getBoolean("traceExpanded") : null;
                 String account = body != null ? body.getString("activeAccount") : null;
-                if (expanded == null && (account == null || account.isBlank())) {
-                    ctx.sendJson(400, Map.of("error", "traceExpanded 或 activeAccount 至少一个"));
+                String theme = body != null ? body.getString("theme") : null;
+                if (expanded == null && (account == null || account.isBlank())
+                        && (theme == null || theme.isBlank())) {
+                    ctx.sendJson(400, Map.of("error", "traceExpanded/activeAccount/theme 至少一个"));
                     return;
                 }
                 if (expanded != null) settings.setTraceExpanded(expanded);
                 if (account != null && !account.isBlank()) settings.setActiveAccount(account.strip());
+                if (theme != null && !theme.isBlank()) settings.setTheme(theme.strip());
                 ctx.sendJson(200, Map.of("traceExpanded", settings.traceExpanded(),
-                    "activeAccount", settings.activeAccount(), "applied", true));
+                    "activeAccount", settings.activeAccount(), "theme", settings.theme(),
+                    "applied", true));
+            } catch (IllegalArgumentException e) {
+                ctx.sendJson(400, Map.of("error", e.getMessage()));
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", DataUtils.errorMessage(e)));
             }

@@ -46,21 +46,23 @@ public final class TuiMain {
     private static final String R = TuiTheme.RESET;
     private static final String DIM = TuiTheme.DIM;
     private static final String BOLD = TuiTheme.BOLD;
-    private static final String GREEN = TuiTheme.GREEN;
-    private static final String CYAN = TuiTheme.CYAN;
-    private static final String YELLOW = TuiTheme.YELLOW;
-    private static final String RED = TuiTheme.RED;
-    /** OpenCode 主色橙（标题/提示符）。 */
-    private static final String ACCENT = TuiTheme.ACCENT;
+    private static String GREEN = TuiTheme.GREEN;
+    private static String CYAN = TuiTheme.CYAN;
+    private static String YELLOW = TuiTheme.YELLOW;
+    private static String RED = TuiTheme.RED;
+    /** 主色（提示符/标题）。 */
+    private static String ACCENT = TuiTheme.ACCENT;
     /** 行内代码色。 */
-    private static final String CODE = TuiTheme.CODE;
+    private static String CODE = TuiTheme.CODE;
     /** 正文。 */
-    private static final String BODY = TuiTheme.BODY;
+    private static String BODY = TuiTheme.BODY;
+    /** 标题（classic 与加粗不同色）。 */
+    private static String HEADING = TuiTheme.HEADING;
 
     private static final String[] COMMANDS = {
         "/diag", "/val", "/inv", "/bt", "/search", "/alerts", "/pf", "/memory",
         "/roles", "/metrics", "/health", "/tools", "/trace", "/margin", "/north",
-        "/setup", "/key", "/web", "/status",
+        "/setup", "/key", "/web", "/status", "/theme",
         "/accounts", "/account", "/backfill", "/coverage",
         "/new", "/sessions", "/switch", "/attach", "/help", "/quit"
     };
@@ -104,12 +106,27 @@ public final class TuiMain {
     /** 测试/嵌入：切换工具轨迹实时展开（默认折叠）。 */
     void setTraceExpanded(boolean expanded) { this.traceExpanded = expanded; }
 
+    /** TuiTheme 的静态字符串需要随主题切换刷新。 */
+    private static void refreshThemeConstants() {
+        GREEN = TuiTheme.GREEN;
+        CYAN = TuiTheme.CYAN;
+        YELLOW = TuiTheme.YELLOW;
+        RED = TuiTheme.RED;
+        ACCENT = TuiTheme.ACCENT;
+        CODE = TuiTheme.CODE;
+        BODY = TuiTheme.BODY;
+        HEADING = TuiTheme.HEADING;
+    }
+
     /** 启动时读取后端持久化的 TUI 偏好（失败保持默认折叠）。 */
     private void loadPrefs() {
         try {
             var r = Json.parse(getRaw("/api/settings/tui"));
             if (r.get("traceExpanded") instanceof Boolean b) traceExpanded = b;
             if (r.get("activeAccount") instanceof String a && !a.isBlank()) activeAccountId = a.strip();
+            if (r.get("theme") instanceof String th && TuiTheme.setTheme(th)) {
+                refreshThemeConstants();
+            }
         } catch (Exception ignored) {
             // 偏好读不到不影响使用
         }
@@ -165,6 +182,7 @@ public final class TuiMain {
             // 自定义键位失败不影响输入（仍可 Ctrl-V Ctrl-J 插入换行）
         }
 
+        tui.loadPrefs();   // 后端已运行时先把主题偏好应用到 banner
         banner(terminal);
         if (isDumb(terminal)) {
             hint(terminal, "dumb 终端：无行编辑/补全；如需完整交互请用 TERM=xterm-256color");
@@ -475,6 +493,18 @@ public final class TuiMain {
                 row(terminal, "板块热度就绪", str(summary, "sectorHeatReady"), total);
                 row(terminal, "五维全就绪", str(summary, "allFiveReady"), total);
             }
+            case "/theme" -> {
+                if (parts.length < 2) {
+                    header(terminal, "主题");
+                    for (var th : TuiTheme.themes()) {
+                        println(terminal, "  " + th.id + "	" + th.label
+                            + (th.id.equals(TuiTheme.themeId()) ? "  * 当前" : ""));
+                    }
+                    dim(terminal, "  切换：/theme " + TuiTheme.themeId() + " | classic");
+                    break;
+                }
+                applyTheme(parts[1], terminal);
+            }
             case "/accounts" -> accountsCommand(terminal);
             case "/account" -> {
                 if (parts.length < 2) { accountsCommand(terminal); break; }
@@ -565,6 +595,22 @@ public final class TuiMain {
     /** 提示符显示当前账号：local / local[A]。 */
     String promptLabel() {
         return "default".equals(activeAccountId) ? "local" : "local[" + activeAccountId + "]";
+    }
+
+    private void applyTheme(String id, Terminal terminal) throws Exception {
+        if (!TuiTheme.setTheme(id)) {
+            err(terminal, "未知主题: " + id + "；可用: "
+                + String.join(", ", TuiTheme.themes().stream().map(t -> t.id).toList()));
+            return;
+        }
+        refreshThemeConstants();
+        try {
+            postJson("/api/settings/tui", Map.of("theme", TuiTheme.themeId()));
+        } catch (Exception ignored) {
+            dim(terminal, "  （当前会话已切换，主题偏好保存失败）");
+        }
+        println(terminal, GREEN + "  ✓ 主题: " + TuiTheme.themeLabel()
+            + " (" + TuiTheme.themeId() + ")" + R);
     }
 
     private void accountsCommand(Terminal terminal) throws Exception {
@@ -953,7 +999,7 @@ public final class TuiMain {
         if (line.matches("^#{1,4}\\s+.*")) {
             String head = line.replaceFirst("^#+\\s*", "");
             head = inline(head);
-            return TuiTheme.BOLD + TuiTheme.EMPHASIS + head + TuiTheme.RESET + base;
+            return TuiTheme.BOLD + TuiTheme.HEADING + head + TuiTheme.RESET + base;
         }
         return base + inline(line) + "\u001b[0m";
     }
@@ -1348,7 +1394,7 @@ public final class TuiMain {
         return switch (style) {
             case ST_BOLD -> TuiTheme.BOLD + TuiTheme.EMPHASIS;
             case ST_CODE -> TuiTheme.CODE;
-            default -> heading ? TuiTheme.BOLD + TuiTheme.EMPHASIS : TuiTheme.BODY;
+            default -> heading ? TuiTheme.BOLD + TuiTheme.HEADING : TuiTheme.BODY;
         };
     }
 
@@ -2014,6 +2060,7 @@ public final class TuiMain {
             new Item("数据", "/coverage [code]", "数据覆盖与缺口摘要（最早/最新/覆盖数/缺口段）"),
             new Item("设置", "/setup",
                 "设置与数据准备：LLM 供应商/模型 → 联网（可选）→ 生效状态"),
+            new Item("设置", "/theme [id]", "切换 TUI 主题（opencode/classic；记住偏好）"),
             new Item("设置", "/key llm|search", "改密钥（掩码输入，保存即热生效）"),
             new Item("设置", "/web on|off", "打开/关闭联网搜索"),
             new Item("账号", "/accounts", "列出本地账号（* 为当前；自选/持仓/盈亏各自独立）"),

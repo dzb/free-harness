@@ -17,6 +17,16 @@ class TuiSettingsServiceTest {
     }
 
     @Test
+    void themeDefaultsToOpencodeAndPersists(@TempDir Path dir) throws Exception {
+        var settings = new TuiSettingsService(dir);
+        assertEquals("opencode", settings.theme());
+        settings.setTheme("classic");
+        assertEquals("classic", new TuiSettingsService(dir).theme());
+        assertTrue(Files.readString(dir.resolve("config.json")).contains("TUI_THEME"));
+        assertThrows(IllegalArgumentException.class, () -> settings.setTheme("unknown"));
+    }
+
+    @Test
     void activeAccountDefaultsToDefaultAndPersists(@TempDir Path dir) throws Exception {
         var settings = new TuiSettingsService(dir);
         assertEquals("default", settings.activeAccount());

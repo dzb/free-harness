@@ -29,7 +29,8 @@
   改用长分割线，移除 agent 字样；工具摘要移到正文后并收紧起始间距；
   TUI 新增多账号列表/切换，pf/chat 自动带当前账号；启动 K 线门槛改为老股票
   1 年、次新股按自身历史 120 根，启动页逐只显示未就绪原因（notReadyReason）；
-  对话新增 `tui_command` 只读视图工具；自选预警增加方向/现价校验、异常目标价/孤儿预警/快照注记提示；旧 alerts.json
+  对话新增 `tui_command` 只读视图工具；TUI 新增 `/theme opencode|classic`
+  主题切换与 `TUI_THEME` 持久化；自选预警增加方向/现价校验、异常目标价/孤儿预警/快照注记提示；旧 alerts.json
   同 code 多目标不再 last-win；账号级独立会话（session 绑定 accountId，
   索引/历史/切换按账号隔离）。
 

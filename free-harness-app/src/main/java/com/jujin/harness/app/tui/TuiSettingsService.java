@@ -19,6 +19,7 @@ public final class TuiSettingsService {
 
     public static final String TRACE_EXPANDED = "TUI_TRACE_EXPANDED";
     public static final String ACTIVE_ACCOUNT = "TUI_ACTIVE_ACCOUNT";
+    public static final String THEME = "TUI_THEME";
 
     /** null = 每次按 DataLayout 解析当前配置目录（生产）；测试可传临时目录。 */
     private final Path configDir;
@@ -43,6 +44,24 @@ public final class TuiSettingsService {
         }
     }
 
+    public String theme() {
+        try {
+            var active = active();
+            if (!active.exists()) return TuiTheme.themeId();
+            String v = ConfigFile.readFlat(active).get(THEME);
+            return v != null && TuiTheme.isTheme(v) ? v.strip() : TuiTheme.themeId();
+        } catch (IOException e) {
+            return TuiTheme.themeId();
+        }
+    }
+
+    public void setTheme(String themeId) throws IOException {
+        if (!TuiTheme.isTheme(themeId)) {
+            throw new IllegalArgumentException("未知 TUI 主题: " + themeId);
+        }
+        putSetting(THEME, themeId.strip());
+    }
+
     public String activeAccount() {
         try {
             var active = active();
@@ -55,6 +74,10 @@ public final class TuiSettingsService {
     }
 
     public void setActiveAccount(String accountId) throws IOException {
+        putSetting(ACTIVE_ACCOUNT, accountId);
+    }
+
+    private void putSetting(String key, Object value) throws IOException {
         var active = active();
         Map<String, Object> root;
         try {
@@ -62,7 +85,7 @@ public final class TuiSettingsService {
         } catch (IOException e) {
             root = new LinkedHashMap<>();
         }
-        root.put(ACTIVE_ACCOUNT, accountId);
+        root.put(key, value);
         ConfigFile.write(active, root);
     }
 

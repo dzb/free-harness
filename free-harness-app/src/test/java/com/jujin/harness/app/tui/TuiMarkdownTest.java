@@ -20,7 +20,7 @@ class TuiMarkdownTest {
         String out = TuiMain.md("### 估值证据");
         assertTrue(out.contains("估值证据"), out);
         assertFalse(out.contains("###"), out);
-        assertTrue(out.contains(TuiTheme.BOLD + TuiTheme.EMPHASIS), "标题用强调黄色");
+        assertTrue(out.contains(TuiTheme.BOLD + TuiTheme.HEADING), "标题用主题标题色");
     }
 
     @Test
