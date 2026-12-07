@@ -128,6 +128,22 @@ class CoverageServiceTest {
         assertEquals(0, CoverageService.quartersBetween(null, LocalDate.of(2026, 3, 31)));
     }
 
+    @Test
+    void latestReportStatsCountsOnlyTheNewestReportDate() {
+        var rows = List.of(
+            new com.jujin.harness.market.store.FundamentalsStore.CoverageRow(
+                "600519", LocalDate.of(2024, 3, 31), LocalDate.of(2026, 9, 30), 11),
+            new com.jujin.harness.market.store.FundamentalsStore.CoverageRow(
+                "000001", LocalDate.of(2024, 3, 31), LocalDate.of(2026, 9, 30), 11),
+            new com.jujin.harness.market.store.FundamentalsStore.CoverageRow(
+                "000002", LocalDate.of(2024, 3, 31), LocalDate.of(2026, 6, 30), 10));
+        var stats = CoverageService.latestReportStats(rows);
+        assertEquals("2026-09-30", stats.get("latestReport"));
+        assertEquals(2, stats.get("latestReportCovered"));
+        assertEquals(0.667, CoverageService.coveredRatio(3, 2), 1e-9);
+        assertEquals(0.0, CoverageService.coveredRatio(0, 0), "空宇宙不能冒充全覆盖");
+    }
+
     // ── 报告形状（无依赖构造） ────────────────────────────────
 
     @Test

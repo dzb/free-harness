@@ -775,6 +775,8 @@ public final class DataBackfillService {
         lastCodes = codes;
 
         var progress = loadProgress();
+        progress.requestedPhases = phases == null
+            ? new LinkedHashSet<>() : new LinkedHashSet<>(phases);
         String prevSince = progress.sinceDate;
         // 深补任务身份：同 sinceDate = 续跑（水位线 + doneCodes 都要活下来），换 sinceDate = 新任务
         boolean sameDeepTask = sinceDate != null && sinceDate.toString().equals(prevSince);
@@ -2203,6 +2205,8 @@ public final class DataBackfillService {
         public String stage;
         /** 暂停的自动续跑时间点（ISO；null = 无暂停）。重启后据此恢复。 */
         public String pausedUntil;
+        /** 本次任务显式请求的阶段；空 = 未显式限制（全部阶段）。 */
+        public Set<String> requestedPhases = new LinkedHashSet<>();
         /** 探针实时进度（每处理完一只 +1；节流落盘）。 */
         public int probesDone;
         public int probesTotal;
@@ -2217,6 +2221,7 @@ public final class DataBackfillService {
             m.put("startedAt", startedAt);
             m.put("completedAt", completedAt);
             if (sinceDate != null) m.put("sinceDate", sinceDate);
+            if (!requestedPhases.isEmpty()) m.put("requestedPhases", List.copyOf(requestedPhases));
             if (stage != null) m.put("stage", stage);
             if (pausedUntil != null) m.put("pausedUntil", pausedUntil);
             if (probesTotal > 0) {
@@ -2233,6 +2238,20 @@ public final class DataBackfillService {
             return m;
         }
 
+        /** 对外展示的阶段状态：已完成任务里未请求的 pending 阶段不应再显示 pending。 */
+        public String phaseStatus(String name) {
+            var ph = phases.get(name);
+            if (ph == null) return "pending";
+            String s = ph.status;
+            boolean finished = "completed".equals(status) || "cancelled".equals(status);
+            if ("pending".equals(s)
+                    && ((!requestedPhases.isEmpty() && !requestedPhases.contains(name))
+                        || (requestedPhases.isEmpty() && finished))) {
+                return "not_requested";
+            }
+            return s;
+        }
+
         static BackfillProgress fromJson(JsonObject obj) {
             var p = new BackfillProgress();
             var s = obj.getString("status");
@@ -2240,6 +2259,13 @@ public final class DataBackfillService {
             p.startedAt = obj.getString("startedAt");
             p.completedAt = obj.getString("completedAt");
             p.sinceDate = obj.getString("sinceDate");
+            var rp = obj.getArray("requestedPhases");
+            if (rp != null) {
+                for (int i = 0; i < rp.size(); i++) {
+                    String name = rp.getString(i);
+                    if (name != null && !name.isBlank()) p.requestedPhases.add(name);
+                }
+            }
             p.stage = obj.getString("stage");
             p.pausedUntil = obj.getString("pausedUntil");
             Integer pd = obj.getInt("probesDone");

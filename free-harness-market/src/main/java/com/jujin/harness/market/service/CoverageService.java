@@ -310,11 +310,15 @@ public final class CoverageService {
     private Map<String, Object> fundamentalsMarket() {
         var out = new LinkedHashMap<String, Object>();
         var rows = fundamentals != null ? fundamentals.coverageRows() : List.<FundamentalsStore.CoverageRow>of();
+        int total = universe != null ? universe.size() : rows.size();
         if (rows.isEmpty()) {
             out.put("earliest", null);
             out.put("latest", null);
             out.put("covered", 0);
-            out.put("total", universe != null ? universe.size() : 0);
+            out.put("total", total);
+            out.putAll(latestReportStats(rows));
+            out.put("latestReportTotal", total);
+            out.put("latestReportRatio", coveredRatio(total, 0));
             out.put("gaps", gaps(0, List.of(), false));
             return out;
         }
@@ -340,8 +344,39 @@ public final class CoverageService {
         out.put("earliest", min != null ? min.toString() : null);
         out.put("latest", max != null ? max.toString() : null);
         out.put("covered", rows.size());
-        out.put("total", universe != null ? universe.size() : rows.size());
+        out.put("total", total);
+        var latest = latestReportStats(rows);
+        out.putAll(latest);
+        int latestCovered = ((Number) latest.get("latestReportCovered")).intValue();
+        out.put("latestReportTotal", total);
+        out.put("latestReportRatio", coveredRatio(total, latestCovered));
         out.put("gaps", gaps(missingQuarters, entries, missingQuarters > entries.size()));
+        return out;
+    }
+
+    /** 最新报告期覆盖率：无宇宙/无数据时返回 0，不能用 ratio(0,0)=1 冒充全覆盖。 */
+    static double coveredRatio(int total, int covered) {
+        if (total <= 0) return 0.0;
+        return Math.round(Math.min(1.0, (double) covered / total) * 1000.0) / 1000.0;
+    }
+
+    /** 最新报告期的覆盖：latest 可能只有少数公司已披露，必须单独给出只数。 */
+    static Map<String, Object> latestReportStats(
+            List<FundamentalsStore.CoverageRow> rows) {
+        LocalDate latest = null;
+        int covered = 0;
+        for (var r : rows) {
+            if (r.lastDate() == null) continue;
+            if (latest == null || r.lastDate().isAfter(latest)) {
+                latest = r.lastDate();
+                covered = 1;
+            } else if (r.lastDate().equals(latest)) {
+                covered++;
+            }
+        }
+        var out = new LinkedHashMap<String, Object>();
+        out.put("latestReport", latest != null ? latest.toString() : null);
+        out.put("latestReportCovered", covered);
         return out;
     }
 
