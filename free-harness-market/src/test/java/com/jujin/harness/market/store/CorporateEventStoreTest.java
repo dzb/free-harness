@@ -75,6 +75,27 @@ class CorporateEventStoreTest {
         return v.setScale(4, RoundingMode.HALF_UP);
     }
 
+    @Test
+    void coverageDistinguishesEmptyCoveredErrorAndUnknown() {
+        String code = "601999";
+        assertEquals(CorporateEventStore.CoverageStatus.UNKNOWN,
+            eventStore.coverage(code, CN).status());
+
+        eventStore.markCoverage(code, CN, CorporateEventStore.CoverageStatus.EMPTY,
+            0, "hithink", "source returned none");
+        assertEquals(CorporateEventStore.CoverageStatus.EMPTY,
+            eventStore.coverage(code, CN).status());
+
+        eventStore.markCoverage(code, CN, CorporateEventStore.CoverageStatus.COVERED,
+            2, "hithink", "");
+        assertEquals(2, eventStore.coverage(code, CN).events());
+
+        eventStore.markCoverage(code, CN, CorporateEventStore.CoverageStatus.ERROR,
+            0, "hithink", "timeout");
+        assertEquals(CorporateEventStore.CoverageStatus.ERROR,
+            eventStore.coverage(code, CN).status());
+    }
+
     // ═══════════════════════════════════════════════════════════════
     // 事件表 CRUD（开放写入）
     // ═══════════════════════════════════════════════════════════════

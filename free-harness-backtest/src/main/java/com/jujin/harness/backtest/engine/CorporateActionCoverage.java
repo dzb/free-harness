@@ -8,10 +8,20 @@ public record CorporateActionCoverage(
     int appliedEvents,
     int affectedPositions,
     boolean sourceAvailable,
-    String note
+    String note,
+    int coveredPositions,
+    int emptyPositions,
+    int unknownPositions,
+    int errorPositions
 ) {
     public static final CorporateActionCoverage UNKNOWN =
-        new CorporateActionCoverage(0, 0, false, "");
+        new CorporateActionCoverage(0, 0, false, "", 0, 0, 0, 0);
+
+    /** 兼容旧 4 参构造。 */
+    public CorporateActionCoverage(int appliedEvents, int affectedPositions,
+                                   boolean sourceAvailable, String note) {
+        this(appliedEvents, affectedPositions, sourceAvailable, note, 0, 0, 0, 0);
+    }
 
     public CorporateActionCoverage {
         note = note == null ? "" : note;
@@ -23,6 +33,10 @@ public record CorporateActionCoverage(
         m.put("affectedPositions", affectedPositions);
         m.put("sourceAvailable", sourceAvailable);
         m.put("note", note);
+        m.put("coveredPositions", coveredPositions);
+        m.put("emptyPositions", emptyPositions);
+        m.put("unknownPositions", unknownPositions);
+        m.put("errorPositions", errorPositions);
         return m;
     }
 }

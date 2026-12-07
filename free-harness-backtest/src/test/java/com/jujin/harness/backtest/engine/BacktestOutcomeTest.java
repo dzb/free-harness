@@ -45,6 +45,8 @@ class BacktestOutcomeTest {
         assertFalse(first.outcome().openPositionsAtStop().isEmpty(), "停止时应保留持仓快照");
         assertTrue(first.corporateActionCoverage().sourceAvailable(),
             "结果应披露公司行动事件源可用性");
+        assertEquals(1, first.corporateActionCoverage().emptyPositions(),
+            "已同步但无事件应区别于未知/错误");
         var roles = (Map<?, ?>) first.toJson().get("benchmarkRoles");
         assertEquals("SH000905", roles.get("performance"), "绩效基准应写入角色说明");
         assertNull(roles.get("snapshot"), "未提供快照指数的轻量实现允许为空");
@@ -136,6 +138,14 @@ class BacktestOutcomeTest {
         @Override
         public OptionalDouble benchmarkClose(String prefixedCode, LocalDate date) {
             return OptionalDouble.of(1.0);
+        }
+
+        @Override
+        public com.jujin.harness.market.store.CorporateEventStore.Coverage corporateEventCoverage(
+                String code, Market market) {
+            return new com.jujin.harness.market.store.CorporateEventStore.Coverage(
+                com.jujin.harness.market.store.CorporateEventStore.CoverageStatus.EMPTY,
+                0, "test", "");
         }
     }
 }
