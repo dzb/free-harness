@@ -173,6 +173,21 @@ class FactorEngineTest {
     }
 
     @Test
+    void assetScaleUsesMarketPriceNotBookEquity() {
+        var engine = new FactorEngine(null, null, null, null, null, null);
+        var stock = com.jujin.harness.market.StockIdentity.of("600519",
+            com.jujin.harness.market.Market.CN);
+        String fy = fund("2024-12-31", 40e8, 4e8, 4); // 估算股本 1 亿股
+        var asOf = LocalDate.of(2025, 6, 1);
+        var low = engine.computeStable(stock, asOf, risingBars(120, 10, 10, 1000, 1000, 0),
+            List.of(fy));
+        var high = engine.computeStable(stock, asOf, risingBars(120, 100, 100, 1000, 1000, 0),
+            List.of(fy));
+        assertTrue(high.get(Factor.ASSET_SCALE) > low.get(Factor.ASSET_SCALE),
+            "同样股本/BPS 下，股价十倍应得到更大的市值规模因子");
+    }
+
+    @Test
     void distributionTopBeatsMainRally() {
         // 极高位(position≈0.99)+巨量(volRatio≈1.8)+60日大涨 → 出货 0, 不能是主升 80
         // （主升条件是出货条件的子集，放后则出货分支永不可达）
