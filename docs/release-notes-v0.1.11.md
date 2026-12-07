@@ -44,7 +44,8 @@
   `screen_fundamentals`（本地财报+收盘价筛低估值/成长/ROE/市值），chat 工具面 62 项；
   `batch_quotes` 兼容对象数组/逗号串，筛选工具描述补低估值/成长/筛选器关键词。
 - 新增 `screen_strategy`（momentum/aigu 批量评分筛选）与 chat 内 `aigu_diagnose`；
-  AIGU 候选需二次诊断确认，评分文件读取保留 coverage/缺项/贡献。
+  AIGU 候选需二次诊断确认，评分文件读取保留 coverage/缺项/贡献；自动回退最近评分日期并
+  标记 staleDays；补 `docs/screen-strategy.md` 与 Agent 调用示例。
 
 ## 兼容与升级提示
 
@@ -55,7 +56,7 @@
 
 ## 验证
 
-- 全量后端测试：**1667 通过，0 失败，0 错误**。
+- 全量后端测试：**1669 通过，0 失败，0 错误**。
 - 结构检查：通过。
 - 研究脚本自动化测试：**6 项通过**。
 - `/healthz` 与 `/api/runtime/build-info` 构建后验证。
