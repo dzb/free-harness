@@ -269,7 +269,8 @@ public final class FundamentalsClient {
         for (int page = 1; page <= MAX_PAGES; page++) {
             String url = DATACENTER_URL + "?reportName=RPT_LICO_FN_CPD&columns=ALL"
                 + "&filter=(SECURITY_CODE=%22" + URLEncoder.encode(code, StandardCharsets.UTF_8) + "%22)"
-                + "&pageNumber=" + page + "&pageSize=20&source=HSF10&client=PC";
+                + "&pageNumber=" + page + "&pageSize=20"
+                + "&sortColumns=REPORTDATE&sortTypes=-1&source=HSF10&client=PC";
             var req = HttpRequest.newBuilder().uri(URI.create(url))
                 .timeout(Duration.ofSeconds(10))
                 .header("User-Agent", DataUtils.UA)
@@ -299,7 +300,8 @@ public final class FundamentalsClient {
             for (int page = 1; page <= MAX_PAGES; page++) {
                 String url = DATACENTER_URL + "?reportName=RPT_DMSK_FN_BALANCE&columns=ALL"
                     + "&filter=(SECURITY_CODE=%22" + URLEncoder.encode(code, StandardCharsets.UTF_8) + "%22)"
-                    + "&pageNumber=" + page + "&pageSize=20&source=HSF10&client=PC";
+                    + "&pageNumber=" + page + "&pageSize=20"
+                    + "&sortColumns=REPORT_DATE&sortTypes=-1&source=HSF10&client=PC";
                 var req = HttpRequest.newBuilder().uri(URI.create(url))
                     .timeout(Duration.ofSeconds(10))
                     .header("User-Agent", DataUtils.UA)
