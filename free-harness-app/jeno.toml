@@ -36,4 +36,3 @@ url = "../vendor"
 [deps-dev]
 "free-harness-testkit" = "vendor:0.1.10"
 "org.junit.jupiter:junit-jupiter" = "6.1.3"
-

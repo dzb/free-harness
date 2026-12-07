@@ -80,9 +80,9 @@ public final class OpsAbility implements Ability {
                 return metrics != null ? metrics.report() : Map.of();
             }
 
-            
 
-            
+
+
 
             @Override public Map<String, StockQuote> quotes(List<String> codes) throws Exception {
                 return quotes != null ? quotes.snapshotBatch(codes) : Map.of();
@@ -228,18 +228,18 @@ public final class OpsAbility implements Ability {
 
     // ── 因子口径 ────────────────────────────────────────────
 
-    
+
 
     // ── 画像 ────────────────────────────────────────────────
 
-    
+
 
     /** 画像 → 精简字段（枚举给中文标签）。 */
-    
+
 
     // ── 批量报价 ────────────────────────────────────────────
 
-    
+
 
     // ── helpers ─────────────────────────────────────────────
 

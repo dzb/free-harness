@@ -542,7 +542,7 @@ public final class DataRouterAbility implements Ability {
         return out;
     }
 
-    
+
 
     /** collect.historyYears（缺省 3）——与首启/后台同一口径。 */
     private int historyYears() {
@@ -552,6 +552,6 @@ public final class DataRouterAbility implements Ability {
     }
 
     /** 采集请求（窄语义：仅 K线；ensure_data 的 KLINE 分支同款）。 */
-    
+
 
 }

@@ -517,7 +517,7 @@ public final class FundamentalsStore {
             m.put("codes", codes);
             m.put("quarters", quarters);
             m.put("legacyRevisions", legacyRevisions);
-            m.put("completeHistory", legacyRevisions == 0);
+            m.put("completeHistory", versions > 0 && legacyRevisions == 0);
             return m;
         }
     }

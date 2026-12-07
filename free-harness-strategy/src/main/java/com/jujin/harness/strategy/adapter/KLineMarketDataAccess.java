@@ -57,6 +57,8 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
         new java.util.concurrent.atomic.AtomicInteger();
     private final com.jujin.harness.market.minute.MinuteStore minuteStore =
         com.jujin.harness.market.minute.MinuteStore.fromEnvironment();
+    /** code@date → 成交时间；同一回测内多笔订单复用，避免重复解压分钟文件。 */
+    private final Map<String, FillTime> fillTimeCache = new ConcurrentHashMap<>();
     private final String benchmarkCode;
 
     private record BenchmarkWindow(LocalDate anchor, List<KLineBar> bars) {}
@@ -97,6 +99,7 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
         executionCache.clear();
         KLineCacheManager.clear();
         benchmarkWindows.clear();
+        fillTimeCache.clear();
     }
 
     @Override
@@ -119,20 +122,27 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
 
     @Override
     public FillTime fillTime(String code, java.time.LocalDate date) {
+        String key = code + "@" + date;
+        var cached = fillTimeCache.get(key);
+        if (cached != null) return cached;
         try {
             for (var period : new com.jujin.harness.market.minute.MinutePeriod[]{
                     com.jujin.harness.market.minute.MinutePeriod.M1,
                     com.jujin.harness.market.minute.MinutePeriod.M5}) {
                 var bars = minuteStore.load(code, period, date);
                 if (!bars.isEmpty()) {
-                    return new FillTime(date.atTime(bars.get(0).time()),
+                    var hit = new FillTime(date.atTime(bars.get(0).time()),
                         "MINUTE_" + period.key().toUpperCase());
+                    fillTimeCache.put(key, hit);
+                    return hit;
                 }
             }
         } catch (Exception e) {
             LOG.debug("Minute fill time unavailable for {}@{}: {}", code, date, e.getMessage());
         }
-        return new FillTime(date.atTime(9, 30), "MODEL_OPEN");
+        var fallback = new FillTime(date.atTime(9, 30), "MODEL_OPEN");
+        fillTimeCache.put(key, fallback);
+        return fallback;
     }
 
     @Override
@@ -141,7 +151,8 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
             "benchmarkWindowQueries", benchmarkWindowQueries.get(),
             "benchmarkWindowRows", benchmarkWindowRows.get(),
             "snapshotCacheSize", snapshotCache.size(),
-            "snapshotPreloadLimit", SNAPSHOT_PRELOAD_LIMIT);
+            "snapshotPreloadLimit", SNAPSHOT_PRELOAD_LIMIT,
+            "fillTimeCacheSize", fillTimeCache.size());
     }
 
     @Override
