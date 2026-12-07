@@ -18,6 +18,7 @@ import java.util.Map;
 public final class TuiSettingsService {
 
     public static final String TRACE_EXPANDED = "TUI_TRACE_EXPANDED";
+    public static final String ACTIVE_ACCOUNT = "TUI_ACTIVE_ACCOUNT";
 
     /** null = 每次按 DataLayout 解析当前配置目录（生产）；测试可传临时目录。 */
     private final Path configDir;
@@ -40,6 +41,29 @@ public final class TuiSettingsService {
         } catch (IOException e) {
             return false;
         }
+    }
+
+    public String activeAccount() {
+        try {
+            var active = active();
+            if (!active.exists()) return "default";
+            String v = ConfigFile.readFlat(active).get(ACTIVE_ACCOUNT);
+            return v == null || v.isBlank() ? "default" : v.strip();
+        } catch (IOException e) {
+            return "default";
+        }
+    }
+
+    public void setActiveAccount(String accountId) throws IOException {
+        var active = active();
+        Map<String, Object> root;
+        try {
+            root = new LinkedHashMap<>(ConfigFile.readTree(active));
+        } catch (IOException e) {
+            root = new LinkedHashMap<>();
+        }
+        root.put(ACTIVE_ACCOUNT, accountId);
+        ConfigFile.write(active, root);
     }
 
     public void setTraceExpanded(boolean expanded) throws IOException {
