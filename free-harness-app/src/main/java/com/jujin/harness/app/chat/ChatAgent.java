@@ -74,7 +74,7 @@ public final class ChatAgent {
     static final int HISTORY_MSG_TRUNCATE = 1_500;
 
     /**
-     * Chat = 核心研究面：58 个核心工具（含默认开启的 web_search/web_fetch；开关走
+     * Chat = 核心研究面：60 个核心工具（含默认开启的 web_search/web_fetch；开关走
      * /api/settings/web）+ MCP 元工具。
      *
      * <p>长尾能力（回测标定、数据补采/重建、系统自检、艾古专项、反思/记忆列表）不常驻
@@ -89,8 +89,8 @@ public final class ChatAgent {
             "data-router", "invalidation", "screen",
             "ops-status", "mcp-external"),
         java.util.Set.of(
-            // 数据面：只留 data_status/ensure_data；深补/任务进度属运维长尾
-            "backfill_data", "get_job_status",
+            // 数据面：data_status/ensure_data/backfill_data/get_job_status 在对话面；
+            // backfill_data 为写操作，由 owner 审批策略触发 HITL 确认
             "rebuild_periods", "sync_events", "audit_events",
             // 行情/研究长尾
             "refresh_data",
@@ -1017,8 +1017,9 @@ public final class ChatAgent {
             + "不要自己拼 get_quote/get_valuation_history/get_indicator 逐只查。\n");
         sb.append("- 全市场筛选（金叉/连涨/新高/涨幅区间/放量）→ 用 `screen_stocks`；"
             + "它基于本地日线计算、毫秒级，不走实时行情。\n");
-        sb.append("- 数据覆盖/缺口/数据源健康 → `data_status`；补齐数据用 `ensure_data`"
-            + "（指标/回测前必用）。\n");
+        sb.append("- 数据覆盖/缺口/数据源健康 → `data_status`；单股补当前缺口用 `ensure_data`；"
+            + "深度/全市场回填用 `backfill_data`（异步、需用户审批），进度用 `get_job_status`，"
+            + "触发后可继续对话。\n");
         sb.append("- 多只票一次报价 → `batch_quotes`（不要循环 get_quote）。\n");
         sb.append("- 自选/预警 → `list_watchlist`（含预警状态）/`watchlist_add`（可带 "
             + "note/trigger/alertTarget）/`watchlist_set_context`/`watchlist_remove`；"
