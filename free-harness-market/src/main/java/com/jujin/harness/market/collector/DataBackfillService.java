@@ -1671,7 +1671,9 @@ public final class DataBackfillService {
                           PhaseProgress phase, List<String> allCodes,
                           PhaseRunner runner, String label) {
         if ("fundamentals".equals(phaseName)) {
-            runPublishDatePhase(progress, phase, allCodes, runner, label);
+            // 基本面链路包含“读最新报告期 + 写版本表”；SQLite 禁止跨线程事务，
+            // 并发会导致 Another thread holds an active transaction。基本面强制串行。
+            runPublishDatePhase(progress, phase, allCodes, runner, label, 1);
             return;
         }
         phase.status = "running";
@@ -1719,11 +1721,12 @@ public final class DataBackfillService {
 
     /** 公告日期迁移只更新已有行，使用有限并发避免无意义地串行等待网络。 */
     private void runPublishDatePhase(BackfillProgress progress, PhaseProgress phase,
-                                     List<String> allCodes, PhaseRunner runner, String label) {
+                                     List<String> allCodes, PhaseRunner runner, String label,
+                                     int concurrency) {
         phase.status = "running";
         phase.total = allCodes.size();
         saveProgress(progress);
-        var permits = new Semaphore(PUBLISH_DATE_CONCURRENCY);
+        var permits = new Semaphore(Math.max(1, concurrency));
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             var futures = new ArrayList<Future<?>>();
             for (String code : allCodes) {
@@ -1736,6 +1739,7 @@ public final class DataBackfillService {
                     try {
                         permits.acquire();
                         try {
+                            if (cancelled) return;
                             runner.run(code);
                         } finally {
                             permits.release();
