@@ -160,6 +160,10 @@ SSE 进度事件照旧（`ResearchOrchestrationAbility` 合成事件模式）。
 | `lookup_stock` | quotes | 名称/代码检索：`source=local-index asOf=—`；无命中如实标 `degraded=true（本地股票索引无匹配）` | chat / 诊断内部 |
 | `aigu_diagnose` | aigu-framework | 艾古框架诊断（`{code, asOf?, preset?=framework\|calibrated\|calibrated-pressure\|theory}`）：结论/基元（P、上方筹码、量比、RSI、52周位置、ATR）/最近 HVN/箱体/波浪/仓位系数/离场信号 + 触发·否决·黄牌·空头镜像·观察项；与策略、BiasHunter 共用同一 `AiguAssessment`。只读 | chat / 诊断 agent 模式 |
 | `backfill_data` | data-router | 深度补数（`{code\|all, phases?, since?}`）：异步启动、single-flight、断点续补；`since` 早于地板明确拒绝；写操作，**必须经 HITL 审批**。触发后立即返回，可继续对话，用 `get_job_status(kind=backfill)` 查进度 | chat |
+| `screen_strategy` | strategy-screen | 动量/AIGU 批量评分筛选（`{strategy, minScore?, minCoverage?, date?, limit?}`）：自动选择最近有评分文件的日期，返回 asOf/staleDays/coverage/missing；`staleDays>1` 明确告警，不静默冒充最新。AIGU 候选必须再调 `aigu_diagnose` 二次确认 | chat |
+| `screen_fundamentals` | fundamental-screen | 本地财报+收盘价筛低估值/成长/ROE/市值；PE/PB 为绝对口径，分位用 `batch_valuations` 核实 | chat |
+| `batch_valuations` | quotes | 2–20 只批量 PE/PB 分位、股息率；单只失败不中断 | chat |
+| `aigu_diagnose` | aigu-framework | AIGU 触发/否决/黄牌/观察项二次确认；`aiguScore` 不能替代 | chat |
 | `get_job_status(kind=backfill)` | data-router | 补数进度（`{phase?}`）：running/status/sinceDate/`requestedPhases`/各阶段 completed/total/errorCount + `pausedReason`/`pausedUntil`（暂停到期自动续跑）；未请求阶段显示 `not_requested`，不再伪装成 `pending`；**不含 doneCodes/errors 明细** | chat |
 | `get_pulse` | pulse | 个股快照（`{code}`）：一次返回行情（price/changePct/quoteAsOf + `source/asOf/degraded`）与**最近一次**诊断（decision/confidence/position/at）；无诊断时 `lastDiagnosis:null` + hint。**只读，不触发新诊断**；停牌（无成交）时 asOf 回退本地最后交易日 | chat |
 | `get_diagnosis_trend` | diagnosis-history | 历史诊断走势（`{code, limit?=10(≤50)}`）：按时间列出决策/置信度 + `trend`（首次/维持/转向，bullish/bearish/neutral 口径同 `get_sentiment`）+ `changes`（真正换向的点）+ `confidenceDelta`。**只读历史，不触发新诊断**；无历史返回 `{state:"none", hint}` | chat |
@@ -355,3 +359,18 @@ MetricsCollector 发 MetricEvent；`/api/events/stream` 可选推送心跳摘要
 | 心跳风暴（每次唤醒大兴土木） | 单次一个主行动 + 5min tick 去抖 + 每日 token 总闸 |
 | 判断性推送误报骚扰 | 复合信号置信度门槛，低置信只记 memory 不通知 |
 | 无人监督错误行动 | 行动三档 + deniedTools + 产出不落正式账本 |
+
+### screen_strategy 调用示例
+
+```text
+用户：帮我找动量强势股
+→ screen_strategy(strategy=momentum, minScore=65, limit=10)
+
+用户：找 AIGU 候选并确认
+→ screen_strategy(strategy=aigu, minScore=70, limit=10)
+→ 对前 N 只调用 aigu_diagnose
+
+评分文件滞后时：
+→ screen_strategy 自动回退到最近有评分的日期，输出 staleDays；
+   staleDays>1 只告警并保留候选，不假装是最新评分。
+```

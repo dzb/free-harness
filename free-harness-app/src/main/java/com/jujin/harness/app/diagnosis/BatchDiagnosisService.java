@@ -103,6 +103,29 @@ public final class BatchDiagnosisService {
         return loadLatest();
     }
 
+    /** 最近一个有指定策略评分文件的日期；没有返回 empty。自动跳过空日期/失败批次。 */
+    public Optional<LocalDate> latestScoreDate(String strategy) {
+        Path root = dataRoot.resolve("outputs/batch");
+        if (!Files.isDirectory(root)) return Optional.empty();
+        try (var dirs = Files.list(root)) {
+            return dirs.filter(Files::isDirectory)
+                .map(p -> p.getFileName().toString())
+                .filter(name -> name.matches("\\d{4}-\\d{2}-\\d{2}"))
+                .map(name -> {
+                    try { return LocalDate.parse(name); }
+                    catch (Exception e) { return null; }
+                })
+                .filter(Objects::nonNull)
+                .filter(d -> strategy == null
+                    ? Files.isRegularFile(scoresFile(d))
+                    : Files.isRegularFile(scoresFile(d, strategy)))
+                .max(Comparator.naturalOrder());
+        } catch (Exception e) {
+            LOG.warn("latestScoreDate scan failed: {}", e.getMessage());
+            return Optional.empty();
+        }
+    }
+
     /**
      * 查询指定日期的评分结果。
      *
