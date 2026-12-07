@@ -23,7 +23,7 @@
 - 后续补丁：回填阶段 `requestedPhases/not_requested`、最新报告覆盖、缺口分类、
   基本面备用域名/最新报告期检查/串行写入（防 SQLite 跨线程事务）、财报按上市日
   计算缺口与分页排序重取、LICO 为空时回退 F10 主指标表；新增批量估值与
-  基本面筛选工具；batch_quotes 参数容错与筛选工具发现关键词；screen_strategy
+  基本面筛选工具；batch_quotes/batch_valuations 参数容错与筛选工具发现关键词；screen_strategy
   动量/AIGU 评分筛选与 AIGU 二次确认；评分日期自动回退/滞后标记；TUI 颜色
   收敛到 TuiTheme（OpenCode 语义色、truecolor/256/NO_COLOR）；回复/工具区
   改用长分割线，移除 agent 字样；工具摘要移到正文后并收紧起始间距。
