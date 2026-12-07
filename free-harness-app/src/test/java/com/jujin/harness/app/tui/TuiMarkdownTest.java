@@ -10,7 +10,7 @@ class TuiMarkdownTest {
     @Test
     void boldRendersWithSgr1AndRestoresBase() {
         String out = TuiMain.md("现价 **6.30 元**，破净状态");
-        assertTrue(out.contains(TuiTheme.BOLD + "6.30 元" + "\u001b[22m"), out);
+        assertTrue(out.contains(TuiTheme.BOLD + TuiTheme.EMPHASIS + "6.30 元" + "\u001b[22m"), out);
         assertFalse(out.contains("**"), "粗体标记必须消除: " + out);
         assertTrue(out.contains(TuiTheme.BODY), "基础正文色保留");
     }
