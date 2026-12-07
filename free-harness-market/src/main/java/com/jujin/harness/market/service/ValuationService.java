@@ -133,29 +133,38 @@ public final class ValuationService {
     /** 批量估值：4 路并发；单只失败以 note 标记，不中断其它股票。 */
     public List<Valuation> snapshotBatch(List<String> codes, int years) {
         if (codes == null || codes.isEmpty()) return List.of();
-        var valid = codes.stream().filter(c -> c != null && !c.isBlank()).toList();
-        var futures = new ArrayList<java.util.concurrent.Future<Valuation>>(valid.size());
+        var valid = codes.stream().filter(c -> c != null && !c.isBlank())
+            .distinct().toList();
+        var futures = new ArrayList<BatchFuture>(valid.size());
+        var permits = new java.util.concurrent.Semaphore(4); // 东方财富/行情源限流
         try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
             for (String code : valid) {
-                futures.add(executor.submit(() -> {
+                futures.add(new BatchFuture(code, executor.submit(() -> {
+                    permits.acquire();
                     try {
                         return snapshot(code, years);
                     } catch (Exception e) {
                         return new Valuation(code, null, "无", null, null, null, null, null, null,
                             null, 0, 0, "估值失败: "
                                 + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
+                    } finally {
+                        permits.release();
                     }
-                }));
+                })));
             }
             var out = new ArrayList<Valuation>(futures.size());
-            for (var f : futures) {
-                try { out.add(f.get()); }
-                catch (Exception e) { out.add(new Valuation("", null, "无", null, null, null,
-                    null, null, null, null, 0, 0, "估值任务失败: " + e.getMessage())); }
+            for (var bf : futures) {
+                try { out.add(bf.future().get()); }
+                catch (Exception e) {
+                    out.add(new Valuation(bf.code(), null, "无", null, null, null,
+                        null, null, null, null, 0, 0, "估值任务失败: " + e.getMessage()));
+                }
             }
             return out;
         }
     }
+
+    private record BatchFuture(String code, java.util.concurrent.Future<Valuation> future) {}
 
     public record Valuation(
         String code, BigDecimal price, String priceSource,

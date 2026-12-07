@@ -81,9 +81,9 @@ public final class StrategyScreenAbility implements Ability {
                         + "。不静默改用其它日期。";
                 }
             } else {
-                date = batches.latestScoreDate(strategy).orElseGet(
-                    () -> batches.getLastStatus().date());
-                dateFallback = batches.latestScoreDate(strategy).isPresent()
+                var latest = batches.latestScoreDate(strategy);
+                date = latest.orElseGet(() -> batches.getLastStatus().date());
+                dateFallback = latest.isPresent()
                     && !date.equals(batches.getLastStatus().date());
             }
         } catch (Exception e) {

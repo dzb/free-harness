@@ -289,8 +289,14 @@ public final class FundamentalsClient {
         }
         // 只保留 2020-01 起的报告期（丢弃更早的, 不超拉历史）
         return byDate.values().stream()
-            .filter(it -> it.reportDate() != null && it.reportDate().length() >= 10
-                && !LocalDate.parse(it.reportDate().substring(0, 10)).isBefore(COVER_SINCE))
+            .filter(it -> {
+                try {
+                    return it.reportDate() != null && it.reportDate().length() >= 10
+                        && !LocalDate.parse(it.reportDate().substring(0, 10)).isBefore(COVER_SINCE);
+                } catch (Exception e) {
+                    return false; // 单条坏日期不拖垮整只票
+                }
+            })
             .toList();
     }
 
@@ -337,8 +343,14 @@ public final class FundamentalsClient {
             if (data.size() < 20) break;
         }
         return byDate.values().stream()
-            .filter(it -> it.reportDate() != null && it.reportDate().length() >= 10
-                && !LocalDate.parse(it.reportDate().substring(0, 10)).isBefore(COVER_SINCE))
+            .filter(it -> {
+                try {
+                    return it.reportDate() != null && it.reportDate().length() >= 10
+                        && !LocalDate.parse(it.reportDate().substring(0, 10)).isBefore(COVER_SINCE);
+                } catch (Exception e) {
+                    return false; // 单条坏日期不拖垮整只票
+                }
+            })
             .toList();
     }
 
