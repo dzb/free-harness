@@ -26,7 +26,7 @@
 - 股票索引（`StockInfoIndex`）与 universe 已就绪
 - LLM 已配置（`GET /api/analysis/health` → `llm=configured`）
 - 自选股 ≥ 1
-- 每只自选：日线覆盖到 sinceDate（默认窗口 = `collect.historyYears` 年、年初对齐；≥120 根）；
+- 每只自选：日线覆盖到 sinceDate（默认窗口 = `collect.historyYears` 年、年初对齐；≥250 根（约 1 年））；
   基本面覆盖 sinceDate
   且最近 16 季度含 ≥2 个年度（YoY 增长需要同比两期）
 - 基准指数 K 线已就位
@@ -65,7 +65,7 @@
 | 阶段 | 范围 | 说明 |
 |---|---|---|
 | `stock_info` | 全量索引 | 富化行业/概念 |
-| `kline_daily` | 默认窗口（3 年，年初对齐） | 主采集；≥120 根 |
+| `kline_daily` | 默认窗口（3 年，年初对齐） | 主采集；≥250 根（约 1 年） |
 | `kline_weekly` / `kline_monthly` | 由日线派生 | 单一真源 = 日线 |
 | `fundamentals` | 覆盖 sinceDate，≥2 个年度 | YoY 硬规则，不随 1 年缩短 |
 | `news` | 近 30 天 | 诊断最小输入 |

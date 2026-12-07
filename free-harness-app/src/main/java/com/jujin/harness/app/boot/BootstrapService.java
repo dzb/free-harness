@@ -51,7 +51,8 @@ public final class BootstrapService {
         "stock_info", "kline_daily", "kline_weekly", "kline_monthly",
         "fundamentals", "news", "fundflow", "announcements");
 
-    static final int MIN_KLINE_BARS = 120;
+    /** 启动就绪至少 1 年日线（A 股约 250 个交易日）。 */
+    static final int MIN_KLINE_BARS = 250;
     static final int FUNDAMENTALS_QUARTERS = 16;
 
     private final AccountStore accounts;
@@ -543,7 +544,7 @@ public final class BootstrapService {
     }
 
     /**
-     * K 线就绪：至少 120 根即可诊断。不能用“最早一根必须早于 since”判定：
+     * K 线就绪：至少 250 根（约 1 年）即可诊断。不能用“最早一根必须早于 since”判定：
      * 2023 年后上市的次新股，最早 K 线天然晚于 since，否则会永远卡在 15/16。
      */
     static boolean klineReadyFor(LocalDate earliest, long bars) {
