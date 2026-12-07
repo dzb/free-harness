@@ -474,6 +474,11 @@ public final class FundamentalsStore {
      * 以及旧迁移遗留修订数（legacy>0 表示迁移前同公告日旧版不可还原）。
      */
     public ReplayCoverage replayCoverage() {
+        return replayCoverage(null);
+    }
+
+    /** 单只股票的可回放范围；参数为空时等同于全市场。 */
+    public ReplayCoverage replayCoverage(String code) {
         try {
             var r = db.query("""
                 SELECT MIN(COALESCE(observed_date, visible_date, report_date)) AS a,
@@ -482,7 +487,9 @@ public final class FundamentalsStore {
                        COUNT(DISTINCT code) AS codes,
                        COUNT(DISTINCT report_date) AS quarters,
                        SUM(CASE WHEN revision_id = 'legacy' THEN 1 ELSE 0 END) AS legacy
-                FROM fin_data_versions""").one(Row.class);
+                FROM fin_data_versions
+                """ + (code == null ? "" : " WHERE code = :code"),
+                code == null ? new Object[0] : new Object[]{code}).one(Row.class);
             if (r.isEmpty()) return ReplayCoverage.EMPTY;
             return new ReplayCoverage(
                 r.get().asLocalDate("a"), r.get().asLocalDate("b"),
