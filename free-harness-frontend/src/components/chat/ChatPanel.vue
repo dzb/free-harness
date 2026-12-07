@@ -272,6 +272,17 @@ const showExamples = ref(false)
 const uiStore = useUiStore()
 const accountStore = useAccountStore()
 const messageApi = useMessage()
+let chatAccountId = accountStore.activeId
+
+/** 切账号后不能把上一个账号的会话历史/上下文继续发给新账号。 */
+function resetForAccountSwitch() {
+  if (chatAccountId === accountStore.activeId) return
+  chatAccountId = accountStore.activeId
+  activeSessionId.value = ''
+  localStorage.removeItem('chat_session_id')
+  messages.value = []
+  pushGreeting()
+}
 
 const diagProgress = reactive<DiagProgress>({
   active: false,
@@ -440,6 +451,10 @@ function cancelEdit() {
 async function submitEdit(i: number) {
   const text = editText.value.trim()
   if (!text || thinking.value || editingIndex.value === null) return
+  if (chatAccountId !== accountStore.activeId) {
+    messageApi.warning('账号已切换，请重新选择要编辑的消息')
+    return
+  }
   try {
     const res = await fetch(
       `/api/chat/session/truncate?sessionId=${encodeURIComponent(activeSessionId.value)}&userId=${encodeURIComponent(sessionId.value)}&index=${i}`,
@@ -476,6 +491,7 @@ async function sendMessage() {
   const text = inputText.value.trim()
   if ((!text && !pendingFiles.value.length) || thinking.value || diagProgress.active) return
   if (text.length > 500) { messageApi.warning('消息长度不能超过500字符'); return }
+  resetForAccountSwitch()
 
   // 附件先上传（失败不丢草稿）
   let atts: { id: string; name: string }[] = []
