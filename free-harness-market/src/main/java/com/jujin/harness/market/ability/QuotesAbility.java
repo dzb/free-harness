@@ -198,7 +198,7 @@ public final class QuotesAbility implements Ability {
         out.add(ToolDef.builder("batch_valuations")
             .description("**用户要在多只候选股之间比较贵不贵时用这个**（2–20 只，不要循环 get_valuation_history）。"
                 + "一次返回每只 PE(TTM)/PB 的当前值与近 N 年分位、股息率、样本点与数据说明；"
-                + "用于低估值/价值/逆向筛选后的核实。")
+                + "用于低估值/价值/逆向/估值分位/股息率筛选后的核实。")
             .param("codes", "string[]，2–20 个 6 位代码（也接受逗号分隔字符串）")
             .param("years", "回看年数，缺省 5", false)
             .readOnly().timeoutMs(60_000)
@@ -422,6 +422,36 @@ public final class QuotesAbility implements Ability {
         return i >= 0 ? bars.get(i) : null;
     }
 
+    /** 兼容模型常见的三种 codes 形态，去重并归一化。 */
+    static List<String> parseCodes(JsonObject args) {
+        var out = new ArrayList<String>();
+        if (args == null) return out;
+        Object raw = args.get("codes");
+        if (raw instanceof com.jujin.freeway.commons.json.JsonArray arr) {
+            for (int i = 0; i < arr.size(); i++) {
+                Object el = arr.get(i);
+                String text;
+                if (el instanceof JsonObject obj) {
+                    text = obj.getString("code");
+                    if (text == null) text = obj.getString("symbol");
+                } else {
+                    text = el != null ? String.valueOf(el) : null;
+                }
+                addCode(out, text);
+            }
+        } else if (raw != null) {
+            for (String c : String.valueOf(raw).split("[,，;；\\s]+")) addCode(out, c);
+        }
+        if (out.isEmpty()) addCode(out, args.getString("code"));
+        return out.stream().distinct().toList();
+    }
+
+    private static void addCode(List<String> out, String text) {
+        if (text == null || text.isBlank()) return;
+        String norm = TickerNormalizer.normalize(text.trim(), Market.CN);
+        if (!norm.isEmpty()) out.add(norm);
+    }
+
     private static Double pctChange(BigDecimal now, BigDecimal before) {
         if (now == null || before == null || before.signum() == 0) return null;
         return now.subtract(before).divide(before, 6, RoundingMode.HALF_UP)
@@ -472,23 +502,12 @@ public final class QuotesAbility implements Ability {
 private ToolDef batchQuotesTool() {
         return ToolDef.builder("batch_quotes")
             .description("**用户一次问多只票的报价时用这个**（2–20 只；不要循环 get_quote）。"
-                + "紧凑表格 code/name/price/changePct，逐只带 source/asOf/degraded。")
-            .param("codes", "string[]，2–20 个 6 位代码")
+                + "紧凑表格 code/name/price/changePct，逐只带 source/asOf/degraded。"
+                + "codes 可传字符串数组、逗号分隔字符串，或 [{\"code\":\"600519\"}] 形式的对象数组。")
+            .param("codes", "string[]，2–20 个 6 位代码；也接受逗号串或对象数组")
             .readOnly().timeoutMs(20_000)
             .executor(args -> {
-                var codes = new ArrayList<String>();
-                if (args != null && args.getArray("codes") != null) {
-                    var arr = args.getArray("codes");
-                    for (int i = 0; i < arr.size(); i++) {
-                        String norm = TickerNormalizer.normalize(String.valueOf(arr.getString(i)), Market.CN);
-                        if (!norm.isEmpty()) codes.add(norm);
-                    }
-                } else if (args != null && args.getString("codes") != null) {
-                    for (String c : args.getString("codes").split(",")) {
-                        String norm = TickerNormalizer.normalize(c.trim(), Market.CN);
-                        if (!norm.isEmpty()) codes.add(norm);
-                    }
-                }
+                var codes = parseCodes(args);
                 if (codes.size() < MIN_BATCH || codes.size() > MAX_BATCH) {
                     return "codes 需要 " + MIN_BATCH + "–" + MAX_BATCH + " 个合法代码（收到 " + codes.size() + "）";
                 }

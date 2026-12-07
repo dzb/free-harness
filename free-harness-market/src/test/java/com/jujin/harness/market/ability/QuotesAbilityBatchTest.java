@@ -46,6 +46,18 @@ class QuotesAbilityBatchTest {
     }
 
     @Test
+    void codesAcceptObjectsCommaAndSingularAlias() {
+        assertEquals(List.of("600519", "000001"),
+            QuotesAbility.parseCodes(JsonUtils.parseObject(
+                "{\"codes\":[{\"code\":\"600519\"},{\"symbol\":\"000001\"}]}")));
+        assertEquals(List.of("600519", "000001"),
+            QuotesAbility.parseCodes(JsonUtils.parseObject(
+                "{\"codes\":\"600519，000001\"}")));
+        assertEquals(List.of("600519"),
+            QuotesAbility.parseCodes(JsonUtils.parseObject("{\"code\":\"600519\"}")));
+    }
+
+    @Test
     void rowsCarryThreePiece() throws Exception {
         var q = StockQuote.builder(StockIdentity.of("600519", Market.CN))
             .name("贵州茅台").curPrice(new BigDecimal("1460"))
