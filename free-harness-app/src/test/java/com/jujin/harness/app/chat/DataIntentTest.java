@@ -47,6 +47,8 @@ class DataIntentTest {
         assertNotNull(hint);
         assertTrue(hint.contains("data_status"));
         assertTrue(hint.contains("ensure_data"));
+        assertTrue(hint.contains("backfill_data"));
+        assertTrue(hint.contains("get_job_status"));
         assertFalse(hint.contains("resolve_data"), "提示词不得指挥模型调用未暴露的工具");
         assertTrue(hint.contains("不是诊股"), "必须明确不要做诊断");
     }

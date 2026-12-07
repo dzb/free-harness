@@ -174,6 +174,8 @@ class DataManagementToolsTest {
         assertTrue(a.autoAllow("sync_events", false), "幂等事件同步免审批");
         assertTrue(a.autoAllow("audit_events", true));
         assertFalse(a.autoAllow("some_other_write", false), "别顺手放行其它写工具");
+        assertFalse(a.autoAllow("backfill_data", false), "深度回填必须走 HITL 审批");
+        assertTrue(a.autoAllow("get_job_status", true), "任务进度只读");
     }
 
     @Test
