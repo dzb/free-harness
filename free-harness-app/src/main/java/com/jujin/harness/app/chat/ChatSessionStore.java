@@ -26,9 +26,19 @@ public final class ChatSessionStore {
 
     /** 会话文件 v2 格式标识（v1 = 裸消息数组，无 schema 键）。 */
     static final String SCHEMA_V2 = "chat.v2";
+    /** 账户级会话：缺省账户与单用户旧索引兼容。 */
+    public static final String DEFAULT_ACCOUNT = "default";
 
-    // userId -> sessionId
+    // userId\0accountId -> sessionId（账户级当前会话）
     private final Map<String, String> userSessions = new ConcurrentHashMap<>();
+
+    private static String accountOf(String accountId) {
+        return accountId == null || accountId.isBlank() ? DEFAULT_ACCOUNT : accountId.strip();
+    }
+
+    private static String sessionKey(String userId, String accountId) {
+        return userId + "\u0000" + accountOf(accountId);
+    }
 
     public ChatSessionStore() { this.persistDir = null; }
 
@@ -52,30 +62,51 @@ public final class ChatSessionStore {
      * 获取或创建用户会话
      */
     public String getOrCreateSession(String userId) {
-        // 重启续聊：userId → 最近 sessionId 的映射也落盘（sessions/{userId}.session）
-        if (persistDir != null && !userSessions.containsKey(userId)) {
-            Path idx = persistDir.resolve(safeName(userId) + ".session");
+        return getOrCreateSession(userId, DEFAULT_ACCOUNT);
+    }
+
+    /** 账户级当前会话：不同账号不共用 userId 的当前会话。 */
+    public String getOrCreateSession(String userId, String accountId) {
+        String account = accountOf(accountId);
+        String key = sessionKey(userId, account);
+        // 重启续聊：账户级索引优先；默认账户兼容旧 userId.session 索引
+        if (persistDir != null && !userSessions.containsKey(key)) {
+            Path idx = indexPath(userId, account);
+            if (!java.nio.file.Files.exists(idx) && DEFAULT_ACCOUNT.equals(account)) {
+                idx = legacyIndexPath(userId);
+            }
             if (java.nio.file.Files.exists(idx)) {
                 try {
                     String prev = java.nio.file.Files.readString(idx).strip();
                     if (!prev.isEmpty() && java.nio.file.Files.exists(
                             persistDir.resolve(safeName(prev) + ".json"))) {
                         loadIfPersisted(prev);
-                        userSessions.put(userId, prev);
-                        LOG.info("用户 {} 续接历史会话 {}", userId, prev);
-                        return prev;
+                        loadMetadataIfPersisted(prev);
+                        var prevMd = sessionMetadata.get(prev);
+                        String prevAccount = prevMd != null ? accountOf(prevMd.accountId)
+                            : DEFAULT_ACCOUNT;
+                        if (account.equals(prevAccount)) {
+                            userSessions.put(key, prev);
+                            LOG.info("用户 {} 账户 {} 续接历史会话 {}", userId, account, prev);
+                            return prev;
+                        }
                     }
                 } catch (Exception e) {
                     LOG.warn("会话索引读取失败（新建）: {}", e.getMessage());
                 }
             }
         }
-        return userSessions.computeIfAbsent(userId, uid -> {
+        return userSessions.computeIfAbsent(key, k -> {
             String sessionId = generateSessionId();
-            sessionMetadata.put(sessionId, new SessionMetadata(userId, com.jujin.harness.market.TimeUtils.nowCnDateTime()));
+            sessionMetadata.put(sessionId, new SessionMetadata(userId, account,
+                com.jujin.harness.market.TimeUtils.nowCnDateTime()));
             sessionMessages.put(sessionId,
                 java.util.Collections.synchronizedList(new ArrayList<>()));
-            LOG.info("Created new session {} for user {}", sessionId, userId);
+            if (persistDir != null) {
+                persistSession(sessionId, sessionMessages.get(sessionId));
+                writeIndex(userId, account, sessionId);
+            }
+            LOG.info("Created new session {} for user {} account {}", sessionId, userId, account);
             return sessionId;
         });
     }
@@ -84,14 +115,24 @@ public final class ChatSessionStore {
      * 显式新建会话并切为该用户当前会话（多会话切换器）。
      */
     public String createSession(String userId) {
+        return createSession(userId, DEFAULT_ACCOUNT);
+    }
+
+    public String createSession(String userId, String accountId) {
         safeName(userId);
+        String account = accountOf(accountId);
+        safeName(account);
         String sessionId = generateSessionId();
-        sessionMetadata.put(sessionId, new SessionMetadata(userId, com.jujin.harness.market.TimeUtils.nowCnDateTime()));
+        sessionMetadata.put(sessionId, new SessionMetadata(userId, account,
+            com.jujin.harness.market.TimeUtils.nowCnDateTime()));
         sessionMessages.put(sessionId,
             java.util.Collections.synchronizedList(new ArrayList<>()));
-        userSessions.put(userId, sessionId);
-        if (persistDir != null) writeIndex(userId, sessionId);
-        LOG.info("Created new session {} for user {} (explicit)", sessionId, userId);
+        userSessions.put(sessionKey(userId, account), sessionId);
+        if (persistDir != null) {
+            persistSession(sessionId, sessionMessages.get(sessionId));
+            writeIndex(userId, account, sessionId);
+        }
+        LOG.info("Created new session {} for user {} account {} (explicit)", sessionId, userId, account);
         return sessionId;
     }
 
@@ -102,7 +143,13 @@ public final class ChatSessionStore {
      * @return 会话 id；不存在或归属不符返回 null（调用方 400/404）
      */
     public String useSession(String userId, String sessionId) {
+        return useSession(userId, DEFAULT_ACCOUNT, sessionId);
+    }
+
+    public String useSession(String userId, String accountId, String sessionId) {
         safeName(userId);
+        String account = accountOf(accountId);
+        safeName(account);
         safeName(sessionId);
         loadIfPersisted(sessionId);
         if (!sessionMessages.containsKey(sessionId)) return null;
@@ -110,11 +157,17 @@ public final class ChatSessionStore {
         if (owner != null && !owner.equals(userId)) return null;
         var md = sessionMetadata.get(sessionId);
         if (md == null) {
-            sessionMetadata.put(sessionId, new SessionMetadata(userId, com.jujin.harness.market.TimeUtils.nowCnDateTime()));
+            // 无账户归属的旧会话只能归默认账户，不能借切会话跨账号认领。
+            if (!DEFAULT_ACCOUNT.equals(account)) return null;
+            md = new SessionMetadata(userId, DEFAULT_ACCOUNT,
+                com.jujin.harness.market.TimeUtils.nowCnDateTime());
+            sessionMetadata.put(sessionId, md);
             writeMeta(sessionId);
+        } else if (!account.equals(accountOf(md.accountId))) {
+            return null; // 账户级隔离：不能把 A 的会话切到 B
         }
-        userSessions.put(userId, sessionId);
-        if (persistDir != null) writeIndex(userId, sessionId);
+        userSessions.put(sessionKey(userId, account), sessionId);
+        if (persistDir != null) writeIndex(userId, account, sessionId);
         return sessionId;
     }
 
@@ -145,17 +198,33 @@ public final class ChatSessionStore {
 
         persistSession(sessionId, messages);
         // userId → sessionId 索引落盘（重启续聊）
-        String uid = sessionMetadata.get(sessionId) != null
-            ? sessionMetadata.get(sessionId).userId : null;
-        if (persistDir != null && uid != null) writeIndex(uid, sessionId);
+        var md = sessionMetadata.get(sessionId);
+        if (persistDir != null && md != null) {
+            writeIndex(md.userId, md.accountId, sessionId);
+        }
     }
 
-    /** userId → 当前 sessionId 索引文件（sessions/{userId}.session）。 */
-    private void writeIndex(String userId, String sessionId) {
+    /** 账户级索引：sessions/{userId}.{account}.session；默认账户同时写旧索引。 */
+    private void writeIndex(String userId, String accountId, String sessionId) {
         try {
-            java.nio.file.Files.writeString(persistDir.resolve(safeName(userId) + ".session"),
+            java.nio.file.Files.createDirectories(persistDir);
+            String account = accountOf(accountId);
+            java.nio.file.Files.writeString(indexPath(userId, account),
                 safeName(sessionId), java.nio.charset.StandardCharsets.UTF_8);
+            if (DEFAULT_ACCOUNT.equals(account)) {
+                java.nio.file.Files.writeString(legacyIndexPath(userId),
+                    safeName(sessionId), java.nio.charset.StandardCharsets.UTF_8);
+            }
         } catch (Exception ignored) { }
+    }
+
+    private Path indexPath(String userId, String accountId) {
+        return persistDir.resolve(safeName(userId) + "." + safeName(accountOf(accountId))
+            + ".session");
+    }
+
+    private Path legacyIndexPath(String userId) {
+        return persistDir.resolve(safeName(userId) + ".session");
     }
 
     // ── 落盘（AtomicWrite 原子替换；先内存后文件，单一写入口=本类）──
@@ -267,6 +336,7 @@ public final class ChatSessionStore {
         try {
             var o = new java.util.LinkedHashMap<String, Object>();
             o.put("userId", md.userId);
+            o.put("accountId", md.accountId);
             o.put("createdAt", md.createdAt.toString());
             o.put("lastActiveAt", md.lastActiveAt.toString());
             if (!md.recentAttachments.isEmpty()) {
@@ -296,6 +366,7 @@ public final class ChatSessionStore {
             if (o == null) return;
             var md = new SessionMetadata(
                 o.getString("userId"),
+                o.getString("accountId") != null ? o.getString("accountId") : DEFAULT_ACCOUNT,
                 java.time.LocalDateTime.parse(o.getString("createdAt")));
             String last = o.getString("lastActiveAt");
             if (last != null) md.lastActiveAt = java.time.LocalDateTime.parse(last);
@@ -484,6 +555,13 @@ public final class ChatSessionStore {
         return md.turnCount - md.attachmentsTurn;
     }
 
+    /** 会话归属账户（未知/旧会话返回 null；调用方按 DEFAULT_ACCOUNT 兜底）。 */
+    public String sessionAccount(String sessionId) {
+        loadMetadataIfPersisted(sessionId);
+        var md = sessionMetadata.get(sessionId);
+        return md != null ? accountOf(md.accountId) : null;
+    }
+
     /** 会话归属用户（未知返回 null）。 */
     public String userIdOf(String sessionId) {
         loadMetadataIfPersisted(sessionId);
@@ -564,13 +642,20 @@ public final class ChatSessionStore {
     }
 
     public void clearSession(String sessionId) {
+        loadMetadataIfPersisted(sessionId);
+        var md = sessionMetadata.get(sessionId);
+        String userId = md != null ? md.userId : null;
+        String account = md != null ? accountOf(md.accountId) : DEFAULT_ACCOUNT;
         sessionMessages.remove(sessionId);
         sessionMetadata.remove(sessionId);
 
-        // 从 userSessions 中移除，并删掉它对应的 userId 索引文件
+        // 从 userSessions 中移除，并删掉该账户的索引文件
         userSessions.entrySet().removeIf(e -> {
             if (!e.getValue().equals(sessionId)) return false;
-            deleteQuietly(persistDir == null ? null : persistDir.resolve(safeName(e.getKey()) + ".session"));
+            if (persistDir != null && userId != null) {
+                deleteQuietly(indexPath(userId, account));
+                if (DEFAULT_ACCOUNT.equals(account)) deleteQuietly(legacyIndexPath(userId));
+            }
             return true;
         });
         // 删会话文件本身 + 水位线 sidecar（不删 = 重启复活/孤儿堆积）
@@ -604,15 +689,48 @@ public final class ChatSessionStore {
      */
     /** 该用户当前活动会话 id（无则 null）。 */
     public String currentSessionId(String userId) {
-        return userSessions.get(userId);
+        return currentSessionId(userId, DEFAULT_ACCOUNT);
+    }
+
+    public String currentSessionId(String userId, String accountId) {
+        String account = accountOf(accountId);
+        String key = sessionKey(userId, account);
+        String current = userSessions.get(key);
+        if (current != null) return current;
+        if (persistDir == null) return null;
+        Path idx = indexPath(userId, account);
+        if (!java.nio.file.Files.exists(idx) && DEFAULT_ACCOUNT.equals(account)) {
+            idx = legacyIndexPath(userId);
+        }
+        try {
+            if (!java.nio.file.Files.exists(idx)) return null;
+            String sid = java.nio.file.Files.readString(idx).strip();
+            if (sid.isEmpty() || !java.nio.file.Files.exists(
+                    persistDir.resolve(safeName(sid) + ".json"))) return null;
+            loadMetadataIfPersisted(sid);
+            var md = sessionMetadata.get(sid);
+            String sessionAccount = md != null ? accountOf(md.accountId) : DEFAULT_ACCOUNT;
+            if (!account.equals(sessionAccount)) return null;
+            userSessions.put(key, sid);
+            return sid;
+        } catch (Exception e) {
+            LOG.warn("读取当前会话索引失败: {}", e.getMessage());
+            return null;
+        }
     }
 
     public List<SessionInfo> getUserSessions(String userId) {
+        return getUserSessions(userId, DEFAULT_ACCOUNT);
+    }
+
+    public List<SessionInfo> getUserSessions(String userId, String accountId) {
+        String account = accountOf(accountId);
         var byId = new java.util.LinkedHashMap<String, SessionInfo>();
 
         // 1) 内存元数据（本次进程内活跃的会话）
         for (var e : sessionMetadata.entrySet()) {
             if (!userId.equals(e.getValue().userId)) continue;
+            if (!account.equals(accountOf(e.getValue().accountId))) continue;
             String sid = e.getKey();
             loadIfPersisted(sid);
             List<ChatMessage> msgs = sessionMessages.get(sid);
@@ -632,6 +750,7 @@ public final class ChatSessionStore {
                     loadMetadataIfPersisted(sid);
                     var md = sessionMetadata.get(sid);
                     if (md == null || !userId.equals(md.userId)) continue;
+                    if (!account.equals(accountOf(md.accountId))) continue;
                     loadIfPersisted(sid);
                     List<ChatMessage> msgs = sessionMessages.get(sid);
                     byId.put(sid, new SessionInfo(sid, userId, md.createdAt,
@@ -642,7 +761,7 @@ public final class ChatSessionStore {
             }
 
             // 3) 存量兜底：无 sidecar 的旧会话 — 索引指向的那一个归该用户
-            String current = currentSessionId(userId);
+            String current = currentSessionId(userId, account);
             if (current != null && !byId.containsKey(current)
                     && Files.exists(persistDir.resolve(safeName(current) + ".json"))) {
                 loadIfPersisted(current);
@@ -694,6 +813,7 @@ public final class ChatSessionStore {
      */
     private static class SessionMetadata {
         final String userId;
+        final String accountId;
         final LocalDateTime createdAt;
         LocalDateTime lastActiveAt;
         // ── 附件跨轮窗口（附件跨轮记忆：最近一次随消息带的附件 + 轮次坐标）──
@@ -704,8 +824,9 @@ public final class ChatSessionStore {
         String memorySnapshot;      // 会话级长期记忆快照（前缀稳定纪律：会话内逐字节不漂移；null = 未快照）
         String title;               // 用户自定义标题（null = 用 preview）
 
-        SessionMetadata(String userId, LocalDateTime createdAt) {
+        SessionMetadata(String userId, String accountId, LocalDateTime createdAt) {
             this.userId = userId;
+            this.accountId = accountOf(accountId);
             this.createdAt = createdAt;
             this.lastActiveAt = createdAt;
         }

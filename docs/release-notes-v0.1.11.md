@@ -49,6 +49,9 @@
   标记 staleDays；补 `docs/screen-strategy.md` 与 Agent 调用示例。
 - TUI 新增 `/accounts` 列表、`/account <id>` 切换；提示符显示当前账号，`/pf`、chat、
   `/diag` 自动带当前账号并持久化 `TUI_ACTIVE_ACCOUNT`。
+- 账号级独立会话：session meta 记 `accountId`，当前会话索引按
+  `{userId}.{accountId}.session` 隔离；history/new/switch/delete 均带 accountId，
+  TUI/Web 切账号直接加载该账号自己的会话，不再在发送时清空历史兜底。
 - 对话新增 `tui_command` 只读视图工具：账号/持仓/预警/搜索/验证账本/健康/指标/角色/
   工具目录/状态/覆盖/记忆；动作命令继续用对应专用工具。
 - 启动就绪 K 线门槛改为：老股票 ≥250 根（约 1 年），上市不足 1 年按自身历史 ≥120 根；
@@ -69,7 +72,7 @@
   256 色回退与 `NO_COLOR`；用户提示/工具名分色，正文用 emphasized 黄。
 - TUI 用户输入与回复之间改用长分割线，不再显示 `agent` 字样；工具调用块前后
   也加分割线，减少正文与工具轨迹混淆；工具摘要移到正文后，避免摘要与正文无间隙。
-- 全量后端测试：**1676 通过，0 失败，0 错误**。
+- 全量后端测试：**1677 通过，0 失败，0 错误**。
 - 结构检查：通过。
 - 研究脚本自动化测试：**6 项通过**。
 - `/healthz` 与 `/api/runtime/build-info` 构建后验证。

@@ -173,7 +173,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount} from 'vue'
+import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import { formatDiagText, normalizeDiagView, parseChatEvent, parseDiagEvent } from '../../utils/diagnosisFormat'
 import { NInput, NButton, NTag, NSelect, NDropdown, useMessage } from 'naive-ui'
 import { marked } from 'marked'
@@ -272,16 +272,8 @@ const showExamples = ref(false)
 const uiStore = useUiStore()
 const accountStore = useAccountStore()
 const messageApi = useMessage()
-let chatAccountId = accountStore.activeId
-
-/** 切账号后不能把上一个账号的会话历史/上下文继续发给新账号。 */
-function resetForAccountSwitch() {
-  if (chatAccountId === accountStore.activeId) return
-  chatAccountId = accountStore.activeId
-  activeSessionId.value = ''
-  localStorage.removeItem('chat_session_id')
-  messages.value = []
-  pushGreeting()
+function accountQuery(): string {
+  return `accountId=${encodeURIComponent(accountStore.activeId)}`
 }
 
 const diagProgress = reactive<DiagProgress>({
@@ -367,10 +359,12 @@ onBeforeUnmount(() => {
   if (chatEventSource.value) { chatEventSource.value.close(); chatEventSource.value = null }
 })
 
+let accountWatchReady = false
 onMounted(async () => {
   // 历史恢复（对标 chat-demo 会话持久化）：后端 sessions/*.json 有落盘真源
   await restoreHistory()
   if (!messages.value.length) pushGreeting()
+  accountWatchReady = true
   // F3：跨视图"问 Agent"上下文——预填输入框（用户确认后发送）
   if (uiStore.chatDraft) {
     inputText.value = uiStore.chatDraft
@@ -378,16 +372,38 @@ onMounted(async () => {
   }
 })
 
+// 账户级独立会话：切账号即加载该账号的 current session，而不是发送时清空兜底。
+watch(() => accountStore.activeId, async (id, old) => {
+  if (!accountWatchReady || !old || id === old) return
+  if (thinking.value) {
+    chatEventSource.value?.close()
+    chatEventSource.value = null
+    thinking.value = false
+  }
+  activeSessionId.value = ''
+  localStorage.removeItem('chat_session_id')
+  messages.value = []
+  sessions.value = []
+  await restoreHistory()
+  if (!messages.value.length) pushGreeting()
+  messageApi.info('已切换账号，加载该账号的独立会话')
+})
+
 /** 刷新后从后端恢复：会话列表 + 当前会话消息流；失败静默（保持欢迎页）。 */
 async function restoreHistory() {
   try {
-    const res = await fetch(`/api/chat/history?userId=${encodeURIComponent(sessionId.value)}`)
+    messages.value = []
+    sessions.value = []
+    const res = await fetch(`/api/chat/history?userId=${encodeURIComponent(sessionId.value)}&${accountQuery()}`)
     if (!res.ok) return
     const data = await res.json()
     sessions.value = (data.sessions || []) as SessionInfo[]
     if (data.current) {
       activeSessionId.value = data.current
       localStorage.setItem('chat_session_id', data.current)
+    } else {
+      activeSessionId.value = ''
+      localStorage.removeItem('chat_session_id')
     }
     const history = (data.messages || []) as { role: string; content: string; timestamp: number }[]
     for (const m of history) {
@@ -405,7 +421,7 @@ async function restoreHistory() {
 /** 刷新会话列表并同步当前会话 id（首条消息后服务端才建会话）。 */
 async function refreshSessions() {
   try {
-    const res = await fetch(`/api/chat/history?userId=${encodeURIComponent(sessionId.value)}`)
+    const res = await fetch(`/api/chat/history?userId=${encodeURIComponent(sessionId.value)}&${accountQuery()}`)
     if (!res.ok) return
     const data = await res.json()
     sessions.value = (data.sessions || []) as SessionInfo[]
@@ -420,7 +436,7 @@ async function refreshSessions() {
 async function onSessionSwitch(sid: string) {
   if (thinking.value || sid === activeSessionId.value) return
   try {
-    const res = await fetch(`/api/chat/session/switch?userId=${encodeURIComponent(sessionId.value)}&sessionId=${encodeURIComponent(sid)}`, { method: 'POST' })
+    const res = await fetch(`/api/chat/session/switch?userId=${encodeURIComponent(sessionId.value)}&${accountQuery()}&sessionId=${encodeURIComponent(sid)}`, { method: 'POST' })
     if (!res.ok) { messageApi.warning('切换失败：' + (await res.text())); return }
     const data = await res.json()
     activeSessionId.value = data.sessionId
@@ -451,13 +467,9 @@ function cancelEdit() {
 async function submitEdit(i: number) {
   const text = editText.value.trim()
   if (!text || thinking.value || editingIndex.value === null) return
-  if (chatAccountId !== accountStore.activeId) {
-    messageApi.warning('账号已切换，请重新选择要编辑的消息')
-    return
-  }
   try {
     const res = await fetch(
-      `/api/chat/session/truncate?sessionId=${encodeURIComponent(activeSessionId.value)}&userId=${encodeURIComponent(sessionId.value)}&index=${i}`,
+      `/api/chat/session/truncate?sessionId=${encodeURIComponent(activeSessionId.value)}&userId=${encodeURIComponent(sessionId.value)}&${accountQuery()}&index=${i}`,
       { method: 'POST' })
     if (!res.ok) { messageApi.warning('截断失败：' + (await res.text())); return }
   } catch { messageApi.warning('截断失败（网络）'); return }
@@ -491,7 +503,6 @@ async function sendMessage() {
   const text = inputText.value.trim()
   if ((!text && !pendingFiles.value.length) || thinking.value || diagProgress.active) return
   if (text.length > 500) { messageApi.warning('消息长度不能超过500字符'); return }
-  resetForAccountSwitch()
 
   // 附件先上传（失败不丢草稿）
   let atts: { id: string; name: string }[] = []
@@ -807,7 +818,7 @@ async function renameSession(sid?: string) {
   if (name === null) return
   try {
     const res = await fetch(`/api/chat/session/rename?userId=${encodeURIComponent(sessionId.value)}`
-      + `&sessionId=${encodeURIComponent(target)}&title=${encodeURIComponent(name)}`, { method: 'POST' })
+      + `&${accountQuery()}&sessionId=${encodeURIComponent(target)}&title=${encodeURIComponent(name)}`, { method: 'POST' })
     if (!res.ok) { messageApi.warning('改名失败：' + (await res.text())); return }
     await refreshSessions()
     messageApi.success('已改名')
@@ -822,7 +833,7 @@ async function deleteSession(sid: string) {
   if (!confirm(`删除会话「${label}」？消息记录将从服务端删除。`)) return
   try {
     const res = await fetch(`/api/chat/session?sessionId=${encodeURIComponent(sid)}`
-      + `&userId=${encodeURIComponent(sessionId.value)}`, { method: 'DELETE' })
+      + `&userId=${encodeURIComponent(sessionId.value)}&${accountQuery()}`, { method: 'DELETE' })
     if (!res.ok) { messageApi.warning('删除失败：' + (await res.text())); return }
     const wasCurrent = sid === activeSessionId.value
     await refreshSessions()
@@ -840,7 +851,7 @@ async function deleteSession(sid: string) {
 async function newSession() {
   if (thinking.value) return
   try {
-    const res = await fetch(`/api/chat/session/new?userId=${encodeURIComponent(sessionId.value)}`, { method: 'POST' })
+    const res = await fetch(`/api/chat/session/new?userId=${encodeURIComponent(sessionId.value)}&${accountQuery()}`, { method: 'POST' })
     if (!res.ok) { messageApi.warning('新建会话失败'); return }
     const data = await res.json()
     activeSessionId.value = data.sessionId
@@ -858,7 +869,7 @@ async function clearHistory() {
   // 清空调当前会话的服务端真源（内存 + 磁盘），本地只清视图
   if (activeSessionId.value) {
     try {
-      await fetch(`/api/chat/session?sessionId=${encodeURIComponent(activeSessionId.value)}&userId=${encodeURIComponent(sessionId.value)}`, { method: 'DELETE' })
+      await fetch(`/api/chat/session?sessionId=${encodeURIComponent(activeSessionId.value)}&userId=${encodeURIComponent(sessionId.value)}&${accountQuery()}`, { method: 'DELETE' })
     } catch { /* 后端不可达时只清本地 */ }
   }
   activeSessionId.value = ''

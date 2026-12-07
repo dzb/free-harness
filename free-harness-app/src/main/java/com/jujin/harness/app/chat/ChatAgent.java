@@ -194,14 +194,15 @@ public final class ChatAgent {
 
     private ChatResponse chatInternal(String userId, String userMessage, ChatListener listener,
                                       String sessionIdOverride, java.util.List<String> attachmentIds) {
+        String account = effectiveAccount(userId);
         String sessionId;
         if (sessionIdOverride != null && !sessionIdOverride.isBlank()) {
-            sessionId = chatMemory.useSession(userId, sessionIdOverride);
+            sessionId = chatMemory.useSession(userId, account, sessionIdOverride);
             if (sessionId == null) {
-                return ChatResponse.error("会话不存在或不属于当前用户: " + sessionIdOverride);
+                return ChatResponse.error("会话不存在或不属于当前用户/账户: " + sessionIdOverride);
             }
         } else {
-            sessionId = chatMemory.getOrCreateSession(userId);
+            sessionId = chatMemory.getOrCreateSession(userId, account);
         }
 
         // 附件解析：显式携带 → 注入全预算并记入窗口；未携带 → 会话窗口续注入（预算逐轮减半）
@@ -832,12 +833,20 @@ public final class ChatAgent {
      */
     /** 该用户的会话列表（HTTP /api/chat/history 面）— 内存 + 磁盘双源。 */
     public java.util.List<ChatSessionStore.SessionInfo> sessions(String userId) {
-        return chatMemory.getUserSessions(userId);
+        return sessions(userId, ChatSessionStore.DEFAULT_ACCOUNT);
+    }
+
+    public java.util.List<ChatSessionStore.SessionInfo> sessions(String userId, String accountId) {
+        return chatMemory.getUserSessions(userId, accountId);
     }
 
     /** 该用户当前活动会话 id（未建会话返回 null）。 */
     public String currentSession(String userId) {
-        return chatMemory.currentSessionId(userId);
+        return currentSession(userId, ChatSessionStore.DEFAULT_ACCOUNT);
+    }
+
+    public String currentSession(String userId, String accountId) {
+        return chatMemory.currentSessionId(userId, accountId);
     }
 
     /** 一个会话的原始消息流（内存 + 磁盘双源；/api/chat/history?sessionId= 恢复面）。 */
@@ -847,17 +856,30 @@ public final class ChatAgent {
 
     /** 显式新建会话并切为当前（多会话切换器）。 */
     public String createSession(String userId) {
-        return chatMemory.createSession(userId);
+        return createSession(userId, ChatSessionStore.DEFAULT_ACCOUNT);
+    }
+
+    public String createSession(String userId, String accountId) {
+        return chatMemory.createSession(userId, accountId);
     }
 
     /** 切换当前会话（多会话切换器）；null = 不存在或归属不符。 */
     public String useSession(String userId, String sessionId) {
-        return chatMemory.useSession(userId, sessionId);
+        return useSession(userId, ChatSessionStore.DEFAULT_ACCOUNT, sessionId);
+    }
+
+    public String useSession(String userId, String accountId, String sessionId) {
+        return chatMemory.useSession(userId, accountId, sessionId);
     }
 
     /** 会话改名（空 title = 清除自定义标题回落到 preview）。 */
     public boolean renameSession(String userId, String sessionId, String title) {
         return chatMemory.rename(userId, sessionId, title);
+    }
+
+    /** 会话归属账户（缺失/旧会话 null）。 */
+    public String sessionAccount(String sessionId) {
+        return chatMemory.sessionAccount(sessionId);
     }
 
     /** 会话归属用户（缺失/未知 null）；删除/改名前的归属校验用。 */

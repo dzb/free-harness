@@ -22,6 +22,11 @@ public final class ChatHandlers {
 
     private ChatHandlers() {}
 
+    private static String accountId(HttpExchange ctx) {
+        return ctx.queryParam("accountId").orElse(
+            com.jujin.harness.app.chat.ChatSessionStore.DEFAULT_ACCOUNT);
+    }
+
     /**
      * POST /api/chat - 发送消息
      */
@@ -77,13 +82,18 @@ public final class ChatHandlers {
             if (!HandlerSupport.requireLlm(ctx, llm)) return;
             String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
             if (!HandlerSupport.requireSafeId(ctx, userId, "userId")) return;
+            String accountId = accountId(ctx);
+            if (!HandlerSupport.requireSafeId(ctx, accountId, "accountId")) return;
 
             // ?sessionId= → 附带该会话的原始消息流（前端刷新恢复对话用）
             String sessionId = ctx.queryParam("sessionId").orElse("");
-            if (sessionId.isBlank()) sessionId = chatAgent.currentSession(userId);
+            if (sessionId.isBlank()) sessionId = chatAgent.currentSession(userId, accountId);
             if (sessionId == null) sessionId = "";   // 该用户从未建会话（TUI 新用户等）
             if (!sessionId.isBlank()) {
                 if (!HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
+                if (!accountId.equals(accountOf(chatAgent, sessionId))) {
+                    ctx.sendJson(404, Map.of("error", "会话不属于当前账户")); return;
+                }
                 var messages = chatAgent.messages(sessionId).stream()
                     .map(m -> Map.of("role", m.role().name().toLowerCase(),
                         "content", m.content() != null ? m.content() : "",
@@ -93,7 +103,7 @@ public final class ChatHandlers {
                     .toList();
                 ctx.sendJson(200, Map.of(
                     "userId", userId,
-                    "sessions", chatAgent.sessions(userId),
+                    "sessions", chatAgent.sessions(userId, accountId),
                     "current", sessionId,
                     "sessionId", sessionId,
                     "messages", messages
@@ -101,12 +111,13 @@ public final class ChatHandlers {
                 return;
             }
 
-            var sessions = chatAgent.sessions(userId);
+            var sessions = chatAgent.sessions(userId, accountId);
+            var current = chatAgent.currentSession(userId, accountId);
             ctx.sendJson(200, Map.of(
                 "userId", userId,
+                "accountId", accountId,
                 "sessions", sessions,
-                "current", chatAgent.currentSession(userId) == null
-                    ? "" : chatAgent.currentSession(userId)
+                "current", current == null ? "" : current
             ));
         }
     }
@@ -233,8 +244,11 @@ public final class ChatHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
             if (!HandlerSupport.requireSafeId(ctx, userId, "userId")) return;
-            String sessionId = chatAgent.createSession(userId);
-            ctx.sendJson(200, Map.of("userId", userId, "sessionId", sessionId));
+            String accountId = accountId(ctx);
+            if (!HandlerSupport.requireSafeId(ctx, accountId, "accountId")) return;
+            String sessionId = chatAgent.createSession(userId, accountId);
+            ctx.sendJson(200, Map.of("userId", userId, "accountId", accountId,
+                "sessionId", sessionId));
         }
     }
 
@@ -248,7 +262,9 @@ public final class ChatHandlers {
             if (!HandlerSupport.requireSafeId(ctx, userId, "userId")) return;
             if (sessionId.isBlank()
                 || !HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
-            String switched = chatAgent.useSession(userId, sessionId);
+            String accountId = accountId(ctx);
+            if (!HandlerSupport.requireSafeId(ctx, accountId, "accountId")) return;
+            String switched = chatAgent.useSession(userId, accountId, sessionId);
             if (switched == null) {
                 ctx.sendJson(404, Map.of("error", "会话不存在或不属于当前用户: " + sessionId));
                 return;
@@ -317,6 +333,11 @@ public final class ChatHandlers {
             if (!HandlerSupport.requireSafeId(ctx, userId, "userId")) return;
             if (sessionId.isBlank()
                 || !HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
+            String accountId = accountId(ctx);
+            if (!HandlerSupport.requireSafeId(ctx, accountId, "accountId")) return;
+            if (!accountId.equals(accountOf(chatAgent, sessionId))) {
+                ctx.sendJson(404, Map.of("error", "会话不属于当前账户")); return;
+            }
             if (!chatAgent.renameSession(userId, sessionId, title)) {
                 ctx.sendJson(404, Map.of("error", "会话不存在或不属于当前用户: " + sessionId));
                 return;
@@ -336,8 +357,10 @@ public final class ChatHandlers {
                 || !HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
             String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
             if (!HandlerSupport.requireSafeId(ctx, userId, "userId")) return;
+            String accountId = accountId(ctx);
+            if (!HandlerSupport.requireSafeId(ctx, accountId, "accountId")) return;
             // 归属校验（与 switch 同口径）
-            String owner = chatAgent.currentSession(userId);
+            String owner = chatAgent.currentSession(userId, accountId);
             if (!sessionId.equals(owner)) {
                 ctx.sendJson(404, Map.of("error", "会话不存在或不属于当前用户: " + sessionId));
                 return;
@@ -369,8 +392,10 @@ public final class ChatHandlers {
             String sessionId = ctx.queryParam("sessionId").orElse("");
             String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
             if (!HandlerSupport.requireSafeId(ctx, userId, "userId")) return;
-            // 未指定 sessionId → 清当前用户的活动会话
-            if (sessionId.isBlank()) sessionId = chatAgent.currentSession(userId);
+            String accountId = accountId(ctx);
+            if (!HandlerSupport.requireSafeId(ctx, accountId, "accountId")) return;
+            // 未指定 sessionId → 清当前用户/账户的活动会话
+            if (sessionId.isBlank()) sessionId = chatAgent.currentSession(userId, accountId);
             if (sessionId == null || sessionId.isBlank()) {
                 ctx.sendJson(200, Map.of("success", true, "cleared", ""));
                 return;
@@ -381,12 +406,21 @@ public final class ChatHandlers {
                 ctx.sendJson(404, Map.of("error", "会话不存在或不属于当前用户: " + sessionId));
                 return;
             }
+            if (!accountId.equals(accountOf(chatAgent, sessionId))) {
+                ctx.sendJson(404, Map.of("error", "会话不属于当前账户")); return;
+            }
             chatAgent.clearSession(sessionId);
             ctx.sendJson(200, Map.of("success", true, "cleared", sessionId));
         }
     }
 
     /** POST /api/chat/hitl/respond — 审批决定（allow/deny），恢复挂起的对话。 */
+    private static String accountOf(ChatAgent agent, String sessionId) {
+        String account = agent.sessionAccount(sessionId);
+        return account != null ? account
+            : com.jujin.harness.app.chat.ChatSessionStore.DEFAULT_ACCOUNT;
+    }
+
     public static final class RespondHitl implements RouteHandler {
         private final ChatAgent chatAgent;
         public RespondHitl(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
