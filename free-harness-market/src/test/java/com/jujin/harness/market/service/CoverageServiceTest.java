@@ -137,6 +137,10 @@ class CoverageServiceTest {
                 "000001", LocalDate.of(2024, 3, 31), LocalDate.of(2026, 9, 30), 11),
             new com.jujin.harness.market.store.FundamentalsStore.CoverageRow(
                 "000002", LocalDate.of(2024, 3, 31), LocalDate.of(2026, 6, 30), 10));
+        var start = CoverageService.effectiveFirstReport(rows.get(2),
+            Map.of("000002", LocalDate.of(2020, 9, 1)));
+        assertEquals(LocalDate.of(2024, 3, 31), start,
+            "上市日前不应把 pre-IPO 报告期算成缺失季度");
         var stats = CoverageService.latestReportStats(rows);
         assertEquals("2026-09-30", stats.get("latestReport"));
         assertEquals(2, stats.get("latestReportCovered"));
