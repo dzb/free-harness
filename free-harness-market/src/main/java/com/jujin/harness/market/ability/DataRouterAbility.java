@@ -233,6 +233,10 @@ public final class DataRouterAbility implements Ability {
                             Object gaps = m.get("gaps");
                             if (gaps instanceof java.util.Map<?, ?> g) {
                                 sb.append(", 缺口=").append(g.get("total")).append(" 处");
+                                Object kinds = g.get("kinds");
+                                if (kinds instanceof java.util.Map<?, ?> km && !km.isEmpty()) {
+                                    sb.append("（分类 ").append(km).append("）");
+                                }
                             }
                             if (m.get("note") != null) sb.append("（").append(m.get("note")).append("）");
                         } else {
