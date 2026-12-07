@@ -40,9 +40,10 @@ public final class StrategyScreenAbility implements Ability {
     @Override public List<ToolDef> tools(Bindings run) {
         return List.of(ToolDef.builder("screen_strategy")
             .description("**按批量策略评分筛全市场：动量 momentum / 艾古 aigu**。"
-                + "读取最近一次 batch score 文件，按 score 与 coverage 过滤；"
-                + "aiguScore 只是候选排序，AIGU 结果必须再对候选调用 aigu_diagnose 确认。"
-                + "输出带评分日期/asOf、覆盖率、缺失因子。支持 minScore、minCoverage、limit。")
+                + "自动选择最近一个有评分文件的日期（跳过空日期/失败批次），按 score 与 coverage 过滤；"
+                + "AIGU 结果必须再对候选调用 aigu_diagnose 确认。输出评分日期、staleDays、"
+                + "覆盖率、缺失因子；评分滞后时仍返回候选并明确标注，不会静默冒充最新。"
+                + "支持 minScore、minCoverage、date、limit。")
             .param("strategy", "string", false, "momentum|aigu（默认 momentum）")
             .param("minScore", "number", false, "最低策略分（默认 60）")
             .param("minCoverage", "number", false, "最低评分覆盖度 0–1（默认 0）")
@@ -68,11 +69,23 @@ public final class StrategyScreenAbility implements Ability {
         int limit = args != null && args.getInt("limit") != null
             ? Math.max(1, Math.min(20, args.getInt("limit"))) : 10;
         LocalDate date;
+        boolean dateFallback = false;
         try {
             String rawDate = args != null ? args.getString("date") : null;
-            date = rawDate != null && !rawDate.isBlank()
-                ? LocalDate.parse(rawDate.trim())
-                : batches.getLastStatus().date();
+            if (rawDate != null && !rawDate.isBlank()) {
+                date = LocalDate.parse(rawDate.trim());
+                if (batches.queryScores(date, 0, strategy).isEmpty()) {
+                    var latest = batches.latestScoreDate(strategy);
+                    return "指定日期 " + date + " 没有 " + strategy + " 评分"
+                        + latest.map(d -> "；最近可用日期=" + d).orElse("；本地暂无评分文件")
+                        + "。不静默改用其它日期。";
+                }
+            } else {
+                date = batches.latestScoreDate(strategy).orElseGet(
+                    () -> batches.getLastStatus().date());
+                dateFallback = batches.latestScoreDate(strategy).isPresent()
+                    && !date.equals(batches.getLastStatus().date());
+            }
         } catch (Exception e) {
             return "无法确定评分日期: " + e.getMessage();
         }
@@ -100,10 +113,18 @@ public final class StrategyScreenAbility implements Ability {
                 + ", coverage>=" + minCoverage + "（评分日期 " + date + "）";
         }
         long stale = Math.max(0, ChronoUnit.DAYS.between(date, TimeUtils.nowCn()));
+        boolean isStale = stale > 1;
         var sb = new StringBuilder();
+        if (isStale) {
+            sb.append("⚠ 评分滞后：最近评分日期 ").append(date)
+              .append("，距今天 ").append(stale).append(" 天；以下仅为历史评分候选，")
+              .append("需先确认 batch_score 是否运行。\n");
+        }
         sb.append("策略筛选 strategy=").append(strategy)
           .append(" 评分日期=").append(date)
-          .append(" staleDays=").append(stale).append("：\n");
+          .append(" staleDays=").append(stale)
+          .append(dateFallback ? "（已自动回退到最近有评分日期）" : "")
+          .append("：\n");
         for (int i = 0; i < Math.min(limit, hits.size()); i++) {
             var s = hits.get(i);
             sb.append(s.code()).append(' ').append(s.name())

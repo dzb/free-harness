@@ -1023,6 +1023,8 @@ public final class ChatAgent {
             + "深度/全市场回填用 `backfill_data`（异步、需用户审批），进度用 `get_job_status`，"
             + "触发后可继续对话。\n");
         sb.append("- 多只票一次报价 → `batch_quotes`（不要循环 get_quote）。\n");
+        sb.append("- 动量/AIGU 策略筛选 → `screen_strategy`（自动回退最近评分日期并标 staleDays）；"
+            + "AIGU 候选必须再调 `aigu_diagnose` 确认，不能只看 aiguScore。\n");
         sb.append("- 自选/预警 → `list_watchlist`（含预警状态）/`watchlist_add`（可带 "
             + "note/trigger/alertTarget）/`watchlist_set_context`/`watchlist_remove`；"
             + "失效条件复核 → `list_invalidations`/`settle_invalidation`。\n");
