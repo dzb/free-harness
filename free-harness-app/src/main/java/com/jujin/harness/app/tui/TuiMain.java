@@ -572,7 +572,14 @@ public final class TuiMain {
         if (ids.length() > 0)
             url.append("&attachmentIds=").append(java.net.URLEncoder.encode(ids.toString()));
         pendingAttachments.clear();
-        streamChat(url.toString(), terminal);
+        // 用户输入与 agent 回复之间留出明确的视觉边界：空行 + 低对比标题。
+        println(terminal, "");
+        println(terminal, DIM + "  ─── agent ───" + R);
+        try {
+            streamChat(url.toString(), terminal);
+        } finally {
+            println(terminal, DIM + "  ─────────────" + R);
+        }
     }
 
     // ── 对话流事件语义（块协议 + 旧协议）──────────────────────
