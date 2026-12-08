@@ -162,6 +162,48 @@ describe('ChatPanel', () => {
     wrapper.unmount()
   })
 
+  it('多模态入口：相机与语音按钮渲染', async () => {
+    const wrapper = mountChat(pinia)
+    await flushPromises()
+
+    expect(wrapper.find('input[capture="environment"]').exists()).toBe(true)
+    const buttons = wrapper.findAll('button').map((b) => b.text())
+    expect(buttons.some((t) => t.includes('📷'))).toBe(true)
+    expect(buttons.some((t) => t.includes('🎤'))).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('语音输入：浏览器识别结果写入输入框', async () => {
+    class FakeSpeechRecognition {
+      lang = ''
+      interimResults = true
+      continuous = true
+      onresult: ((event: any) => void) | null = null
+      onerror: ((event: any) => void) | null = null
+      onend: (() => void) | null = null
+      start() {
+        this.onresult?.({
+          resultIndex: 0,
+          results: [{ isFinal: true, 0: { transcript: '茅台怎么样' } }],
+        })
+      }
+      stop() { this.onend?.() }
+    }
+    vi.stubGlobal('SpeechRecognition', FakeSpeechRecognition)
+    const wrapper = mountChat(pinia)
+    await flushPromises()
+
+    const mic = wrapper.findAll('button').find((b) => b.text().includes('🎤'))
+    expect(mic).toBeTruthy()
+    expect((mic!.element as HTMLButtonElement).disabled).toBe(false)
+    await mic!.trigger('click')
+    await flushPromises()
+
+    expect((wrapper.find('textarea').element as HTMLTextAreaElement).value)
+      .toContain('茅台怎么样')
+    wrapper.unmount()
+  })
+
   it('空历史显示欢迎语', async () => {
     const wrapper = mountChat(pinia)
     await flushPromises()
