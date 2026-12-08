@@ -15,8 +15,10 @@
   `alwaysAsk`（不可恢复/重资源，AUTO 与「总是允许」都不能绕过）。
 - **TUI（JLine）**：审批改为阻塞式逐卡交互（y/a/s/n/v/q，多卡 Y/A/i/S/N/q），
   新增 `/approvals` 与 `/mode`；Web 审批卡支持批逐张、跳过、记住与原始参数折叠。
-- **持久化**：挂起批次元数据（含已提交决策）原子落盘 `sessions/hitl-pending.json`；
-  重启后降级恢复（卡片仍在，续跑明确提示重新发起），不再 404/NPE。
+- **重启续跑**：完整挂起态（messages/batch/toolTrace/scratchpad 等 + 可持久化运行绑定）
+  原子落盘 `sessions/hitl-pending.json`（0600）；重启后按 code 重建数据快照，用户提交
+  剩余决策即可直接续跑。超过 8M 字符或旧格式快照降级为元数据恢复。
+  TUI `/approvals` 与 Web 刷新会自动恢复未决卡片。
 - 执行账本新增 `SKIPPED` 状态，模型不得把用户跳过/拒绝说成工具故障。
 - **审计账本**：审批生命周期 append-only JSONL 落 `<dataRoot>/audit/approvals.jsonl`
   （`batch_open` / `decision` / `batch_complete`）；工具参数只存指纹、修正参数只存键名，

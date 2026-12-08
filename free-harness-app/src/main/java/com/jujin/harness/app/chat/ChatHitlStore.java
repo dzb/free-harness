@@ -34,6 +34,9 @@ public final class ChatHitlStore {
     /** TTL（毫秒）。 */
     static final long TTL_MS = 60 * 60_000L;
 
+    /** 单个挂起态快照落盘上限（字符）——超限只落元数据，重启后降级而非撑大审批文件。 */
+    static final int SUSPENSION_MAX_CHARS = 8_000_000;
+
     /** 一张待批卡片的最小事实（与引擎 {@code ApprovalRequest} 同形，便于落盘）。 */
     public record Call(String toolCallId, String toolName, String toolArgsJson,
                        String reason, boolean readOnly, boolean alwaysAsk) {}
@@ -161,7 +164,10 @@ public final class ChatHitlStore {
                         }
                     }
                 }
-                var p = new Pending(sessionId, batchId, calls, decisions, null, null,
+                var suspension = SuspensionCodec.fromJson(o.getObject("suspension"));
+                Map<String, Object> run = o.getObject("run") != null
+                    ? o.getObject("run").toMap() : null;
+                var p = new Pending(sessionId, batchId, calls, decisions, suspension, run,
                     o.getString("createdAt") != null ? o.getString("createdAt")
                         : Instant.now().toString());
                 if (!p.expired()) {
@@ -169,8 +175,11 @@ public final class ChatHitlStore {
                     for (var c : p.calls()) callToBatch.put(c.toolCallId(), batchId);
                 }
             }
-            if (!byBatch.isEmpty())
-                LOG.info("恢复了 {} 批重启前遗留的审批挂起单（降级态——需重新发起）", byBatch.size());
+            if (!byBatch.isEmpty()) {
+                long resumable = byBatch.values().stream().filter(p -> !p.degraded()).count();
+                LOG.info("恢复了 {} 批重启前遗留的审批挂起单（{} 批可直接续跑，{} 批降级）",
+                    byBatch.size(), resumable, byBatch.size() - resumable);
+            }
         } catch (Exception e) {
             LOG.warn("审批挂起单恢复失败（忽略）: {}", e.getMessage());
         }
@@ -185,6 +194,23 @@ public final class ChatHitlStore {
                 o.put("sessionId", p.sessionId());
                 o.put("batchId", p.batchId());
                 o.put("createdAt", p.createdAt());
+                if (p.run() != null) o.put("run", p.run());
+                if (p.suspension() != null) {
+                    try {
+                        var sj = SuspensionCodec.toJson(p.suspension());
+                        String sjJson = com.jujin.freeway.commons.json.JsonUtils.toJson(sj);
+                        if (sjJson != null && sjJson.length() > SUSPENSION_MAX_CHARS) {
+                            LOG.warn("审批挂起态过大 ({} chars > {}) — 仅落元数据，重启后续跑降级: {}",
+                                sjJson.length(), SUSPENSION_MAX_CHARS, p.batchId());
+                        } else {
+                            o.put("suspension", sj);
+                        }
+                    } catch (Exception e) {
+                        // 单个批次快照坏了不能拖垮整份挂起索引（决策元数据必须落盘）
+                        LOG.warn("审批挂起态序列化失败 — 仅落元数据: {} ({})",
+                            p.batchId(), e.getMessage());
+                    }
+                }
                 var calls = new ArrayList<Map<String, Object>>();
                 for (var c : p.calls()) {
                     var co = new LinkedHashMap<String, Object>();
@@ -214,6 +240,12 @@ public final class ChatHitlStore {
             root.put("pending", arr);
             com.jujin.harness.kernel.AtomicWrite.write(persistFile,
                 com.jujin.freeway.commons.json.JsonUtils.toJson(root));
+            try {
+                java.nio.file.Files.setPosixFilePermissions(persistFile,
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+            } catch (UnsupportedOperationException | java.io.IOException ignored) {
+                // 非 POSIX 或权限设置不支持：数据根本身是用户私有
+            }
         } catch (Exception e) {
             LOG.debug("审批挂起单落盘失败（不影响内存态）: {}", e.getMessage());
         }

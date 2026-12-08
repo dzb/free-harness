@@ -492,7 +492,10 @@ public final class ChatHandlers {
                     cm.put("toolCallId", c.toolCallId());
                     cm.put("toolName", c.toolName());
                     cm.put("toolArgsJson", c.toolArgsJson());
+                    cm.put("title", ChatAgent.approvalTitle(c.toolName()));
+                    cm.put("summary", ChatAgent.approvalSummary(c.toolArgsJson()));
                     cm.put("reason", c.reason());
+                    cm.put("readOnly", c.readOnly());
                     cm.put("alwaysAsk", c.alwaysAsk());
                     cm.put("decided", p.decisions().containsKey(c.toolCallId()));
                     return cm;

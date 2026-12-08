@@ -39,7 +39,7 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 ├── data/                              # app 级池的用户级落点（开发态唯一点；
                                        #   部署态：安装目录无库时用它，首启安装目录不可写时兜底）
 ├── accounts/{id}.db                   # 每账号全态（文件即账号，目录扫描即注册表）
-├── sessions/                          # 对话会话（sess_*.json + `{userId}.{accountId}.session`（默认账户另写旧 `{userId}.session`） + sess_*.meta.json 归属 + sess_*.digested 水位线 + hitl-pending.json 审批单）
+├── sessions/                          # 对话会话（sess_*.json + `{userId}.{accountId}.session`（默认账户另写旧 `{userId}.session`） + sess_*.meta.json 归属 + sess_*.digested 水位线 + hitl-pending.json 审批挂起态（完整 suspension/run/decisions，0600））
 │   └── attachments/{userId}/          #   chat 附件（chat 附件支持；内容不进会话历史）
 ├── profiles/{userId}.json             # 用户画像
 ├── alerts.json.bak-migrated           # 旧版全局预警（已迁移到账户库 account_alerts，保留备份）
@@ -280,6 +280,7 @@ curl -s http://127.0.0.1:$(cat $XDG_RUNTIME_DIR/free-harness/http.port)/api/boot
 | 评分缓存 | `outputs/score-cache/{sid}_{ver}_{date}.jsonl` | 版本内嵌文件名 |
 | 会话 | `sessions/sess_{id}.json` + `sessions/`{userId}.{accountId}.session`（默认账户另写旧 `{userId}.session`）`（当前索引）+ `sess_{id}.meta.json`（归属/时间，多会话切换器真源）+ `sess_{id}.digested`（巩固水位线） | — |
 | chat 附件 | `sessions/attachments/{userId}/{attachmentId}-{name}`（50 个滚动清理；内容不落会话历史，仅随轮注入） | — |
+| 审批挂起态 | `sessions/hitl-pending.json`（完整 `suspension` + 可持久化 `run` + `decisions`；0600；>8M 字符只落元数据并降级） | — |
 | 审批审计 | `audit/approvals.jsonl`（append-only：`batch_open` / `decision` / `batch_complete`；参数只存 SHA-256 指纹） | — |
 
 **CODE 规范化**：大写去前后缀，与 `TickerNormalizer.normalize()` 一致——仅 6 位 A 股（`600519`）；非 6 位 = 无效代码。

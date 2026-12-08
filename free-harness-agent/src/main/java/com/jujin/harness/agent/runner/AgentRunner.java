@@ -212,17 +212,32 @@ public final class AgentRunner {
                   List<String> toolsUsed, List<ToolUse> toolTrace, boolean gaveUp) {
             super("工具调用待人工审批: "
                 + (pendingApprovals.isEmpty() ? "?" : pendingApprovals.get(0).toolName()));
-            this.messages = messages;
-            this.batch = List.copyOf(batch);
-            this.pendingApprovals = List.copyOf(pendingApprovals);
-            var first = pendingApprovals.isEmpty() ? null : pendingApprovals.get(0);
+            this.messages = messages == null ? List.of() : List.copyOf(messages);
+            this.batch = List.copyOf(batch != null ? batch : List.of());
+            this.pendingApprovals = List.copyOf(
+                pendingApprovals != null ? pendingApprovals : List.of());
+            var first = this.pendingApprovals.isEmpty() ? null : this.pendingApprovals.get(0);
             this.toolCallId = first != null ? first.callId() : null;
             this.toolName = first != null ? first.toolName() : null;
             this.args = first != null ? parseArgs(first.argsJson()) : null;
             this.scratchpad = scratchpad;
-            this.toolsUsed = toolsUsed;
-            this.toolTrace = toolTrace;
+            this.toolsUsed = toolsUsed == null ? List.of() : List.copyOf(toolsUsed);
+            this.toolTrace = toolTrace == null ? List.of() : List.copyOf(toolTrace);
             this.gaveUp = gaveUp;
+        }
+
+        /**
+         * 从持久化快照恢复挂起态（重启续跑用）。
+         *
+         * <p>只做形状校验与不可变拷贝；字段语义由 {@code SuspensionCodec} 负责。
+         */
+        public static Suspended restore(List<Map<String, Object>> messages,
+                                        List<SuspendedCall> batch,
+                                        List<ApprovalRequest> pendingApprovals,
+                                        String scratchpad, List<String> toolsUsed,
+                                        List<ToolUse> toolTrace, boolean gaveUp) {
+            return new Suspended(messages, batch, pendingApprovals, scratchpad,
+                toolsUsed, toolTrace, gaveUp);
         }
 
         private static JsonObject parseArgs(String json) {
