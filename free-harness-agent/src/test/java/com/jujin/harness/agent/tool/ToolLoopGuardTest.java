@@ -176,6 +176,21 @@ class ToolLoopGuardTest {
         assertNotEquals(ToolLoopGuard.Kind.SUSPECTED, last.kind());
     }
 
+    // ── 排除工具 ────────────────────────────────────────────
+
+    @Test
+    void excludedPollingToolNeverTriggers() {
+        guard.excludeTools("get_job_status");
+        ToolLoopGuard.Verdict v = ToolLoopGuard.Verdict.OK;
+        for (int i = 0; i < 40; i++) {
+            v = guard.onResult(ok("get_job_status", "{}", "running"));
+        }
+        assertEquals(ToolLoopGuard.Kind.OK, v.kind(), "长轮询排除项不参与任何层判定");
+        // 排除项不污染证据/状态：其他工具仍按自己的计数
+        for (int i = 0; i < 4; i++) v = guard.onResult(ok("grep", "茅台", "结果"));
+        assertEquals(ToolLoopGuard.Kind.SUSPECTED, v.kind());
+    }
+
     // ── reset ────────────────────────────────────────────────
 
     @Test

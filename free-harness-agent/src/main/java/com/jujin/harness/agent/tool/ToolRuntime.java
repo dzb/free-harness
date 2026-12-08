@@ -7,7 +7,9 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.approval.ApprovalMode;
 import com.jujin.harness.agent.approval.ApprovalScope;
+import com.jujin.harness.agent.util.CanonicalJson;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -76,8 +78,16 @@ public final class ToolRuntime {
         }
     }
 
+    /** 合法长轮询工具：重复调用是业务语义，不参与死循环判定。 */
+    private static final Set<String> POLLING_TOOLS = Set.of(
+        "get_job_status", "get_batch_status", "get_backtest_job", "get_latest_diagnosis");
+
     private final PermissionEngine userRules;
-    private final ThreadLocal<ToolLoopGuard> guard = ThreadLocal.withInitial(ToolLoopGuard::new);
+    private final ThreadLocal<ToolLoopGuard> guard = ThreadLocal.withInitial(() -> {
+        var g = new ToolLoopGuard();
+        g.excludeTools(POLLING_TOOLS.toArray(String[]::new));
+        return g;
+    });
     private final ThreadLocal<Boolean> aborted = ThreadLocal.withInitial(() -> Boolean.FALSE);
     // 轮次 4 修复 #5：超预算弃置的 worker 此前无登记无上限——慢源 + 多并发 run 下
     // 无界累积（每个持有 MCP/SQLite/限流配额直到自然跑完）。登记后 resetRun 批量
@@ -258,7 +268,11 @@ public final class ToolRuntime {
             return raw("工具循环已被守卫终止（先前触发死循环判定）— 请直接给出结论");
         }
         ToolDef def = face.tool(toolName);
-        if (def == null) return raw("Unknown tool: " + toolName);
+        if (def == null) {
+            var reply = ToolReply.error("Unknown tool: " + toolName,
+                ToolErrorKind.INVALID_ARGUMENT);
+            return new DispatchResult(reply.text(), ToolLoopGuard.Verdict.OK, reply);
+        }
 
         Map<String, Object> argsMap = args != null ? args.toMap() : Map.of();
         boolean preAllow = preDecision == PermissionEngine.Decision.ALLOW;
@@ -297,13 +311,18 @@ public final class ToolRuntime {
         ToolReply reply;
         String errorCategory = null;
         try {
-            reply = executeWithBudget(def, args);
+            reply = executeWithRetry(def, args);
         } catch (CancelledException e) {
             throw e;
         } catch (Exception e) {
-            reply = ToolReply.error("Error: " + e.getMessage());
-            errorCategory = "other";   // 认不出的类别不参与契约熔断（Guard 约定）
+            reply = ToolReply.error("Error: " + e.getMessage(), ToolErrorClassifier.classify(e));
             LOG.debug("Tool {} failed: {}", toolName, e.getMessage());
+        }
+        // 失败类别进守卫第 4 层；legacy 仅识别明确的错误前缀，避免误伤成功载荷
+        if (!reply.ok()) {
+            errorCategory = reply.errorKind().wire();
+        } else if (reply.legacy()) {
+            errorCategory = ToolErrorClassifier.legacyContractCategory(reply.text());
         }
 
         // 每次调用一行 [tool-call]（脚本按状态统计降级率）；降级另打 WARN 供告警
@@ -318,7 +337,7 @@ public final class ToolRuntime {
         }
 
         var verdict = guard.get().onResult(new ToolLoopGuard.Call(
-            toolName, String.valueOf(argsMap), reply.text(),
+            toolName, CanonicalJson.of(argsMap), reply.text(),
             System.currentTimeMillis(), !def.readOnly(), errorCategory));
         if (verdict.kind() == ToolLoopGuard.Kind.HARD) {
             aborted.set(Boolean.TRUE);
@@ -345,13 +364,41 @@ public final class ToolRuntime {
     /** 工具输出降级阈值 — 超过则截断进上下文（不再提供 _detail 分段取回：无读取方）。 */
     static final int RESULT_TRUNCATE_CHARS = 20_000;
 
+    /**
+     * 只读工具的一次自动重试 — 只对可重试的错误类别、只对 readOnly 工具。
+     *
+     * <p>写工具、审批工具、legacy 字符串工具永不自动重试；参数错误/鉴权/404 也不重试。
+     * 重试在 ToolRuntime 内完成，守卫只看到最终结果（一次调用）。
+     */
+    private ToolReply executeWithRetry(ToolDef def, JsonObject args) throws Exception {
+        ToolReply reply = executeWithBudget(def, args);
+        if (!def.readOnly() || reply.ok() || reply.legacy()) return reply;
+        var kind = reply.errorKind();
+        if (kind == null || !kind.retryableReadOnly()) return reply;
+
+        if (Thread.currentThread().isInterrupted()) {
+            throw new CancelledException("工具重试前已收到停止请求: " + def.name());
+        }
+        try {
+            Thread.sleep(250L);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new CancelledException("工具重试被停止: " + def.name());
+        }
+        LOG.info("[tool-retry] {} kind={} attempt=2/2", def.name(), kind.wire());
+        return executeWithBudget(def, args);
+    }
+
     /** 预算内执行 — 超时放弃等待并返回错误文本（虚拟线程继续跑完但结果被弃）。 */
     private ToolReply executeWithBudget(ToolDef def, JsonObject args) throws Exception {
         long budget = def.timeoutMs() > 0 ? def.timeoutMs() : DEFAULT_TIMEOUT_MS;
         var ref = new AtomicReference<ToolReply>();
         var worker = Thread.ofVirtual().name("tool-" + def.name()).start(() -> {
             try { ref.set(def.executeReply(args)); }
-            catch (Exception e) { ref.set(ToolReply.error("Error: " + e.getMessage())); }
+            catch (Exception e) {
+                ref.set(ToolReply.error("Error: " + e.getMessage(),
+                    ToolErrorClassifier.classify(e)));
+            }
         });
         try {
             worker.join(budget);
@@ -366,16 +413,19 @@ public final class ToolRuntime {
                 LOG.error("Tool {} exceeded budget and {} workers already abandoned — circuit-break",
                     def.name(), ABANDONED_MAX);
                 worker.interrupt();
-                return ToolReply.error("Error: 工具执行超时且被弃 worker 数达上限（慢源熔断）— 请检查数据源健康");
+                return ToolReply.error(
+                    "Error: 工具执行超时且被弃 worker 数达上限（慢源熔断）— 请检查数据源健康",
+                    ToolErrorKind.UPSTREAM);
             }
             ABANDONED.add(worker);
             LOG.warn("Tool {} exceeded budget {}ms — abandoning worker ({} in flight)",
                 def.name(), budget, abandonedCount.get());
-            return ToolReply.error("工具执行超时（" + budget + "ms）— 请改用其他数据源或稍后重试");
+            return ToolReply.error("工具执行超时（" + budget + "ms）— 请改用其他数据源或稍后重试",
+                ToolErrorKind.TIMEOUT);
         }
         if (!ABANDONED.isEmpty() && ABANDONED.contains(worker)) ABANDONED.remove(worker);
         ToolReply r = ref.get();
-        if (r == null) return ToolReply.error("Error: 工具无返回");
+        if (r == null) return ToolReply.error("Error: 工具无返回", ToolErrorKind.UPSTREAM);
         return degradeLargeResult(def.name(), r);
     }
 

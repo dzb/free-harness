@@ -9,6 +9,7 @@ import com.jujin.harness.agent.approval.ApprovalMode;
 import com.jujin.harness.agent.approval.ApprovalScope;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -304,6 +305,109 @@ class ToolRuntimeTest {
         } finally {
             rt.resetRun();   // 清理后台慢 worker
         }
+    }
+
+    // ── 工具边界：错误类别 / 只读重试 / canonical 指纹 / 排除 ──
+
+    @Test
+    void readOnlyToolRetriesOnceOnRetryableError() {
+        var calls = new AtomicInteger();
+        var flaky = ToolDef.builder("flaky").description("d").readOnly()
+            .executor(args -> calls.incrementAndGet() == 1
+                ? ToolReply.error("connection reset", ToolErrorKind.NETWORK)
+                : ToolReply.ok("recovered"))
+            .build();
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var r = rt.dispatchWithVerdict(face(flaky), "flaky", JsonUtils.parseObject("{}"));
+        assertEquals("recovered", r.output());
+        assertEquals(2, calls.get(), "只读 + 可重试错误应重试一次");
+        assertEquals(ToolLoopGuard.Kind.OK, r.verdict().kind());
+    }
+
+    @Test
+    void writeToolNeverRetries() {
+        var calls = new AtomicInteger();
+        var badWrite = ToolDef.builder("bad_write").description("d")
+            .executor(args -> {
+                calls.incrementAndGet();
+                return ToolReply.error("network down", ToolErrorKind.NETWORK);
+            })
+            .build();
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        String out = rt.dispatch(face(badWrite), "bad_write", JsonUtils.parseObject("{}"),
+            false, PermissionEngine.Decision.ALLOW);
+        assertTrue(out.contains("network down"), out);
+        assertEquals(1, calls.get(), "写工具永不自动重试");
+    }
+
+    @Test
+    void invalidArgumentDoesNotRetry() {
+        var calls = new AtomicInteger();
+        var badArg = ToolDef.builder("bad_arg").description("d").readOnly()
+            .executor(args -> {
+                calls.incrementAndGet();
+                return ToolReply.error("参数缺失", ToolErrorKind.MISSING_ARGUMENT);
+            })
+            .build();
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        String out = rt.dispatch(face(badArg), "bad_arg", JsonUtils.parseObject("{}"));
+        assertEquals("参数缺失", out);
+        assertEquals(1, calls.get(), "参数错误重试无意义");
+    }
+
+    @Test
+    void contractErrorsActivateLoopGuardFourthLayer() {
+        var badArg = ToolDef.builder("bad_arg").description("d").readOnly()
+            .executor(args -> ToolReply.error("参数缺失", ToolErrorKind.MISSING_ARGUMENT))
+            .build();
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        ToolRuntime.DispatchResult r = null;
+        for (int i = 0; i < ToolLoopGuard.CONTRACT_CONSECUTIVE_LIMIT; i++) {
+            r = rt.dispatchWithVerdict(face(badArg), "bad_arg",
+                JsonUtils.parseObject("{\"i\":" + i + "}"));
+        }
+        assertNotNull(r);
+        assertEquals(ToolLoopGuard.Kind.SUSPECTED, r.verdict().kind(),
+            "同工具同类参数错误连续 3 次应触发第 4 层: " + r.verdict());
+    }
+
+    @Test
+    void canonicalArgsMakeKeyOrderIrrelevant() {
+        var t = tool("t1", true);
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var f = face(t);
+        ToolRuntime.DispatchResult r = null;
+        for (int i = 0; i < 4; i++) {
+            r = rt.dispatchWithVerdict(f, "t1", JsonUtils.parseObject(
+                i % 2 == 0 ? "{\"a\":1,\"b\":2}" : "{\"b\":2,\"a\":1}"));
+        }
+        assertNotNull(r);
+        assertEquals(ToolLoopGuard.Kind.SUSPECTED, r.verdict().kind(),
+            "键序不同但 canonical 相同的调用应被识别为重复: " + r.verdict());
+    }
+
+    @Test
+    void pollingToolIsExcludedFromLoopGuard() {
+        var poll = ToolDef.builder("get_job_status").description("polling").readOnly()
+            .executor(args -> "running").build();
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var f = face(poll);
+        ToolRuntime.DispatchResult r = null;
+        for (int i = 0; i < 8; i++) {
+            r = rt.dispatchWithVerdict(f, "get_job_status", JsonUtils.parseObject("{}"));
+        }
+        assertNotNull(r);
+        assertEquals(ToolLoopGuard.Kind.OK, r.verdict().kind(),
+            "合法长轮询不应触发死循环守卫: " + r.verdict());
+    }
+
+    @Test
+    void unknownToolCarriesInvalidArgumentKind() {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var r = rt.dispatchWithVerdict(face(tool("t1", true)), "nope",
+            JsonUtils.parseObject("{}"));
+        assertFalse(r.reply().ok());
+        assertEquals(ToolErrorKind.INVALID_ARGUMENT, r.reply().errorKind());
     }
 
     // ── 审批预检（approval v2：模式 / 记忆 / 硬闸）────────────

@@ -160,8 +160,8 @@ free-harness-kernel/   DataLayout, AtomicWrite, ConfigFile, CollectSettings, Llm
 
 free-harness-agent/    ability/（Ability/AnalysisAbility/AgentSpec/两池）
                        approval/（ApprovalDecision/Mode/Scope/Request：三态决策 + 会话记忆 + 硬闸）
-                       tool/（ToolDef/ToolRuntime/PermissionEngine/ToolLoopGuard；preflight 唯一审批判定）
-                       runner/（AgentRunner）  prompt/  util/
+                       tool/（ToolDef/ToolRuntime/PermissionEngine/ToolLoopGuard/ToolErrorKind；preflight 唯一审批判定）
+                       runner/（AgentRunner）  prompt/  util/（Texts/CanonicalJson）
 
 free-harness-market/   model/ spi/ client/ http/ adapter/ service/ ability/ store/（含 db/）
                        collector/ minute/ cache/ migration/ indicator/ screener/ handler/
@@ -244,8 +244,8 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - **Stock identity:** `StockIdentity(code, name, market)` → `StockInfo` (Exchange, Board, area, industry, conceptTags)。`StockInfoIndex`（~6000 CN 股票，5 段式搜索）+ `StockInfoEnricher`（缓存/持久层；concepts 由东财 `ConceptBlocksAdapter` 提供）。`TickerNormalizer` 6 位 A 股归一，`TickerResolver` 中文名/简称→代码。
 - **Investor profiles:** 4 profiles (momentum/value/garp/quant)。`InvestStyleProfile` hard-caps max position。
 - **LLM clients:** `FastLlmClient`（analysts + debate/risk + trader, 16K）、`DeepLlmClient`（plan/catalyst/observer/neutral, 16K）、`ThinkingLlmClient`（PM final, 32K + reasoning）。重试集中在 `HttpLlmClient`（429/408/5xx 指数退避 + Retry-After + 空/解析失败重试，单次最多 3 发；analyst 节点不各自重试；失败文案"暂不可用"）。Unparseable/truncated LLM output fails loudly；collect/plan/trader/pm failure aborts the run（never persisted/cached）。
-- **Tool 返回契约:** 成功返回中文纯文本或 JSON（JSON 首字符 `{`/`[`，字段名英文）；失败返回一句中文原因，不伪造数据；成功但降级的结果**不得包含「不可用」三字**（`AgentRunner` 会判成失败），用「降级/未配置/走兜底」；列表/检索类结果必须有硬上限并在文案里给总数（上限常量为各 Ability 的单一真源，改上限同步测试）。
-  **边界层**：工具可返回 `ToolReply(text, ok, degraded, legacy, meta)`；旧工具字符串自动 legacy 包装。LLM 只消费 `text`；执行账本、`/api/tools/invoke` 与分类消费 `ok/degraded/meta`——非 legacy 用显式状态，legacy 回落文本启发式（degraded 视为成功）。`ToolRuntime` 每次调用打一行 `[tool-call] <tool> status=ok|degraded|failed|legacy elapsed=<ms>ms`，降级另打 `[tool-degraded] <tool> (<ms>): <原因>`（WARN）。降级率统计：`python3 scripts/tool_degraded_rate.py [--hours 24] [--dir <logs>]`。
+- **Tool 返回契约:** 成功返回中文纯文本或 JSON（JSON 首字符 `{`/`[`，字段名英文）；失败返回一句中文原因，不伪造数据；失败经 `ToolErrorKind` 分类（`meta.errorKind`），`ToolRuntime` 只对只读工具的一次性重试（NETWORK/5XX/RATE_LIMIT/UPSTREAM，不重试写/超时/参数错误），`ToolLoopGuard` 第 4 层消费契约错误类别；成功但降级的结果**不得包含「不可用」三字**（`AgentRunner` 会判成失败），用「降级/未配置/走兜底」；列表/检索类结果必须有硬上限并在文案里给总数（上限常量为各 Ability 的单一真源，改上限同步测试）。
+  **边界层**：工具可返回 `ToolReply(text, ok, degraded, legacy, meta)`；旧工具字符串自动 legacy 包装。LLM 只消费 `text`；执行账本、`/api/tools/invoke` 与分类消费 `ok/degraded/meta`——非 legacy 用显式状态，legacy 回落文本启发式（degraded 视为成功）。`ToolRuntime` 每次调用打一行 `[tool-call] <tool> status=ok|degraded|failed|legacy elapsed=<ms>ms`，降级另打 `[tool-degraded] <tool> (<ms>): <原因>`（WARN），只读重试打 `[tool-retry]`。循环守卫指纹用 `CanonicalJson`（键序无关），长轮询工具（job/batch/backtest/latest diagnosis 状态）排除。降级率统计：`python3 scripts/tool_degraded_rate.py [--hours 24] [--dir <logs>]`。
 - **通知唯一出口 = `WebhookClient`**（企微 + Slack 双通道）：market/diagnosis 只发布 `NotificationEvent`，由 `EventStreamModule` 统一格式化发送；降级巡检直接调 `WebhookClient`。结构门禁第 7 项禁止绕过直连。
 - **No secrets in code.** All API keys and URLs via env vars or `~/.free-harness/config.toml` / `config.json`。
 - **分支与 PR：合并即删** — 一个 PR 一个分支；合并后本地 `git branch -d`，远端由仓库的「Automatically delete head branches」自动清理。worker 用完的 worktree 立刻 `git worktree remove`，不要跨任务复用（`target/` 会累积到几百 MB）。
@@ -304,6 +304,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - `docs/agent-autonomy-design.md` / `docs/memory-design.md` / `docs/frontend-agent-design.md`
 - `docs/approval-v2.md` — 工具审批 v2：批挂起/三态决策/会话模式与记忆/硬闸，含 solon-ai 对标
 - `docs/chat-session-runs.md` — 会话运行准入：单飞/状态/停止/删除保护（P0 Infra）
+- `docs/tool-boundary.md` — 工具边界：错误分类/只读重试/canonical 指纹/长轮询排除（P0/P1 Infra）
 - `docs/ops-api.md` — 运维接口（curl/脚本）与典型操作
 - `docs/aigu-framework.md` / `docs/aigu-theory-standard.md` / `docs/aigu-pattern-standard.md`
 - `free-harness-app/src/main/resources/db/migration/` — SQL 迁移（V1 账本清理 / V2 存储所有权收尾；框架 MigrationRunner 只跑主库 `market.db`，其余库由各 Store `ensureTable`）
