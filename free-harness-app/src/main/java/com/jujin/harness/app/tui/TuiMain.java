@@ -84,7 +84,6 @@ public final class TuiMain {
     private LineReader reader;
     private String pendingCallId;
     private String pendingSessionId;
-    private String pendingToolName;
     private int toolCount;
     /** 工具调用是否实时展开（默认折叠；/trace on|off 切换）。 */
     private boolean traceExpanded;
@@ -214,8 +213,8 @@ public final class TuiMain {
                     if (line.equals("/quit") || line.equals("/q") || line.equals("/exit")) break;
                     tui.command(line, terminal);
                 } else if (tui.pendingCallId != null
-                        && (line.equalsIgnoreCase("y") || line.equalsIgnoreCase("n"))) {
-                    tui.respondPending(line.equalsIgnoreCase("y"), terminal);
+                        && approvalActionOf(line) != null) {
+                    tui.respondPending(line, terminal);
                 } else {
                     tui.chat(line, terminal);
                 }
@@ -507,6 +506,8 @@ public final class TuiMain {
                 applyTheme(parts[1], terminal);
             }
             case "/accounts" -> accountsCommand(terminal);
+            case "/approvals" -> approvalsCommand(terminal);
+            case "/mode" -> approvalModeCommand(parts, terminal);
             case "/account" -> {
                 if (parts.length < 2) { accountsCommand(terminal); break; }
                 switchAccount(parts[1], terminal);
@@ -635,6 +636,73 @@ public final class TuiMain {
             terminal.writer().println(b.toAnsi());
         }
         dim(terminal, "  切换：/account <id>");
+    }
+
+    /** /approvals — 重新打开当前会话的挂起审批（刷新/重启/弹窗取消后）。 */
+    private void approvalsCommand(Terminal terminal) throws Exception {
+        if (activeSessionId == null || activeSessionId.isEmpty()) {
+            dim(terminal, "  当前没有活动会话");
+            return;
+        }
+        var data = Json.parse(getRaw("/api/chat/hitl/pending?sessionId="
+            + java.net.URLEncoder.encode(activeSessionId, StandardCharsets.UTF_8)));
+        @SuppressWarnings("unchecked")
+        var pending = (List<Map<String, Object>>) data.get("pending");
+        if (pending == null || pending.isEmpty()) {
+            dim(terminal, "  当前会话没有待审批的工具调用");
+            return;
+        }
+        var batch = pending.get(0);
+        if (Boolean.TRUE.equals(batch.get("degraded"))) {
+            dim(terminal, "  ⚠ 这是服务重启前遗留的审批单（执行上下文已丢失，只能查看/拒绝）");
+        }
+        @SuppressWarnings("unchecked")
+        var calls = (List<Map<String, Object>>) batch.get("calls");
+        var cards = new ArrayList<Map<String, Object>>();
+        if (calls != null) {
+            for (var c : calls) {
+                if (Boolean.TRUE.equals(c.get("decided"))) continue;
+                var card = new LinkedHashMap<String, Object>();
+                String tool = str(c, "toolName");
+                card.put("callId", str(c, "toolCallId"));
+                card.put("toolCallId", str(c, "toolCallId"));
+                card.put("toolName", tool);
+                card.put("title", ChatAgent.approvalTitle(tool));
+                card.put("summary", ChatAgent.approvalSummary(str(c, "toolArgsJson")));
+                card.put("argsJson", str(c, "toolArgsJson"));
+                card.put("reason", str(c, "reason"));
+                card.put("alwaysAsk", Boolean.TRUE.equals(c.get("alwaysAsk")));
+                cards.add(card);
+            }
+        }
+        if (cards.isEmpty()) {
+            dim(terminal, "  本批已全部决策，等待恢复…");
+            return;
+        }
+        renderApproval(Map.of("type", "APPROVAL_REQUEST", "sessionId", activeSessionId,
+            "cards", cards), terminal);
+    }
+
+    /** /mode — 会话审批模式（ask/auto/readonly）与「总是允许」记忆条数。 */
+    private void approvalModeCommand(String[] parts, Terminal terminal) throws Exception {
+        if (activeSessionId == null || activeSessionId.isEmpty()) {
+            dim(terminal, "  当前没有活动会话");
+            return;
+        }
+        if (parts.length < 2) {
+            var data = Json.parse(getRaw("/api/chat/approval/mode?sessionId="
+                + java.net.URLEncoder.encode(activeSessionId, StandardCharsets.UTF_8)));
+            header(terminal, "会话审批");
+            metric(terminal, "模式", str(data, "mode"));
+            metric(terminal, "已记住的批准", str(data, "remembered"));
+            dim(terminal, "  切换：/mode ask|auto|readonly");
+            dim(terminal, "  ask=写操作询问 · auto=自动放行可逆写 · readonly=拒绝一切写");
+            return;
+        }
+        var data = postJson("/api/chat/approval/mode",
+            Map.of("sessionId", activeSessionId, "mode", parts[1]));
+        println(terminal, GREEN + "  ✓ 会话审批模式: " + str(data, "mode")
+            + "（已记住 " + str(data, "remembered") + " 条）" + R);
     }
 
     private void switchAccount(String id, Terminal terminal) throws Exception {
@@ -1676,18 +1744,7 @@ public final class TuiMain {
         String type = str(resp, "type");
         String text = str(resp, "text");
         switch (type) {
-            case "APPROVAL_REQUEST" -> {
-                pendingCallId = str(resp, "toolCallId");
-                pendingSessionId = str(resp, "sessionId");
-                pendingToolName = str(resp, "toolName");
-                var b = new AttributedStringBuilder();
-                b.append("  ⏸ 需要批准: ", TuiTheme.fg(TuiTheme.Role.WARNING));
-                b.append(pendingToolName, TuiTheme.bold(TuiTheme.Role.WARNING));
-                terminal.writer().println(b.toAnsi());
-                String args = str(resp, "toolArgsJson");
-                if (!args.isBlank() && !args.equals("{}")) dim(terminal, "    参数: " + args);
-                dim(terminal, "    批准输入 y / 拒绝输入 n");
-            }
+            case "APPROVAL_REQUEST" -> renderApproval(resp, terminal);
             case "DIAGNOSIS_STREAMING" -> {
                 println(terminal, CYAN + "  " + text + R);
                 String streamUrl = str(resp, "streamUrl");
@@ -1701,20 +1758,261 @@ public final class TuiMain {
         }
     }
 
-    private void respondPending(boolean allow, Terminal terminal) throws Exception {
+    /** 快速回复（弹窗挂起后的回退通道）：y/a/s/n 处理第一张卡，q 取消。 */
+    private void respondPending(String input, Terminal terminal) throws Exception {
+        String action = approvalActionOf(input);
+        if (action == null || "quit".equals(action)) return;
+        if ("view".equals(action)) {
+            dim(terminal, "  输入 /approvals 查看审批卡与完整参数");
+            return;
+        }
         String callId = pendingCallId;
         String sessionId = pendingSessionId == null ? "" : pendingSessionId;
+        boolean remember = "approve-remember".equals(action);
+        String wire = "approve".equals(action) || remember ? "approve" : action;
+        var resp = submitDecision(sessionId, callId, wire, remember, commentOf(action));
+        if ("APPROVAL_REQUEST".equals(str(resp, "type"))) {
+            renderApproval(resp, terminal);
+        } else {
+            pendingCallId = null;
+            pendingSessionId = null;
+            renderChat(resp, terminal, false);
+        }
+    }
+
+    // ── 审批交互（JLine 阻塞式；批卡片逐张/批量决策）──────────────
+
+    /**
+     * 单字符/单词审批输入 → 动作。
+     *
+     * @return approve | approve-remember | reject | skip | view | quit | null
+     */
+    static String approvalActionOf(String input) {
+        if (input == null) return null;
+        String s = input.strip().toLowerCase();
+        if (s.isEmpty()) return null;
+        return switch (s) {
+            case "y", "yes", "approve", "allow", "approve!" -> "approve";
+            case "a", "always" -> "approve-remember";
+            case "n", "no", "reject", "deny", "x" -> "reject";
+            case "s", "skip" -> "skip";
+            case "v", "view" -> "view";
+            case "q", "quit", "later" -> "quit";
+            default -> null;
+        };
+    }
+
+    /** 响应里的卡片列表（新协议 cards；旧协议单卡字段回退）。 */
+    @SuppressWarnings("unchecked")
+    static List<Map<String, Object>> approvalCards(Map<String, Object> resp) {
+        Object raw = resp.get("cards");
+        if (raw instanceof List<?> list && !list.isEmpty()) {
+            var out = new ArrayList<Map<String, Object>>();
+            for (Object o : list) {
+                if (o instanceof Map<?, ?> m) out.add((Map<String, Object>) m);
+            }
+            if (!out.isEmpty()) return out;
+        }
+        String callId = str(resp, "toolCallId");
+        if (callId.isBlank()) return List.of();
+        var one = new LinkedHashMap<String, Object>();
+        one.put("callId", callId);
+        one.put("toolCallId", callId);
+        one.put("toolName", str(resp, "toolName"));
+        one.put("title", str(resp, "toolName"));
+        one.put("summary", str(resp, "toolArgsJson"));
+        one.put("argsJson", str(resp, "toolArgsJson"));
+        one.put("reason", "");
+        one.put("alwaysAsk", false);
+        return List.of(one);
+    }
+
+    private void renderApproval(Map<String, Object> resp, Terminal terminal) throws Exception {
+        var cards = approvalCards(resp);
+        if (cards.isEmpty()) {
+            dim(terminal, "  审批单为空（可能已被处理）");
+            return;
+        }
+        approvalFlow(str(resp, "sessionId"), cards, terminal, 0);
+    }
+
+    private void approvalFlow(String sessionId, List<Map<String, Object>> cards,
+                              Terminal terminal, int depth) throws Exception {
+        if (depth > 4) {
+            dim(terminal, "  审批嵌套过深，已停止自动处理；输入 /approvals 继续");
+            markPending(sessionId, cards, terminal);
+            return;
+        }
+        if (cards.size() > 1) {
+            printApprovalCards(cards, terminal);
+            while (true) {
+                String line = askApproval("  共 " + cards.size()
+                    + " 张 · [Y]全部批准 [A]全部记住 [i]逐项 [S]全部跳过 [N]全部拒绝 [q]稍后 > ",
+                    terminal);
+                if (line.strip().equalsIgnoreCase("i")) {
+                    var last = applyPerCard(sessionId, cards, terminal);
+                    finishApproval(sessionId, last, terminal, depth);
+                    return;
+                }
+                String act = approvalActionOf(line);
+                if (act == null) { dim(terminal, "  请输入 Y/A/i/S/N/q"); continue; }
+                if ("quit".equals(act)) { markPending(sessionId, cards, terminal); return; }
+                if ("view".equals(act)) { printApprovalCards(cards, terminal); continue; }
+                if ("approve".equals(act) || "approve-remember".equals(act)
+                    || "skip".equals(act) || "reject".equals(act)) {
+                    var last = applyToAll(sessionId, cards, act, terminal);
+                    finishApproval(sessionId, last, terminal, depth);
+                    return;
+                }
+            }
+        }
+        var last = applyPerCard(sessionId, cards, terminal);
+        finishApproval(sessionId, last, terminal, depth);
+    }
+
+    /** 全部应用同一个动作；返回最后一次响应（中间响应都是剩余卡片）。 */
+    private Map<String, Object> applyToAll(String sessionId, List<Map<String, Object>> cards,
+                                           String act, Terminal terminal) throws Exception {
+        Map<String, Object> last = null;
+        for (var card : cards) {
+            boolean remember = "approve-remember".equals(act) && !alwaysAsk(card);
+            if ("approve-remember".equals(act) && alwaysAsk(card)) {
+                dim(terminal, "  ⚠ " + toolOf(card) + " 是高风险操作，不支持总是允许（本次按批准执行）");
+            }
+            String wire = "approve".equals(act) || "approve-remember".equals(act) ? "approve" : act;
+            last = submitDecision(sessionId, callOf(card), wire, remember, commentOf(act));
+            ack(act, toolOf(card), terminal);
+            if (!"APPROVAL_REQUEST".equals(str(last, "type"))) return last;
+        }
+        return last;
+    }
+
+    private Map<String, Object> applyPerCard(String sessionId, List<Map<String, Object>> cards,
+                                             Terminal terminal) throws Exception {
+        Map<String, Object> last = null;
+        for (int i = 0; i < cards.size(); i++) {
+            var card = cards.get(i);
+            printApprovalCard(card, i + 1, cards.size(), terminal);
+            while (true) {
+                String line = askApproval("  [y]批准 [a]总是允许 [s]跳过 [n]拒绝 [v]参数 [q]稍后 > ",
+                    terminal);
+                String act = approvalActionOf(line);
+                if (act == null) { dim(terminal, "  请输入 y/a/s/n/v/q"); continue; }
+                if ("quit".equals(act)) { markPending(sessionId, cards, terminal); return null; }
+                if ("view".equals(act)) {
+                    dim(terminal, "    参数: " + str(card, "argsJson"));
+                    continue;
+                }
+                boolean remember = "approve-remember".equals(act);
+                if (remember && alwaysAsk(card)) {
+                    dim(terminal, "  ⚠ 高风险操作不支持总是允许；本次只按批准执行");
+                    remember = false;
+                }
+                String wire = "approve".equals(act) || "approve-remember".equals(act) ? "approve" : act;
+                last = submitDecision(sessionId, callOf(card), wire, remember, commentOf(act));
+                ack(act, toolOf(card), terminal);
+                break;
+            }
+            if (!"APPROVAL_REQUEST".equals(str(last, "type"))) return last;
+        }
+        return last;
+    }
+
+    private void finishApproval(String sessionId, Map<String, Object> last, Terminal terminal,
+                                int depth) throws Exception {
+        if (last == null) return;
+        if ("APPROVAL_REQUEST".equals(str(last, "type"))) {
+            var next = approvalCards(last);
+            if (next.isEmpty()) {
+                dim(terminal, "  审批已提交，等待恢复…");
+                return;
+            }
+            // 新一批（续跑中再次触发）——继续走审批
+            approvalFlow(str(last, "sessionId"), next, terminal, depth + 1);
+            return;
+        }
         pendingCallId = null;
         pendingSessionId = null;
-        Map<String, Object> resp = postJson("/api/chat/hitl/respond",
-            Map.of("toolCallId", callId, "decision", allow ? "allow" : "deny",
-                "sessionId", sessionId));
-        String reply = str(resp, "text");
+        renderChat(last, terminal, false);
+    }
+
+    private Map<String, Object> submitDecision(String sessionId, String callId, String action,
+                                               boolean remember, String comment) throws Exception {
+        var body = new LinkedHashMap<String, Object>();
+        body.put("sessionId", sessionId == null ? "" : sessionId);
+        body.put("toolCallId", callId);
+        body.put("decision", action);
+        if (remember) body.put("remember", true);
+        if (comment != null && !comment.isBlank()) body.put("comment", comment);
+        return postJson("/api/chat/hitl/respond", body);
+    }
+
+    private void ack(String act, String tool, Terminal terminal) {
+        boolean ok = act.startsWith("approve");
         var b = new AttributedStringBuilder();
-        b.append("  " + (allow ? "✓ 已批准 · " : "✗ 已拒绝 · "),
-            TuiTheme.fg(allow ? TuiTheme.Role.SUCCESS : TuiTheme.Role.ERROR));
-        b.append(reply.replace("\n", "\n  "), TuiTheme.fg(TuiTheme.Role.TEXT));
+        b.append("  " + (ok ? "✓ " : act.equals("skip") ? "⏭ " : "✗ ")
+            + (ok ? "已批准" : act.equals("skip") ? "已跳过" : "已拒绝") + " · ",
+            TuiTheme.fg(ok ? TuiTheme.Role.SUCCESS
+                : act.equals("skip") ? TuiTheme.Role.WARNING : TuiTheme.Role.ERROR));
+        b.append(tool, TuiTheme.fg(TuiTheme.Role.MUTED));
         terminal.writer().println(b.toAnsi());
+    }
+
+    private static String commentOf(String act) {
+        return switch (act) {
+            case "skip" -> "用户选择跳过";
+            case "reject" -> "用户拒绝执行";
+            default -> "";
+        };
+    }
+
+    private void printApprovalCards(List<Map<String, Object>> cards, Terminal terminal) {
+        for (int i = 0; i < cards.size(); i++) printApprovalCard(cards.get(i), i + 1, cards.size(), terminal);
+    }
+
+    private void printApprovalCard(Map<String, Object> card, int idx, int total, Terminal terminal) {
+        var b = new AttributedStringBuilder();
+        b.append("  ⏸ 需要批准 " + idx + "/" + total + "：", TuiTheme.fg(TuiTheme.Role.WARNING));
+        b.append(str(card, "title"), TuiTheme.bold(TuiTheme.Role.WARNING));
+        b.append(DIM + " · " + toolOf(card) + R);
+        terminal.writer().println(b.toAnsi());
+        String summary = str(card, "summary");
+        if (!summary.isBlank()) dim(terminal, "    参数: " + summary);
+        String reason = str(card, "reason");
+        if (!reason.isBlank()) dim(terminal, "    原因: " + reason);
+        if (alwaysAsk(card)) dim(terminal, "    ⚠ 高风险操作：每次都需要确认");
+    }
+
+    private void markPending(String sessionId, List<Map<String, Object>> cards, Terminal terminal) {
+        if (!cards.isEmpty()) {
+            pendingCallId = callOf(cards.get(0));
+            pendingSessionId = sessionId;
+        }
+        dim(terminal, "  审批已挂起：输入 y/a/s/n 快速处理，或 /approvals 重新打开");
+    }
+
+    static String callOf(Map<String, Object> card) {
+        String id = str(card, "callId");
+        return id.isBlank() ? str(card, "toolCallId") : id;
+    }
+
+    static String toolOf(Map<String, Object> card) {
+        return str(card, "toolName");
+    }
+
+    static boolean alwaysAsk(Map<String, Object> card) {
+        Object v = card.get("alwaysAsk");
+        return Boolean.TRUE.equals(v) || "true".equalsIgnoreCase(String.valueOf(v));
+    }
+
+    private String askApproval(String prompt, Terminal terminal) {
+        if (reader == null) return "q";
+        try {
+            String line = reader.readLine(prompt);
+            return line == null ? "q" : line.strip();
+        } catch (UserInterruptException | EndOfFileException e) {
+            return "q";
+        }
     }
 
     // ── 诊股 SSE 流 ──
@@ -2065,6 +2363,8 @@ public final class TuiMain {
             new Item("设置", "/key llm|search", "改密钥（掩码输入，保存即热生效）"),
             new Item("设置", "/web on|off", "打开/关闭联网搜索"),
             new Item("账号", "/accounts", "列出本地账号（* 为当前；自选/持仓/盈亏各自独立）"),
+            new Item("设置", "/approvals", "查看并处理当前会话挂起的工具审批"),
+            new Item("设置", "/mode [ask|auto|readonly]", "会话审批模式（auto 只自动放行可逆写；readonly 禁写）"),
             new Item("账号", "/account <id>", "切换当前账号；pf/chat/diag 自动使用当前账号"),
             new Item("设置", "/status", "脱敏查看 LLM / 联网 / 数据就绪度"),
             new Item("设置", "/trace [on|off]",

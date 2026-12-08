@@ -414,7 +414,7 @@ public final class ChatHandlers {
         }
     }
 
-    /** POST /api/chat/hitl/respond — 审批决定（allow/deny），恢复挂起的对话。 */
+    /** POST /api/chat/hitl/respond — 审批决定（approve/reject/skip，可带备注/记住/参数修正）。 */
     private static String accountOf(ChatAgent agent, String sessionId) {
         String account = agent.sessionAccount(sessionId);
         return account != null ? account
@@ -441,12 +441,109 @@ public final class ChatHandlers {
                 return;
             }
             if (!HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
-            ChatAgent.ChatResponse response = chatAgent.resume(toolCallId, decision, sessionId);
+
+            com.jujin.harness.agent.approval.ApprovalDecision d;
+            try {
+                var action = com.jujin.harness.agent.approval.ApprovalAction.parse(decision);
+                String comment = body.get("comment") instanceof String c ? c : "";
+                boolean remember = Boolean.TRUE.equals(body.get("remember"));
+                Map<String, Object> modified = body.get("modifiedArgs") instanceof Map<?, ?> m
+                    ? (Map<String, Object>) m : null;
+                d = new com.jujin.harness.agent.approval.ApprovalDecision(
+                    action, comment, remember, modified);
+            } catch (IllegalArgumentException e) {
+                ctx.sendJson(400, Map.of("error", e.getMessage()
+                    + "（可用 approve/allow、reject/deny、skip）"));
+                return;
+            }
+
+            ChatAgent.ChatResponse response = chatAgent.resume(toolCallId, d, sessionId);
             if (response == null) {
-                ctx.sendJson(404, Map.of("error", "挂起单不存在或已过期: " + toolCallId));
+                ctx.sendJson(404, Map.of("error", "挂起单不存在、已过期或不属于当前会话: "
+                    + toolCallId));
                 return;
             }
             ctx.sendJson(200, serializeResponse(response));
+        }
+    }
+
+    /** GET /api/chat/hitl/pending?sessionId= — 当前会话未决批次（刷新/重启 TUI 后恢复）。 */
+    public static final class PendingHitl implements RouteHandler {
+        private final ChatAgent chatAgent;
+        public PendingHitl(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
+        @Override
+        public void handle(HttpExchange ctx) throws Exception {
+            String sessionId = ctx.queryParam("sessionId").orElse("");
+            if (sessionId == null || sessionId.isBlank()) {
+                ctx.sendJson(400, Map.of("error", "sessionId 必填"));
+                return;
+            }
+            if (!HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
+            var pending = chatAgent.pendingApprovals(sessionId);
+            var arr = new java.util.ArrayList<Map<String, Object>>();
+            for (var p : pending) {
+                var m = new java.util.LinkedHashMap<String, Object>();
+                m.put("batchId", p.batchId());
+                m.put("sessionId", p.sessionId());
+                m.put("createdAt", p.createdAt());
+                m.put("degraded", p.degraded());
+                m.put("calls", p.calls().stream().map(c -> {
+                    var cm = new java.util.LinkedHashMap<String, Object>();
+                    cm.put("toolCallId", c.toolCallId());
+                    cm.put("toolName", c.toolName());
+                    cm.put("toolArgsJson", c.toolArgsJson());
+                    cm.put("reason", c.reason());
+                    cm.put("alwaysAsk", c.alwaysAsk());
+                    cm.put("decided", p.decisions().containsKey(c.toolCallId()));
+                    return cm;
+                }).toList());
+                arr.add(m);
+            }
+            ctx.sendJson(200, Map.of("pending", arr));
+        }
+    }
+
+    /** GET /api/chat/approval/mode?sessionId= — 会话审批模式与记忆条数。 */
+    public static final class GetApprovalMode implements RouteHandler {
+        private final ChatAgent chatAgent;
+        public GetApprovalMode(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
+        @Override
+        public void handle(HttpExchange ctx) throws Exception {
+            String sessionId = ctx.queryParam("sessionId").orElse("");
+            if (sessionId == null || sessionId.isBlank()) {
+                ctx.sendJson(400, Map.of("error", "sessionId 必填"));
+                return;
+            }
+            if (!HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
+            var scope = chatAgent.approvalScope(sessionId);
+            ctx.sendJson(200, Map.of("sessionId", sessionId, "mode", scope.mode().wire(),
+                "remembered", scope.rememberedCount()));
+        }
+    }
+
+    /** POST /api/chat/approval/mode — {sessionId, mode: ask|auto|readonly}。 */
+    public static final class SetApprovalMode implements RouteHandler {
+        private final ChatAgent chatAgent;
+        public SetApprovalMode(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
+        @Override
+        public void handle(HttpExchange ctx) throws Exception {
+            Map<String, Object> body = ctx.bodyAsJson(Map.class);
+            String sessionId = (String) body.get("sessionId");
+            String mode = (String) body.get("mode");
+            if (sessionId == null || sessionId.isBlank() || mode == null || mode.isBlank()) {
+                ctx.sendJson(400, Map.of("error", "sessionId 与 mode 必填"));
+                return;
+            }
+            if (!HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
+            try {
+                var parsed = com.jujin.harness.agent.approval.ApprovalMode.parse(mode);
+                chatAgent.setApprovalMode(sessionId, parsed);
+                ctx.sendJson(200, Map.of("sessionId", sessionId, "mode", parsed.wire(),
+                    "remembered", chatAgent.approvalScope(sessionId).rememberedCount()));
+            } catch (IllegalArgumentException e) {
+                ctx.sendJson(400, Map.of("error", e.getMessage()
+                    + "（可用 ask/auto/readonly）"));
+            }
         }
     }
 
@@ -510,14 +607,32 @@ public final class ChatHandlers {
                 }
                 yield m;
             }
-            case ChatAgent.ChatResponse.ApprovalResponse appr -> Map.of(
-                "type", "APPROVAL_REQUEST",
-                "text", appr.text(),
-                "sessionId", appr.sessionId(),
-                "toolCallId", appr.toolCallId(),
-                "toolName", appr.toolName(),
-                "toolArgsJson", appr.toolArgsJson()
-            );
+            case ChatAgent.ChatResponse.ApprovalResponse appr -> {
+                var m = new java.util.LinkedHashMap<String, Object>();
+                m.put("type", "APPROVAL_REQUEST");
+                m.put("text", appr.text());
+                m.put("sessionId", appr.sessionId());
+                m.put("batchId", appr.batchId());
+                m.put("cards", appr.cards().stream().map(c -> {
+                    var cm = new java.util.LinkedHashMap<String, Object>();
+                    cm.put("callId", c.callId());
+                    cm.put("toolCallId", c.callId());   // 兼容旧前端
+                    cm.put("toolName", c.toolName());
+                    cm.put("title", c.title());
+                    cm.put("summary", c.summary());
+                    cm.put("argsJson", c.argsJson());
+                    cm.put("toolArgsJson", c.argsJson());   // 兼容旧前端
+                    cm.put("reason", c.reason());
+                    cm.put("alwaysAsk", c.alwaysAsk());
+                    cm.put("expiresAt", c.expiresAt());
+                    return cm;
+                }).toList());
+                // 兼容旧前端（单卡字段）
+                m.put("toolCallId", appr.toolCallId());
+                m.put("toolName", appr.toolName());
+                m.put("toolArgsJson", appr.toolArgsJson());
+                yield m;
+            }
             case ChatAgent.ChatResponse.RecommendationsResponse recs -> Map.of(
                 "type", "RECOMMENDATIONS",
                 "text", recs.text(),

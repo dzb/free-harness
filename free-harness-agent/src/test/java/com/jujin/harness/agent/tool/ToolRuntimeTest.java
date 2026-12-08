@@ -5,6 +5,8 @@ import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AgentSpec;
+import com.jujin.harness.agent.approval.ApprovalMode;
+import com.jujin.harness.agent.approval.ApprovalScope;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -302,5 +304,80 @@ class ToolRuntimeTest {
         } finally {
             rt.resetRun();   // 清理后台慢 worker
         }
+    }
+
+    // ── 审批预检（approval v2：模式 / 记忆 / 硬闸）────────────
+
+    @Test
+    void preflightSeparatesReadOnlyFromWrite() {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var f = face(tool("read1", true), tool("write1", false));
+        assertEquals(PermissionEngine.Decision.ALLOW,
+            rt.preflight(f, "read1", JsonUtils.parseObject("{}"), ApprovalScope.ask()).decision());
+        assertEquals(PermissionEngine.Decision.ASK,
+            rt.preflight(f, "write1", JsonUtils.parseObject("{}"), ApprovalScope.ask()).decision());
+    }
+
+    @Test
+    void rememberedApprovalMatchesExactArgsOnly() {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var f = face(tool("write1", false));
+        var scope = ApprovalScope.ask();
+        var args = JsonUtils.parseObject("{\"k\":\"v\"}");
+
+        assertEquals(PermissionEngine.Decision.ASK,
+            rt.preflight(f, "write1", args, scope).decision());
+        scope.remember("write1", args.toMap());
+        assertEquals(PermissionEngine.Decision.ALLOW,
+            rt.preflight(f, "write1", JsonUtils.parseObject("{\"k\":\"v\"}"), scope).decision(),
+            "相同参数的第二次调用免审");
+        assertEquals(PermissionEngine.Decision.ASK,
+            rt.preflight(f, "write1", JsonUtils.parseObject("{\"k\":\"other\"}"), scope).decision(),
+            "不同参数不得被工具级记忆放行");
+    }
+
+    @Test
+    void autoModeAllowsWritesButNeverBypassesAlwaysAsk() {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var danger = ToolDef.builder("danger").description("d").alwaysAsk()
+            .executor(args -> "ran:danger").build();
+        var f = face(tool("write1", false), danger);
+        var scope = new ApprovalScope(ApprovalMode.AUTO);
+        assertEquals(PermissionEngine.Decision.ALLOW,
+            rt.preflight(f, "write1", JsonUtils.parseObject("{}"), scope).decision());
+        assertEquals(PermissionEngine.Decision.ASK,
+            rt.preflight(f, "danger", JsonUtils.parseObject("{}"), scope).decision(),
+            "alwaysAsk 硬闸不得被 AUTO 模式绕过");
+    }
+
+    @Test
+    void readonlyModeDeniesWritesEvenWhenOwnerWouldAllow() {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var f = face(tool("read1", true), tool("write1", false));
+        var scope = new ApprovalScope(ApprovalMode.READONLY);
+        assertEquals(PermissionEngine.Decision.ALLOW,
+            rt.preflight(f, "read1", JsonUtils.parseObject("{}"), scope).decision());
+        assertEquals(PermissionEngine.Decision.DENY,
+            rt.preflight(f, "write1", JsonUtils.parseObject("{}"), scope).decision());
+    }
+
+    @Test
+    void explicitUserAllowRuleCanOpenAWriteGate() {
+        var rules = List.of(PermissionEngine.Rule.of("allow-write", "write1",
+            PermissionEngine.Decision.ALLOW, 10, "用户显式允许"));
+        var rt = new ToolRuntime(new PermissionEngine(rules, PermissionEngine.Decision.ALLOW));
+        var pf = rt.preflight(face(tool("write1", false)), "write1",
+            JsonUtils.parseObject("{}"), ApprovalScope.ask());
+        assertEquals(PermissionEngine.Decision.ALLOW, pf.decision());
+        assertEquals("allow-write", pf.ruleName());
+    }
+
+    @Test
+    void autoModeDoesNotOpenOwnerlessWrites() {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var pf = rt.preflight(ownerlessFace(tool("orphan", false)), "orphan",
+            JsonUtils.parseObject("{}"), new ApprovalScope(ApprovalMode.AUTO));
+        assertEquals(PermissionEngine.Decision.ASK, pf.decision(),
+            "owner 未知时 AUTO 也必须 fail-closed");
     }
 }

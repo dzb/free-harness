@@ -203,6 +203,7 @@ public final class ResearchScheduleAbility implements Ability {
             .description("删除一个定时研究任务（写；删除后不可恢复，需用户明确要求）。"
                 + "正在执行中的任务会拒绝删除。")
             .param("id", "任务 id（来自 list_research_tasks）")
+            .alwaysAsk()
             .timeoutMs(10_000)
             .executor(args -> {
                 String id = args != null ? args.getString("id") : null;

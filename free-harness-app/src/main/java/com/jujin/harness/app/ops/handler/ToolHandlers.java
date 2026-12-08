@@ -36,7 +36,7 @@ public final class ToolHandlers {
                 var tools = new ArrayList<Map<String, Object>>();
                 for (var t : a.tools(Ability.Bindings.NONE)) {
                     tools.add(Map.of("name", t.name(), "description", t.description(),
-                        "readOnly", t.readOnly()));
+                        "readOnly", t.readOnly(), "alwaysAsk", t.alwaysAsk()));
                 }
                 var g = new LinkedHashMap<String, Object>();
                 g.put("abilityId", a.id());
