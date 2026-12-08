@@ -4,8 +4,10 @@ import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.market.KLineBar;
+import com.jujin.harness.market.Market;
 import com.jujin.harness.market.client.FundamentalsClient;
 import com.jujin.harness.market.http.HttpClientFacade;
+import com.jujin.harness.market.store.CorporateEventStore;
 import com.jujin.harness.market.store.FinDataEntity;
 import com.jujin.harness.market.store.FundamentalsStore;
 import com.jujin.harness.market.store.KLineStore;
@@ -39,7 +41,7 @@ import java.util.List;
  *       {@code FundamentalsClient.computeTtmEps} 一致——累计→单季→滚动4季）</li>
  *   <li><b>PB</b>：现价 ÷ 最新 BPS</li>
  *   <li><b>5 年分位</b>：月末采样（≈60 点）中低于当前值的比例</li>
- *   <li><b>股息率</b>：近 12 个月除权记录每股派息合计 ÷ 现价（东财分红明细）</li>
+ *   <li><b>股息率</b>：近 12 个月除权记录每股派息合计 ÷ 现价（本地 corporate_events + 东财分红明细）</li>
  * </ul>
  *
  * <p><b>送转摊薄校正</b>：前复权价是当前股本口径，历史 EPS/BPS 是当时股本口径，
@@ -58,14 +60,17 @@ public final class ValuationService {
     private final QuoteService quotes;
     private final FundamentalsStore finData;
     private final KLineStore klineStore;
+    private final CorporateEventStore eventStore;
     private final HttpClientFacade http;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public ValuationService(QuoteService quotes, FundamentalsStore finData,
-                            KLineStore klineStore, HttpClientFacade http) {
+                            KLineStore klineStore, CorporateEventStore eventStore,
+                            HttpClientFacade http) {
         this.quotes = quotes;
         this.finData = finData;
         this.klineStore = klineStore;
+        this.eventStore = eventStore;
         this.http = http;
     }
 
@@ -105,22 +110,10 @@ public final class ValuationService {
         Double pePct = peNow != null ? percentile(peNow, peSeries(monthEnds, ttmSeries)) : null;
         Double pbPct = pbNow != null ? percentile(pbNow, pbSeries(monthEnds, bpsSeries)) : null;
 
-        // ── 股息率：近 12 个月每股派息 ÷ 现价 ──
-        BigDecimal divYield = null;
-        int divCount = 0;
-        if (price != null && price.signum() > 0) {
-            LocalDate cutoff = com.jujin.harness.market.TimeUtils.nowCn().minusMonths(12);
-            BigDecimal cash = BigDecimal.ZERO;
-            for (var a : actions) {
-                if (a.exDate() != null && !a.exDate().isBefore(cutoff) && a.perShareCash() != null) {
-                    cash = cash.add(a.perShareCash());
-                    divCount++;
-                }
-            }
-            if (cash.signum() > 0)
-                divYield = cash.multiply(BigDecimal.valueOf(100))
-                    .divide(price, 2, RoundingMode.HALF_UP);
-        }
+        // ── 股息率：近 12 个月每股派息 ÷ 现价（本地事件 + 东财明细合并）──
+        var dividend = rollingDividendYield(actions, com.jujin.harness.market.TimeUtils.nowCn(), price);
+        BigDecimal divYield = dividend.yieldPct();
+        int divCount = dividend.count();
 
         return new Valuation(code, price, priceSource,
             peNow, pePct, pePct != null ? range(peSeries(monthEnds, ttmSeries)) : null,
@@ -336,14 +329,42 @@ public final class ValuationService {
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // 分红除权记录（东财 datacenter，字段实测 2026-11-16）
+    // 分红除权记录（本地 corporate_events + 东财 datacenter，字段实测 2026-11-16）
     // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * 分红/送转事件：本地 corporate_events（含手动/东财/hithink）优先，
+     * 与东财 RPT_SHAREBONUS_DET 历史记录合并。东财接口只返回"实施分配"的年度
+     * 记录，2026-09-24 这类中期分红在接口里缺失——只查远端会把 12 个月股息率算少。
+     */
+    private List<CorpAction> fetchCorpActions(String code) {
+        LocalDate cutoff = com.jujin.harness.market.TimeUtils.nowCn().minusYears(8);
+        var local = localCorpActions(code, cutoff);
+        var remote = remoteCorpActions(code, cutoff);
+        return mergeCorpActions(local, remote, cutoff);
+    }
+
+    private List<CorpAction> localCorpActions(String code, LocalDate cutoff) {
+        try {
+            var out = new ArrayList<CorpAction>();
+            for (var e : eventStore.events(code, Market.CN)) {
+                if (e.exDate() == null || e.exDate().isBefore(cutoff)) continue;
+                var expand = e.perShareBonus() != null && e.perShareBonus().signum() > 0
+                    ? e.perShareBonus() : null;
+                out.add(new CorpAction(e.exDate(), e.dividendPerShare(), expand));
+            }
+            return out;
+        } catch (Exception e) {
+            LOG.warn("localCorpActions {} failed: {}", code, e.getMessage());
+            return List.of();
+        }
+    }
 
     /**
      * 拉取该股 8 年内已实施的除权记录。
      * PRETAX_BONUS_RMB/BONUS_RATIO/IT_RATIO 均为"每10股"口径 → ÷10 折每股。
      */
-    private List<CorpAction> fetchCorpActions(String code) {
+    private List<CorpAction> remoteCorpActions(String code, LocalDate cutoff) {
         var out = new ArrayList<CorpAction>();
         try {
             String filter = "(SECURITY_CODE=\"" + URLEncoder.encode(code, StandardCharsets.UTF_8)
@@ -366,7 +387,6 @@ public final class ValuationService {
             if (result == null) return out;
             JsonArray data = result.getArray("data");
             if (data == null) return out;
-            LocalDate cutoff = com.jujin.harness.market.TimeUtils.nowCn().minusYears(8);
             for (int i = 0; i < data.size(); i++) {
                 var r = data.getObject(i);
                 if (r == null) continue;
@@ -384,6 +404,57 @@ public final class ValuationService {
         }
         return out;
     }
+
+    /** 按 ex_date 合并：本地已核验记录覆盖远端同日的现金/送转字段；缺失字段补全。 */
+    static List<CorpAction> mergeCorpActions(List<CorpAction> local, List<CorpAction> remote,
+                                             LocalDate cutoff) {
+        var byDate = new java.util.TreeMap<LocalDate, CorpAction>();
+        if (remote != null) {
+            for (var a : remote) {
+                if (a == null || a.exDate() == null || a.exDate().isBefore(cutoff)) continue;
+                byDate.put(a.exDate(), a);
+            }
+        }
+        if (local != null) {
+            for (var a : local) {
+                if (a == null || a.exDate() == null || a.exDate().isBefore(cutoff)) continue;
+                var old = byDate.get(a.exDate());
+                byDate.put(a.exDate(), old == null ? a : mergeOne(a, old));
+            }
+        }
+        return new ArrayList<>(byDate.values());
+    }
+
+    private static CorpAction mergeOne(CorpAction preferred, CorpAction fallback) {
+        var cash = preferred.perShareCash() != null && preferred.perShareCash().signum() > 0
+            ? preferred.perShareCash() : fallback.perShareCash();
+        var expand = preferred.perShareExpand() != null && preferred.perShareExpand().signum() > 0
+            ? preferred.perShareExpand() : fallback.perShareExpand();
+        return new CorpAction(preferred.exDate(), cash, expand);
+    }
+
+    /** 近 12 个月现金分红合计 ÷ 现价；只计已到除权日、现金额 > 0 的记录。 */
+    static DividendWindow rollingDividendYield(List<CorpAction> actions, LocalDate asOf,
+                                               BigDecimal price) {
+        if (price == null || price.signum() <= 0 || actions == null) {
+            return new DividendWindow(null, 0);
+        }
+        LocalDate cutoff = asOf.minusMonths(12);
+        BigDecimal cash = BigDecimal.ZERO;
+        int count = 0;
+        for (var a : actions) {
+            if (a == null || a.exDate() == null) continue;
+            if (a.exDate().isBefore(cutoff) || a.exDate().isAfter(asOf)) continue;
+            if (a.perShareCash() == null || a.perShareCash().signum() <= 0) continue;
+            cash = cash.add(a.perShareCash());
+            count++;
+        }
+        if (cash.signum() <= 0) return new DividendWindow(null, 0);
+        return new DividendWindow(cash.multiply(BigDecimal.valueOf(100))
+            .divide(price, 2, RoundingMode.HALF_UP), count);
+    }
+
+    record DividendWindow(BigDecimal yieldPct, int count) { }
 
     private static BigDecimal ratio10(Object v) {
         if (v == null) return BigDecimal.ZERO;

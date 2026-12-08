@@ -10,6 +10,8 @@ export interface ToolUseItem {
   argsSummary: string
   resultSummary: string
   elapsedMs: number
+  title?: string
+  argsView?: string
 }
 
 defineProps<{ tools: ToolUseItem[] }>()
@@ -22,10 +24,10 @@ const openNames = ref<string[]>([])
     <NCollapseItem :title="`🔧 工具轨迹（${tools.length} 次调用）`" name="t">
       <div v-for="(t, i) in tools" :key="i" class="trace-item">
         <div class="trace-head">
-          <span class="trace-tool">{{ t.tool }}</span>
+          <span class="trace-tool">{{ t.title || t.tool }}</span>
           <span class="trace-ms">{{ t.elapsedMs }}ms</span>
         </div>
-        <div v-if="t.argsSummary && t.argsSummary !== 'null'" class="trace-args">{{ t.argsSummary }}</div>
+        <div v-if="t.argsView || (t.argsSummary && t.argsSummary !== 'null')" class="trace-args">{{ t.argsView || t.argsSummary }}</div>
         <div v-if="t.resultSummary" class="trace-result">{{ t.resultSummary }}</div>
       </div>
     </NCollapseItem>
