@@ -2,6 +2,8 @@ package com.jujin.harness.app.chat;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /** 会话运行准入：同一会话单飞、取消幂等、释放后可重新占位。 */
@@ -36,6 +38,49 @@ class ChatSessionRunsTest {
 
         run.close();
         assertFalse(runs.cancel("s1"), "无运行时可停止返回 false");
+    }
+
+    @Test
+    void steerDrainsInOrderAndIsBounded() {
+        var runs = new ChatSessionRuns();
+        var run = runs.tryAcquire("s1");
+        run.markSteerable();
+        assertTrue(run.steer(" 先看风险 "));
+        assertTrue(run.steer("再看估值"));
+        assertEquals(2, run.pendingSteers());
+        assertEquals(List.of("先看风险", "再看估值"), run.drainSteers(), "旧→新，且剥掉首尾空白");
+        assertTrue(run.drainSteers().isEmpty(), "取走后邮箱为空");
+        assertFalse(run.steer("   "), "空白插话不入队");
+        assertFalse(run.steer("x".repeat(ChatSessionRuns.MAX_STEER_CHARS + 1)),
+            "超长插话不入队");
+
+        for (int i = 0; i < ChatSessionRuns.MAX_STEERS; i++) assertTrue(run.steer("s" + i));
+        assertFalse(run.steer("overflow"), "超过上限拒绝");
+        run.close();
+    }
+
+    @Test
+    void cancelAndCloseClearSteerMailbox() {
+        var runs = new ChatSessionRuns();
+        var run = runs.tryAcquire("s1");
+        run.markSteerable();
+        assertTrue(run.steer("a"));
+        assertTrue(runs.cancel("s1"));
+        assertEquals(0, run.pendingSteers(), "停止时清空插话");
+        assertFalse(run.steer("b"), "已停止的 run 不再收插话");
+        run.close();
+        assertFalse(run.steer("c"), "关闭后的 run 不再收插话");
+    }
+
+    @Test
+    void nonSteerableRunRejectsWithoutMailbox() {
+        var runs = new ChatSessionRuns();
+        var run = runs.tryAcquire("s1");
+        assertFalse(run.steer("a"), "尚未进入 AgentRunner 路径时不收插话");
+        assertEquals(0, run.pendingSteers());
+        run.markSteerable();
+        assertTrue(run.steer("a"));
+        run.close();
     }
 
     @Test

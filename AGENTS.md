@@ -202,7 +202,7 @@ free-harness-testkit/  TestDbs（测试临时 SQLite）
 - **记忆**：`/api/memory`（+`/{code}`、`POST /{code}/reflect`——DiagnosisMemory 复盘）、`/api/memory/stats`（长期记忆 MemoryStore）、`/api/search`
 - **评分/回测**：`/api/batch/{run,status,recommendations}`（+DELETE `/api/batch`）、`/api/backtest/{run,latest,jobs,jobs/{id},calibrate,multi,multi/{id}}`、`/api/calibration/proposals`（+`/{id}/decide`）、`/api/admin/factor-panel/{build,status,invalidate}`（+`/build/progress`）
 - **工具/系统**：`/api/tools`、`POST /api/tools/invoke`、`/api/tools/mcp/{status,servers,servers/{name},reload}`、`/api/roles`、`/api/routes`、`/api/runtime/{description,build-info}`、`/api/metrics`、`/api/heartbeat/status`、`/api/health/all`
-- **对话/画像/事件**：`/api/chat`（+`/stream` SSE、`/history`、`/attachment`、`/session/*`、`POST /hitl/respond`、`GET /hitl/pending`、`GET|POST /approval/mode`、`GET /status`、`POST /stop`）、`/api/profile`、`/api/events/stream`（SSE）
+- **对话/画像/事件**：`/api/chat`（+`/stream` SSE、`/history`、`/attachment`、`/session/*`、`POST /hitl/respond`、`GET /hitl/pending`、`GET|POST /approval/mode`、`GET /status`、`POST /stop`、`POST /steer`）、`/api/profile`、`/api/events/stream`（SSE）
 - **首启/设置**：`/api/boot/{status,start,defer,skip-stock/{code}}`、`/api/setup/*`（LLM/搜索向导）、`/api/settings/{web,tui}`
 - **调度**：`/api/scheduler/{status,trigger/{name},research-tasks,research-tasks/{id}}`
 - **基础设施/Admin**：`GET /healthz`；`/api/admin/{export,import}-datapack`
@@ -250,7 +250,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - **No secrets in code.** All API keys and URLs via env vars or `~/.free-harness/config.toml` / `config.json`。
 - **分支与 PR：合并即删** — 一个 PR 一个分支；合并后本地 `git branch -d`，远端由仓库的「Automatically delete head branches」自动清理。worker 用完的 worktree 立刻 `git worktree remove`，不要跨任务复用（`target/` 会累积到几百 MB）。
 - **Frontend:** Vue 3 Composable API + TypeScript（naive-ui / lightweight-charts / pinia / vue-router）。stores：market / account / diagnosis / ui / notification / boot；路由以 `router/index.ts` 为准（含 `/setup` 准备页）；个股诊断不是独立路由——HomeView 内嵌 `DiagnosisPanel.vue`。测试：vitest 5 + @vue/test-utils（`src/**/*.spec.ts`；纯逻辑 + jsdom 组件测试）；CI frontend job 含 `npm test`。
-- **Frontend agent 化 + Chat 体验面:** 动作域按钮经 `POST /api/tools/invoke` 走 ToolRuntime（按钮 = agent 工具的 UI 投影，用户点击=授权、DENY 规则仍拦）；渲染域（图表/列表/SSE）保留 REST；client 在 `api/tools.ts`，组件 `NToolInvoke`。对话走 `GET /api/chat/stream` SSE（工具调用经 `AgentRunner.toolObserver` 实时出轨迹卡；result 复用 POST 同形状；停止按钮调 `POST /api/chat/stop`，TUI `/stop`）；多会话 + 历史恢复 + 编辑重发（服务端 truncate）+ 附件（📎/粘贴/拖拽；文档抽文本、图片走多模态 content parts，附件内容不落历史只随轮注入）。多轮历史按 `ChatHistoryPolicy` 分层回放（最近 FULL 工具全文/之后摘要/更早仅结论，总预算 8K 字符，见 `docs/chat-history.md`）。
+- **Frontend agent 化 + Chat 体验面:** 动作域按钮经 `POST /api/tools/invoke` 走 ToolRuntime（按钮 = agent 工具的 UI 投影，用户点击=授权、DENY 规则仍拦）；渲染域（图表/列表/SSE）保留 REST；client 在 `api/tools.ts`，组件 `NToolInvoke`。对话走 `GET /api/chat/stream` SSE（工具调用经 `AgentRunner.toolObserver` 实时出轨迹卡；result 复用 POST 同形状；停止按钮调 `POST /api/chat/stop`，TUI `/stop`；运行中输入框保持可用，回车/`💬 插话` 调 `POST /api/chat/steer` 把补充送进当前 run，零持久化，见 `docs/chat-steer.md`）；多会话 + 历史恢复 + 编辑重发（服务端 truncate）+ 附件（📎/粘贴/拖拽；文档抽文本、图片走多模态 content parts，附件内容不落历史只随轮注入）。多轮历史按 `ChatHistoryPolicy` 分层回放（最近 FULL 工具全文/之后摘要/更早仅结论，总预算 8K 字符，见 `docs/chat-history.md`）。
 
 ## Operations
 
@@ -270,6 +270,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - `CsrfFilter` 对 `/api/**` 写方法校验 `Origin`/`Referer` 与 `Host` 同源（loopback 允许端口不同，兼容 Vite 代理）；无浏览器头的 curl/TUI 放行。
 - HITL（审批 v2，`docs/approval-v2.md`）：批级挂起（本批有 ASK 即零执行）→ 逐卡决策齐备后原子续跑；决策 `approve/reject/skip` + 备注/记住/参数修正；`ChatHitlStore.decide` 原子记录（重复提交幂等，同批只续跑一次），`resume` 校验 `sessionId` 归属。会话模式 `ask/auto/readonly`；`ToolDef.alwaysAsk`（删除/重资源）硬闸不受 AUTO 与记忆影响；「总是允许」只在本会话、按工具 + 完整参数指纹匹配、上限 100，不落盘。审批挂起态完整落盘（`suspension`/可持久化 `run`/`decisions`，0600），重启后按 code 重建数据快照直接续跑（>8M 字符或旧格式降级为元数据恢复）。审批卡支持参数编辑（TUI `e` / Web JSON 编辑），提交 `modifiedArgs` 按键覆盖（未给出键保留，`null` 清空）。审批生命周期另写 `audit/approvals.jsonl`（`batch_open`/`decision`/`batch_complete`；参数只存指纹，写失败 fail-open）。
 - 会话运行准入（`docs/chat-session-runs.md`）：`ChatSessionRuns` 每会话单飞（同会话并发 chat 返回 `BUSY`/409）；有未决审批时拒绝新输入；`GET /api/chat/status` 暴露 busy/pendingHitl/removable，`POST /api/chat/stop` 通过 `AgentRunner` 取消信号 + 线程 interrupt 中断 LLM/工具；`clearSession` 占用时 409。
+- 运行中插话（`docs/chat-steer.md`）：`POST /api/chat/steer` 写 `ActiveRun` 邮箱（单 run 5 条 / 单条 2000 字符），`AgentRunner` 在第 2 轮起注入 `[用户实时补充]`；零持久化、不新起 run、停止清空邮箱；Queue 仍属后续层。
 - `memory_write` 走审批（会注入后续 system prompt）；`memory_search` 只读免审。MCP 外部工具审批走 `MCP_APPROVAL`（ask|allow，缺省 ask）。
 - 用户权限规则 `permissions.json`（`docs/permissions.md`）：工具级 + 参数级（顶层 `field` + glob，只允许 DENY/ASK）；priority<100，热重载；参数级 ALLOW 拒绝（配置不能放宽权限）。
 - 策略 id：插件 id 精确优先，未知 id fail-fast（不再静默回落 VALUE）；评分缓存文件名带 `ScoringProfile` 权重指纹，legacy 无指纹缓存不再复用。
@@ -308,6 +309,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - `docs/tool-boundary.md` — 工具边界：错误分类/只读重试/canonical 指纹/长轮询排除（P0/P1 Infra）
 - `docs/permissions.md` — permissions.json 工具级/参数级权限规则（只收紧）
 - `docs/chat-history.md` — 多轮历史分层回放（FULL/DIGEST/FINAL + sidecar 全文/预算）
+- `docs/chat-steer.md` — 运行中插话：邮箱/推理边界注入/上限/API/竞态
 - `docs/ops-api.md` — 运维接口（curl/脚本）与典型操作
 - `docs/aigu-framework.md` / `docs/aigu-theory-standard.md` / `docs/aigu-pattern-standard.md`
 - `free-harness-app/src/main/resources/db/migration/` — SQL 迁移（V1 账本清理 / V2 存储所有权收尾；框架 MigrationRunner 只跑主库 `market.db`，其余库由各 Store `ensureTable`）

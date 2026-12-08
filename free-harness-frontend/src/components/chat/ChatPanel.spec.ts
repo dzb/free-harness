@@ -175,6 +175,36 @@ describe('ChatPanel', () => {
     expect(wrapper.text()).toContain('工具轨迹（1 次调用）')
   })
 
+  it('运行中插话：输入保持可用，POST 到 /api/chat/steer 并本地标记', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('/api/chat/history')) return historyResponse([])
+      if (url.startsWith('/api/chat/steer')) return ok({ steered: true, queuedSteers: 1 })
+      return ok({})
+    })
+    const wrapper = mountChat(pinia)
+    await flushPromises()
+
+    await wrapper.find('textarea').setValue('写一段长分析')
+    await wrapper.findAll('button').find((b) => b.text().includes('发送'))!.trigger('click')
+    await flushPromises()
+
+    // 运行中输入不再禁用（插话入口与停止按钮并存）
+    const input = wrapper.find('textarea')
+    expect((input.element as HTMLTextAreaElement).disabled).toBe(false)
+    await input.setValue('重点看风险')
+    const steer = wrapper.findAll('button').find((b) => b.text().includes('插话'))
+    expect(steer).toBeTruthy()
+    await steer!.trigger('click')
+    await flushPromises()
+
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/api/chat/steer')))
+      .toBe(true)
+    const call = vi.mocked(fetch).mock.calls.find(([url]) => String(url).includes('/api/chat/steer'))
+    expect(String(call?.[1]?.body)).toContain('重点看风险')
+    expect(wrapper.text()).toContain('[插话] 重点看风险')
+  })
+
   it('停止等待：请求服务端停止并关闭 SSE', async () => {
     const wrapper = mountChat(pinia)
     await flushPromises()
