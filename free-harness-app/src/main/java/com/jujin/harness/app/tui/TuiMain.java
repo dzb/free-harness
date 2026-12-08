@@ -1770,7 +1770,7 @@ public final class TuiMain {
         String sessionId = pendingSessionId == null ? "" : pendingSessionId;
         boolean remember = "approve-remember".equals(action);
         String wire = "approve".equals(action) || remember ? "approve" : action;
-        var resp = submitDecision(sessionId, callId, wire, remember, commentOf(action));
+        var resp = submitDecision(sessionId, callId, wire, remember, commentOf(action), null);
         if ("APPROVAL_REQUEST".equals(str(resp, "type"))) {
             renderApproval(resp, terminal);
         } else {
@@ -1796,6 +1796,7 @@ public final class TuiMain {
             case "a", "always" -> "approve-remember";
             case "n", "no", "reject", "deny", "x" -> "reject";
             case "s", "skip" -> "skip";
+            case "e", "edit" -> "edit";
             case "v", "view" -> "view";
             case "q", "quit", "later" -> "quit";
             default -> null;
@@ -1880,7 +1881,7 @@ public final class TuiMain {
                 dim(terminal, "  ⚠ " + toolOf(card) + " 是高风险操作，不支持总是允许（本次按批准执行）");
             }
             String wire = "approve".equals(act) || "approve-remember".equals(act) ? "approve" : act;
-            last = submitDecision(sessionId, callOf(card), wire, remember, commentOf(act));
+            last = submitDecision(sessionId, callOf(card), wire, remember, commentOf(act), null);
             ack(act, toolOf(card), terminal);
             if (!"APPROVAL_REQUEST".equals(str(last, "type"))) return last;
         }
@@ -1890,17 +1891,28 @@ public final class TuiMain {
     private Map<String, Object> applyPerCard(String sessionId, List<Map<String, Object>> cards,
                                              Terminal terminal) throws Exception {
         Map<String, Object> last = null;
+        var modified = new LinkedHashMap<String, Map<String, Object>>();
         for (int i = 0; i < cards.size(); i++) {
             var card = cards.get(i);
             printApprovalCard(card, i + 1, cards.size(), terminal);
             while (true) {
-                String line = askApproval("  [y]批准 [a]总是允许 [s]跳过 [n]拒绝 [v]参数 [q]稍后 > ",
+                var edited = modified.get(callOf(card));
+                if (edited != null) {
+                    dim(terminal, "    参数已修改（" + edited.size() + " 个键）；批准将使用修改值");
+                }
+                String line = askApproval(
+                    "  [y]批准 [a]总是允许 [e]改参数 [s]跳过 [n]拒绝 [v]查看 [q]稍后 > ",
                     terminal);
                 String act = approvalActionOf(line);
-                if (act == null) { dim(terminal, "  请输入 y/a/s/n/v/q"); continue; }
+                if (act == null) { dim(terminal, "  请输入 y/a/e/s/n/v/q"); continue; }
                 if ("quit".equals(act)) { markPending(sessionId, cards, terminal); return null; }
                 if ("view".equals(act)) {
-                    dim(terminal, "    参数: " + str(card, "argsJson"));
+                    dim(terminal, "    参数: " + (edited != null
+                        ? Json.write(edited) : str(card, "argsJson")));
+                    continue;
+                }
+                if ("edit".equals(act)) {
+                    editCardArgs(card, modified, terminal);
                     continue;
                 }
                 boolean remember = "approve-remember".equals(act);
@@ -1909,13 +1921,50 @@ public final class TuiMain {
                     remember = false;
                 }
                 String wire = "approve".equals(act) || "approve-remember".equals(act) ? "approve" : act;
-                last = submitDecision(sessionId, callOf(card), wire, remember, commentOf(act));
+                last = submitDecision(sessionId, callOf(card), wire, remember, commentOf(act),
+                    modified.get(callOf(card)));
                 ack(act, toolOf(card), terminal);
                 break;
             }
             if (!"APPROVAL_REQUEST".equals(str(last, "type"))) return last;
         }
         return last;
+    }
+
+    /**
+     * 在 JLine 行编辑里修改参数 JSON（预填当前值；空输入取消）。
+     * 只接受 JSON 对象——数组/标量/非法 JSON 一律不改，避免把坏参数送进工具。
+     */
+    private void editCardArgs(Map<String, Object> card,
+                              Map<String, Map<String, Object>> modified,
+                              Terminal terminal) {
+        String callId = callOf(card);
+        String current = modified.containsKey(callId)
+            ? Json.write(modified.get(callId)) : str(card, "argsJson");
+        if (current.isBlank()) current = "{}";
+        dim(terminal, "  修改参数 JSON（回车保存，空行取消）；未改的键保留原值，置 null 清空该键");
+        String line;
+        try {
+            line = reader != null ? reader.readLine("  > ", null, current) : null;
+        } catch (UserInterruptException | EndOfFileException e) {
+            line = null;
+        }
+        if (line == null || line.isBlank()) {
+            dim(terminal, "  已取消修改");
+            return;
+        }
+        try {
+            var parsed = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
+            if (parsed == null) {
+                err(terminal, "参数必须是 JSON 对象（示例：{\"code\":\"600519\"}）");
+                return;
+            }
+            var obj = parsed.toMap();
+            modified.put(callId, obj);
+            dim(terminal, "  ✓ 已修改 " + obj.size() + " 个参数；批准时将使用修改后的值");
+        } catch (Exception e) {
+            err(terminal, "JSON 解析失败: " + e.getMessage());
+        }
     }
 
     private void finishApproval(String sessionId, Map<String, Object> last, Terminal terminal,
@@ -1937,13 +1986,17 @@ public final class TuiMain {
     }
 
     private Map<String, Object> submitDecision(String sessionId, String callId, String action,
-                                               boolean remember, String comment) throws Exception {
+                                               boolean remember, String comment,
+                                               Map<String, Object> modifiedArgs) throws Exception {
         var body = new LinkedHashMap<String, Object>();
         body.put("sessionId", sessionId == null ? "" : sessionId);
         body.put("toolCallId", callId);
         body.put("decision", action);
         if (remember) body.put("remember", true);
         if (comment != null && !comment.isBlank()) body.put("comment", comment);
+        if (modifiedArgs != null && !modifiedArgs.isEmpty()) {
+            body.put("modifiedArgs", modifiedArgs);
+        }
         return postJson("/api/chat/hitl/respond", body);
     }
 

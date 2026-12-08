@@ -20,6 +20,8 @@ class TuiApprovalTest {
         assertEquals("reject", TuiMain.approvalActionOf("n"));
         assertEquals("reject", TuiMain.approvalActionOf("deny"));
         assertEquals("skip", TuiMain.approvalActionOf("s"));
+        assertEquals("edit", TuiMain.approvalActionOf("e"));
+        assertEquals("edit", TuiMain.approvalActionOf("edit"));
         assertEquals("view", TuiMain.approvalActionOf("v"));
         assertEquals("quit", TuiMain.approvalActionOf("q"));
         assertNull(TuiMain.approvalActionOf(""));

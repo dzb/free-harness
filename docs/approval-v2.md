@@ -61,7 +61,8 @@ record ApprovalDecision(ApprovalAction action, String comment,
                         boolean remember, Map<String,Object> modifiedArgs)
 ```
 
-- `APPROVE`：执行；`modifiedArgs` 覆盖模型参数；`comment` 作为批准备注回给模型。
+- `APPROVE`：执行；`modifiedArgs` **按键覆盖**模型参数（未给出的键保留原值，
+  置 `null` 可清空该键）；`comment` 作为批准备注回给模型。
 - `REJECT`：不执行；tool 结果写入「不要重试该操作」的指令，循环继续。
 - `SKIP`：不执行；tool 结果写入「已跳过，可以换一种方式继续」。
 - `remember`：仅对 APPROVE 生效，且 `alwaysAsk` 工具永不记忆。
@@ -180,6 +181,10 @@ AgentRunner.resume(spec, bindings, opts, suspension, decisions)
 
 旧前端只读单卡字段仍可用；新前端读 `cards` 逐张展示。
 
+审批卡支持**参数编辑**：Web 点「修改参数」编辑 JSON，TUI 单卡按 `e`；保存后批准时
+把 `modifiedArgs` 随决策回传。语义是按键覆盖（未给出的键保留原值，置 `null` 清空该键），
+不是整包替换——与 solon-ai `HITLDecision.modifiedArgs` 的 `putAll` 语义一致。
+
 ## 6. 失效与恢复
 
 - TTL 1 小时；过期批次在 `get/list/decide` 时清理。
@@ -203,7 +208,9 @@ AgentRunner.resume(spec, bindings, opts, suspension, decisions)
 
 - 收到 `APPROVAL_REQUEST` 后立即进入阻塞式逐卡交互（`renderApproval`），不再把
   `y/n` 混在普通聊天输入里。
-- 单卡：`y` 批准 / `a` 批准并记住 / `s` 跳过 / `n` 拒绝 / `v` 看参数 / `q` 稍后。
+- 单卡：`y` 批准 / `a` 批准并记住 / `e` 改参数 / `s` 跳过 / `n` 拒绝 / `v` 看参数 / `q` 稍后。
+- `e` 打开 JLine 行编辑并预填当前 JSON；空行取消，非法 JSON 不生效；保存后批准时提交
+  `modifiedArgs`（按键覆盖，未给出的键保留原值，置 `null` 清空该键）。
 - 多卡：`Y` 全部批准 / `A` 全部记住（高风险卡自动降级为不记住）/ `i` 逐项 /
   `S` 全部跳过 / `N` 全部拒绝 / `q` 稍后。
 - 选择「稍后」后，主循环仍接受 `y/a/s/n` 快速处理第一张卡；
@@ -239,7 +246,7 @@ AgentRunner.resume(spec, bindings, opts, suspension, decisions)
 - `ApprovalDecisionTest`：动作解析、参数防御拷贝、记忆逐字匹配/顺序无关/上限。
 - `ToolRuntimeTest`：预检只读 vs 写、记忆精确参数、AUTO 不绕 `alwaysAsk`、
   READONLY 禁写、显式用户 ALLOW 开闸。
-- `AgentRunnerTest`：批挂起零执行、整批卡片、续跑顺序、跳过/拒绝、记住生效。
+- `AgentRunnerTest`：批挂起零执行、整批卡片、续跑顺序、跳过/拒绝、记住生效、参数修正/清空。
 - `ChatHitlStoreTest`：逐张决策、全批齐备、重复决策幂等、跨会话拒绝、
   同会话新批作废旧批、重启降级恢复、TTL。
 - `SuspensionCodecTest`：完整挂起态 JSON 往返（messages/batch/toolTrace/pending）。
@@ -248,7 +255,7 @@ AgentRunner.resume(spec, bindings, opts, suspension, decisions)
 - `ChatHitlStoreTest`：完整挂起态落盘后重启不再是降级态，决策后仍可续跑。
 - `ApprovalAuditTest`：三段生命周期 JSONL、参数不落原文、指纹稳定、写失败 fail-open。
 - `TuiApprovalTest`：动作映射、新/旧卡片协议解析。
-- 前端 `NApprovalCard.spec.ts`：单卡批准/拒绝、批逐张切换、记住、高风险隐藏。
+- 前端 `NApprovalCard.spec.ts`：单卡批准/拒绝、批逐张切换、记住、高风险隐藏、参数编辑/非法 JSON。
 
 ## 10. 后续可做（不在本次范围）
 

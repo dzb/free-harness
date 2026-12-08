@@ -605,6 +605,37 @@ class AgentRunnerTest {
     }
 
     @Test
+    void resumeAppliesModifiedArgsOnApproval() throws Exception {
+        var chat = new ScriptedChat();
+        final JsonObject[] seen = new JsonObject[1];
+        var write = ToolDef.builder("w1").description("d")
+            .executor(args -> { seen[0] = args; return "ok"; }).build();
+        var registry = new AbilityRegistry(List.of(ability(write)));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(3));
+        chat.turns.add(toolTurn("c1", "w1", "orig"));
+        var ex = assertThrows(AgentRunner.Suspended.class, () -> runner.run(SPEC,
+            Ability.Bindings.of(Map.of()), "任务",
+            new AgentRunner.Options("preamble", null, true)));
+        chat.turns.add(reply("改完参数后的结论"));
+
+        var overrides = new java.util.LinkedHashMap<String, Object>();
+        overrides.put("q", "fixed");
+        overrides.put("extra", "x");
+        overrides.put("drop", null);
+        var r = runner.resume(SPEC, Ability.Bindings.of(Map.of()),
+            new AgentRunner.Options("preamble", null, true), ex,
+            Map.of("c1", ApprovalDecision.approve().modifiedArgs(overrides)));
+
+        assertEquals(AgentRunner.StopReason.ANSWERED, r.reason());
+        assertNotNull(seen[0], "工具应真正执行");
+        assertEquals("fixed", seen[0].getString("q"), "批准时修正的参数覆盖模型原值");
+        assertEquals("x", seen[0].getString("extra"), "新增键进入工具参数");
+        assertNull(seen[0].get("drop"), "null 表示清空该键");
+    }
+
+    @Test
     void resumeExecutesWholeBatchInOriginalOrder() throws Exception {
         var chat = new ScriptedChat();
         var registry = new AbilityRegistry(List.of(ability(tool("t1"), writeTool("w1"), writeTool("w2"))));
