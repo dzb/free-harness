@@ -5,7 +5,8 @@ import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.agent.ability.Ability;
-import java.util.LinkedHashMap;
+import com.jujin.harness.agent.approval.ApprovalMode;
+import com.jujin.harness.agent.approval.ApprovalScope;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
@@ -46,6 +47,17 @@ public final class ToolRuntime {
      */
     public record DispatchResult(String output, ToolLoopGuard.Verdict verdict, ToolReply reply) {}
 
+    /**
+     * 审批预检结果 — 只判定、不执行、不写守卫。
+     *
+     * <p>{@code def == null} 表示未知工具（调用方按普通执行路径拿到 "Unknown tool"，
+     * 不应当把它当成需要审批的调用）。
+     */
+    public record Preflight(PermissionEngine.Decision decision, String reason, String ruleName,
+                            ToolDef def, Ability owner) {
+        public boolean known() { return def != null; }
+    }
+
     /** 审批挂起 — 调用方声明 suspendOnAsk 时抛出（chat 有会话可恢复；诊断循环不可挂起走文本）。 */
     public static final class PendingApprovalException extends RuntimeException {
         public final String toolName;
@@ -83,18 +95,32 @@ public final class ToolRuntime {
 
     /** 分发（可挂起）。 */
     public String dispatch(ToolFace face, String toolName, JsonObject args, boolean suspendOnAsk) {
-        return dispatch(face, toolName, args, suspendOnAsk, null);
+        return dispatch(face, toolName, args, suspendOnAsk, null, ApprovalScope.ask());
     }
 
     /** 分发并透出守卫判定 — AgentRunner/复核层的入口（legacy 警告注入由消费方自理）。 */
     public DispatchResult dispatchWithVerdict(ToolFace face, String toolName, JsonObject args) {
-        return dispatchWithVerdict(face, toolName, args, false);
+        return dispatchWithVerdict(face, toolName, args, false, ApprovalScope.ask());
     }
 
     /** 同上（可挂起）— AgentRunner 的 HITL 语义经由本入口（suspendOnAsk=true 抛 PendingApproval）。 */
     public DispatchResult dispatchWithVerdict(ToolFace face, String toolName, JsonObject args,
                                               boolean suspendOnAsk) {
-        return dispatchCore(face, toolName, args, suspendOnAsk, null);
+        return dispatchWithVerdict(face, toolName, args, suspendOnAsk, ApprovalScope.ask());
+    }
+
+    /** 同上（带会话审批上下文：模式 + 本会话「总是允许」记忆）。 */
+    public DispatchResult dispatchWithVerdict(ToolFace face, String toolName, JsonObject args,
+                                              boolean suspendOnAsk, ApprovalScope scope) {
+        return dispatchCore(face, toolName, args, suspendOnAsk, null, scope);
+    }
+
+    /** 恢复路径：带预决策与审批上下文。 */
+    public DispatchResult dispatchWithVerdict(ToolFace face, String toolName, JsonObject args,
+                                              boolean suspendOnAsk,
+                                              PermissionEngine.Decision preDecision,
+                                              ApprovalScope scope) {
+        return dispatchCore(face, toolName, args, suspendOnAsk, preDecision, scope);
     }
 
     /**
@@ -108,17 +134,30 @@ public final class ToolRuntime {
      */
     public String dispatch(ToolFace face, String toolName, JsonObject args,
                            boolean suspendOnAsk, PermissionEngine.Decision preDecision) {
-        return dispatchReply(face, toolName, args, suspendOnAsk, preDecision).text();
+        return dispatch(face, toolName, args, suspendOnAsk, preDecision, ApprovalScope.ask());
+    }
+
+    /** 同上（带审批上下文）。 */
+    public String dispatch(ToolFace face, String toolName, JsonObject args,
+                           boolean suspendOnAsk, PermissionEngine.Decision preDecision,
+                           ApprovalScope scope) {
+        return dispatchReply(face, toolName, args, suspendOnAsk, preDecision, scope).text();
     }
 
     /** 带状态分发 — 工具实现可返回 {@link ToolReply}；旧工具字符串自动 legacy 包装。 */
     public ToolReply dispatchReply(ToolFace face, String toolName, JsonObject args) {
-        return dispatchReply(face, toolName, args, false, null);
+        return dispatchReply(face, toolName, args, false, null, ApprovalScope.ask());
     }
 
     public ToolReply dispatchReply(ToolFace face, String toolName, JsonObject args,
                                    boolean suspendOnAsk, PermissionEngine.Decision preDecision) {
-        var raw = dispatchCore(face, toolName, args, suspendOnAsk, preDecision);
+        return dispatchReply(face, toolName, args, suspendOnAsk, preDecision, ApprovalScope.ask());
+    }
+
+    public ToolReply dispatchReply(ToolFace face, String toolName, JsonObject args,
+                                   boolean suspendOnAsk, PermissionEngine.Decision preDecision,
+                                   ApprovalScope scope) {
+        var raw = dispatchCore(face, toolName, args, suspendOnAsk, preDecision, scope);
         // legacy 行为保持：SUSPECTED 把静态警告注入结果让 LLM 自纠（复核层接线前缺省）
         if (raw.verdict().kind() == ToolLoopGuard.Kind.SUSPECTED) {
             String decorated = raw.reply().text() + "\n\n⚠️ [循环守卫] " + raw.verdict().reason()
@@ -128,9 +167,88 @@ public final class ToolRuntime {
         return raw.reply();
     }
 
+    /**
+     * 审批预检 — 只判定不执行。
+     *
+     * <p>判定顺序（与 dispatchCore 完全一致）：
+     * <ol>
+     *   <li>用户 DENY / ASK 规则（优先级最高，模式与记忆都不能压过）</li>
+     *   <li>{@link ApprovalMode#READONLY}：非只读一律拒绝</li>
+     *   <li>用户显式 ALLOW 规则（压过 owner 缺省与 alwaysAsk 硬闸）</li>
+     *   <li>{@code ToolDef.alwaysAsk()} 硬闸（AUTO / 记忆 / owner 缺省都不能绕过）</li>
+     *   <li>owner 的 {@link Ability#autoAllow}（单一真源）</li>
+     *   <li>{@link ApprovalMode#AUTO}：可逆写操作自动批准</li>
+     *   <li>本会话「总是允许」记忆（工具 + 完全相同的参数）</li>
+     *   <li>其余一律 ASK（fail-closed）</li>
+     * </ol>
+     *
+     * <p>未知工具返回 {@code decision=ALLOW, def=null}：它不会被当成审批卡，
+     * 实际执行由 dispatchCore 返回 "Unknown tool" 文本。
+     */
+    public Preflight preflight(ToolFace face, String toolName, JsonObject args,
+                               ApprovalScope scope) {
+        ToolDef def = face != null ? face.tool(toolName) : null;
+        if (def == null) {
+            return new Preflight(PermissionEngine.Decision.ALLOW, "unknown tool", null, null, null);
+        }
+        Map<String, Object> argsMap = args != null ? args.toMap() : Map.of();
+        ApprovalMode mode = scope != null ? scope.mode() : ApprovalMode.ASK;
+
+        var user = userRules.evaluate(toolName, argsMap, null);
+        if (user.decision() == PermissionEngine.Decision.DENY) {
+            return new Preflight(PermissionEngine.Decision.DENY, user.reason(), user.ruleName(),
+                def, face.ownerOf(toolName));
+        }
+        if (user.decision() == PermissionEngine.Decision.ASK) {
+            return new Preflight(PermissionEngine.Decision.ASK, user.reason(), user.ruleName(),
+                def, face.ownerOf(toolName));
+        }
+
+        boolean readOnly = def.readOnly();
+        if (mode == ApprovalMode.READONLY && !readOnly) {
+            return new Preflight(PermissionEngine.Decision.DENY,
+                "当前会话为只读模式（/mode ask 恢复写入审批）", null, def, face.ownerOf(toolName));
+        }
+
+        // 显式用户 ALLOW：压过 owner 缺省、AUTO 门槛与 alwaysAsk 硬闸（用户明确写的规则优先）
+        if (user.decision() == PermissionEngine.Decision.ALLOW && user.ruleName() != null) {
+            return new Preflight(PermissionEngine.Decision.ALLOW, user.reason(), user.ruleName(),
+                def, face.ownerOf(toolName));
+        }
+
+        Ability owner = face.ownerOf(toolName);
+        if (def.alwaysAsk()) {
+            return new Preflight(PermissionEngine.Decision.ASK,
+                "高风险操作（必须逐次确认）" + (owner != null ? " · owner=" + owner.id() : ""),
+                null, def, owner);
+        }
+
+        boolean ownerAllowed = owner != null && owner.autoAllow(toolName, readOnly);
+        if (ownerAllowed) {
+            return new Preflight(PermissionEngine.Decision.ALLOW,
+                "owner=" + (owner != null ? owner.id() : "unknown"), null, def, owner);
+        }
+
+        if (mode == ApprovalMode.AUTO && !readOnly && owner != null) {
+            // owner 未知时 AUTO 也不放行：无法确认工具归属策略就保持 fail-closed
+            return new Preflight(PermissionEngine.Decision.ALLOW,
+                "当前会话为自动批准模式（AUTO）", null, def, owner);
+        }
+
+        if (scope != null && scope.isRemembered(toolName, argsMap)) {
+            return new Preflight(PermissionEngine.Decision.ALLOW,
+                "本会话已记住同类批准", null, def, owner);
+        }
+
+        return new Preflight(PermissionEngine.Decision.ASK,
+            "owner=" + (owner != null ? owner.id() : "unknown")
+                + " readOnly=" + readOnly, null, def, owner);
+    }
+
     /** 分发核心 — 产出未装饰结果 + 守卫判定；HARD 抛 {@link AbortedException}（红线不变）。 */
     private DispatchResult dispatchCore(ToolFace face, String toolName, JsonObject args,
-                                        boolean suspendOnAsk, PermissionEngine.Decision preDecision) {
+                                        boolean suspendOnAsk, PermissionEngine.Decision preDecision,
+                                        ApprovalScope scope) {
         if (aborted.get()) {
             return raw("工具循环已被守卫终止（先前触发死循环判定）— 请直接给出结论");
         }
@@ -146,30 +264,26 @@ public final class ToolRuntime {
             return raw("用户拒绝执行该工具: " + toolName);
         }
 
-        // 1) 用户规则层（显式 DENY/ASK 压过 ability 缺省；预决策 ALLOW 压过一切）
-        if (!preAllow) {
-            var d = userRules.evaluate(toolName, argsMap, null);
-            switch (d.decision()) {
-                case DENY:
-                    LOG.info("Tool {} denied by user rule [{}]: {}", toolName, d.ruleName(), d.reason());
-                    return raw("工具调用被拒绝（" + d.ruleName() + "）: " + d.reason());
-                case ASK:
-                    return raw(awaitApproval(face, toolName, args, d.reason(), suspendOnAsk));
-                default:
-                    break;
-            }
-        } else {
+        if (preAllow) {
             LOG.info("Tool {} resumed with pre-decision ALLOW (HITL approved)", toolName);
-        }
-
-        // 2) owner 审批（单一真源 = Ability.autoAllow；缺省只读放行、写待审批）
-        if (!preAllow) {
-            Ability owner = face.ownerOf(toolName);
-            boolean allowed = owner != null && owner.autoAllow(toolName, def.readOnly());
-            if (!allowed) {
-                String why = "owner=" + (owner != null ? owner.id() : "unknown")
-                    + " readOnly=" + def.readOnly();
-                return raw(awaitApproval(face, toolName, args, why, suspendOnAsk));
+        } else {
+            // 审批单一判定入口 = preflight（用户规则 → 模式 → owner → 硬闸 → 会话记忆）。
+            // dispatch 与 AgentRunner 的批预检共用同一实现，避免两条路径各发明一套顺序。
+            Preflight pf = preflight(face, toolName, args, scope);
+            switch (pf.decision()) {
+                case DENY -> {
+                    LOG.info("Tool {} denied by [{}]: {}", toolName, pf.ruleName(), pf.reason());
+                    String label = pf.ruleName() != null ? pf.ruleName() : "权限策略";
+                    return raw("工具调用被拒绝（" + label + "）: " + pf.reason());
+                }
+                case ASK -> {
+                    return raw(awaitApproval(face, toolName, args, pf.reason(), suspendOnAsk));
+                }
+                default -> {
+                    if (pf.ruleName() != null) {
+                        LOG.info("Tool {} allowed by [{}]: {}", toolName, pf.ruleName(), pf.reason());
+                    }
+                }
             }
         }
 

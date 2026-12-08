@@ -5,6 +5,8 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AbilityRegistry;
 import com.jujin.harness.agent.ability.AgentSpec;
+import com.jujin.harness.agent.approval.ApprovalDecision;
+import com.jujin.harness.agent.approval.ApprovalScope;
 import com.jujin.harness.agent.tool.PermissionEngine;
 import com.jujin.harness.agent.tool.ToolDef;
 import com.jujin.harness.agent.tool.ToolReply;
@@ -34,17 +36,17 @@ class AgentRunnerTest {
         AgentRunner.resetStatsForTests();
     }
 
-    /** 提供 1 个只读工具的能力（能力池消费路径真实走一遍）。 */
-    // ── P0 回归：同 reply 多工具调用挂起，快照必须闭合（无悬空 tool_call）──
-
+    /**
+     * 批级挂起：本批只要有一张待批卡，整批零执行——不出现半批副作用，也不留下
+     * 与审批卡不一致的半批证据。
+     */
     @Test
-    void suspensionWithSiblingCallsLeavesNoDanglingToolCall() throws Exception {
+    void suspensionDefersWholeBatchAndListsEveryPendingCard() throws Exception {
         var chat = new ScriptedChat();
         var registry = new AbilityRegistry(List.of(ability(tool("t1"), writeTool("w1"), writeTool("w2"))));
         var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
         var runner = new AgentRunner(chat, runtime, registry,
             new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(3));
-        // 单 reply 带三个调用：t1（读，执行）→ w1（写，挂起）→ w2（写，未派发）
         var multi = new TurnChat.TurnReply(null, List.of(
             new TurnChat.ToolCall("c1", "t1", JsonUtils.parseObject("{}")),
             new TurnChat.ToolCall("c2", "w1", JsonUtils.parseObject("{}")),
@@ -53,14 +55,16 @@ class AgentRunnerTest {
         var ex = assertThrows(AgentRunner.Suspended.class, () -> runner.run(SPEC,
             Ability.Bindings.of(Map.of()), "任务",
             new AgentRunner.Options("preamble", null, true)));
-        // 快照里每个 tool_call id 都有对应 tool 消息（c1=真实结果，c3=占位；c2 由消费方补）
-        var ids = new java.util.HashSet<String>();
-        for (var m : ex.messages) {
-            if ("tool".equals(m.get("role"))) ids.add(String.valueOf(m.get("tool_call_id")));
-        }
-        assertTrue(ids.contains("c1"), "先执行的兄弟调用有真实结果");
-        assertTrue(ids.contains("c3"), "未派发的兄弟调用有占位结果（防悬空 tool_call）");
-        assertFalse(ids.contains("c2"), "被挂起的调用由消费方批准后补结果");
+        // 零执行：快照里没有任何 tool 消息
+        assertTrue(ex.messages.stream().noneMatch(m -> "tool".equals(m.get("role"))),
+            "挂起前不得执行任何调用: " + ex.messages);
+        assertEquals(3, ex.batch.size(), "整批调用都冻结在快照里");
+        assertEquals(List.of("c2", "c3"),
+            ex.pendingApprovals.stream().map(p -> p.callId()).toList(),
+            "两张写卡都要列出（不是只挂第一张）");
+        assertEquals("c1", ex.batch.get(0).callId());
+        assertEquals("c2", ex.toolCallId, "兼容旧字段 = 第一张待批卡");
+        assertEquals("w1", ex.toolName);
     }
 
     @Test
@@ -569,16 +573,119 @@ class AgentRunnerTest {
             Ability.Bindings.of(Map.of()), "任务",
             new AgentRunner.Options("preamble", null, true)));
         assertFalse(ex.toolsUsed.contains("w1"), "挂起的那次调用未执行，不算 used");
-        // 消费方批准：直接把批准结果作为 tool 消息追加（等价于 preDecision ALLOW 执行）
-        var messages = new ArrayList<>(ex.messages);
-        messages.add(Map.of("role", "tool", "tool_call_id", "c1", "content", "ran:w1"));
         chat.turns.add(reply("恢复后结论"));
         var r = runner.resume(SPEC, Ability.Bindings.of(Map.of()),
-            new AgentRunner.Options("preamble", null, true),
-            messages, ex.scratchpad, new ArrayList<>(ex.toolsUsed), ex.toolTrace, ex.gaveUp);
+            new AgentRunner.Options("preamble", null, true), ex,
+            Map.of("c1", ApprovalDecision.approve()));
         assertEquals(AgentRunner.StopReason.ANSWERED, r.reason());
         assertEquals("恢复后结论", r.answer());
         assertTrue(r.toolsUsed().contains("t1"), "挂起前用过的工具应透传累计");
+        assertTrue(r.toolsUsed().contains("w1"), "批准的写调用已执行");
+    }
+
+    @Test
+    void resumeSkipDoesNotExecuteButStillClosesTheBatch() throws Exception {
+        var chat = new ScriptedChat();
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"), writeTool("w1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(3));
+        chat.turns.add(toolTurn("c1", "w1", "data"));
+        var ex = assertThrows(AgentRunner.Suspended.class, () -> runner.run(SPEC,
+            Ability.Bindings.of(Map.of()), "任务",
+            new AgentRunner.Options("preamble", null, true)));
+        chat.turns.add(reply("跳过后的结论"));
+        var r = runner.resume(SPEC, Ability.Bindings.of(Map.of()),
+            new AgentRunner.Options("preamble", null, true), ex,
+            Map.of("c1", ApprovalDecision.skip("这次先不做")));
+        assertEquals(AgentRunner.StopReason.ANSWERED, r.reason());
+        assertFalse(r.toolsUsed().contains("w1"), "跳过的写调用不得执行");
+        assertEquals(1, r.toolTrace().size());
+        assertEquals(AgentRunner.ToolUse.Status.SKIPPED, r.toolTrace().get(0).status());
+    }
+
+    @Test
+    void resumeAppliesModifiedArgsOnApproval() throws Exception {
+        var chat = new ScriptedChat();
+        final JsonObject[] seen = new JsonObject[1];
+        var write = ToolDef.builder("w1").description("d")
+            .executor(args -> { seen[0] = args; return "ok"; }).build();
+        var registry = new AbilityRegistry(List.of(ability(write)));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(3));
+        chat.turns.add(toolTurn("c1", "w1", "orig"));
+        var ex = assertThrows(AgentRunner.Suspended.class, () -> runner.run(SPEC,
+            Ability.Bindings.of(Map.of()), "任务",
+            new AgentRunner.Options("preamble", null, true)));
+        chat.turns.add(reply("改完参数后的结论"));
+
+        var overrides = new java.util.LinkedHashMap<String, Object>();
+        overrides.put("q", "fixed");
+        overrides.put("extra", "x");
+        overrides.put("drop", null);
+        var r = runner.resume(SPEC, Ability.Bindings.of(Map.of()),
+            new AgentRunner.Options("preamble", null, true), ex,
+            Map.of("c1", ApprovalDecision.approve().modifiedArgs(overrides)));
+
+        assertEquals(AgentRunner.StopReason.ANSWERED, r.reason());
+        assertNotNull(seen[0], "工具应真正执行");
+        assertEquals("fixed", seen[0].getString("q"), "批准时修正的参数覆盖模型原值");
+        assertEquals("x", seen[0].getString("extra"), "新增键进入工具参数");
+        assertNull(seen[0].get("drop"), "null 表示清空该键");
+    }
+
+    @Test
+    void resumeExecutesWholeBatchInOriginalOrder() throws Exception {
+        var chat = new ScriptedChat();
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"), writeTool("w1"), writeTool("w2"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(3));
+        chat.turns.add(new TurnChat.TurnReply(null, List.of(
+            new TurnChat.ToolCall("c1", "t1", JsonUtils.parseObject("{}")),
+            new TurnChat.ToolCall("c2", "w1", JsonUtils.parseObject("{}")),
+            new TurnChat.ToolCall("c3", "w2", JsonUtils.parseObject("{}"))), null));
+        var ex = assertThrows(AgentRunner.Suspended.class, () -> runner.run(SPEC,
+            Ability.Bindings.of(Map.of()), "任务",
+            new AgentRunner.Options("preamble", null, true)));
+        chat.turns.add(reply("批后结论"));
+        var r = runner.resume(SPEC, Ability.Bindings.of(Map.of()),
+            new AgentRunner.Options("preamble", null, true), ex,
+            Map.of("c2", ApprovalDecision.approve(), "c3", ApprovalDecision.skip("第二笔先不做")));
+        assertEquals(AgentRunner.StopReason.ANSWERED, r.reason());
+        assertTrue(r.toolsUsed().contains("t1"));
+        assertTrue(r.toolsUsed().contains("w1"));
+        assertFalse(r.toolsUsed().contains("w2"));
+        // 续跑请求里三条 tool 消息齐全（顺序 c1/c2/c3）
+        var turnMessages = chat.turnCalls.get(1).messages();
+        assertEquals(List.of("c1", "c2", "c3"),
+            turnMessages.stream().filter(m -> "tool".equals(m.get("role")))
+                .map(m -> String.valueOf(m.get("tool_call_id"))).toList());
+    }
+
+    @Test
+    void rememberApprovalSkipsNextIdenticalCallInSameSession() throws Exception {
+        var chat = new ScriptedChat();
+        var registry = new AbilityRegistry(List.of(ability(writeTool("w1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(4));
+        var scope = ApprovalScope.ask();
+        var opts = new AgentRunner.Options("preamble", null, true, null, null, "chat")
+            .withApprovalScope(scope);
+        chat.turns.add(toolTurn("c1", "w1", "same"));
+        var ex = assertThrows(AgentRunner.Suspended.class, () -> runner.run(SPEC,
+            Ability.Bindings.of(Map.of()), "任务", opts));
+        // 第一次：批准并记住
+        chat.turns.add(toolTurn("c2", "w1", "same"));
+        chat.turns.add(reply("两次都执行完了"));
+        var r = runner.resume(SPEC, Ability.Bindings.of(Map.of()), opts, ex,
+            Map.of("c1", ApprovalDecision.approve(true)));
+        assertEquals(AgentRunner.StopReason.ANSWERED, r.reason());
+        assertEquals(2, r.toolsUsed().stream().filter("w1"::equals).count(),
+            "同一会话相同参数第二次应被记忆放行");
+        assertEquals(1, scope.rememberedCount());
     }
 
     // ── 收尾指令快照：防"改预算时漏改提示语" ──────────────
