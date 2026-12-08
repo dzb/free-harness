@@ -90,5 +90,12 @@ describe('ShortcutHost', () => {
     key('k', undefined, { metaKey: true })
     expect(focused).toBe(1)
     window.removeEventListener('fh-focus-stock', listener)
+
+    let searched = 0
+    const searchListener = () => { searched++ }
+    window.addEventListener('fh-message-search', searchListener)
+    key('f', undefined, { metaKey: true, shiftKey: true })
+    expect(searched).toBe(1)
+    window.removeEventListener('fh-message-search', searchListener)
   })
 })
