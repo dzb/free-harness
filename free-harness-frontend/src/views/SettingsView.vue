@@ -18,6 +18,7 @@
       <NTabPane name="chat" tab="对话与界面">
         <NSpace vertical :size="16">
           <SettingsAppearancePanel />
+          <SettingsShortcutsPanel />
           <NCard size="small" title="对话默认值">
             <NSpace vertical :size="14" style="max-width:420px">
               <div>
@@ -77,6 +78,7 @@ import { NButton, NCard, NDataTable, NInput, NSelect, NSpace, NSwitch, NTabPane,
 import { useUiStore } from '../stores/ui'
 import { useAccountStore } from '../stores/account'
 import SettingsAppearancePanel from '../components/settings/SettingsAppearancePanel.vue'
+import SettingsShortcutsPanel from '../components/settings/SettingsShortcutsPanel.vue'
 import SettingsLlmPanel from '../components/settings/SettingsLlmPanel.vue'
 import SettingsWebPanel from '../components/settings/SettingsWebPanel.vue'
 import SettingsSystemPanel from '../components/settings/SettingsSystemPanel.vue'
