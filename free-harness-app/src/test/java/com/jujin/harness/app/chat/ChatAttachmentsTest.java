@@ -4,6 +4,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import javax.imageio.ImageIO;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -86,6 +90,29 @@ class ChatAttachmentsTest {
         java.util.Arrays.fill(big, 'A');
         assertThrows(IllegalArgumentException.class,
             () -> s.save("userA", "big.png", "image/png", new String(big)));
+    }
+
+    @Test
+    void uploadedImagesAreNormalizedBeforeStorage() throws Exception {
+        BufferedImage wide = new BufferedImage(2600, 900, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = wide.createGraphics();
+        try { g.setColor(Color.BLUE); g.fillRect(0, 0, 2600, 900); }
+        finally { g.dispose(); }
+        var png = new ByteArrayOutputStream();
+        ImageIO.write(wide, "png", png);
+
+        var s = store();
+        var a = s.save("userA", "超宽截图.png", "image/png",
+            Base64.getEncoder().encodeToString(png.toByteArray()));
+        assertEquals("image", a.kind());
+        assertEquals("image/jpeg", a.mime(), "超大不透明图应转 JPEG");
+        assertTrue(a.name().endsWith(".jpg"), a.name());
+        var dataUrl = ChatAttachments.imageDataUrl(a);
+        assertTrue(dataUrl.startsWith("data:image/jpeg;base64,"), dataUrl.substring(0, 30));
+
+        var loaded = s.load("userA", a.id());
+        assertNotNull(loaded);
+        assertEquals("image/jpeg", loaded.mime(), "重新加载仍应识别为 JPEG");
     }
 
     @Test

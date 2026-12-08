@@ -3,6 +3,17 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 多模态输入
+
+- 新增 `ImageInput`：上传图片解码前做 4000 万像素保护，最长边缩放到 1600，
+  不透明图转 JPEG、透明图保留 PNG，GIF/可解码 WebP/超大 PNG 统一转兼容格式；
+  解码失败保留原样，由模型/去图降级处理。
+- `ChatAttachments.save` 在落盘前规范化，返回/加载的 name/mime 与实际文件一致。
+- Web：📷 拍照/相册入口（`capture=environment`）、图片缩略图、待发图最多 3 张；
+  🎤 使用浏览器 SpeechRecognition（zh-CN）做语音转文字，结果写入输入框。
+- 图片仍走 chat/PM-loop 的 `image_url` content parts；DAG 深度诊断不消费图片；
+  音频文件 ASR、视频、OCR、EXIF 方向校正不在本版。
+
 ## Unreleased — 文档 RAG 管线
 
 - 新增 `DocumentChunkStore` + `TextChunker`：网页/上传文档按段落分块（900 字符、
