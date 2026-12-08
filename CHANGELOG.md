@@ -3,6 +3,14 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 多轮历史分层回放
+
+- `ChatHistoryPolicy`：最近 2 轮 FULL（工具结果优先取 `ChatBlockStore` sidecar 全文）、
+  之后 2 轮 DIGEST（摘要）、更早 FINAL（仅正文/附件）；总预算仍 8K 字符，近期优先。
+- `ChatReplayPolicy.Detail` 三档；FULL 缺失 sidecar 自动回落摘要；严格预算裁剪；
+  仍以 assistant content 文本回放，不重建真实 tool_calls（避免悬空 call id）。
+- `ChatHistoryBuilder` 独立组装并覆盖空回答/无块 v1 消息/预算边界测试。
+
 ## Unreleased — 参数级权限规则（permissions.json）
 
 - `permissions.json` 支持顶层参数 glob 规则：`field` + `pattern`（`*`/`?`，区分大小写），

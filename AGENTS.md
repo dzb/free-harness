@@ -250,7 +250,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - **No secrets in code.** All API keys and URLs via env vars or `~/.free-harness/config.toml` / `config.json`。
 - **分支与 PR：合并即删** — 一个 PR 一个分支；合并后本地 `git branch -d`，远端由仓库的「Automatically delete head branches」自动清理。worker 用完的 worktree 立刻 `git worktree remove`，不要跨任务复用（`target/` 会累积到几百 MB）。
 - **Frontend:** Vue 3 Composable API + TypeScript（naive-ui / lightweight-charts / pinia / vue-router）。stores：market / account / diagnosis / ui / notification / boot；路由以 `router/index.ts` 为准（含 `/setup` 准备页）；个股诊断不是独立路由——HomeView 内嵌 `DiagnosisPanel.vue`。测试：vitest 5 + @vue/test-utils（`src/**/*.spec.ts`；纯逻辑 + jsdom 组件测试）；CI frontend job 含 `npm test`。
-- **Frontend agent 化 + Chat 体验面:** 动作域按钮经 `POST /api/tools/invoke` 走 ToolRuntime（按钮 = agent 工具的 UI 投影，用户点击=授权、DENY 规则仍拦）；渲染域（图表/列表/SSE）保留 REST；client 在 `api/tools.ts`，组件 `NToolInvoke`。对话走 `GET /api/chat/stream` SSE（工具调用经 `AgentRunner.toolObserver` 实时出轨迹卡；result 复用 POST 同形状；停止按钮调 `POST /api/chat/stop`，TUI `/stop`）；多会话 + 历史恢复 + 编辑重发（服务端 truncate）+ 附件（📎/粘贴/拖拽；文档抽文本、图片走多模态 content parts，附件内容不落历史只随轮注入）。
+- **Frontend agent 化 + Chat 体验面:** 动作域按钮经 `POST /api/tools/invoke` 走 ToolRuntime（按钮 = agent 工具的 UI 投影，用户点击=授权、DENY 规则仍拦）；渲染域（图表/列表/SSE）保留 REST；client 在 `api/tools.ts`，组件 `NToolInvoke`。对话走 `GET /api/chat/stream` SSE（工具调用经 `AgentRunner.toolObserver` 实时出轨迹卡；result 复用 POST 同形状；停止按钮调 `POST /api/chat/stop`，TUI `/stop`）；多会话 + 历史恢复 + 编辑重发（服务端 truncate）+ 附件（📎/粘贴/拖拽；文档抽文本、图片走多模态 content parts，附件内容不落历史只随轮注入）。多轮历史按 `ChatHistoryPolicy` 分层回放（最近 FULL 工具全文/之后摘要/更早仅结论，总预算 8K 字符，见 `docs/chat-history.md`）。
 
 ## Operations
 
@@ -307,6 +307,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - `docs/chat-session-runs.md` — 会话运行准入：单飞/状态/停止/删除保护（P0 Infra）
 - `docs/tool-boundary.md` — 工具边界：错误分类/只读重试/canonical 指纹/长轮询排除（P0/P1 Infra）
 - `docs/permissions.md` — permissions.json 工具级/参数级权限规则（只收紧）
+- `docs/chat-history.md` — 多轮历史分层回放（FULL/DIGEST/FINAL + sidecar 全文/预算）
 - `docs/ops-api.md` — 运维接口（curl/脚本）与典型操作
 - `docs/aigu-framework.md` / `docs/aigu-theory-standard.md` / `docs/aigu-pattern-standard.md`
 - `free-harness-app/src/main/resources/db/migration/` — SQL 迁移（V1 账本清理 / V2 存储所有权收尾；框架 MigrationRunner 只跑主库 `market.db`，其余库由各 Store `ensureTable`）
