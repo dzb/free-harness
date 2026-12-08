@@ -3,6 +3,15 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 主题切换
+
+- Web 新增暗色/亮色/跟随系统三种模式与蓝/青/紫/琥珀四套强调色；
+  存入 `localStorage.fh-theme` / `fh-accent`，system 监听 `prefers-color-scheme`。
+- 设置页「对话与界面」新增外观卡片（模式/色点/实时预览）；头部快捷明暗切换保留。
+- Naive UI overrides 与 CSS 变量同步强调色；`--accent`/`--accent-soft` 即时生效。
+- `KLineChart` / `BacktestNavChart` 跟随明暗（背景/网格/文字/基准线），
+  `BacktestView` 指标卡改用语义变量；涨跌红绿固定不变。
+
 ## Unreleased — 设置页
 
 - `/settings` 重做为四 Tab：模型与联网（LLM 供应商/Key/模型、搜索开关/后端/权威站点）、

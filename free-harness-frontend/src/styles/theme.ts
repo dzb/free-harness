@@ -6,6 +6,26 @@ import type { GlobalThemeOverrides } from 'naive-ui'
  * 方向：中性冷灰底 + 单一蓝紫强调色；涨跌仍遵循 A 股红涨绿跌。
  * 层级只靠 surface 1/2/3 + 1px 边框，不靠粗黑边框或大面积高饱和色。
  */
+/** 可切换的强调色（暗/亮各一套，CSS 变量与 Naive 主题共用）。 */
+export type AccentId = 'blue' | 'teal' | 'violet' | 'amber'
+
+export const ACCENTS: Record<AccentId, {
+  label: string
+  dark: string
+  darkSoft: string
+  light: string
+  lightSoft: string
+}> = {
+  blue: { label: '蓝', dark: '#5b8cff', darkSoft: 'rgba(91, 140, 255, 0.14)',
+    light: '#2f6bff', lightSoft: 'rgba(47, 107, 255, 0.10)' },
+  teal: { label: '青', dark: '#2dd4bf', darkSoft: 'rgba(45, 212, 191, 0.14)',
+    light: '#0d9488', lightSoft: 'rgba(13, 148, 136, 0.10)' },
+  violet: { label: '紫', dark: '#a78bfa', darkSoft: 'rgba(167, 139, 250, 0.14)',
+    light: '#7c3aed', lightSoft: 'rgba(124, 58, 237, 0.10)' },
+  amber: { label: '琥珀', dark: '#f0b45a', darkSoft: 'rgba(240, 180, 90, 0.14)',
+    light: '#b45309', lightSoft: 'rgba(180, 83, 9, 0.10)' },
+}
+
 export const tokens = {
   dark: {
     bg: '#0b0f15',
@@ -163,4 +183,30 @@ export const lightOverrides: GlobalThemeOverrides = {
   Tag: {
     borderRadius: '6px',
   },
+}
+
+
+/**
+ * 按明暗 + 强调色生成 Naive 主题覆盖：底/边框/文字沿用基础主题，只替换
+ * primary/info 与输入焦点色。CSS 侧由 uiStore.accentCssVars 同步 --accent。
+ */
+export function accentOverrides(light: boolean, accent: AccentId): GlobalThemeOverrides {
+  const base = light ? lightOverrides : darkOverrides
+  const a = ACCENTS[accent] || ACCENTS.blue
+  const color = light ? a.light : a.dark
+  return {
+    ...base,
+    common: {
+      ...(base.common || {}),
+      primaryColor: color,
+      primaryColorHover: color,
+      primaryColorPressed: color,
+      primaryColorSuppl: color,
+      infoColor: color,
+    },
+    Input: {
+      ...(base.Input || {}),
+      borderFocus: `1px solid ${color}`,
+    },
+  }
 }

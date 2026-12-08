@@ -83,6 +83,23 @@ describe('SettingsView', () => {
     wrapper.unmount()
   })
 
+  it('外观：切换亮色并持久化', async () => {
+    const wrapper = mountSettings(pinia)
+    await flushPromises()
+
+    const chatTab = wrapper.findAll('.n-tabs-tab').find((t) => t.text().includes('对话与界面'))
+    expect(chatTab).toBeTruthy()
+    await chatTab!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('外观')
+
+    const light = wrapper.findAll('button').find((b) => b.text().includes('亮色'))
+    expect(light).toBeTruthy()
+    await light!.trigger('click')
+    expect(localStorage.getItem('fh-theme')).toBe('light')
+    wrapper.unmount()
+  })
+
   it('保存模型 Key 调用 /api/setup/llm', async () => {
     const wrapper = mountSettings(pinia)
     await flushPromises()
