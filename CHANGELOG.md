@@ -3,6 +3,15 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 会话运行准入（P0）
+
+- **每会话单飞**：`ChatSessionRuns` 原子占位，同会话并发 chat 返回 `BUSY`（POST 409 / SSE error）；
+  有未决审批时拒绝新输入，避免两个 run 共享 history/工具状态。
+- **运行态**：`GET /api/chat/status` 返回 `busy / admitting / pendingHitl / activeRunId / cancelRequested / occupied / removable`。
+- **停止**：`POST /api/chat/stop` 置取消位并 interrupt 执行线程；`AgentRunner` 新增 `CANCELLED` 出口，
+  在轮次/工具边界检查，工具预算等待被中断时抛 `CancelledException`。Web 停止按钮改为真正停止服务端运行，TUI 新增 `/stop`。
+- **删除保护**：`clearSession` 先占会话再删；运行中或有未决审批返回 409，不再可能与在途 run 竞态。
+
 ## Unreleased — 工具审批 v2（HITL）
 
 - **批级挂起**：同一 assistant 回复里存在待批工具时整批零执行，逐张决策齐备后按原顺序

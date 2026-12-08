@@ -159,6 +159,22 @@ class AgentAppSmokeTest {
                 .build(), HttpResponse.BodyHandlers.ofString());
             assertEquals(400, hitlNoSession.statusCode(),
                 "缺少 sessionId 的 HITL 审批必须 400: " + hitlNoSession.body());
+            // P0 会话受理：status/stop 端点必须可用；空闲会话 stop 返回 stopped=false
+            HttpResponse<String> status = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port
+                        + "/api/chat/status?sessionId=sess_none&userId=local&accountId=default"))
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, status.statusCode(), "chat status 应可读: " + status.body());
+            assertTrue(status.body().contains("\"busy\":false"), status.body());
+
+            HttpResponse<String> stop = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/chat/stop"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                    "{\"sessionId\":\"sess_none\",\"userId\":\"local\",\"accountId\":\"default\"}"))
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, stop.statusCode(), "chat stop 应可用: " + stop.body());
+            assertTrue(stop.body().contains("\"stopped\":false"), stop.body());
         } finally {
             app.close();   // 完整停机路径：scheduler exec / FlowDriver executor / 缓存 hook
         }

@@ -59,6 +59,10 @@ public final class ChatAgent {
     private final ToolRuntime toolRuntime;
     private final com.jujin.harness.market.store.CachedDataReader localDataStore;
     private final ChatHitlStore hitlStore = new ChatHitlStore();
+    /** 会话运行准入：同一会话同一时刻只允许一条 chat 流。 */
+    private final ChatSessionRuns sessionRuns = new ChatSessionRuns();
+    /** 当前线程占住的会话运行（供 handleGeneralChat/底层检查取消）。 */
+    private final ThreadLocal<ChatSessionRuns.ActiveRun> currentRun = new ThreadLocal<>();
     /** 审批决策审计（append-only JSONL；不参与权限判定，写失败不阻断审批）。 */
     private final ApprovalAudit approvalAudit = new ApprovalAudit();
     /** 会话级审批上下文：模式 + 「总是允许」记忆。重启丢失（宁可多问一次）。 */
@@ -213,6 +217,22 @@ public final class ChatAgent {
             sessionId = chatMemory.getOrCreateSession(userId, account);
         }
 
+        // 会话受理：有未决审批或已有运行流时拒绝新输入——避免两个 run 共享同一 history/工具状态。
+        var pending = hitlStore.list(sessionId);
+        if (!pending.isEmpty()) {
+            int waitCards = pending.stream().mapToInt(x -> x.undecided().size()).sum();
+            return ChatResponse.busy(sessionId, waitCards,
+                "当前会话有未决的工具审批，请先处理审批卡，或先停止本次任务。");
+        }
+        var run = sessionRuns.tryAcquire(sessionId);
+        if (run == null) {
+            return ChatResponse.busy(sessionId, 0,
+                "上一条消息还在处理中，请稍候，或先停止本次任务。");
+        }
+        currentRun.set(run);
+        try {
+            run.bind(Thread.currentThread());
+
         // 附件解析：显式携带 → 注入全预算并记入窗口；未携带 → 会话窗口续注入（预算逐轮减半）
         chatMemory.bumpTurn(sessionId);
         java.util.List<ChatAttachments.Attachment> attachments =
@@ -307,12 +327,18 @@ public final class ChatAgent {
             return response;
 
         } catch (Exception e) {
+            if (isCancelled()) return ChatResponse.text("已停止本次回答。");
             LOG.error("Error processing chat message: {}", e.getMessage(), e);
             String errorMsg = "抱歉，处理您的消息时出现错误：" + e.getMessage();
             chatMemory.addMessage(sessionId, ChatMessage.assistant(errorMsg));
             return ChatResponse.error(errorMsg,
                 com.jujin.harness.diagnosis.LlmErrors.code(
                     com.jujin.harness.diagnosis.LlmErrors.classify(e)));
+        }
+        } finally {
+            Thread.interrupted();   // 清掉 stop() 留下的中断位，避免污染复用的服务线程
+            currentRun.remove();
+            run.close();
         }
     }
 
@@ -692,12 +718,14 @@ public final class ChatAgent {
                     try { listener.onDelta(delta); } catch (Exception ignored) { }
                 },
                 "chat").withToolDirectory()
-                .withApprovalScope(approvalScope(sessionId));
+                .withApprovalScope(approvalScope(sessionId))
+                .withCancellation(this::isCancelled);
             var history = chatHistory(sessionId);
             com.jujin.harness.agent.runner.AgentRunner.RunReport report;
             try {
                 report = chatRunner().run(SPEC, Ability.Bindings.of(run), userTurn, history, opts);
             } catch (java.io.IOException e) {
+                if (isCancelled()) return ChatResponse.text("已停止本次回答。");
                 if (images.isEmpty()) throw e;
                 // 去图降级重试一次（模型可能不支持视觉输入）——代码层确定性兜底
                 LOG.warn("含图请求失败（{}）— 去图重试一次", e.getMessage());
@@ -716,6 +744,7 @@ public final class ChatAgent {
                 pending.calls().size(), pending.batchId(), sessionId);
             return approvalResponse(pending);
         } catch (IOException | InterruptedException e) {
+            if (isCancelled()) return ChatResponse.text("已停止本次回答。");
             LOG.error("General chat failed: {}", e.getMessage());
             return ChatResponse.text("抱歉，这次没能好好回答您（" + e.getMessage() + "）。"
                 + "您可以输入股票代码进行诊断，或说\"帮我设置投资画像\"。");
@@ -766,6 +795,9 @@ public final class ChatAgent {
     /** 循环结果 → 用户回复（按 StopReason 分支 + 联网核验标注 + 回答提取保持旧行为）。 */
     private ChatResponse chatReply(com.jujin.harness.agent.runner.AgentRunner.RunReport r,
                                    String prefix, String sessionId) {
+        if (r.reason() == com.jujin.harness.agent.runner.AgentRunner.StopReason.CANCELLED) {
+            return ChatResponse.text("已停止本次回答。");
+        }
         if (r.answer() == null) {
             if (r.reason() == com.jujin.harness.agent.runner.AgentRunner.StopReason.HARD_ABORT) {
                 LOG.warn("Chat tool loop aborted by guard");
@@ -906,16 +938,33 @@ public final class ChatAgent {
 
     /** 清空一个会话（内存 + 磁盘）。 */
     public void clearSession(String sessionId) {
-        // 会话收尾巩固（memory-design §3 M2 L1）：同步快照（删文件前最后机会）+ 异步提炼——
-        // 同步 fast model 会拖住 DELETE 线程数分钟（审计 P1-3）
-        try {
-            consolidator.consolidateInBackground(sessionId);
-        } catch (Exception e) {
-            LOG.warn("Session consolidation dispatch failed: {}", e.getMessage());
+        if (sessionId == null || sessionId.isBlank()) return;
+        // 先占住会话：防止「status 看到空闲 → 另一个 chat 抢进来 → 这里把会话删了」的竞态。
+        var run = sessionRuns.tryAcquire(sessionId);
+        if (run == null) {
+            throw new SessionBusyException(status(sessionId));
         }
-        chatMemory.clearSession(sessionId);
-        approvalScopes.remove(sessionId);
-        if (blockStore != null) blockStore.deleteSession(sessionId);   // 工具结果 sidecar
+        try {
+            var pending = hitlStore.list(sessionId);
+            if (!pending.isEmpty()) {
+                int cards = pending.stream().mapToInt(x -> x.undecided().size()).sum();
+                throw new SessionBusyException(new ChatSessionStatus(sessionId,
+                    false, false, cards, null, 0L, false, true, false));
+            }
+            hitlStore.removeSession(sessionId);
+            // 会话收尾巩固（memory-design §3 M2 L1）：同步快照（删文件前最后机会）+ 异步提炼——
+            // 同步 fast model 会拖住 DELETE 线程数分钟（审计 P1-3）
+            try {
+                consolidator.consolidateInBackground(sessionId);
+            } catch (Exception e) {
+                LOG.warn("Session consolidation dispatch failed: {}", e.getMessage());
+            }
+            chatMemory.clearSession(sessionId);
+            approvalScopes.remove(sessionId);
+            if (blockStore != null) blockStore.deleteSession(sessionId);   // 工具结果 sidecar
+        } finally {
+            run.close();
+        }
     }
 
     /** 会话级审批上下文（模式 + 总是允许记忆）。 */
@@ -926,6 +975,45 @@ public final class ChatAgent {
 
     public ApprovalMode approvalMode(String sessionId) {
         return approvalScope(sessionId).mode();
+    }
+
+    /** 当前线程是否已收到停止请求（供 AgentRunner/工具循环检查）。 */
+    private boolean isCancelled() {
+        var run = currentRun.get();
+        return run != null && run.cancelled();
+    }
+
+    /** 会话运行态（busy / pending HITL / 可删除性）。 */
+    public ChatSessionStatus status(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) {
+            return new ChatSessionStatus("", false, false, 0, null, 0L, false, false, true);
+        }
+        var run = sessionRuns.status(sessionId);
+        var pending = hitlStore.list(sessionId);
+        int pendingCards = pending.stream().mapToInt(p -> p.undecided().size()).sum();
+        boolean occupied = run.busy() || !pending.isEmpty();
+        return new ChatSessionStatus(sessionId, run.busy(), false, pendingCards,
+            run.activeRunId(), run.startedAt(), run.cancelRequested(), occupied, !occupied);
+    }
+
+    /** 请求停止当前会话的 chat 运行；返回 false = 当前没有活跃运行。 */
+    public boolean stop(String sessionId) {
+        return sessionRuns.cancel(sessionId);
+    }
+
+    /** 会话运行态快照。 */
+    public record ChatSessionStatus(String sessionId, boolean busy, boolean admitting,
+                                    int pendingHitl, String activeRunId, long startedAt,
+                                    boolean cancelRequested, boolean occupied,
+                                    boolean removable) {}
+
+    /** 会话占用（运行中或有未决审批）导致删除/清空被拒。 */
+    public static final class SessionBusyException extends RuntimeException {
+        public final ChatSessionStatus status;
+        public SessionBusyException(ChatSessionStatus status) {
+            super("会话正在处理中或存在未决审批: " + status.sessionId());
+            this.status = status;
+        }
     }
 
     public void setApprovalMode(String sessionId, ApprovalMode mode) {
@@ -955,8 +1043,29 @@ public final class ChatAgent {
         return resume(toolCallId, parsed, sessionId);
     }
 
-    /** 结构化决策入口（备注 / 记住 / 参数修正）。 */
+    /** 结构化决策入口（备注 / 记住 / 参数修正）——先占会话运行，再记录决策。 */
     public ChatResponse resume(String toolCallId, ApprovalDecision decision, String sessionId) {
+        var peek = hitlStore.get(toolCallId);
+        if (peek == null) return null;
+        if (sessionId == null || !sessionId.equals(peek.sessionId())) return null;
+        var run = sessionRuns.tryAcquire(peek.sessionId());
+        if (run == null) {
+            return ChatResponse.busy(peek.sessionId(), peek.undecided().size(),
+                "会话正在处理另一条消息，请稍候再审批。");
+        }
+        currentRun.set(run);
+        try {
+            run.bind(Thread.currentThread());
+            return resumeAdmitted(toolCallId, decision, sessionId);
+        } finally {
+            Thread.interrupted();
+            currentRun.remove();
+            run.close();
+        }
+    }
+
+    private ChatResponse resumeAdmitted(String toolCallId, ApprovalDecision decision,
+                                        String sessionId) {
         var result = hitlStore.decide(sessionId, toolCallId, decision);
         if (result == null) return null;   // 不存在/过期/跨会话
         var pend = result.pending();
@@ -1021,7 +1130,8 @@ public final class ChatAgent {
                     memCtx2.isBlank() ? null
                         : "## 长期记忆（自动注入，可直接引用）\n" + memCtx2));
             var opts = new com.jujin.harness.agent.runner.AgentRunner.Options(preamble2, null,
-                true, null, null, "chat").withToolDirectory().withApprovalScope(scope);
+                true, null, null, "chat").withToolDirectory().withApprovalScope(scope)
+                .withCancellation(this::isCancelled);
             var report = chatRunner().resume(SPEC, Ability.Bindings.of(liveRun), opts,
                 suspension, pend.decisions());
             boolean anyApproved = pend.decisions().values().stream()
@@ -1037,10 +1147,14 @@ public final class ChatAgent {
             // 续跑中再次挂起 — 登记新批次
             var next = storePending(pend.sessionId(), e2, pend.run());
             return approvalResponse(next);
+        } catch (com.jujin.harness.agent.tool.ToolRuntime.CancelledException ex) {
+            LOG.info("Chat resume cancelled: {}", ex.getMessage());
+            return ChatResponse.text("已停止本次回答。");
         } catch (com.jujin.harness.agent.tool.ToolRuntime.AbortedException ex) {
             LOG.warn("Chat resume aborted by guard: {}", ex.getMessage());
             return ChatResponse.text("检测到工具调用异常循环，已中止本次回答。");
         } catch (IOException | InterruptedException | RuntimeException ex) {
+            if (isCancelled()) return ChatResponse.text("已停止本次回答。");
             LOG.error("Chat resume failed: {}", ex.getMessage(), ex);
             return ChatResponse.text("恢复对话时出错（" + ex.getMessage() + "）。");
         }
@@ -1343,6 +1457,10 @@ public final class ChatAgent {
 
         record ErrorResponse(String text, String condition) implements ChatResponse {}
 
+        /** 会话忙/有未决审批：本次输入未受理，历史与运行态均未改动。 */
+        record BusyResponse(String text, String sessionId, int pendingHitl)
+            implements ChatResponse {}
+
         /** 工具轨迹 — agent 用了什么工具/参数/结果摘要（前端 agent 化 F1 工具轨迹卡）。 */
         /**
          * 工具轨迹响应。{@code blocks} = 本轮 assistant 的结构化块序列
@@ -1407,6 +1525,10 @@ public final class ChatAgent {
         static ChatResponse recommendations(String text,
                                            List<StyleBasedStockPicker.StockRecommendation> recs) {
             return new RecommendationsResponse(text, recs);
+        }
+
+        static ChatResponse busy(String sessionId, int pendingHitl, String text) {
+            return new BusyResponse(text, sessionId, pendingHitl);
         }
 
         static ChatResponse error(String text) {

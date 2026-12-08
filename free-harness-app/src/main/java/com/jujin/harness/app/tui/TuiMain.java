@@ -64,7 +64,7 @@ public final class TuiMain {
         "/roles", "/metrics", "/health", "/tools", "/trace", "/margin", "/north",
         "/setup", "/key", "/web", "/status", "/theme",
         "/accounts", "/account", "/backfill", "/coverage",
-        "/new", "/sessions", "/switch", "/attach", "/help", "/quit"
+        "/new", "/sessions", "/switch", "/attach", "/stop", "/help", "/quit"
     };
 
     /** LLM 错误条件 → 终端文案（与前端 ERROR_CONDITION_TEXT 同口径）。 */
@@ -74,6 +74,7 @@ public final class TuiMain {
         "too-large", "请求体积超限",
         "rate-limited", "触发限流，请稍后重试",
         "server-busy", "服务繁忙，请稍后重试",
+        "busy", "上一条消息还在处理中，请稍候或先停止",
         "network", "网络异常，请检查连接",
         "other", "请求失败");
 
@@ -430,6 +431,20 @@ public final class TuiMain {
                 println(terminal, GREEN + "  ✓ 新会话 " + activeSessionId + R);
             }
             case "/sessions" -> listSessions(terminal);
+            case "/stop" -> {
+                var body = new LinkedHashMap<String, Object>();
+                body.put("userId", ChatAgent.DEFAULT_USER_ID);
+                body.put("accountId", activeAccountId);
+                if (activeSessionId != null && !activeSessionId.isBlank())
+                    body.put("sessionId", activeSessionId);
+                var resp = postJson("/api/chat/stop", body);
+                boolean stopped = Boolean.TRUE.equals(resp.get("stopped"));
+                @SuppressWarnings("unchecked")
+                var st = resp.get("status") instanceof Map<?, ?> m
+                    ? (Map<String, Object>) m : Map.<String, Object>of();
+                println(terminal, (stopped ? GREEN + "  ✓ 已请求停止当前运行" : DIM + "  · 当前没有运行中的对话")
+                    + R + DIM + "  pendingHitl=" + str(st, "pendingHitl") + R);
+            }
             case "/switch" -> {
                 if (parts.length < 2) { hint(terminal, "/switch <序号|会话id前缀> — 先 /sessions 查看"); break; }
                 switchSession(parts[1], terminal);
@@ -2429,6 +2444,7 @@ public final class TuiMain {
             new Item("会话", "/sessions", "会话列表（● = 当前）"),
             new Item("会话", "/switch <序号|id前缀>", "切换会话"),
             new Item("会话", "/attach <路径>", "上传附件（报告/截图，随下一条消息发出）"),
+            new Item("会话", "/stop", "停止当前会话的运行（服务端真正中断，不只是关闭流）"),
             new Item("会话", "/quit", "退出"));
 
         int col = 0;
