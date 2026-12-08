@@ -48,6 +48,46 @@ class ChatBlockModelTest {
     }
 
     @Test
+    void replayFinalKeepsOnlyTextAndAttachment() {
+        List<MessageBlock> blocks = List.of(
+            new MessageBlock.ToolUse("c1", "get_quote", "{}"),
+            new MessageBlock.ToolResult("c1", "get_quote", "1435", "ref.txt"),
+            new MessageBlock.Text("结论"),
+            new MessageBlock.Attachment("report.pdf", "a1", "pdf"));
+        String rendered = ChatReplayPolicy.defaults()
+            .render(blocks, 2000, ChatReplayPolicy.Detail.FINAL, null);
+        assertTrue(rendered.contains("结论"));
+        assertTrue(rendered.contains("report.pdf"));
+        assertFalse(rendered.contains("⇢"), "FINAL 不回放工具调用: " + rendered);
+        assertFalse(rendered.contains("⇠"), "FINAL 不回放工具结果: " + rendered);
+    }
+
+    @Test
+    void replayFullUsesDetailLoaderAndFallsBack() {
+        var p = ChatReplayPolicy.defaults();
+        String full = p.render(sampleBlocks(), 2000, ChatReplayPolicy.Detail.FULL,
+            ref -> "abc123.txt".equals(ref) ? "FULL-TOOL-OUTPUT" : null);
+        assertTrue(full.contains("FULL-TOOL-OUTPUT"), full);
+        assertFalse(full.contains("1435.26"), "有全文时不再用摘要");
+
+        String fallback = p.render(sampleBlocks(), 2000, ChatReplayPolicy.Detail.FULL, ref -> null);
+        assertTrue(fallback.contains("1435.26 +1.77%"), fallback);
+    }
+
+    @Test
+    void historyPolicyTiersByDistance() {
+        var p = new ChatHistoryPolicy(6, 2, 2, 1500, 3000, 2000, 1500, 8000);
+        assertEquals(ChatReplayPolicy.Detail.FULL, p.detailFor(0));
+        assertEquals(ChatReplayPolicy.Detail.FULL, p.detailFor(1));
+        assertEquals(ChatReplayPolicy.Detail.DIGEST, p.detailFor(2));
+        assertEquals(ChatReplayPolicy.Detail.DIGEST, p.detailFor(3));
+        assertEquals(ChatReplayPolicy.Detail.FINAL, p.detailFor(4));
+        assertEquals(3000, p.roundBudget(ChatReplayPolicy.Detail.FULL));
+        assertEquals(2000, p.roundBudget(ChatReplayPolicy.Detail.DIGEST));
+        assertEquals(1500, p.roundBudget(ChatReplayPolicy.Detail.FINAL));
+    }
+
+    @Test
     void messageContentProjectsToTextBlocks() {
         var m = ChatMessage.assistantOf(sampleBlocks());
         assertEquals(TEXT, m.content(), "content 应是所有 Text 块的投影");
