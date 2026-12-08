@@ -77,6 +77,7 @@ public final class AgentRunner {
         GAVE_UP_SUBGOAL,   // 复核裁定放弃子目标后收尾
         BUDGET_EXHAUSTED,  // 预算耗尽，强制收尾
         HARD_ABORT,        // 守卫 HARD（红线，答案为 null）
+        CANCELLED,         // 用户/程序停止（会话受理 ActiveRun；答案为 null）
         ERROR              // 未预期运行时异常（答案为 null）
     }
 
@@ -119,26 +120,28 @@ public final class AgentRunner {
     public record Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk,
                           java.util.function.Consumer<ToolUse> toolObserver,
                           java.util.function.Consumer<String> deltaObserver, String source,
-                          boolean toolDirectory, ApprovalScope approvalScope) {
+                          boolean toolDirectory, ApprovalScope approvalScope,
+                          java.util.function.BooleanSupplier cancelled) {
         public Options {
             if (source == null || source.isBlank()) source = "unknown";
             if (approvalScope == null) approvalScope = ApprovalScope.ask();
+            if (cancelled == null) cancelled = () -> false;
         }
 
         public Options(String systemPreamble, String outputInstruction) {
             this(systemPreamble, outputInstruction, false, null, null, "unknown", false,
-                ApprovalScope.ask());
+                ApprovalScope.ask(), () -> false);
         }
 
         public Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk) {
             this(systemPreamble, outputInstruction, suspendOnAsk, null, null, "unknown", false,
-                ApprovalScope.ask());
+                ApprovalScope.ask(), () -> false);
         }
 
         public Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk,
                        java.util.function.Consumer<ToolUse> toolObserver) {
             this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, null, "unknown",
-                false, ApprovalScope.ask());
+                false, ApprovalScope.ask(), () -> false);
         }
 
         /** 兼容旧 5 参调用（source 缺省 unknown）。 */
@@ -146,7 +149,7 @@ public final class AgentRunner {
                        java.util.function.Consumer<ToolUse> toolObserver,
                        java.util.function.Consumer<String> deltaObserver) {
             this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, deltaObserver,
-                "unknown", false, ApprovalScope.ask());
+                "unknown", false, ApprovalScope.ask(), () -> false);
         }
 
         /** 兼容旧 6 参调用（长尾目录缺省关闭）。 */
@@ -154,19 +157,26 @@ public final class AgentRunner {
                        java.util.function.Consumer<ToolUse> toolObserver,
                        java.util.function.Consumer<String> deltaObserver, String source) {
             this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, deltaObserver,
-                source, false, ApprovalScope.ask());
+                source, false, ApprovalScope.ask(), () -> false);
         }
 
         /** 打开长尾工具目录（tool_search/tool_invoke）——研究型对话用。 */
         public Options withToolDirectory() {
             return toolDirectory ? this : new Options(systemPreamble, outputInstruction,
-                suspendOnAsk, toolObserver, deltaObserver, source, true, approvalScope);
+                suspendOnAsk, toolObserver, deltaObserver, source, true, approvalScope, cancelled);
         }
 
         /** 绑定会话级审批上下文（模式 + 「总是允许」记忆）。 */
         public Options withApprovalScope(ApprovalScope scope) {
             return scope == approvalScope ? this : new Options(systemPreamble, outputInstruction,
-                suspendOnAsk, toolObserver, deltaObserver, source, toolDirectory, scope);
+                suspendOnAsk, toolObserver, deltaObserver, source, toolDirectory, scope, cancelled);
+        }
+
+        /** 绑定停止信号（会话受理的 ActiveRun）。 */
+        public Options withCancellation(java.util.function.BooleanSupplier cancelled) {
+            return cancelled == this.cancelled ? this : new Options(systemPreamble,
+                outputInstruction, suspendOnAsk, toolObserver, deltaObserver, source,
+                toolDirectory, approvalScope, cancelled);
         }
     }
 
@@ -348,9 +358,14 @@ public final class AgentRunner {
         var messages = new ArrayList<>(suspension.messages);
         var toolsUsed = new ArrayList<>(suspension.toolsUsed);
         var toolTrace = new ArrayList<>(suspension.toolTrace);
-        var batchRun = executeBatch(suspension.batch, face, directoryFace, messages,
-            suspension.scratchpad, toolsUsed, toolTrace, suspension.gaveUp,
-            decisions != null ? decisions : Map.of(), scopeOf(opts), spec, opts);
+        BatchRun batchRun;
+        try {
+            batchRun = executeBatch(suspension.batch, face, directoryFace, messages,
+                suspension.scratchpad, toolsUsed, toolTrace, suspension.gaveUp,
+                decisions != null ? decisions : Map.of(), scopeOf(opts), spec, opts);
+        } catch (ToolRuntime.CancelledException e) {
+            return cancelledReport(0, suspension.scratchpad, toolsUsed, toolTrace, null);
+        }
         if (batchRun.giveUpInstruction() != null) {
             messages.add(Map.of("role", "user", "content",
                 "复核层裁定放弃当前子目标。请基于已获得的信息直接产出最终结论，"
@@ -562,6 +577,9 @@ public final class AgentRunner {
         } catch (java.util.concurrent.TimeoutException e) {
             task.cancel(true);   // interrupt HTTP/stream; daemon worker may finish late
             throw new DeadlineExceeded();
+        } catch (InterruptedException e) {
+            task.cancel(true);
+            throw e;
         } catch (java.util.concurrent.ExecutionException e) {
             Throwable cause = e.getCause();
             if (cause instanceof IOException io) throw io;
@@ -593,6 +611,10 @@ public final class AgentRunner {
         LlmUsage lastUsage = null;
         try {
             for (turn = 1; turn <= budget.maxTurns(); turn++) {
+                if (isCancelled(opts)) {
+                    LOG.info("AgentRunner cancelled before turn {}", turn);
+                    return cancelledReport(turn, scratchpad, toolsUsed, toolTrace, lastUsage);
+                }
                 // 最后一轮：提前一轮收敛——注入收尾指令并给空工具面（见 FINAL_TURN_INSTRUCTION）。
                 // 账本注入/笔记提醒/criteria 自检在这轮没有意义（已无再调工具的机会）。
                 boolean finalTurn = turn == budget.maxTurns();
@@ -618,6 +640,10 @@ public final class AgentRunner {
                 if (reply.usage() != null) lastUsage = reply.usage();
 
                 if (reply.toolCalls().isEmpty()) {
+                    if (isCancelled(opts)) {
+                        LOG.info("AgentRunner cancelled before final answer at turn {}", turn);
+                        return cancelledReport(turn, scratchpad, toolsUsed, toolTrace, lastUsage);
+                    }
                     String content = reply.content();
                     if (content == null || content.isBlank()) break;   // 空回复按耗尽处理走强制收尾
                     StopReason reason = gaveUp ? StopReason.GAVE_UP_SUBGOAL
@@ -663,6 +689,10 @@ public final class AgentRunner {
                 }
                 var batchRun = executeBatch(batch, face, directoryFace, messages, scratchpad,
                     toolsUsed, toolTrace, gaveUp, Map.of(), scope, spec, opts);
+                if (isCancelled(opts)) {
+                    LOG.info("AgentRunner cancelled after tool batch at turn {}", turn);
+                    return cancelledReport(turn, scratchpad, toolsUsed, toolTrace, lastUsage);
+                }
                 scratchpad = batchRun.scratchpad();
                 gaveUp = batchRun.gaveUp();
                 if (batchRun.notesUpdated()) turnsSinceNotes = 0;
@@ -696,10 +726,19 @@ public final class AgentRunner {
                     break;
                 }
             }
-        } catch (IOException | InterruptedException e) {
+        } catch (InterruptedException e) {
+            if (isCancelled(opts)) {
+                LOG.info("AgentRunner interrupted by cancellation at turn {}", turn);
+                return cancelledReport(turn, scratchpad, toolsUsed, toolTrace, lastUsage);
+            }
+            throw e;
+        } catch (IOException e) {
             throw e;   // LLM 失败原样上抛——调用方失败路径，不落缓存
         } catch (Suspended e) {
             throw e;   // 挂起原样上抛——消费方走审批流
+        } catch (ToolRuntime.CancelledException e) {
+            LOG.info("AgentRunner cancelled at turn {}: {}", turn, e.getMessage());
+            return cancelledReport(turn, scratchpad, toolsUsed, toolTrace, lastUsage);
         } catch (ToolRuntime.AbortedException e) {
             LOG.warn("AgentRunner HARD abort at turn {}: {}", turn, e.getMessage());
             return new RunReport(null, scratchpad, StopReason.HARD_ABORT, turn,
@@ -732,6 +771,17 @@ public final class AgentRunner {
     private static ApprovalScope scopeOf(Options opts) {
         return opts != null && opts.approvalScope() != null
             ? opts.approvalScope() : ApprovalScope.ask();
+    }
+
+    private static boolean isCancelled(Options opts) {
+        return opts != null && opts.cancelled() != null && opts.cancelled().getAsBoolean();
+    }
+
+    private static RunReport cancelledReport(int turn, String scratchpad,
+                                             List<String> toolsUsed, List<ToolUse> toolTrace,
+                                             LlmUsage usage) {
+        return new RunReport(null, scratchpad, StopReason.CANCELLED, turn,
+            List.copyOf(toolsUsed), List.copyOf(toolTrace), usage);
     }
 
     /** 冻结本批调用及预检结果；不执行任何工具。 */
@@ -793,6 +843,9 @@ public final class AgentRunner {
         String giveUpInstruction = null;
 
         for (var call : batch) {
+            if (isCancelled(opts)) {
+                throw new ToolRuntime.CancelledException("工具批次被停止");
+            }
             if (call.kind() == CallKind.NOTES) {
                 if (call.args() != null && call.args().get("notes") != null) {
                     scratchpad = call.args().get("notes").toString();

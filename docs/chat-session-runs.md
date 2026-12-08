@@ -1,0 +1,120 @@
+# 会话运行准入（ChatSessionRuns）
+
+> P0 Infra：会话级单飞、运行状态、停止。目标不是做完整 HarnessHost/队列，
+> 而是先修掉“同一会话两个 chat run 并发”和“无法停止/删除在途会话”的正确性问题。
+
+## 1. 问题
+
+旧 chat 链路里：
+
+- `POST /api/chat` / `GET /api/chat/stream` 直接进入 `ChatAgent.chat`；
+  `ChatSessionStore` 只同步消息列表的单次写入，不阻止两个 run 同时跑同一会话。
+- 同一会话并发请求会同时 `bumpTurn`、追加 user/assistant 消息、争用工具绑定与
+  `ToolRuntime` 的 ThreadLocal 状态，最终 history 交错、结论互相覆盖。
+- chat 没有停止入口；前端“停止”只关闭 SSE，服务端继续跑完。
+- `clearSession` 不检查活跃运行，可能在 run 写入历史时删掉会话文件。
+- 没有统一的地方回答“这个会话现在忙不忙、有没有待审批、能不能删”。
+
+## 2. 设计
+
+### 2.1 准入
+
+`free-harness-app/.../chat/ChatSessionRuns`：
+
+- `tryAcquire(sessionId)` 用 `ConcurrentHashMap.putIfAbsent` 完成“判定 + 占位”；
+  返回 `null` 表示已有运行。
+- `ActiveRun` 是占位凭据：`bind(Thread)` 绑定执行线程，`cancel()` 置位并 interrupt，
+  `close()` 只移除自己的登记（迟到的旧 run 不会误清新 run）。
+- 占位有 30 分钟陈旧上限；异常退出留下的孤儿不会永久堵住会话。
+- 占位在 `chatInternal` / `resume` 的 `finally` 释放。
+
+### 2.2 未决审批也算占用
+
+chat 入口在准入前检查 `ChatHitlStore.list(sessionId)`：
+
+- 有未决批次 → 直接返回 `BUSY`（POST 409 / SSE error condition=`busy`），
+  不创建新 run、不写 history。
+- 审批恢复 `resume` 也先占位再 `decide`；如果会话正被另一条 run 占用，
+  返回 `BUSY` 且**不消耗**这次审批决策。
+- 因此同一会话不会出现“审批挂起 + 新 chat 并行推进”的半批状态。
+
+### 2.3 状态
+
+`ChatAgent.status(sessionId)` 组合两层事实：
+
+```java
+record ChatSessionStatus(
+    String sessionId,
+    boolean busy,            // 有活跃 run
+    boolean admitting,       // 保留字段；当前同步形态恒 false
+    int pendingHitl,         // 未决审批卡数量
+    String activeRunId,
+    long startedAt,
+    boolean cancelRequested,
+    boolean occupied,        // busy || 有未决审批批次
+    boolean removable)       // !occupied
+```
+
+`GET /api/chat/status?sessionId=&userId=&accountId=` 返回同形 JSON；
+不传 `sessionId` 时取当前会话。
+
+### 2.4 停止
+
+`POST /api/chat/stop`：
+
+1. `ChatSessionRuns.cancel(sessionId)` 置 `cancelRequested` 并 interrupt 执行线程；
+2. `AgentRunner.Options.cancelled` 在每轮开始、工具批次内、工具批次结束后检查；
+3. 阻塞中的 LLM turn 由 `FutureTask.cancel(true)` 打断；
+4. 阻塞中的工具预算等待由 `ToolRuntime.executeWithBudget` 捕获 interrupt，
+   interrupt worker 后抛 `ToolRuntime.CancelledException`；
+5. `AgentRunner` 统一返回 `StopReason.CANCELLED`，`ChatAgent.chatReply` 落
+   “已停止本次回答”，`ChatAgent` finally 清掉线程中断位并释放占位。
+
+停止只结束当前 chat run：不清 history、不删会话、不消费未决审批。审批卡仍需
+用户批准/拒绝/跳过。
+
+Web 停止按钮先 `POST /api/chat/stop`，再关闭 SSE；TUI 提供 `/stop`（可用于
+另一客户端发起的运行）。
+
+### 2.5 删除保护
+
+`ChatAgent.clearSession` 先 `tryAcquire(sessionId)` 占住会话：
+
+- 占不到 → `SessionBusyException`，HTTP 层 409；
+- 占到了但有未决审批 → 409，不删；
+- 都没有 → 清 `hitlStore`、记忆、block sidecar，finally 释放占位。
+
+这样“status 看到空闲 → 另一个 chat 抢进来 → 删除”的竞态被消除。
+
+## 3. 边界
+
+- 只覆盖 chat 会话；诊断有 `DiagnosisInFlight`，回测有 `BacktestGuard`，各自单飞。
+- 不做排队/插话（Queue/Steer）；忙时直接拒绝。后续若做，准入层是地基。
+- 不做多节点/多租户；本机单进程。
+- SSE 断连仍不自动停止服务端运行（语义未变）；需要显式 stop。
+- 停止对 `AgentRunner` 自由循环、LLM 轮次和工具预算等待是确定性的；chat 内触发的
+  诊断/回测子流水线若自身不响应 interrupt，可能继续完成，但会话准入会保持占用直到它返回。
+
+## 4. 接口
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/chat/status?sessionId=&userId=&accountId=` | 运行态快照；空白 sessionId 取当前会话 |
+| POST | `/api/chat/stop` | body `{sessionId?, userId?, accountId?}`；返回 `{stopped, sessionId, status}` |
+| POST | `/api/chat` | 忙/待审批时 409，body `type=BUSY` |
+| GET | `/api/chat/stream` | 忙/待审批时发 `error {condition:"busy"}` |
+| DELETE | `/api/chat/session` | 占用时 409，带 `status` |
+
+## 5. 测试
+
+- `ChatSessionRunsTest`：同会话单飞、取消幂等、释放后可重新占位、未知会话 idle。
+- `AgentRunnerTest.cancellationBeforeFirstTurnReturnsCancelled`：取消信号在首轮前生效，不调用 LLM。
+- `AgentRunnerTest.cancellationInterruptsBlockedTurn`：阻塞中的 LLM 轮被 interrupt 后返回 CANCELLED。
+- `AgentAppSmokeTest`：`/api/chat/status` 与 `/api/chat/stop` 路由可用，空闲 stop 返回 `stopped=false`。
+- 前端 `ChatPanel.spec.ts`：停止按钮会调用 `/api/chat/stop` 并关闭 SSE。
+
+## 6. 后续
+
+- Queue/Steer（solon-ai `BusyPolicy` / `SteerInterceptor`）——依赖本层的占位与代际。
+- 诊断/回测的运行也纳入同一套 `RunHandle` + `/api/runs/status`（目前各自单飞）。
+- 多节点/多租户时再引入 owner/forwarding；本层刻意不提前做。

@@ -18,6 +18,10 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -90,6 +94,64 @@ class AgentRunnerTest {
             .flatMap(t -> t.messages().stream())
             .anyMatch(m -> String.valueOf(m.get("content")).contains("上下文已压缩"));
         assertTrue(compacted, "超过 60% 预算且消息数超保留下限应触发压缩");
+    }
+
+    @Test
+    void cancellationBeforeFirstTurnReturnsCancelled() throws Exception {
+        var chat = new ScriptedChat();
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(3));
+        var r = runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务",
+            new AgentRunner.Options("preamble", null, false)
+                .withCancellation(() -> true));
+        assertEquals(AgentRunner.StopReason.CANCELLED, r.reason());
+        assertNull(r.answer());
+        assertEquals(0, chat.turns.size(), "停止后不应再调用 LLM");
+    }
+
+    @Test
+    void cancellationInterruptsBlockedTurn() throws Exception {
+        var started = new CountDownLatch(1);
+        var block = new CountDownLatch(1);
+        var chat = new TurnChat() {
+            @Override public TurnReply turn(List<Map<String, Object>> messages,
+                                            List<ToolDef> tools) throws InterruptedException {
+                started.countDown();
+                block.await();
+                return reply("迟到回答");
+            }
+            @Override public JsonObject structured(String systemPrompt, String userMessage) {
+                return JsonUtils.parseObject("{\"met\":false}");
+            }
+        };
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(3));
+        var cancelled = new AtomicBoolean();
+        var report = new AtomicReference<AgentRunner.RunReport>();
+        var error = new AtomicReference<Throwable>();
+        var thread = new Thread(() -> {
+            try {
+                report.set(runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务",
+                    new AgentRunner.Options("preamble", null, false)
+                        .withCancellation(cancelled::get)));
+            } catch (Throwable e) {
+                error.set(e);
+            }
+        });
+        thread.start();
+        assertTrue(started.await(2, TimeUnit.SECONDS), "LLM 轮应已开始");
+        cancelled.set(true);
+        thread.interrupt();
+
+        thread.join(2000);
+        assertFalse(thread.isAlive(), "停止应让运行线程退出");
+        assertNull(error.get(), () -> "停止不应抛异常: " + error.get());
+        assertNotNull(report.get());
+        assertEquals(AgentRunner.StopReason.CANCELLED, report.get().reason());
     }
 
     @Test

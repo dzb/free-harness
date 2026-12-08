@@ -323,6 +323,12 @@ public final class ChatHitlStore {
         }
     }
 
+    /** 删除某会话的全部挂起批次（清空/删除会话时用；调用方需先确认没有活跃运行）。 */
+    public synchronized void removeSession(String sessionId) {
+        removeBatchesOfSession(sessionId);
+        persist();
+    }
+
     private void removeBatchesOfSession(String sessionId) {
         var ids = new LinkedHashSet<String>();
         for (var p : byBatch.values()) {
