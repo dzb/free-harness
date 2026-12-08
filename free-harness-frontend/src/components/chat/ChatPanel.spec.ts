@@ -121,6 +121,47 @@ describe('ChatPanel', () => {
     expect(wrapper.text()).toContain('批准执行')
   })
 
+  it('恢复当前会话目标并可暂停', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('/api/chat/history')) {
+        return ok({
+          current: 'sess_1',
+          sessions: [{ sessionId: 'sess_1', messageCount: 1, preview: '估值' }],
+          messages: [{ role: 'user', content: '帮我跟踪估值', timestamp: 1 }],
+        })
+      }
+      if (url.startsWith('/api/goals/update')) {
+        return ok({ goal: {
+          id: 'g-1', sessionId: 'sess_1', objective: '完成估值研究',
+          status: 'paused', progress: '读完财报', nextStep: '补一致预期',
+        } })
+      }
+      if (url.startsWith('/api/goals')) {
+        return ok({ goal: {
+          id: 'g-1', sessionId: 'sess_1', objective: '完成估值研究',
+          status: 'pursuing', progress: '读完财报', nextStep: '补一致预期',
+        } })
+      }
+      return ok({})
+    })
+    const wrapper = mountChat(pinia)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('完成估值研究')
+    expect(wrapper.text()).toContain('进度：读完财报')
+    const pause = wrapper.findAll('button').find((b) => b.text().includes('暂停'))
+    expect(pause).toBeTruthy()
+    await pause!.trigger('click')
+    await flushPromises()
+
+    const call = vi.mocked(fetch).mock.calls.find(([url]) => String(url).includes('/api/goals/update'))
+    expect(call).toBeTruthy()
+    expect(String(call?.[1]?.body)).toContain('"status":"paused"')
+    expect(wrapper.text()).toContain('已暂停')
+    wrapper.unmount()
+  })
+
   it('空历史显示欢迎语', async () => {
     const wrapper = mountChat(pinia)
     await flushPromises()
