@@ -109,6 +109,37 @@ class ChatSessionStoreTest {
     }
 
     @Test
+    void searchMessagesAcrossSessionsWithOwnerAndAccountScope(@TempDir Path dir) {
+        sandbox(dir);
+        var m = new ChatSessionStore(true);
+        String s1 = m.getOrCreateSession("searchUser", "A");
+        m.addMessage(s1, new ChatMessage(ChatMessage.Role.USER, "茅台估值怎么看",
+            LocalDateTime.of(2026, 12, 1, 10, 0)));
+        m.addMessage(s1, new ChatMessage(ChatMessage.Role.ASSISTANT, "茅台估值结论：中性",
+            List.of(new MessageBlock.ToolResult("c1", "get_valuation_history", "PE 分位 42%", null)),
+            LocalDateTime.of(2026, 12, 1, 10, 1)));
+
+        String s2 = m.createSession("searchUser", "A");
+        m.addMessage(s2, new ChatMessage(ChatMessage.Role.USER, "别的会话也提到茅台",
+            LocalDateTime.of(2026, 12, 2, 9, 0)));
+
+        var hits = m.search("searchUser", "A", "茅台", 10);
+        assertTrue(hits.size() >= 3, "正文与工具块摘要都应命中: " + hits);
+        assertTrue(hits.stream().anyMatch(h -> h.sessionId().equals(s1)));
+        assertTrue(hits.stream().anyMatch(h -> h.sessionId().equals(s2)));
+        assertTrue(hits.get(0).timestamp().startsWith("2026-12-02"), "按消息时间倒序");
+        assertTrue(hits.stream().anyMatch(h -> h.snippet().contains("茅台")));
+
+        var toolHit = m.search("searchUser", "A", "PE 分位", 10);
+        assertFalse(toolHit.isEmpty(), "工具结果摘要应可搜索");
+        assertEquals("assistant", toolHit.get(0).role());
+
+        assertTrue(m.search("otherUser", "A", "茅台", 10).isEmpty(), "不能跨用户搜索");
+        assertTrue(m.search("searchUser", "B", "茅台", 10).isEmpty(), "不能跨账户搜索");
+        assertTrue(m.search("searchUser", "A", "  ", 10).isEmpty(), "空查询不返回");
+    }
+
+    @Test
     void rollingWindowStillApplies(@TempDir Path dir) {
         sandbox(dir);
         var m = new ChatSessionStore(true);

@@ -17,6 +17,7 @@ export const SHORTCUTS: ShortcutDef[] = [
   { group: '操作', keys: 't', label: '切换明暗', desc: '暗色 / 亮色' },
   { group: '操作', keys: '?', label: '快捷键帮助', desc: '打开/关闭本弹窗' },
   { group: '操作', keys: '⌘/Ctrl K', label: '聚焦诊股输入', desc: '跳到顶部代码输入框' },
+  { group: '操作', keys: '⌘/Ctrl Shift F', label: '搜索消息', desc: '跨会话搜索对话' },
   { group: '输入', keys: 'Enter', label: '发送消息', desc: '对话输入框内' },
   { group: '输入', keys: 'Shift Enter', label: '换行', desc: '对话输入框内' },
 ]

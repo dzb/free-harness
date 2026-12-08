@@ -833,9 +833,7 @@ public final class ChatSessionStore {
         }
     }
 
-    /**
-     * 会话信息
-     */
+    /** 会话信息 */
     public record SessionInfo(
         String sessionId,
         String userId,
@@ -845,4 +843,61 @@ public final class ChatSessionStore {
         String preview,
         String title
     ) {}
+
+    /** 消息搜索结果（跨会话线性扫描；limit 由调用方限制）。 */
+    public record MessageHit(String sessionId, String sessionTitle, String role, int messageIndex,
+                             String timestamp, String snippet) {}
+
+    /**
+     * 跨会话消息搜索 — 对当前用户的会话消息做大小写不敏感子串匹配。
+     *
+     * <p>当前实现是线性扫描（会话上限 100 条/会话），不建 FTS；命中内容包含正文与
+     * 工具块摘要/附件名。返回按消息时间倒序，最多 {@code limit} 条。</p>
+     */
+    public List<MessageHit> search(String userId, String accountId, String query, int limit) {
+        if (userId == null || query == null || query.isBlank() || limit <= 0) return List.of();
+        String needle = query.strip().toLowerCase(java.util.Locale.ROOT);
+        if (needle.length() > 100) needle = needle.substring(0, 100);
+        int max = Math.min(limit, 50);
+        var hits = new java.util.ArrayList<MessageHit>();
+        for (SessionInfo s : getUserSessions(userId, accountId)) {
+            List<ChatMessage> msgs = getMessages(s.sessionId());
+            synchronized (msgs) {
+                for (int i = 0; i < msgs.size(); i++) {
+                    ChatMessage m = msgs.get(i);
+                    String hay = searchable(m);
+                    int pos = hay.toLowerCase(java.util.Locale.ROOT).indexOf(needle);
+                    if (pos < 0) continue;
+                    String title = s.title() != null && !s.title().isBlank() ? s.title() : s.preview();
+                    hits.add(new MessageHit(s.sessionId(), title, m.role().name().toLowerCase(),
+                        i, m.timestamp() != null ? m.timestamp().toString() : "",
+                        snippet(hay, pos, needle.length())));
+                }
+            }
+        }
+        hits.sort((a, b) -> b.timestamp().compareTo(a.timestamp()));
+        return hits.size() > max ? List.copyOf(hits.subList(0, max)) : List.copyOf(hits);
+    }
+
+    private static String searchable(ChatMessage m) {
+        var sb = new StringBuilder(m.content() != null ? m.content() : "");
+        for (MessageBlock b : m.blocks()) {
+            sb.append('\n');
+            switch (b) {
+                case MessageBlock.Text t -> sb.append(t.text());
+                case MessageBlock.ToolUse u -> sb.append(u.name()).append(' ').append(u.argsSummary());
+                case MessageBlock.ToolResult r -> sb.append(r.name()).append(' ').append(r.summary());
+                case MessageBlock.Attachment a -> sb.append(a.name()).append(' ').append(a.kind());
+                case MessageBlock.Thinking th -> { /* 思考过程不参与消息搜索 */ }
+            }
+        }
+        return sb.toString();
+    }
+
+    private static String snippet(String hay, int pos, int len) {
+        int start = Math.max(0, pos - 60);
+        int end = Math.min(hay.length(), pos + len + 120);
+        String s = hay.substring(start, end).replaceAll("\\s+", " ").strip();
+        return (start > 0 ? "…" : "") + s + (end < hay.length() ? "…" : "");
+    }
 }
