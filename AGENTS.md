@@ -275,6 +275,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - 会话排队（`docs/chat-queue.md`）：`ChatQueue` 每会话保存一条待执行消息；当前 run 的 finally claim 后在虚拟线程执行（无 SSE，结果写历史），客户端轮询状态后刷新；`POST /api/chat/stop` 同时取消当前 run 与队列；不跨重启。
 - 会话目标（`docs/goal.md`）：`GoalStore` 单会话单槽（`sessions/goals/{sid}.json`），`GoalAbility` 提供 `goal_get/create/update/clear`；system 尾部注入当前目标，前端目标条可暂停/继续/清除；v1 不自动调度、不跑预算/验证器。
 - 文档 RAG（`docs/rag.md`）：`DocumentChunkStore` 把网页/上传文档拆成片段（FTS5 + CJK LIKE 兜底），owner 隔离；`search_documents` 返回来源/标题/片段号；词法检索，不依赖 embedding。
+- 会话历史持久化（`docs/history-persistence.md`）：会话主文件 `AtomicWrite.writeForce`（fsync）；`ChatRunJournal` 把流式增量/工具摘要写 `sessions/runs/{sid}/{runId}.jsonl`，崩溃后恢复为「⚠️ 上次运行中断」部分回答并补 end:recovered；运行中不扫描，清空会话删除日志。
 - 多模态输入（`docs/multimodal.md`）：图片上传时规范化（像素保护/最长边 1600/JPEG-PNG/GIF-WebP 转换），Web 支持拍照、缩略图、浏览器语音转文字；图片不上历史，深度诊断 DAG 暂不消费图片；音频文件 ASR/视频/OCR 未做。
 - `memory_write` 走审批（会注入后续 system prompt）；`memory_search` 只读免审。MCP 外部工具审批走 `MCP_APPROVAL`（ask|allow，缺省 ask）。
 - 用户权限规则 `permissions.json`（`docs/permissions.md`）：工具级 + 参数级（顶层 `field` + glob，只允许 DENY/ASK）；priority<100，热重载；参数级 ALLOW 拒绝（配置不能放宽权限）。
@@ -319,6 +320,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - `docs/goal.md` — 会话目标：单槽状态机/工具/注入/API/UI/边界
 - `docs/rag.md` — 文档 RAG：分块/FTS 片段检索/来源引用/owner 隔离/边界
 - `docs/multimodal.md` — 多模态输入：图片规范化/拍照/语音转文字/边界
+- `docs/history-persistence.md` — 会话历史 fsync / 运行旁路日志 / 崩溃恢复 / 边界
 - `docs/ops-api.md` — 运维接口（curl/脚本）与典型操作
 - `docs/aigu-framework.md` / `docs/aigu-theory-standard.md` / `docs/aigu-pattern-standard.md`
 - `free-harness-app/src/main/resources/db/migration/` — SQL 迁移（V1 账本清理 / V2 存储所有权收尾；框架 MigrationRunner 只跑主库 `market.db`，其余库由各 Store `ensureTable`）
