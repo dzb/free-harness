@@ -124,3 +124,9 @@ Web 停止按钮先 `POST /api/chat/stop`，再关闭 SSE；TUI 提供 `/stop`�
 运行中插话（`POST /api/chat/steer`）复用本层的 `ActiveRun` 邮箱，不改变单飞语义：
 同一会话仍只有一条 run；插话进入当前 run 的下一个推理边界，不新起 run。
 详见 [chat-steer.md](chat-steer.md)。
+
+## 排队
+
+运行中排队（`POST /api/chat/queue`）由独立的 `ChatQueue` 保存「当前 run 结束后执行」
+的一条消息；准入层仍保证同一会话单飞。停止会同时取消当前 run 与队列。
+详见 [chat-queue.md](chat-queue.md)。

@@ -61,6 +61,7 @@ public final class ChatAgent {
     private final ChatHitlStore hitlStore = new ChatHitlStore();
     /** 会话运行准入：同一会话同一时刻只允许一条 chat 流。 */
     private final ChatSessionRuns sessionRuns = new ChatSessionRuns();
+    private final ChatQueue chatQueue = new ChatQueue();
     /** 当前线程占住的会话运行（供 handleGeneralChat/底层检查取消）。 */
     private final ThreadLocal<ChatSessionRuns.ActiveRun> currentRun = new ThreadLocal<>();
     /** 审批决策审计（append-only JSONL；不参与权限判定，写失败不阻断审批）。 */
@@ -336,6 +337,7 @@ public final class ChatAgent {
             Thread.interrupted();   // 清掉 stop() 留下的中断位，避免污染复用的服务线程
             currentRun.remove();
             run.close();
+            maybeStartQueued(sessionId);
         }
     }
 
@@ -934,6 +936,8 @@ public final class ChatAgent {
             } catch (Exception e) {
                 LOG.warn("Session consolidation dispatch failed: {}", e.getMessage());
             }
+            chatQueue.cancel(sessionId);
+            chatQueue.clear(sessionId);
             chatMemory.clearSession(sessionId);
             approvalScopes.remove(sessionId);
             if (blockStore != null) blockStore.deleteSession(sessionId);   // 工具结果 sidecar
@@ -972,9 +976,11 @@ public final class ChatAgent {
             occupied, !occupied);
     }
 
-    /** 请求停止当前会话的 chat 运行；返回 false = 当前没有活跃运行。 */
+    /** 请求停止当前会话的 chat 运行与排队；返回 false = 两者都不存在。 */
     public boolean stop(String sessionId) {
-        return sessionRuns.cancel(sessionId);
+        boolean queued = cancelQueued(sessionId);
+        boolean running = sessionRuns.cancel(sessionId);
+        return running || queued;
     }
 
     /**
@@ -1015,6 +1021,113 @@ public final class ChatAgent {
 
     /** 插话结果；reason 为 null 表示已入队。 */
     public record SteerResult(boolean steered, String reason, int queuedSteers) {}
+
+    /**
+     * 运行中排队：受理一条消息，当前 run 结束后自动执行。
+     *
+     * <p>只在当前会话确实有活跃 run 时受理；排队结果写入会话历史，客户端轮询状态后刷新。
+     */
+    public QueueResult enqueue(String userId, String message, String sessionId,
+                               java.util.List<String> attachmentIds, String accountId) {
+        if (message == null || message.isBlank()) {
+            return new QueueResult(false, "empty_message", null);
+        }
+        String clean = message.strip();
+        if (clean.length() > 2000) {
+            return new QueueResult(false, "message_too_long", null);
+        }
+        if (sessionId == null || sessionId.isBlank()) {
+            return new QueueResult(false, "no_active_run", null);
+        }
+        var active = sessionRuns.active(sessionId);
+        if (active == null || active.cancelled()) {
+            return new QueueResult(false, "no_active_run", null);
+        }
+        String queueId = chatQueue.newId();
+        var item = new ChatQueue.Item(queueId, sessionId,
+            userId == null || userId.isBlank() ? DEFAULT_USER_ID : userId,
+            accountId == null || accountId.isBlank()
+                ? ChatSessionStore.DEFAULT_ACCOUNT : accountId,
+            clean, attachmentIds == null ? java.util.List.of() : java.util.List.copyOf(attachmentIds),
+            System.currentTimeMillis());
+        return chatQueue.offer(item)
+            ? new QueueResult(true, null, queueId)
+            : new QueueResult(false, "queue_full", null);
+    }
+
+    /** 当前会话排队状态；无队列返回 null。 */
+    public QueueStatus queueStatus(String sessionId) {
+        var s = chatQueue.status(sessionId);
+        return s == null ? null : new QueueStatus(s.queueId(), s.state().name().toLowerCase(),
+            s.preview(), s.createdAt(), s.error());
+    }
+
+    /** 排队状态（对外只暴露小写状态名，不暴露内部枚举）。 */
+    public record QueueStatus(String queueId, String state, String preview, long createdAt,
+                              String error) {}
+
+    /** 取消会话排队（不影响当前 run）。 */
+    public boolean cancelQueued(String sessionId) {
+        var before = chatQueue.status(sessionId);
+        if (before == null || (before.state() != ChatQueue.State.QUEUED
+                && before.state() != ChatQueue.State.RUNNING)) return false;
+        chatQueue.cancel(sessionId);
+        return true;
+    }
+
+    /** 清理已结束的队列状态；进行中的队列转为取消。 */
+    public boolean clearQueue(String sessionId) {
+        var snapshot = chatQueue.status(sessionId);
+        if (snapshot == null) return false;
+        if (snapshot.state() == ChatQueue.State.RUNNING) {
+            chatQueue.cancel(sessionId);
+            sessionRuns.cancel(sessionId);   // 已真正开始执行：停止运行，而不只是改状态
+            return true;
+        }
+        if (snapshot.state() == ChatQueue.State.QUEUED) {
+            chatQueue.cancel(sessionId);
+            return true;
+        }
+        chatQueue.clear(sessionId);
+        return true;
+    }
+
+    /** 队列受理结果；reason 为 null 表示已入队。 */
+    public record QueueResult(boolean queued, String reason, String queueId) {}
+
+    /** 当前 run 收尾后启动下一条排队消息（虚拟线程，不占 HTTP 线程）。 */
+    private void maybeStartQueued(String sessionId) {
+        var item = chatQueue.claim(sessionId);
+        if (item == null) return;
+        try {
+            Thread.ofVirtual().name("chat-queue-" + item.queueId()).start(() -> runQueued(item));
+        } catch (RuntimeException e) {
+            chatQueue.fail(item.queueId(), "queue_start_failed");
+            LOG.warn("Chat queue start failed for {}: {}", item.queueId(), e.getMessage());
+        }
+    }
+
+    private void runQueued(ChatQueue.Item item) {
+        try {
+            for (int i = 0; i < 1800; i++) {   // 最多等 15 分钟（审批挂起等）
+                if (chatQueue.cancelled(item.queueId())) return;
+                ChatResponse response = chat(item.userId(), item.message(), null,
+                    item.sessionId(), item.attachmentIds(), item.accountId());
+                if (!(response instanceof ChatResponse.BusyResponse)) {
+                    chatQueue.complete(item.queueId());
+                    return;
+                }
+                Thread.sleep(500);
+            }
+            chatQueue.fail(item.queueId(), "queue_wait_timeout");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            chatQueue.fail(item.queueId(), "queue_interrupted");
+        } catch (Exception e) {
+            LOG.warn("Chat queue run failed for {}: {}", item.queueId(), e.getMessage());
+            chatQueue.fail(item.queueId(), "queue_failed");
+        }
+    }
 
     /** 会话运行态快照。 */
     public record ChatSessionStatus(String sessionId, boolean busy, boolean admitting,
