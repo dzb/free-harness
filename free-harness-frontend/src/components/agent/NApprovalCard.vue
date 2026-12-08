@@ -260,15 +260,15 @@ async function respond(decision: 'approve' | 'reject' | 'skip', remember = false
 .tool {
   font-family: var(--font-mono, monospace);
   font-size: 12px;
-  color: #888;
+  color: var(--text-3);
   margin-left: 6px;
 }
 .line { margin-top: 3px; }
-.reason { color: #a06a00; }
-.danger { color: #d03050; }
+.reason { color: var(--warning); }
+.danger { color: var(--danger); }
 .edit-note {
   font-size: 12px;
-  color: #18a058;
+  color: var(--success);
   margin: 4px 0 8px;
 }
 .edit-area {
@@ -279,10 +279,10 @@ async function respond(decision: 'approve' | 'reject' | 'skip', remember = false
 }
 .edit-hint {
   font-size: 12px;
-  color: #888;
+  color: var(--text-3);
 }
 .edit-error {
-  color: #d03050;
+  color: var(--danger);
   font-size: 12px;
   word-break: break-all;
 }
@@ -299,6 +299,6 @@ async function respond(decision: 'approve' | 'reject' | 'skip', remember = false
 }
 .approval-done {
   font-size: 13px;
-  color: #888;
+  color: var(--text-3);
 }
 </style>
