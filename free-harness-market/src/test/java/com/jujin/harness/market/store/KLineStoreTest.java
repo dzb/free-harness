@@ -132,6 +132,23 @@ class KLineStoreTest {
     }
 
     @Test
+    void factorCoverageAcceptsIpoAfterLookbackStart() {
+        LocalDate start = LocalDate.of(2024, 7, 10);
+        LocalDate listed = LocalDate.of(2024, 6, 3);
+        // 600032：窗口起点之后上市，上市前既无 K 线也无因子 → 不应误报
+        store.upsert(List.of(bar(listed), bar(LocalDate.of(2024, 7, 9)), bar(start)),
+            "600032", Market.CN, KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
+        factors.upsertFactors("600032", Market.CN, List.of(
+            new AdjustmentFactorStore.Factor(listed, BigDecimal.ONE),
+            new AdjustmentFactorStore.Factor(LocalDate.of(2024, 7, 9), BigDecimal.ONE),
+            new AdjustmentFactorStore.Factor(start, BigDecimal.ONE)));
+
+        var report = store.factorCoverage(start, 460);
+        assertFalse(report.missingSample().contains("600032"),
+            "起点后上市的股票应从首个交易日计算因子覆盖");
+    }
+
+    @Test
     void storedAdjustMismatchUsesDedicatedIntegrityException() {
         String code = "601288";
         store.upsert(List.of(bar(LocalDate.of(2024, 5, 6))), code, Market.CN,
