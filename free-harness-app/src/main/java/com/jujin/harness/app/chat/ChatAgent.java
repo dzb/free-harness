@@ -6,6 +6,7 @@ import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.diagnosis.DiagnosisResult;
 import com.jujin.harness.diagnosis.LlmClient;
 import com.jujin.harness.diagnosis.store.JsonlDiagnosisStore;
+import com.jujin.harness.infra.document.DocumentChunkStore;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.TickerNormalizer;
 import com.jujin.harness.agent.ability.Ability;
@@ -65,6 +66,7 @@ public final class ChatAgent {
     private final ChatSessionRuns sessionRuns = new ChatSessionRuns();
     private final ChatQueue chatQueue = new ChatQueue();
     private final GoalStore goals;
+    private final DocumentChunkStore documentChunks;
     /** 当前线程占住的会话运行（供 handleGeneralChat/底层检查取消）。 */
     private final ThreadLocal<ChatSessionRuns.ActiveRun> currentRun = new ThreadLocal<>();
     /** 审批决策审计（append-only JSONL；不参与权限判定，写失败不阻断审批）。 */
@@ -130,6 +132,7 @@ public final class ChatAgent {
         com.jujin.harness.market.store.CachedDataReader localDataStore,
         com.jujin.harness.app.diagnosis.DiagnosisRunService diagnosisRunService,
         GoalStore goals,
+        DocumentChunkStore documentChunks,
         @com.jujin.freeway.ioc.annotation.Symbol("${chat.session.persist:true}") boolean sessionPersist
     ) {
         this.intentClassifier = intentClassifier;
@@ -146,6 +149,7 @@ public final class ChatAgent {
         this.localDataStore = localDataStore;
         this.diagnosisRunService = diagnosisRunService;
         this.goals = goals;
+        this.documentChunks = documentChunks;
         var sessionsDir = sessionPersist
             ? com.jujin.harness.kernel.DataLayout.sessionsDir() : null;
         this.attachments = new ChatAttachments(sessionsDir);
@@ -664,7 +668,20 @@ public final class ChatAgent {
             var docs = attachments.stream()
                 .filter(a -> !"image".equals(a.kind())).toList();
             for (var a : docs) {
-                docBlock += ChatAttachments.extractText(a, docBudget) + "\n\n";
+                String extracted = ChatAttachments.extractText(a, docBudget);
+                docBlock += extracted + "\n\n";
+                // 文档附件进入片段级 RAG：始终用全文抽取（最多 100 万字符），
+                // 不在每轮重复抽——首次入索引后按 attachmentId 跳过。
+                if (!documentChunks.hasAttachment(userId, a.id())) {
+                    String full = ChatAttachments.extractText(a, 1_000_000);
+                    if (!full.startsWith("【附件") || !full.contains("暂不支持")) {
+                        try {
+                            documentChunks.indexAttachment(userId, sessionId, a.id(), a.name(), full);
+                        } catch (Exception e) {
+                            LOG.debug("附件入知识库失败（不阻断对话）: {}", e.getMessage());
+                        }
+                    }
+                }
             }
             // 日期快照（latest_reminder 语义对标）：跨日首轮才注入，同日不重复
             String today = com.jujin.harness.market.TimeUtils.nowCn().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE)
@@ -1462,6 +1479,8 @@ public final class ChatAgent {
             + "失效条件复核 → `list_invalidations`/`settle_invalidation`。\n");
         sb.append("- 批量分析自选（\"把自选都分析一遍\"）→ `batch_analyze`（异步），进度 `get_batch_status`。\n");
         sb.append("- 过往认知 → `memory_search`；值得长期保留的认知用 `memory_write` 沉淀。\n");
+        sb.append("- 用户上传的文档或此前抓取的网页内容 → `search_documents` 按片段检索；"
+            + "引用时标明来源/标题/片段号，不要把片段当全文。\n");
         sb.append("- 长期/多步目标（持续跟踪、先…再…、分阶段完成）→ `goal_create` 建档；"
             + "每次推进后用 `goal_update` 写 progress/next_step，达成或受阻时更新 status；"
             + "同一会话只有一个目标，不要重复创建。\n");

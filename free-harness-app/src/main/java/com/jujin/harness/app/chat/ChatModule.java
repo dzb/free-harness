@@ -58,5 +58,10 @@ public final class ChatModule implements ModuleEx {
         routes.add(Route.post("/api/goals", com.jujin.harness.app.goal.handler.GoalHandlers.CreateGoal.class));
         routes.add(Route.post("/api/goals/update", com.jujin.harness.app.goal.handler.GoalHandlers.UpdateGoal.class));
         routes.add(Route.delete("/api/goals", com.jujin.harness.app.goal.handler.GoalHandlers.ClearGoal.class));
+        // 文档知识库 — 片段级 RAG 检索/文本入库/删除（网页由 web_fetch 自动沉淀）
+        routes.add(Route.get("/api/documents", com.jujin.harness.app.document.handler.DocumentHandlers.ListDocuments.class));
+        routes.add(Route.get("/api/documents/search", com.jujin.harness.app.document.handler.DocumentHandlers.SearchDocuments.class));
+        routes.add(Route.post("/api/documents", com.jujin.harness.app.document.handler.DocumentHandlers.IngestDocument.class));
+        routes.add(Route.delete("/api/documents", com.jujin.harness.app.document.handler.DocumentHandlers.DeleteDocument.class));
     }
 }

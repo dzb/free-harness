@@ -80,7 +80,7 @@ live 集（真实行情源 / LLM / 子进程）由 `HARNESS_LIVE=1 jeno test` �
 | `free-harness-market` | 行情数据层：POJO/值类型 + HTTP 客户端 + SourceAdapter 采集 + SQLite 存储（store/collector/cache/migration）+ 市场域能力（quotes/portfolio/data-router…） |
 | `free-harness-strategy` | 评分/因子（BatchScoreEngine/FactorEngine/ScoringProfile）+ 内置策略插件（momentum/value/garp/aigu/aigu2）+ 策略无关运行时（ScoringSignalProvider/TradingStrategy/StrategyProvider/BacktestAssembly/ExitRule/KLineMarketDataAccess） |
 | `free-harness-diagnosis` | LLM 诊断引擎：7 角色分析师 + 辩论 + DAG（35 图节点，light/full 两模式） |
-| `free-harness-infra` | 非行情基础设施：web 检索（SearchChain/SsrfGuard/DocumentKnowledgeIndex）+ MCP 外部工具 + 长期记忆（MemoryStore/MemoryAbility）。依赖 kernel/agent/market，不反向依赖 diagnosis/strategy |
+| `free-harness-infra` | 非行情基础设施：web 检索（SearchChain/SsrfGuard/DocumentKnowledgeIndex）+ 文档 RAG（DocumentChunkStore/TextChunker）+ MCP 外部工具 + 长期记忆（MemoryStore/MemoryAbility）。依赖 kernel/agent/market，不反向依赖 diagnosis/strategy |
 | `free-harness-backtest` | 组合回测引擎 + 插件宿主（StrategyPlugin/StrategyPluginRegistry/BacktestAssembly） |
 | `free-harness-app` | HTTP handlers + chat/TUI + AgentApp.main() — umbrella module |
 | `free-harness-testkit` | 测试期共享 fixture（TestDbs 临时 SQLite）。只进 `[deps-dev]`，不进运行时依赖链 |
@@ -168,6 +168,7 @@ free-harness-market/   model/ spi/ client/ http/ adapter/ service/ ability/ stor
                        bootstrap/ health/ notification/ normalize/
 
 free-harness-infra/    web/（SearchChain/SsrfGuard/DocumentKnowledgeIndex/WebResearchAbility）
+                       document/（TextChunker/DocumentChunkStore：分块 + FTS 片段检索）
                        mcp/（McpToolsService/McpClientProvider/McpExternalAbility）
                        memory/（MemoryStore/MemoryAbility/MemoryContextBuilder）
 
@@ -202,7 +203,7 @@ free-harness-testkit/  TestDbs（测试临时 SQLite）
 - **记忆**：`/api/memory`（+`/{code}`、`POST /{code}/reflect`——DiagnosisMemory 复盘）、`/api/memory/stats`（长期记忆 MemoryStore）、`/api/search`
 - **评分/回测**：`/api/batch/{run,status,recommendations}`（+DELETE `/api/batch`）、`/api/backtest/{run,latest,jobs,jobs/{id},calibrate,multi,multi/{id}}`、`/api/calibration/proposals`（+`/{id}/decide`）、`/api/admin/factor-panel/{build,status,invalidate}`（+`/build/progress`）
 - **工具/系统**：`/api/tools`、`POST /api/tools/invoke`、`/api/tools/mcp/{status,servers,servers/{name},reload}`、`/api/roles`、`/api/routes`、`/api/runtime/{description,build-info}`、`/api/metrics`、`/api/heartbeat/status`、`/api/health/all`
-- **对话/画像/事件**：`/api/chat`（+`/stream` SSE、`/history`、`/attachment`、`/session/*`、`POST /hitl/respond`、`GET /hitl/pending`、`GET|POST /approval/mode`、`GET /status`、`POST /stop`、`POST /steer`、`POST|GET|DELETE /queue`）、`/api/goals`（+`POST /update`、DELETE）、`/api/profile`、`/api/events/stream`（SSE）
+- **对话/画像/事件**：`/api/chat`（+`/stream` SSE、`/history`、`/attachment`、`/session/*`、`POST /hitl/respond`、`GET /hitl/pending`、`GET|POST /approval/mode`、`GET /status`、`POST /stop`、`POST /steer`、`POST|GET|DELETE /queue`）、`/api/goals`（+`POST /update`、DELETE）、`/api/documents`（+`/search`、POST 入库、DELETE）、`/api/profile`、`/api/events/stream`（SSE）
 - **首启/设置**：`/api/boot/{status,start,defer,skip-stock/{code}}`、`/api/setup/*`（LLM/搜索向导）、`/api/settings/{web,tui}`
 - **调度**：`/api/scheduler/{status,trigger/{name},research-tasks,research-tasks/{id}}`
 - **基础设施/Admin**：`GET /healthz`；`/api/admin/{export,import}-datapack`
@@ -250,7 +251,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - **No secrets in code.** All API keys and URLs via env vars or `~/.free-harness/config.toml` / `config.json`。
 - **分支与 PR：合并即删** — 一个 PR 一个分支；合并后本地 `git branch -d`，远端由仓库的「Automatically delete head branches」自动清理。worker 用完的 worktree 立刻 `git worktree remove`，不要跨任务复用（`target/` 会累积到几百 MB）。
 - **Frontend:** Vue 3 Composable API + TypeScript（naive-ui / lightweight-charts / pinia / vue-router）。stores：market / account / diagnosis / ui / notification / boot；路由以 `router/index.ts` 为准（含 `/setup` 准备页）；个股诊断不是独立路由——HomeView 内嵌 `DiagnosisPanel.vue`。测试：vitest 5 + @vue/test-utils（`src/**/*.spec.ts`；纯逻辑 + jsdom 组件测试）；CI frontend job 含 `npm test`。
-- **Frontend agent 化 + Chat 体验面:** 动作域按钮经 `POST /api/tools/invoke` 走 ToolRuntime（按钮 = agent 工具的 UI 投影，用户点击=授权、DENY 规则仍拦）；渲染域（图表/列表/SSE）保留 REST；client 在 `api/tools.ts`，组件 `NToolInvoke`。对话走 `GET /api/chat/stream` SSE（工具调用经 `AgentRunner.toolObserver` 实时出轨迹卡；result 复用 POST 同形状；停止按钮调 `POST /api/chat/stop`，TUI `/stop`；运行中输入框保持可用，回车/`💬 插话` 调 `POST /api/chat/steer` 把补充送进当前 run，零持久化，见 `docs/chat-steer.md`；`⏳ 排队` 调 `POST /api/chat/queue`，当前 run 结束后由后台虚拟线程执行一条，轮询状态后刷新，见 `docs/chat-queue.md`；当前会话目标在消息区下方显示 `🎯` 目标条（推进/暂停/继续/清除），由模型 `goal_*` 工具或 `/api/goals` 维护，见 `docs/goal.md`）；多会话 + 历史恢复 + 编辑重发（服务端 truncate）+ 附件（📎/粘贴/拖拽；文档抽文本、图片走多模态 content parts，附件内容不落历史只随轮注入）。多轮历史按 `ChatHistoryPolicy` 分层回放（最近 FULL 工具全文/之后摘要/更早仅结论，总预算 8K 字符，见 `docs/chat-history.md`）。
+- **Frontend agent 化 + Chat 体验面:** 动作域按钮经 `POST /api/tools/invoke` 走 ToolRuntime（按钮 = agent 工具的 UI 投影，用户点击=授权、DENY 规则仍拦）；渲染域（图表/列表/SSE）保留 REST；client 在 `api/tools.ts`，组件 `NToolInvoke`。对话走 `GET /api/chat/stream` SSE（工具调用经 `AgentRunner.toolObserver` 实时出轨迹卡；result 复用 POST 同形状；停止按钮调 `POST /api/chat/stop`，TUI `/stop`；运行中输入框保持可用，回车/`💬 插话` 调 `POST /api/chat/steer` 把补充送进当前 run，零持久化，见 `docs/chat-steer.md`；`⏳ 排队` 调 `POST /api/chat/queue`，当前 run 结束后由后台虚拟线程执行一条，轮询状态后刷新，见 `docs/chat-queue.md`；当前会话目标在消息区下方显示 `🎯` 目标条（推进/暂停/继续/清除），由模型 `goal_*` 工具或 `/api/goals` 维护，见 `docs/goal.md`；上传文档/网页片段进知识库，模型用 `search_documents` 检索并标来源，见 `docs/rag.md`）；多会话 + 历史恢复 + 编辑重发（服务端 truncate）+ 附件（📎/粘贴/拖拽；文档抽文本、图片走多模态 content parts，附件内容不落历史只随轮注入）。多轮历史按 `ChatHistoryPolicy` 分层回放（最近 FULL 工具全文/之后摘要/更早仅结论，总预算 8K 字符，见 `docs/chat-history.md`）。
 
 ## Operations
 
@@ -273,6 +274,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - 运行中插话（`docs/chat-steer.md`）：`POST /api/chat/steer` 写 `ActiveRun` 邮箱（单 run 5 条 / 单条 2000 字符），`AgentRunner` 在第 2 轮起注入 `[用户实时补充]`；零持久化、不新起 run、停止清空邮箱。
 - 会话排队（`docs/chat-queue.md`）：`ChatQueue` 每会话保存一条待执行消息；当前 run 的 finally claim 后在虚拟线程执行（无 SSE，结果写历史），客户端轮询状态后刷新；`POST /api/chat/stop` 同时取消当前 run 与队列；不跨重启。
 - 会话目标（`docs/goal.md`）：`GoalStore` 单会话单槽（`sessions/goals/{sid}.json`），`GoalAbility` 提供 `goal_get/create/update/clear`；system 尾部注入当前目标，前端目标条可暂停/继续/清除；v1 不自动调度、不跑预算/验证器。
+- 文档 RAG（`docs/rag.md`）：`DocumentChunkStore` 把网页/上传文档拆成片段（FTS5 + CJK LIKE 兜底），owner 隔离；`search_documents` 返回来源/标题/片段号；词法检索，不依赖 embedding。
 - `memory_write` 走审批（会注入后续 system prompt）；`memory_search` 只读免审。MCP 外部工具审批走 `MCP_APPROVAL`（ask|allow，缺省 ask）。
 - 用户权限规则 `permissions.json`（`docs/permissions.md`）：工具级 + 参数级（顶层 `field` + glob，只允许 DENY/ASK）；priority<100，热重载；参数级 ALLOW 拒绝（配置不能放宽权限）。
 - 策略 id：插件 id 精确优先，未知 id fail-fast（不再静默回落 VALUE）；评分缓存文件名带 `ScoringProfile` 权重指纹，legacy 无指纹缓存不再复用。
@@ -314,6 +316,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - `docs/chat-steer.md` — 运行中插话：邮箱/推理边界注入/上限/API/竞态
 - `docs/chat-queue.md` — 运行中排队：单会话一条/后台执行/轮询状态/停止取消
 - `docs/goal.md` — 会话目标：单槽状态机/工具/注入/API/UI/边界
+- `docs/rag.md` — 文档 RAG：分块/FTS 片段检索/来源引用/owner 隔离/边界
 - `docs/ops-api.md` — 运维接口（curl/脚本）与典型操作
 - `docs/aigu-framework.md` / `docs/aigu-theory-standard.md` / `docs/aigu-pattern-standard.md`
 - `free-harness-app/src/main/resources/db/migration/` — SQL 迁移（V1 账本清理 / V2 存储所有权收尾；框架 MigrationRunner 只跑主库 `market.db`，其余库由各 Store `ensureTable`）
