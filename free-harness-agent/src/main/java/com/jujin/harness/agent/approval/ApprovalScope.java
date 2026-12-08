@@ -1,8 +1,8 @@
 package com.jujin.harness.agent.approval;
 
+import com.jujin.harness.agent.util.CanonicalJson;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -97,7 +97,7 @@ public final class ApprovalScope {
      * 哈希把内存占用固定为 64 字符。规范化保证同一组参数的不同 Map 顺序命中同一条。
      */
     public static String fingerprint(String toolName, Map<String, Object> args) {
-        String canonical = canonicalJson(args == null ? Map.of() : args);
+        String canonical = CanonicalJson.of(args == null ? Map.of() : args);
         try {
             var md = MessageDigest.getInstance("SHA-256");
             byte[] digest = md.digest((toolName + "\u0000" + canonical)
@@ -111,105 +111,4 @@ public final class ApprovalScope {
         }
     }
 
-    /** 稳定 JSON：对象键字典序、数组保序、字符串转义、null。 */
-    static String canonicalJson(Object value) {
-        var sb = new StringBuilder();
-        appendCanonical(sb, value);
-        return sb.toString();
-    }
-
-    private static void appendCanonical(StringBuilder sb, Object value) {
-        if (value == null) {
-            sb.append("null");
-        } else if (value instanceof String s) {
-            appendString(sb, s);
-        } else if (value instanceof Number || value instanceof Boolean) {
-            sb.append(value);
-        } else if (value instanceof Map<?, ?> map) {
-            sb.append('{');
-            var keys = new ArrayList<String>();
-            for (Object k : map.keySet()) keys.add(String.valueOf(k));
-            keys.sort(String::compareTo);
-            boolean first = true;
-            for (String k : keys) {
-                if (!first) sb.append(',');
-                first = false;
-                appendString(sb, k);
-                sb.append(':');
-                appendCanonical(sb, map.get(k));
-            }
-            sb.append('}');
-        } else if (value instanceof com.jujin.freeway.commons.json.JsonObject jo) {
-            sb.append('{');
-            var keys = new ArrayList<>(jo.keySet());
-            keys.sort(String::compareTo);
-            boolean first = true;
-            for (String k : keys) {
-                if (!first) sb.append(',');
-                first = false;
-                appendString(sb, k);
-                sb.append(':');
-                appendCanonical(sb, jo.get(k));
-            }
-            sb.append('}');
-        } else if (value instanceof com.jujin.freeway.commons.json.JsonArray ja) {
-            sb.append('[');
-            for (int i = 0; i < ja.size(); i++) {
-                if (i > 0) sb.append(',');
-                appendCanonical(sb, ja.get(i));
-            }
-            sb.append(']');
-        } else if (value instanceof Iterable<?> it) {
-            sb.append('[');
-            boolean first = true;
-            for (Object item : it) {
-                if (!first) sb.append(',');
-                first = false;
-                appendCanonical(sb, item);
-            }
-            sb.append(']');
-        } else if (value.getClass().isArray()) {
-            sb.append('[');
-            int n = java.lang.reflect.Array.getLength(value);
-            for (int i = 0; i < n; i++) {
-                if (i > 0) sb.append(',');
-                appendCanonical(sb, java.lang.reflect.Array.get(value, i));
-            }
-            sb.append(']');
-        } else {
-            // JsonObject / 其他结构化值：用其 JSON 表示再规范化一次
-            String json = com.jujin.freeway.commons.json.JsonUtils.toJson(value);
-            if (json != null && !json.isBlank()) {
-                try {
-                    var parsed = com.jujin.freeway.commons.json.JsonUtils.parse(json);
-                    if (parsed != null) {
-                        appendCanonical(sb, parsed);
-                        return;
-                    }
-                } catch (Exception ignored) {
-                    // 不是合法 JSON —— 按字符串处理
-                }
-            }
-            appendString(sb, String.valueOf(value));
-        }
-    }
-
-    private static void appendString(StringBuilder sb, String s) {
-        sb.append('"');
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            switch (c) {
-                case '"' -> sb.append("\\\"");
-                case '\\' -> sb.append("\\\\");
-                case '\n' -> sb.append("\\n");
-                case '\r' -> sb.append("\\r");
-                case '\t' -> sb.append("\\t");
-                default -> {
-                    if (c < 0x20) sb.append(String.format("\\u%04x", (int) c));
-                    else sb.append(c);
-                }
-            }
-        }
-        sb.append('"');
-    }
 }

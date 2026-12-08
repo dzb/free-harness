@@ -39,6 +39,7 @@ import java.util.Set;
  *       ≥{@link #STABLE_READ_MIN_REPEATS} 次 = 合法深度排查，第 2 层不判（第 3/4 层仍判）</li>
  *   <li><b>最终上限</b>：非节奏完全相同调用连续 {@link #FINAL_CONSECUTIVE_LIMIT} 次、
  *       相同结果持续 {@link #FINAL_STREAK_MS} → 不经复核直接 hard stop</li>
+ *   <li><b>工具排除</b>：长轮询工具（查 job 状态等）的重复是业务语义，不参与任何层判定</li>
  * </ul>
  */
 public final class ToolLoopGuard {
@@ -89,6 +90,9 @@ public final class ToolLoopGuard {
                        boolean isWrite, String errorCategory) {}
 
     // ── 状态 ────────────────────────────────────────────────
+    /** 长轮询/合法重复工具：不参与任何层判定。 */
+    private final Set<String> excludedTools = new HashSet<>();
+
     private final Deque<Fingerprint> window = new ArrayDeque<>();
     /** 原始调用证据（有界，evidence() 用——复核层要看真实 input/output，不是指纹串）。 */
     private final ArrayDeque<Call> evidenceTrail = new ArrayDeque<>();
@@ -114,6 +118,9 @@ public final class ToolLoopGuard {
      *                      认不出的类别传 "other"——不参与契约熔断，防误伤。
      */
     public Verdict onResult(Call call) {
+        if (call == null || excludedTools.contains(call.tool())) {
+            return Verdict.OK;
+        }
         evidenceTrail.addLast(call);
         while (evidenceTrail.size() > EVIDENCE_TRAIL_SIZE) evidenceTrail.removeFirst();
         String fullFp = call.tool() + "\u0000" + call.input() + "\u0000"
@@ -203,6 +210,16 @@ public final class ToolLoopGuard {
                 + " 种调用（3-4 调用轮转）", call.tool(), windowDistinct);
 
         return Verdict.OK;
+    }
+
+    /** 排除工具（长轮询等合法重复）；排除项不参与守卫状态与证据。 */
+    public ToolLoopGuard excludeTools(String... toolNames) {
+        if (toolNames != null) {
+            for (String name : toolNames) {
+                if (name != null && !name.isBlank()) excludedTools.add(name);
+            }
+        }
+        return this;
     }
 
     private boolean hasRepeatedFingerprint() {

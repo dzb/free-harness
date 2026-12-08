@@ -3,6 +3,16 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 工具边界（错误分类 / 只读重试 / canonical 指纹）
+
+- `ToolErrorKind` + `ToolErrorClassifier` + `ToolReply.errorKind()`：失败按
+  MISSING_ARGUMENT/INVALID_ARGUMENT/PARSE/TIMEOUT/NETWORK/HTTP_*/RATE_LIMIT/AUTH/NO_DATA/UPSTREAM 分类；
+  legacy 只识别明确错误前缀，避免成功载荷误判。
+- 只读工具对 NETWORK/HTTP_5XX/RATE_LIMIT/UPSTREAM 自动重试一次（250ms，`[tool-retry]`）；
+  写工具、参数错误、鉴权、404、超时不重试。`ToolLoopGuard` 第 4 层由此真正生效。
+- `CanonicalJson` 统一审批记忆与循环守卫指纹（对象键序无关）；`ToolLoopGuard.excludeTools`
+  排除 `get_job_status`/`get_batch_status`/`get_backtest_job`/`get_latest_diagnosis` 长轮询。
+
 ## Unreleased — 会话运行准入（P0）
 
 - **每会话单飞**：`ChatSessionRuns` 原子占位，同会话并发 chat 返回 `BUSY`（POST 409 / SSE error）；

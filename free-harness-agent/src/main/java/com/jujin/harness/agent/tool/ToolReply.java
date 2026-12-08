@@ -10,7 +10,8 @@ import java.util.Map;
  * <ul>
  *   <li>{@code ok} + 非 degraded：正常成功；</li>
  *   <li>{@code ok} + degraded：成功但数据降级（兜底源/截断/旧缓存），meta 带原因；</li>
- *   <li>{@code !ok}：失败（参数错误/执行异常/超时），text 为一句中文原因；</li>
+ *   <li>{@code !ok}：失败（参数错误/执行异常/超时），text 为一句中文原因，
+ *       meta.errorKind = {@link ToolErrorKind}（重试/契约熔断消费）；</li>
  *   <li>{@code legacy}：旧工具只返回字符串，状态未知——分类回落到文本启发式。</li>
  * </ul>
  *
@@ -41,9 +42,16 @@ public record ToolReply(String text, boolean ok, boolean degraded, boolean legac
         return new ToolReply(text, true, true, false, m);
     }
 
-    /** 失败（参数/异常/超时）。 */
+    /** 失败（参数/异常/超时）——按文案推断错误类别。 */
     public static ToolReply error(String text) {
-        return new ToolReply(text, false, false, false, Map.of());
+        return error(text, ToolErrorClassifier.infer(text));
+    }
+
+    /** 失败，显式指定错误类别（推荐：异常/超时/限流等可确定时用）。 */
+    public static ToolReply error(String text, ToolErrorKind kind) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("errorKind", (kind != null ? kind : ToolErrorKind.OTHER).name());
+        return new ToolReply(text, false, false, false, m);
     }
 
     /** 旧工具字符串（状态未知，分类回落到文本启发式）。 */
@@ -54,5 +62,16 @@ public record ToolReply(String text, boolean ok, boolean degraded, boolean legac
     /** 只替换文本，状态保持不变（守卫警告注入等）。 */
     public ToolReply withText(String newText) {
         return new ToolReply(newText, ok, degraded, legacy, meta);
+    }
+
+    /**
+     * 失败类别；成功/旧字符串为 null。
+     *
+     * <p>显式 {@code errorKind} 优先；旧数据/手写 meta 缺失时回落 OTHER。
+     */
+    public ToolErrorKind errorKind() {
+        if (ok) return null;
+        Object v = meta.get("errorKind");
+        return v instanceof String s ? ToolErrorKind.parse(s) : ToolErrorKind.OTHER;
     }
 }
