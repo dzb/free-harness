@@ -42,7 +42,7 @@ public final class FactorPanelStore {
     private static final Logger LOG = LoggerFactory.getLogger(FactorPanelStore.class);
 
     /** 因子公式/门禁口径版本。任何 FactorEngine 稳定因子变更必须递增。 */
-    static final String PANEL_VERSION = "v7";
+    static final String PANEL_VERSION = "v8";
 
     private final Path root;
     private final String fixedRevision;
