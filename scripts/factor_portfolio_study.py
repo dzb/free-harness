@@ -230,7 +230,7 @@ def main() -> int:
                 periods.append((d, exit_date, 0, 0.0, 0.0, 1.0, next_cash))
             else:
                 entry_day = dsb[kb + 1]
-                exit_day = dsb[kb + 1 + HOLD]
+                exit_day = dsb[forward_exit_index(kb, HOLD)]
                 for code in picked:
                     rec = bars.get(code)
                     if not rec:
