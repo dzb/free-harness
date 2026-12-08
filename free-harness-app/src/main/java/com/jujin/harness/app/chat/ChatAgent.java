@@ -59,6 +59,8 @@ public final class ChatAgent {
     private final ToolRuntime toolRuntime;
     private final com.jujin.harness.market.store.CachedDataReader localDataStore;
     private final ChatHitlStore hitlStore = new ChatHitlStore();
+    /** 审批决策审计（append-only JSONL；不参与权限判定，写失败不阻断审批）。 */
+    private final ApprovalAudit approvalAudit = new ApprovalAudit();
     /** 会话级审批上下文：模式 + 「总是允许」记忆。重启丢失（宁可多问一次）。 */
     private final java.util.concurrent.ConcurrentHashMap<String, ApprovalScope> approvalScopes =
         new java.util.concurrent.ConcurrentHashMap<>();
@@ -964,6 +966,18 @@ public final class ChatAgent {
             if (!result.complete()) return approvalResponse(pend);
             return ChatResponse.text("该审批已提交，正在恢复对话。");
         }
+
+        var auditUser = chatMemory.userIdOf(pend.sessionId());
+        var auditAccount = accountOfRun(pend.run());
+        var auditCall = pend.call(toolCallId);
+        if (auditCall != null) {
+            approvalAudit.decision(pend.sessionId(), auditUser, auditAccount, pend,
+                auditCall, decision, pend.degraded());
+        }
+        if (result.complete()) {
+            approvalAudit.batchComplete(pend.sessionId(), auditUser, auditAccount, pend);
+        }
+
         if (!result.complete()) {
             // 并发决策竞态：另一请求可能已补齐本批并移出；这时不能再展示已失效的卡。
             if (hitlStore.getBatch(pend.batchId()) == null) {
@@ -1042,7 +1056,14 @@ public final class ChatAgent {
         var pending = new ChatHitlStore.Pending(sessionId, batchId, calls, Map.of(), e, run,
             java.time.Instant.now().toString());
         hitlStore.put(pending);
+        approvalAudit.batchOpen(sessionId, chatMemory.userIdOf(sessionId), accountOfRun(run),
+            pending);
         return pending;
+    }
+
+    private static String accountOfRun(Map<String, Object> run) {
+        return run != null && run.get("account") instanceof String a && !a.isBlank()
+            ? a : null;
     }
 
     /** 批次 → 审批卡片响应（只展示仍待决策的卡；全部已决策时回退全量）。 */

@@ -200,7 +200,31 @@ AgentRunner.resume(spec, bindings, opts, suspension, decisions)
   `/approvals` 可重新打开挂起批次，`/mode` 查看/切换审批模式。
 - 高风险卡不显示「批准并记住」按钮（Web 同款规则），TUI 选择 `a` 时会明确提示。
 
-## 8. 测试
+## 8. 审计账本
+
+审批是安全相关事实，日志会轮转、会话会被删除，因此单独写一份 append-only JSONL：
+
+```
+<dataRoot>/audit/approvals.jsonl      # 用户级；与 logs/ 分开，不参与轮转
+```
+
+一行一个事件，`ts` 为 UTC ISO-8601：
+
+| event | 时机 | 关键字段 |
+|---|---|---|
+| `batch_open` | 挂起批次登记时 | `batchId` / `session` / `user` / `account` / `calls[]`（`callId`、`tool`、`fingerprint`、`reason`、`alwaysAsk`、`readOnly`） |
+| `decision` | 每张卡提交决策时（重复提交不再记） | `callId` / `tool` / `fingerprint` / `action` / `remember` / `comment?` / `modifiedKeys?` / `remaining` / `degraded` |
+| `batch_complete` | 本批全部决策齐备时 | `calls` / `approved` / `skipped` / `rejected` / `degraded` |
+
+安全边界：
+
+- **参数不落原文**：`fingerprint` = 工具名 + 规范化参数的 SHA-256（与「总是允许」记忆同口径）；
+  `modifiedArgs` 只记键名；备注截断 500 字符（审批理由本身是审计事实）。
+- **写失败 fail-open**：只打 WARN，不阻断审批/续跑；审计是观测面，不是安全闸。
+- 文件创建后尝试设 `rw-------`（非 POSIX 忽略）；数据根本身是用户私有。
+- 不自动轮转/删除；需要归档时由用户自行搬走（审计不可变）。
+
+## 9. 测试
 
 - `ApprovalDecisionTest`：动作解析、参数防御拷贝、记忆逐字匹配/顺序无关/上限。
 - `ToolRuntimeTest`：预检只读 vs 写、记忆精确参数、AUTO 不绕 `alwaysAsk`、
@@ -208,12 +232,13 @@ AgentRunner.resume(spec, bindings, opts, suspension, decisions)
 - `AgentRunnerTest`：批挂起零执行、整批卡片、续跑顺序、跳过/拒绝、记住生效。
 - `ChatHitlStoreTest`：逐张决策、全批齐备、重复决策幂等、跨会话拒绝、
   同会话新批作废旧批、重启降级恢复、TTL。
+- `ApprovalAuditTest`：三段生命周期 JSONL、参数不落原文、指纹稳定、写失败 fail-open。
 - `TuiApprovalTest`：动作映射、新/旧卡片协议解析。
 - 前端 `NApprovalCard.spec.ts`：单卡批准/拒绝、批逐张切换、记住、高风险隐藏。
 
-## 9. 后续可做（不在本次范围）
+## 10. 后续可做（不在本次范围）
 
-- 审批决策审计账本（append-only JSONL：谁在何时批准了什么，参数只存哈希）；
 - 挂起态完整序列化（messages + 可重建的 bindings），重启后直接续跑而非降级；
 - 会话级「撤销记忆」（目前只能等 TTL/重启或换会话）；
-- 审批卡的参数编辑 UI（后端已支持 `modifiedArgs`，TUI/Web 尚未暴露编辑器）。
+- 审批卡的参数编辑 UI（后端已支持 `modifiedArgs`，TUI/Web 尚未暴露编辑器）；
+- 审计账本的查询/汇总接口（当前直接读 JSONL）。
