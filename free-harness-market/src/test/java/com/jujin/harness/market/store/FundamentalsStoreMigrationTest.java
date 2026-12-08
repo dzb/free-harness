@@ -17,6 +17,27 @@ class FundamentalsStoreMigrationTest {
     Path dir;
 
     @Test
+    void latestOnlyReportIsMigratedExactlyOnce() {
+        var db = Database.create(PoolConfig.defaults(
+            "jdbc:sqlite:" + dir.resolve("latest-only.db") + "?busy_timeout=10000", "sa", ""));
+        try {
+            new FundamentalsStore(db);
+            db.execute("""
+                INSERT INTO fin_data(code, report_date, publish_date, eps)
+                VALUES ('600012', '2024-09-30', '2024-10-15', 3)""");
+            new FundamentalsStore(db);
+            var reopened = new FundamentalsStore(db);
+            assertEquals(1L, reopened.replayCoverage("600012").versions());
+            assertEquals(1L, reopened.replayCoverage("600012").legacyRevisions());
+            assertTrue(reopened.query("600012", LocalDate.of(2024, 10, 20)).contains("EPS:3"));
+            assertTrue(reopened.queryHistoryStrict("600012", LocalDate.of(2024, 10, 14), 90, 1)
+                .isEmpty());
+        } finally {
+            db.close();
+        }
+    }
+
+    @Test
     void legacyVersionTableMigrates() {
         var db = Database.create(PoolConfig.defaults(
             "jdbc:sqlite:" + dir.resolve("legacy.db") + "?busy_timeout=10000", "sa", ""));

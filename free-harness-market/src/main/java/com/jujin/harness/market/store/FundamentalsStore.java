@@ -95,6 +95,10 @@ public final class FundamentalsStore {
             :gross_margin, :net_margin, :debt_ratio, :current_ratio,
             :revenue_yoy, :profit_yoy, :op_cf_ps, :total_assets, :total_equity)""";
 
+    // 旧启动逻辑可能回填了错误的 legacy 行。同一可见日、同一观测日优先采用具名内容修订。
+    private static final String REVISION_ORDER = "visible_date DESC, observed_date DESC, "
+        + "CASE WHEN revision_id = 'legacy' THEN 1 ELSE 0 END, revision_id DESC";
+
     private static final String HISTORY_SQL = """
         SELECT report_date, publish_date, visible_date, observed_date,
                revenue, net_profit, roe, eps, bps,
@@ -103,7 +107,7 @@ public final class FundamentalsStore {
         FROM (
             SELECT v.*, ROW_NUMBER() OVER (
                        PARTITION BY report_date
-                       ORDER BY visible_date DESC, observed_date DESC, revision_id DESC) AS rn
+                       ORDER BY %s) AS rn
             FROM fin_data_versions v
             WHERE code = :code AND
                   ((observed_date IS NOT NULL AND observed_date <= :as_of)
@@ -113,14 +117,14 @@ public final class FundamentalsStore {
                        AND report_date <= :cutoff))
         ) WHERE rn = 1
         ORDER BY report_date DESC
-        LIMIT :limit""";
+        LIMIT :limit""".formatted(REVISION_ORDER);
 
     private static final String QUERY_LATEST_SQL = """
         SELECT revenue, net_profit, roe, eps
         FROM (
             SELECT v.*, ROW_NUMBER() OVER (
                        PARTITION BY report_date
-                       ORDER BY visible_date DESC, observed_date DESC, revision_id DESC) AS rn
+                       ORDER BY %s) AS rn
             FROM fin_data_versions v
             WHERE code = :code AND
                   ((observed_date IS NOT NULL AND observed_date <= :as_of)
@@ -130,7 +134,7 @@ public final class FundamentalsStore {
                        AND report_date <= :cutoff))
         ) WHERE rn = 1
         ORDER BY report_date DESC
-        LIMIT 1""";
+        LIMIT 1""".formatted(REVISION_ORDER);
 
     private final Database db;
 
@@ -148,7 +152,7 @@ public final class FundamentalsStore {
         db.execute(DDL);
         db.execute(VERSIONS_DDL);
         migrateVersionTableIfNeeded();
-        // 旧库一次性把当前行迁入版本表；之后每次 upsert 都保留更正前版本。
+        // 只迁移尚无任何历史修订的报告期；当前快照可能已包含后续更正。
         db.execute("""
             INSERT OR IGNORE INTO fin_data_versions
                 (code, report_date, visible_date, revision_id, observed_date, publish_date,
@@ -158,7 +162,10 @@ public final class FundamentalsStore {
                    publish_date, publish_date,
                    revenue, net_profit, roe, eps, bps, gross_margin, net_margin, debt_ratio,
                    current_ratio, revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity
-            FROM fin_data""");
+            FROM fin_data f
+            WHERE NOT EXISTS (
+                SELECT 1 FROM fin_data_versions v
+                WHERE v.code = f.code AND v.report_date = f.report_date)""");
         // 主键 (code, report_date) 前缀已覆盖按 code 的查询，单列 code 索引冗余
         db.execute("DROP INDEX IF EXISTS idx_fin_code");
         db.execute("CREATE INDEX IF NOT EXISTS idx_fin_date ON fin_data(report_date)");
@@ -385,8 +392,7 @@ public final class FundamentalsStore {
                 + " revenue, net_profit, roe, eps, bps, gross_margin, net_margin, debt_ratio,"
                 + " current_ratio, revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity"
                 + " FROM fin_data_versions"
-                + " ORDER BY code, report_date DESC, visible_date DESC, observed_date DESC,"
-                + " revision_id DESC";
+                + " ORDER BY code, report_date DESC, " + REVISION_ORDER;
             for (var e : db.query(sql).list(FinDataEntity.class)) {
                 out.computeIfAbsent(e.code(), k -> new java.util.ArrayList<>()).add(e);
             }

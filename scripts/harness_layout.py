@@ -28,6 +28,8 @@ import os
 import sys
 from pathlib import Path
 
+# 与 Java FactorPanelStore.PANEL_VERSION 同步。
+FACTOR_PANEL_VERSION = "v8"
 _DEFAULT_DATA_ROOT = Path.home() / ".free-harness"
 
 
@@ -69,21 +71,17 @@ def port_file_candidates() -> list[Path]:
 
 
 def factor_panel_dir() -> Path:
-    """当前 FactorPanel 修订目录；自动选择最新版本目录（v1→v2→v3…），
-    修订文件缺失时回退 r0，目录不存在由调用方报错。"""
-    root = outputs_dir() / "factor-panel"
-    versions = []
-    if root.is_dir():
-        for p in root.iterdir():
-            if p.is_dir() and p.name.startswith("v") and p.name[1:].isdigit():
-                versions.append((int(p.name[1:]), p))
-    version = max(versions)[1] if versions else root / "v1"
+    """默认读取与 Java 写入版本、lag90 及当前数据修订一致的面板。"""
+    root = outputs_dir() / "factor-panel" / FACTOR_PANEL_VERSION
     revision_file = runtime_dir() / "factor-panel.revision"
     try:
         revision = revision_file.read_text(encoding="utf-8").strip() or "r0"
     except OSError:
         revision = "r0"
-    return version / "lag90" / revision
+    panel = root / "lag90" / revision
+    if not panel.is_dir():
+        raise FileNotFoundError(f"请先构建当前版本的因子面板：{panel}")
+    return panel
 
 
 def cache_dir() -> Path:
