@@ -160,8 +160,9 @@
       </div>
       <!-- 待发附件 chips -->
       <div v-if="pendingFiles.length" class="att-chips">
-        <NTag v-for="(f, i) in pendingFiles" :key="i" size="small" closable @close="pendingFiles.splice(i, 1)">
-          {{ f.type.startsWith('image/') ? '🖼' : '📄' }} {{ f.name }}
+        <NTag v-for="(f, i) in pendingFiles" :key="i" size="small" closable @close="removePending(i)">
+          <img v-if="isImageFile(f)" :src="previewFor(f)" class="att-thumb" alt="" />
+          {{ isImageFile(f) ? '🖼' : '📄' }} {{ f.name }}
         </NTag>
       </div>
       <div class="input-row" @paste="onPaste">
@@ -173,9 +174,18 @@
           @keydown.enter.exact.prevent="thinking ? steerCurrent() : sendMessage()"
           :maxlength="500"
         />
-        <NButton text size="tiny" class="att-btn" title="附件（报告/截图）" @click="fileInput?.click()">📎</NButton>
-        <input ref="fileInput" type="file" multiple hidden
-          @change="addFiles(($event.target as HTMLInputElement).files); ($event.target as HTMLInputElement).value = ''" />
+        <NButton v-if="!thinking" text size="tiny" class="att-btn"
+          title="附件（报告/截图/文本）" @click="fileInput?.click()">📎</NButton>
+        <input v-if="!thinking" ref="fileInput" type="file" multiple hidden
+          accept="image/*,.pdf,.docx,.txt,.md,.csv,.json,.html,.htm"
+          @change="onFilePick($event)" />
+        <NButton v-if="!thinking" text size="tiny" class="att-btn"
+          title="拍照/从相册选择（手机）" @click="cameraInput?.click()">📷</NButton>
+        <input v-if="!thinking" ref="cameraInput" type="file" accept="image/*"
+          capture="environment" hidden @change="onFilePick($event)" />
+        <NButton v-if="!thinking" text size="tiny" class="att-btn"
+          :disabled="!speechSupported" :title="speechSupported ? '语音输入（浏览器识别，中文）' : '当前浏览器不支持语音识别'"
+          @click="toggleDictation">{{ dictating ? '⏹' : '🎤' }}</NButton>
         <NButton
           v-if="thinking"
           secondary size="small" class="steer-btn"
@@ -369,14 +379,101 @@ const examplePrompts = [
 
 // ── 附件（chat-demo 场景：发分析报告 / 发行情截图与 agent 讨论）──
 const pendingFiles = ref<File[]>([])
+const cameraInput = ref<HTMLInputElement | null>(null)
+const pendingPreviews = new Map<File, string>()
+const SpeechRecognitionCtor: any = (window as any).SpeechRecognition
+  || (window as any).webkitSpeechRecognition
+const speechSupported = ref(typeof SpeechRecognitionCtor === 'function')
+const dictating = ref(false)
+let recognition: any = null
 const fileInput = ref<HTMLInputElement | null>(null)
 const MAX_FILE_BYTES = 4.5 * 1024 * 1024
+
+function isImageFile(f: File) {
+  return f.type.startsWith('image/')
+}
+
+/** 待发图片缩略图（同一 File 只创建一次 object URL，移除/发送时释放）。 */
+function previewFor(f: File) {
+  if (!isImageFile(f)) return ''
+  let url = pendingPreviews.get(f)
+  if (!url) {
+    url = URL.createObjectURL(f)
+    pendingPreviews.set(f, url)
+  }
+  return url
+}
+
+function removePending(i: number) {
+  const f = pendingFiles.value[i]
+  if (!f) return
+  const url = pendingPreviews.get(f)
+  if (url) URL.revokeObjectURL(url)
+  pendingPreviews.delete(f)
+  pendingFiles.value.splice(i, 1)
+}
+
+function clearPending() {
+  for (const url of pendingPreviews.values()) URL.revokeObjectURL(url)
+  pendingPreviews.clear()
+  pendingFiles.value = []
+}
+
+function onFilePick(e: Event) {
+  const input = e.target as HTMLInputElement
+  addFiles(input.files)
+  input.value = ''
+}
 
 function addFiles(files: FileList | File[] | null) {
   if (!files) return
   for (const f of Array.from(files)) {
     if (f.size > MAX_FILE_BYTES) { messageApi.warning(`${f.name} 超过 4.5MB 上限，已跳过`); continue }
+    if (isImageFile(f)
+      && pendingFiles.value.filter(x => isImageFile(x)).length >= 3) {
+      messageApi.warning('一次最多带 3 张图片')
+      continue
+    }
     pendingFiles.value.push(f)
+  }
+}
+
+function toggleDictation() {
+  if (!speechSupported.value) {
+    messageApi.warning('当前浏览器不支持语音识别，请改用文字或图片')
+    return
+  }
+  if (dictating.value) {
+    try { recognition?.stop() } catch { /* ignore */ }
+    dictating.value = false
+    return
+  }
+  try {
+    if (!recognition) {
+      recognition = new SpeechRecognitionCtor()
+      recognition.lang = 'zh-CN'
+      recognition.interimResults = false
+      recognition.continuous = false
+      recognition.onresult = (event: any) => {
+        let text = ''
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          if (event.results[i].isFinal) text += event.results[i][0].transcript
+        }
+        if (text) {
+          inputText.value = ((inputText.value ? inputText.value + ' ' : '') + text).slice(0, 500)
+        }
+      }
+      recognition.onerror = (event: any) => {
+        dictating.value = false
+        messageApi.warning('语音识别失败：' + (event?.error || '未知原因'))
+      }
+      recognition.onend = () => { dictating.value = false }
+    }
+    dictating.value = true
+    recognition.start()
+  } catch {
+    dictating.value = false
+    messageApi.warning('语音识别启动失败，请重试或改用文字')
   }
 }
 
@@ -424,6 +521,8 @@ let diagEventSource: EventSource | null = null
 onBeforeUnmount(() => {
   if (diagEventSource) { diagEventSource.close(); diagEventSource = null }
   if (chatEventSource.value) { chatEventSource.value.close(); chatEventSource.value = null }
+  if (recognition && dictating.value) { try { recognition.stop() } catch { /* ignore */ } }
+  clearPending()
   stopQueuePoll()
 })
 
@@ -851,7 +950,7 @@ async function sendMessage() {
   if (pendingFiles.value.length) {
     try { atts = await uploadPending() }
     catch (e: any) { messageApi.warning(e.message || '附件上传失败'); return }
-    pendingFiles.value = []
+    clearPending()
   }
 
   const msgText = text || (atts.length ? '请阅读附件内容并给出要点总结' : '')
@@ -1396,6 +1495,8 @@ function renderMarkdown(text: string): string {
 .char-count.warn { color: var(--warning); }
 .att-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .att-btn { font-size: 15px; }
+.att-thumb { width: 28px; height: 28px; object-fit: cover; border-radius: 4px;
+  vertical-align: middle; margin-right: 4px; }
 .input-row { display: flex; gap: 8px; align-items: flex-end; }
 .input-row :deep(.n-input) { flex: 1; }
 .input-row :deep(.n-input__textarea-el) { line-height: 1.6; }
