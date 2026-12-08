@@ -40,6 +40,26 @@ class ToolReplyTest {
         assertFalse(r.ok());
         assertFalse(r.legacy());
         assertEquals("参数缺失", r.text());
+        assertEquals(ToolErrorKind.MISSING_ARGUMENT, r.errorKind(),
+            "错误文案应推断出参数缺失类别");
+    }
+
+    @Test
+    void explicitErrorKindSurvivesWithText() {
+        var r = ToolReply.error("upstream", ToolErrorKind.HTTP_5XX)
+            .withText("decorated");
+        assertEquals(ToolErrorKind.HTTP_5XX, r.errorKind());
+        assertEquals("decorated", r.text());
+        assertFalse(r.ok());
+    }
+
+    @Test
+    void errorKindParsesMetaAndDefaultsOther() {
+        assertEquals(ToolErrorKind.RATE_LIMIT,
+            new ToolReply("x", false, false, false,
+                java.util.Map.of("errorKind", "RATE_LIMIT")).errorKind());
+        assertEquals(ToolErrorKind.OTHER,
+            new ToolReply("x", false, false, false, java.util.Map.of()).errorKind());
     }
 
     @Test
