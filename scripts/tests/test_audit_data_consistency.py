@@ -59,6 +59,16 @@ class DataConsistencyTest(unittest.TestCase):
                 audit_script.html(result, str(report))
                 self.assertIn("匹配同股同日正因子的日线数", report.read_text(encoding="utf-8"))
 
+                # SH000001 单独缺失时也必须发现；SH000906 同日有数据不能掩盖。
+                with sqlite3.connect(db) as con:
+                    con.execute("DELETE FROM kline_index WHERE code='SH000001' AND trade_date=?",
+                                (days[6],))
+                only_sh = audit_script.audit(days[0])
+                self.assertEqual([days[6]], only_sh["index_missing_days"])
+                self.assertEqual([days[5]], only_sh["portfolio_benchmark_missing_days"])
+                with sqlite3.connect(db) as con:
+                    con.execute("INSERT INTO kline_index VALUES ('SH000001', ?)", (days[6],))
+
                 # A completely empty factor table must still produce an actionable HTML report.
                 with sqlite3.connect(db) as con:
                     con.execute(insert_bar, ("B", days[2]))
@@ -66,7 +76,7 @@ class DataConsistencyTest(unittest.TestCase):
                     con.execute("DELETE FROM kline_index WHERE code='SH000001' AND trade_date=?", (days[5],))
                 missing = audit_script.audit(days[0])
                 self.assertEqual([days[5]], missing["index_missing_days"])
-                self.assertEqual([], missing["portfolio_benchmark_missing_days"])
+                self.assertEqual([days[5]], missing["portfolio_benchmark_missing_days"])
                 self.assertEqual(0, missing["days_below_80pct_count"])
                 self.assertEqual(len(days) - 1, missing["days_factor_short"])
                 self.assertEqual(0, missing["factor_jump_without_event"])
