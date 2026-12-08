@@ -162,6 +162,13 @@
           @click="steerCurrent()"
         >💬 插话</NButton>
         <NButton
+          v-if="thinking"
+          secondary size="small" class="queue-btn"
+          :disabled="!inputText.trim() || pendingFiles.length > 0 || !!queuedChat"
+          title="排队：当前回答结束后自动发送"
+          @click="queueCurrent()"
+        >⏳ 排队</NButton>
+        <NButton
           :type="thinking ? 'warning' : 'primary'"
           @click="thinking ? stopWaiting() : sendMessage()"
           :disabled="!thinking && ((!inputText.trim() && !pendingFiles.length) || diagProgress.active)"
@@ -250,6 +257,8 @@ interface DiagProgress {
 const messages = ref<ChatMsg[]>([])
 const inputText = ref('')
 const thinking = ref(false)
+const queuedChat = ref<{ queueId: string; sid: string; text: string; placeholder: ChatMsg } | null>(null)
+let queuePollTimer: ReturnType<typeof setInterval> | null = null
 // 停止等待：关闭 SSE（服务端任务不受影响，结果照常落会话历史，刷新可恢复）
 const chatEventSource = ref<EventSource | null>(null)
 
@@ -381,6 +390,7 @@ let diagEventSource: EventSource | null = null
 onBeforeUnmount(() => {
   if (diagEventSource) { diagEventSource.close(); diagEventSource = null }
   if (chatEventSource.value) { chatEventSource.value.close(); chatEventSource.value = null }
+  stopQueuePoll()
 })
 
 let accountWatchReady = false
@@ -404,6 +414,7 @@ watch(() => accountStore.activeId, async (id, old) => {
     chatEventSource.value = null
     thinking.value = false
   }
+  resetQueueLocal()
   activeSessionId.value = ''
   localStorage.removeItem('chat_session_id')
   messages.value = []
@@ -502,6 +513,7 @@ async function onSessionSwitch(sid: string) {
     const res = await fetch(`/api/chat/session/switch?userId=${encodeURIComponent(sessionId.value)}&${accountQuery()}&sessionId=${encodeURIComponent(sid)}`, { method: 'POST' })
     if (!res.ok) { messageApi.warning('切换失败：' + (await res.text())); return }
     const data = await res.json()
+    resetQueueLocal()
     activeSessionId.value = data.sessionId
     localStorage.setItem('chat_session_id', data.sessionId)
     messages.value = (data.messages || [])
@@ -605,6 +617,114 @@ async function steerCurrent() {
   } catch {
     messageApi.warning('插话失败（网络）')
   }
+}
+
+/** 运行中排队：当前回答结束后由服务端自动执行；结果无流式，轮询完成后刷新历史。 */
+async function queueCurrent() {
+  const text = inputText.value.trim()
+  if (!thinking.value || !text || queuedChat.value) return
+  if (pendingFiles.value.length) {
+    messageApi.warning('排队暂不支持附件，请先发送或移除附件')
+    return
+  }
+  try {
+    const res = await fetch('/api/chat/queue', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: activeSessionId.value || undefined,
+        message: text,
+        userId: sessionId.value,
+        accountId: accountStore.activeId,
+      }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data.queued) {
+      const reason = data.reason === 'queue_full' ? '已有一条排队消息'
+        : data.reason === 'no_active_run' ? '当前没有运行中的回答'
+        : data.reason === 'message_too_long' ? '排队消息不能超过 2000 字符'
+        : '排队失败'
+      messageApi.warning(reason)
+      return
+    }
+    inputText.value = ''
+    messages.value.push({ role: 'user', content: `[排队] ${text}`, timestamp: Date.now() })
+    const placeholder = reactive({
+      role: 'assistant' as const,
+      content: '⏳ 已排队，当前回答结束后自动执行…',
+      timestamp: Date.now(),
+    })
+    messages.value.push(placeholder)
+    scrollDown()
+    const sid = String(data.sessionId || activeSessionId.value || '')
+    queuedChat.value = { queueId: String(data.queueId || ''), sid, text, placeholder }
+    startQueuePoll(sid)
+    messageApi.success('已排队，当前回答结束后自动执行')
+  } catch {
+    messageApi.warning('排队失败（网络）')
+  }
+}
+
+function startQueuePoll(sid: string) {
+  stopQueuePoll()
+  queuePollTimer = setInterval(() => { void pollQueue(sid) }, 2000)
+  void pollQueue(sid)
+}
+
+function stopQueuePoll() {
+  if (queuePollTimer) { clearInterval(queuePollTimer); queuePollTimer = null }
+}
+
+/** 切会话/切账号/清空时只清本地排队视图；服务端队列仍按原会话执行。 */
+function resetQueueLocal() {
+  stopQueuePoll()
+  queuedChat.value = null
+}
+
+/** 轮询服务端队列；完成/失败后刷新历史（等主回答的 SSE 收尾再刷新）。 */
+async function pollQueue(sid: string) {
+  const current = queuedChat.value
+  if (!current || current.sid !== sid) { stopQueuePoll(); return }
+  try {
+    const res = await fetch(`/api/chat/queue?sessionId=${encodeURIComponent(sid)}`
+      + `&userId=${encodeURIComponent(sessionId.value)}&accountId=${encodeURIComponent(accountStore.activeId)}`)
+    if (!res.ok) return
+    const data = await res.json().catch(() => ({}))
+    const state = String(data.state || '')
+    if (!state) {
+      // 服务重启/队列被清：没有可等待的状态，别让轮询永久挂着
+      if (thinking.value) return
+      stopQueuePoll()
+      queuedChat.value = null
+      messageApi.warning('排队状态已丢失，请重新发送')
+      return
+    }
+    if (state === 'queued') {
+      current.placeholder.content = '⏳ 已排队，当前回答结束后自动执行…'
+      return
+    }
+    if (state === 'running') {
+      current.placeholder.content = '⏳ 排队消息执行中…（后台执行，完成后自动刷新）'
+      return
+    }
+    if (state === 'done' || state === 'failed' || state === 'cancelled') {
+      // 主回答的 result 事件可能还没到——等 thinking 落下来再刷新，避免清掉流式气泡
+      if (thinking.value) return
+      stopQueuePoll()
+      const failed = state !== 'done'
+      const failedText = failed ? current.text : ''
+      queuedChat.value = null
+      if (sid === activeSessionId.value) await restoreHistory()
+      if (failed) {
+        if (failedText && !inputText.value.trim()) inputText.value = failedText
+        messageApi.warning('排队消息未执行：' + (data.error || state)
+          + (failedText ? '（已放回输入框）' : ''))
+      } else messageApi.success('排队消息已完成')
+      fetch(`/api/chat/queue?sessionId=${encodeURIComponent(sid)}`
+        + `&userId=${encodeURIComponent(sessionId.value)}&accountId=${encodeURIComponent(accountStore.activeId)}`,
+        { method: 'DELETE' }).catch(() => {})
+    }
+  } catch { /* 网络抖动：下个 tick 再试 */ }
 }
 
 async function sendMessage() {
@@ -962,6 +1082,7 @@ async function deleteSession(sid: string) {
     const wasCurrent = sid === activeSessionId.value
     await refreshSessions()
     if (wasCurrent) {
+      resetQueueLocal()
       activeSessionId.value = ''
       localStorage.removeItem('chat_session_id')
       messages.value = []
@@ -978,6 +1099,7 @@ async function newSession() {
     const res = await fetch(`/api/chat/session/new?userId=${encodeURIComponent(sessionId.value)}&${accountQuery()}`, { method: 'POST' })
     if (!res.ok) { messageApi.warning('新建会话失败'); return }
     const data = await res.json()
+    resetQueueLocal()
     activeSessionId.value = data.sessionId
     localStorage.setItem('chat_session_id', data.sessionId)
     messages.value = []
@@ -1003,6 +1125,7 @@ async function clearHistory() {
       return
     }
   }
+  resetQueueLocal()
   messages.value = []
   activeSessionId.value = ''
   localStorage.removeItem('chat_session_id')
@@ -1162,6 +1285,7 @@ function renderMarkdown(text: string): string {
 .input-row :deep(.n-input__textarea-el) { line-height: 1.6; }
 .send-btn { height: 34px; min-width: 68px; }
 .steer-btn { height: 34px; }
+.queue-btn { height: 34px; }
 .example-prompts { margin-top: 8px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .example-label { font-size: 11px; color: var(--text-3); }
 
