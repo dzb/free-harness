@@ -175,7 +175,7 @@ describe('ChatPanel', () => {
     expect(wrapper.text()).toContain('工具轨迹（1 次调用）')
   })
 
-  it('停止等待：关闭 SSE 并提示', async () => {
+  it('停止等待：请求服务端停止并关闭 SSE', async () => {
     const wrapper = mountChat(pinia)
     await flushPromises()
 
@@ -190,6 +190,8 @@ describe('ChatPanel', () => {
     await flushPromises()
 
     expect(es.closed).toBe(true)
-    expect(wrapper.text()).toContain('已停止等待回复')
+    expect(wrapper.text()).toContain('已停止当前回答')
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/api/chat/stop')))
+      .toBe(true)
   })
 })

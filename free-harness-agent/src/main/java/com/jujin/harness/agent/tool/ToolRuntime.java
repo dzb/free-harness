@@ -40,6 +40,11 @@ public final class ToolRuntime {
         public AbortedException(String message) { super(message); }
     }
 
+    /** 用户/程序停止 — 工具预算等待被中断；上层映射为 CANCELLED。 */
+    public static final class CancelledException extends RuntimeException {
+        public CancelledException(String message) { super(message); }
+    }
+
     /**
      * 一次工具分发的原始产物 — 供自由循环执行器（AgentRunner/复核层）消费 verdict。
      * {@code output} 为未装饰的原始结果（SUSPECTED 警告注入是 legacy dispatch 的行为，
@@ -293,6 +298,8 @@ public final class ToolRuntime {
         String errorCategory = null;
         try {
             reply = executeWithBudget(def, args);
+        } catch (CancelledException e) {
+            throw e;
         } catch (Exception e) {
             reply = ToolReply.error("Error: " + e.getMessage());
             errorCategory = "other";   // 认不出的类别不参与契约熔断（Guard 约定）
@@ -346,7 +353,13 @@ public final class ToolRuntime {
             try { ref.set(def.executeReply(args)); }
             catch (Exception e) { ref.set(ToolReply.error("Error: " + e.getMessage())); }
         });
-        worker.join(budget);
+        try {
+            worker.join(budget);
+        } catch (InterruptedException e) {
+            worker.interrupt();
+            Thread.currentThread().interrupt();
+            throw new CancelledException("工具执行被停止: " + def.name());
+        }
         if (worker.isAlive()) {
             if (abandonedCount.incrementAndGet() > ABANDONED_MAX) {
                 abandonedCount.decrementAndGet();

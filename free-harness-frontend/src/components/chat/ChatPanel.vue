@@ -308,6 +308,7 @@ const ERROR_CONDITION_TEXT: Record<string, string> = {
   'too-large': '请求体积超限',
   'rate-limited': '触发限流，请稍后重试',
   'server-busy': '服务繁忙，请稍后重试',
+  busy: '上一条消息还在处理中，请稍候或先停止',
   network: '网络异常，请检查连接',
   other: '请求失败',
 }
@@ -674,14 +675,25 @@ function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: stri
   }
 }
 
-/** 停止等待当前回复（关闭 SSE；服务端任务继续跑完但不打扰用户）。 */
-function stopWaiting() {
+/** 停止当前回复：先请求服务端停止运行，再关闭 SSE。 */
+async function stopWaiting() {
+  try {
+    await fetch('/api/chat/stop', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: activeSessionId.value || undefined,
+        userId: sessionId.value,
+        accountId: accountStore.activeId,
+      }),
+    })
+  } catch { /* 停止失败也关闭本地流，服务端结果仍会落历史 */ }
   chatEventSource.value?.close()
   chatEventSource.value = null
   if (thinking.value) {
     const lastMsg = messages.value[messages.value.length - 1]
     if (lastMsg?.role === 'assistant' && !lastMsg.content) {
-      lastMsg.content = '⏹ 已停止等待回复（服务端任务可能在后台继续完成，刷新会话可见）'
+      lastMsg.content = '⏹ 已停止当前回答'
     }
     thinking.value = false
   }
@@ -773,6 +785,9 @@ function applyChatResponse(data: any, assistantMsg: ChatMsg) {
       break
     case 'PROFILE_GUIDANCE':
       assistantMsg.content = data.text
+      break
+    case 'BUSY':
+      assistantMsg.content = data.text || '上一条消息还在处理中，请稍候或先停止。'
       break
     case 'ERROR': {
       const hint = ERROR_CONDITION_TEXT[data.condition] || ERROR_CONDITION_TEXT.other
@@ -923,13 +938,21 @@ async function newSession() {
 
 async function clearHistory() {
   if (!confirm('确定清空当前会话的对话历史吗？（服务端会话记录一并删除）')) return
-  messages.value = []
-  // 清空调当前会话的服务端真源（内存 + 磁盘），本地只清视图
+  // 清空调当前会话的服务端真源（内存 + 磁盘）；服务端忙/有审批时拒绝，不能只清本地视图
   if (activeSessionId.value) {
     try {
-      await fetch(`/api/chat/session?sessionId=${encodeURIComponent(activeSessionId.value)}&userId=${encodeURIComponent(sessionId.value)}&${accountQuery()}`, { method: 'DELETE' })
-    } catch { /* 后端不可达时只清本地 */ }
+      const res = await fetch(`/api/chat/session?sessionId=${encodeURIComponent(activeSessionId.value)}&userId=${encodeURIComponent(sessionId.value)}&${accountQuery()}`, { method: 'DELETE' })
+      if (!res.ok) {
+        const detail = await res.json().catch(() => ({}))
+        messageApi.warning('清空失败：' + (detail.error || `HTTP ${res.status}`))
+        return
+      }
+    } catch {
+      messageApi.warning('清空失败（网络）')
+      return
+    }
   }
+  messages.value = []
   activeSessionId.value = ''
   localStorage.removeItem('chat_session_id')
   sessions.value = []
