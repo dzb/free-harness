@@ -67,6 +67,8 @@ public final class ChatAgent {
     private final ChatQueue chatQueue = new ChatQueue();
     private final GoalStore goals;
     private final DocumentChunkStore documentChunks;
+    /** sessions 根（运行旁路日志/附件/块 sidecar 共用；null = 不落盘）。 */
+    private final java.nio.file.Path sessionsDir;
     /** 当前线程占住的会话运行（供 handleGeneralChat/底层检查取消）。 */
     private final ThreadLocal<ChatSessionRuns.ActiveRun> currentRun = new ThreadLocal<>();
     /** 审批决策审计（append-only JSONL；不参与权限判定，写失败不阻断审批）。 */
@@ -150,7 +152,7 @@ public final class ChatAgent {
         this.diagnosisRunService = diagnosisRunService;
         this.goals = goals;
         this.documentChunks = documentChunks;
-        var sessionsDir = sessionPersist
+        this.sessionsDir = sessionPersist
             ? com.jujin.harness.kernel.DataLayout.sessionsDir() : null;
         this.attachments = new ChatAttachments(sessionsDir);
         this.blockStore = new ChatBlockStore(sessionsDir);
@@ -237,6 +239,7 @@ public final class ChatAgent {
                 "上一条消息还在处理中，请稍候，或先停止本次任务。");
         }
         currentRun.set(run);
+        ChatRunJournal journal = null;
         try {
             run.bind(Thread.currentThread());
 
@@ -261,6 +264,10 @@ public final class ChatAgent {
 
         LOG.info("Chat request from user {}, session {}: {} (attachments={})",
             userId, sessionId, userMessage, attachments.size());
+
+        // 运行旁路日志：流式增量/工具轨迹落 NDJSON；崩溃后可恢复部分回答
+        journal = ChatRunJournal.start(sessionsDir, sessionId, userId, userMessage);
+        if (journal != null) listener = journal.wrap(listener);
 
         // 保存用户消息到历史（可见消息带 📎 名称行；附件内容本身不落盘）
         String displayMessage = userMessage
@@ -343,6 +350,7 @@ public final class ChatAgent {
                     com.jujin.harness.diagnosis.LlmErrors.classify(e)));
         }
         } finally {
+            if (journal != null) journal.finish("closed");
             Thread.interrupted();   // 清掉 stop() 留下的中断位，避免污染复用的服务线程
             currentRun.remove();
             run.close();
@@ -597,6 +605,7 @@ public final class ChatAgent {
      * 之后 DIGEST（摘要）、更早 FINAL（只留正文）；总预算仍受 8K 字符约束。
      */
     private java.util.List<Map<String, Object>> chatHistory(String sessionId) {
+        recoverIncompleteRuns(sessionId);
         var detailLoader = blockStore != null
             ? (java.util.function.Function<String, String>) ref -> blockStore.load(sessionId, ref)
             : null;
@@ -891,7 +900,25 @@ public final class ChatAgent {
 
     /** 一个会话的原始消息流（内存 + 磁盘双源；/api/chat/history?sessionId= 恢复面）。 */
     public java.util.List<ChatMessage> messages(String sessionId) {
+        recoverIncompleteRuns(sessionId);
         return chatMemory.getMessages(sessionId);
+    }
+
+    /**
+     * 恢复上次崩溃遗留的未收尾运行：把旁路日志里的增量/工具摘要追加为一条
+     * 带「⚠️ 上次运行中断」标记的助手消息；运行中不扫描，避免误伤当前 run。
+     */
+    private void recoverIncompleteRuns(String sessionId) {
+        if (sessionsDir == null || sessionId == null || sessionId.isBlank()) return;
+        if (sessionRuns.active(sessionId) != null) return;
+        for (var r : ChatRunJournal.recover(sessionsDir, sessionId)) {
+            String head = "⚠️ 上次运行在生成中中断"
+                + (r.startedAt().isBlank() ? "" : "（开始于 " + r.startedAt() + "）")
+                + "。以下为已生成的部分内容：\n\n";
+            String tools = r.tools().isEmpty() ? ""
+                : "\n\n工具轨迹：\n- " + String.join("\n- ", r.tools());
+            chatMemory.addMessage(sessionId, ChatMessage.assistant(head + r.text() + tools));
+        }
     }
 
     /** 显式新建会话并切为当前（多会话切换器）。 */
@@ -962,6 +989,7 @@ public final class ChatAgent {
             }
             chatQueue.cancel(sessionId);
             chatQueue.clear(sessionId);
+            ChatRunJournal.clear(sessionsDir, sessionId);
             goals.clear(sessionId);
             chatMemory.clearSession(sessionId);
             approvalScopes.remove(sessionId);
@@ -1207,6 +1235,7 @@ public final class ChatAgent {
                 "会话正在处理另一条消息，请稍候再审批。");
         }
         currentRun.set(run);
+        ChatRunJournal journal = null;
         try {
             run.bind(Thread.currentThread());
             return resumeAdmitted(toolCallId, decision, sessionId);

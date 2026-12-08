@@ -1,0 +1,67 @@
+package com.jujin.harness.app.chat;
+
+import com.jujin.harness.agent.runner.AgentRunner;
+import com.jujin.harness.agent.runner.LlmUsage;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** 运行旁路日志：落盘/委托、崩溃恢复、重复恢复去重。 */
+class ChatRunJournalTest {
+
+    @TempDir
+    Path dir;
+
+    @Test
+    void completedRunIsNotRecoveredAndListenerIsDelegated() {
+        var journal = ChatRunJournal.start(dir, "sess_1", "local", "查一下茅台");
+        assertNotNull(journal);
+        var deltas = new AtomicInteger();
+        var tools = new AtomicInteger();
+        var usage = new AtomicInteger();
+        var listener = journal.wrap(new ChatAgent.ChatListener() {
+            @Override public void onToolUse(AgentRunner.ToolUse use) { tools.incrementAndGet(); }
+            @Override public void onDelta(String delta) { deltas.incrementAndGet(); }
+            @Override public void onUsage(LlmUsage u) { usage.incrementAndGet(); }
+        });
+        listener.onDelta("茅台");
+        listener.onToolUse(new AgentRunner.ToolUse("get_quote", "{}", "ok", 3,
+            AgentRunner.ToolUse.Status.OK, null));
+        listener.onUsage(new LlmUsage(100, 50, 20));
+        journal.finish("closed");
+
+        assertEquals(1, deltas.get());
+        assertEquals(1, tools.get());
+        assertEquals(1, usage.get());
+        assertTrue(ChatRunJournal.recover(dir, "sess_1").isEmpty(), "已收尾运行不恢复");
+    }
+
+    @Test
+    void interruptedRunRecoversOnceAndMarksJournal() {
+        var journal = ChatRunJournal.start(dir, "sess_2", "local", "分析");
+        assertNotNull(journal);
+        var listener = journal.wrap(null);
+        for (int i = 0; i < 8; i++) listener.onDelta("部分内容" + i + "。");
+        listener.onToolUse(new AgentRunner.ToolUse("get_kline", "{\"code\":\"600519\"}",
+            "拿到日线", 5, AgentRunner.ToolUse.Status.OK, null));
+
+        var recovered = ChatRunJournal.recover(dir, "sess_2");
+        assertEquals(1, recovered.size());
+        assertTrue(recovered.get(0).text().contains("部分内容7"));
+        assertTrue(recovered.get(0).tools().get(0).contains("get_kline"));
+        assertTrue(ChatRunJournal.recover(dir, "sess_2").isEmpty(),
+            "恢复后补写 end:recovered，不得重复恢复");
+        journal.finish("closed");
+    }
+
+    @Test
+    void noPersistenceRootIsSafe() {
+        assertNull(ChatRunJournal.start(null, "s", "u", "m"));
+        assertTrue(ChatRunJournal.recover(null, "s").isEmpty());
+        assertTrue(ChatRunJournal.recover(dir, "missing").isEmpty());
+    }
+}
