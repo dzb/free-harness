@@ -228,11 +228,18 @@ def audit(since: str) -> dict:
     # ── I 指数覆盖 ────────────────────────────────────────
     R["index_coverage"] = q(cur, """SELECT code, MIN(trade_date), MAX(trade_date), COUNT(*)
                                     FROM kline_index WHERE trade_date >= ? GROUP BY code""", since)
-    # 行情证据独立于被核对的指数。两种来源同时缺失的日期仍需交易所日历核对。
-    R["index_missing_days"] = stock_only_days
+    # cal 本身来自 SH000001；stock_only_days 已覆盖“股票有行情但 SH000001 缺”。
+    # 这里再按指数显式查询，并把股票交易日纳入 SH000906 校验：两个指数同时缺失时，
+    # 仍以股票行情的日期作为独立证据。
+    sh000001_dates = {row[0] for row in q(cur, """SELECT trade_date FROM kline_index
+        WHERE code='SH000001' AND trade_date >= ?""", since)}
     portfolio_dates = {row[0] for row in q(cur, """SELECT trade_date FROM kline_index
         WHERE code='SH000906' AND trade_date >= ?""", since)}
-    R["portfolio_benchmark_missing_days"] = sorted(cal_idx.keys() - portfolio_dates)
+    # 股票日 + 两条指数的并集都是独立证据：SH000001 和 SH000906 任一缺失都能发现，
+    # 即使当天没有股票行情。
+    calendar_days = set(cal) | set(per_date) | sh000001_dates | portfolio_dates
+    R["index_missing_days"] = sorted(calendar_days - sh000001_dates)
+    R["portfolio_benchmark_missing_days"] = sorted(calendar_days - portfolio_dates)
 
     # ── J 尾部新鲜度 ──────────────────────────────────────
     R["tail"] = q(cur, """SELECT trade_date, COUNT(*) FROM kline_daily WHERE market='CN'
@@ -353,7 +360,7 @@ th,td{{border:1px solid #e5e7eb;padding:4px 8px;text-align:left}}th{{background:
 <h2>H/I 账本与指数</h2>
 <div class="card">data_coverage.last_date 与明细不一致：<b class="{'ok' if R['coverage_lastdate_mismatch']==0 else 'bad'}">{R['coverage_lastdate_mismatch']}</b> 行
 {tbl(R['index_coverage'], ['指数', '首日', '末日', 'bar 数'])}
-<div class="muted">有 CN 股票行情但无 SH000001 行情的日期共 {len(R['index_missing_days'])} 天。SH000001 有行情但组合基准 SH000906 缺行的日期共 {len(R['portfolio_benchmark_missing_days'])} 天。</div></div>
+<div class="muted">有股票或任一指数行情但无 SH000001 行情的日期共 {len(R['index_missing_days'])} 天。有股票或任一指数行情但无 SH000906 行情的日期共 {len(R['portfolio_benchmark_missing_days'])} 天。</div></div>
 
 <h2>J 尾部与滞后</h2>
 <div class="card"><div>落后于最新交易日的股票：<b>{R['stale_codes_60d']}</b> 只（含停牌/退市）</div>
