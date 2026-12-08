@@ -3,6 +3,14 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 键盘快捷键
+
+- 全局快捷键：`?` 帮助、`g h/c/a/b/x/e/s` 导航、`t` 切明暗、`⌘/Ctrl K`
+  聚焦诊股输入；`Esc` 关闭帮助；输入框/文本域内不触发单键。
+- `ShortcutHost` 挂在 App，chord 1 秒超时；帮助弹窗与设置页共用
+  `constants/shortcuts.ts` 唯一键位表；AppHeader 响应 `fh-focus-stock`。
+- 设置页「对话与界面」新增只读快捷键卡片；新增 `ShortcutHost.spec.ts`。
+
 ## Unreleased — 数据导出
 
 - 新增 `/api/export/{chat,diagnosis,portfolio,backtest}`：对话 Markdown/JSON
