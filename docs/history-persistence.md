@@ -1,0 +1,73 @@
+# 会话历史持久化
+
+对话历史的主真源仍是 `sessions/sess_*.json`（原子写）；本层补充两件事：
+
+1. **完成态 fsync**：最终回答返回前，历史文件必须真正落盘；
+2. **运行旁路日志**：生成中的增量/工具轨迹写入 NDJSON，进程崩溃后恢复出「部分回答」，
+   不再只剩一条没有回答的用户消息。
+
+## 主消息流
+
+- `ChatSessionStore.persistSession` → `AtomicWrite.writeForce`（fsync + 原子替换）；
+- `sess_*.meta.json` 同样 fsync；
+- 消息最多保留 100 条/会话（既有上限）；块序列、工具结果 sidecar、HITL 挂起态语义不变；
+- 正常返回的 assistant 最终回答在返回前已落盘。
+
+## 运行旁路日志
+
+`ChatRunJournal` 写 `sessions/runs/{sessionId}/{runId}.jsonl`：
+
+```json
+{"t":"start","runId":"r-...","userId":"local","message":"...","ts":"..."}
+{"t":"delta","text":"..."}
+{"t":"tool","tool":"get_kline","args":"...","result":"...","status":"OK","elapsedMs":12}
+{"t":"usage","prompt":100,"cacheHit":50,"completion":20}
+{"t":"end","status":"closed"}
+```
+
+- 每次 run 一个文件；`start`/工具/8 次事件/结束会 force；
+- 日志只在 `chatInternal` 拿到会话运行占位后开启；`Busy`（未拿到运行）不产生日志；
+- 完成后保留用于审计；每会话保留最近 50 个 / 7 天，新 run 开启时清理；
+- 内容字段截断（message/args/result 4K，delta 累计恢复上限 20K）；
+- 与主消息流同目录根（`sessions/`），不跨用户共享。
+
+## 崩溃恢复
+
+`ChatAgent.messages()` / `chatHistory()` 加载会话时：
+
+1. 如果当前会话仍有活跃 run，跳过（避免把正在进行的一轮误判为中断）；
+2. 扫描该会话的 `*.jsonl`，没有 `end` 的文件视为中断；
+3. 把 delta 文本 + 工具摘要追加为一条 assistant 消息，前缀
+   `⚠️ 上次运行在生成中中断（开始于 ...）。以下为已生成的部分内容：`；
+4. 给日志补写 `{"t":"end","status":"recovered"}`，避免重复恢复；
+5. 主消息流按原有 `ChatHistoryBuilder` 分层回放，恢复消息也参与历史预算。
+
+```mermaid
+sequenceDiagram
+  participant C as ChatAgent
+  participant J as runs/{sid}/{runId}.jsonl
+  participant S as sess_*.json
+  C->>J: start / delta / tool / usage
+  Note over C: 进程崩溃（无 end）
+  C->>J: 重启后扫描，发现无 end
+  C->>S: 追加「⚠️ 上次运行中断 + 部分内容」
+  C->>J: 补写 end:recovered
+```
+
+## 边界
+
+- **不自动重跑**：恢复只展示已生成部分；是否继续由用户决定。
+- **不恢复 SSE**：前端重新请求历史看到恢复消息，不重放流式事件。
+- **极小重复窗口**：若崩溃恰好发生在「assistant 已落盘、journal 尚未写 end」之间，
+  恢复可能多一条重复部分；概率极低，未做跨文件事务。
+- **日志不是主历史**：清理/删除会话会删除对应运行日志；主真源仍是 `sess_*.json`。
+- **敏感内容**：日志含用户消息/工具摘要，与 sessions 同权限；不额外加密。
+- **不保留完整工具结果**：journal 只存摘要（4K），全文仍在 `ChatBlockStore` sidecar。
+- **上限**：恢复文本 20K；工具摘要最多 30 条。
+
+## 测试
+
+- `ChatRunJournalTest`：完成 run 不恢复、listener 委托、中断 run 恢复一次并补 end、
+  空 persistence 安全。
+- 既有 `ChatSessionStoreTest` / `RestartResumeTest` 覆盖主消息流与 HITL 重启；
+  `check-structure` 校验文件布局。
