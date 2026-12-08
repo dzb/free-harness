@@ -77,13 +77,10 @@ public final class ChatAgent {
 
     /** 历史回放策略（块类型选择 + 预算）。 */
     private final ChatReplayPolicy replayPolicy = ChatReplayPolicy.defaults();
+    /** 多轮分层策略（最近完整 / 之后摘要 / 更早结论）。 */
+    private final ChatHistoryPolicy historyPolicy = ChatHistoryPolicy.defaults();
     /** 工具结果全文 sidecar（ToolResult.detailRef 的落地）。 */
     private ChatBlockStore blockStore;
-
-    /** chat 历史进上下文的轮数上限与字符预算（chat-demo 成对轮次纪律）。 */
-    static final int MAX_HISTORY_ROUNDS = 6;
-    static final int HISTORY_BUDGET_CHARS = 8_000;
-    static final int HISTORY_MSG_TRUNCATE = 1_500;
 
     /**
      * Chat = 核心研究面：65 个核心工具（含默认开启的 web_search/web_fetch；开关走
@@ -581,51 +578,26 @@ public final class ChatAgent {
     }
 
     /**
-     * 一般对话 — 接 LLM 工具循环（概念模型第二个显式 Agent）。
-     * 消息里出现 6 位代码时注入 code 绑定，资金流等个股工具才进面。
-     */
-    /**
      * chat 历史轮次组装（chat-demo {@code toRequestMessages} 对标）：只保留
      * 「提问 + 有回答」成对轮次——失败/空轮不进上下文（错误文案不当上下文喂回去）；
      * 本轮 user 及其后不进（本轮由调用方单独传）。旧→新序。
+     *
+     * <p>分层由 {@link ChatHistoryPolicy} 决定：最近 N 轮 FULL（工具结果全文可用时）、
+     * 之后 DIGEST（摘要）、更早 FINAL（只留正文）；总预算仍受 8K 字符约束。
      */
     private java.util.List<Map<String, Object>> chatHistory(String sessionId) {
-        var all = chatMemory.getMessages(sessionId);
-        int lastUserIdx = -1;
-        for (int i = all.size() - 1; i >= 0; i--) {
-            if (all.get(i).role() == ChatMessage.Role.USER) { lastUserIdx = i; break; }
-        }
-        var out = new java.util.ArrayList<Map<String, Object>>();
-        if (lastUserIdx <= 0) return out;
-        int total = 0;
-        int i = lastUserIdx - 1;
-        while (i >= 0 && out.size() < MAX_HISTORY_ROUNDS * 2 && total < HISTORY_BUDGET_CHARS) {
-            var assistant = all.get(i);
-            if (assistant.role() != ChatMessage.Role.ASSISTANT || i == 0
-                    || all.get(i - 1).role() != ChatMessage.Role.USER) { i--; continue; }
-            // 块回放（block delta 模型）：assistant 消息若有结构化块，按
-            // ChatReplayPolicy 渲染——工具调用/结果摘要回放、思考不回放。
-            // 无块（v1 消息或纯文本回复）回落到 content。
-            String aText = assistant.hasBlocks()
-                ? replayPolicy.render(assistant.blocks(),
-                    Math.min(HISTORY_MSG_TRUNCATE * 2, HISTORY_BUDGET_CHARS))
-                : truncateForHistory(assistant.content());
-            if (aText.isBlank()) { i -= 2; continue; }   // 无回答轮次不进上下文
-            String uText = truncateForHistory(all.get(i - 1).content());
-            total += aText.length() + uText.length();
-            out.add(0, Map.of("role", "assistant", "content", aText));
-            out.add(0, Map.of("role", "user", "content", uText));
-            i -= 2;
-        }
-        return out;
+        var detailLoader = blockStore != null
+            ? (java.util.function.Function<String, String>) ref -> blockStore.load(sessionId, ref)
+            : null;
+        return ChatHistoryBuilder.build(chatMemory.getMessages(sessionId), historyPolicy,
+            replayPolicy, detailLoader);
     }
 
-    private static String truncateForHistory(String content) {
-        if (content == null) return "";
-        String c = content.strip();
-        return c.length() > HISTORY_MSG_TRUNCATE ? c.substring(0, HISTORY_MSG_TRUNCATE) + "…" : c;
-    }
 
+    /**
+     * 一般对话 — 接 LLM 工具循环（概念模型第二个显式 Agent）。
+     * 消息里出现 6 位代码时注入 code 绑定，资金流等个股工具才进面。
+     */
     private ChatResponse handleGeneralChat(String sessionId, String message, ChatListener listener,
                                            java.util.List<ChatAttachments.Attachment> attachments,
                                            int docBudget) {
