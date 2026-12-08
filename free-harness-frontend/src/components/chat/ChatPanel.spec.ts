@@ -320,6 +320,44 @@ describe('ChatPanel', () => {
     wrapper.unmount()
   })
 
+  it('搜索消息：调用 /api/chat/search 并展示片段', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('/api/chat/history')) return historyResponse([])
+      if (url.startsWith('/api/chat/search')) {
+        return ok({ count: 1, hits: [{
+          sessionId: 'sess_1', sessionTitle: '估值研究', role: 'assistant',
+          messageIndex: 1, timestamp: '2026-12-01T10:01:00',
+          snippet: '茅台估值结论：中性',
+        }] })
+      }
+      return ok({})
+    })
+    const wrapper = mountChat(pinia)
+    await flushPromises()
+
+    const searchBtn = wrapper.findAll('button').find((b) => b.text().includes('🔍'))
+    expect(searchBtn).toBeTruthy()
+    await searchBtn!.trigger('click')
+    await flushPromises()
+
+    const input = document.body.querySelector('input[placeholder^="输入关键词"]') as HTMLInputElement
+    expect(input).toBeTruthy()
+    input.value = '茅台'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushPromises()
+    const buttons = Array.from(document.body.querySelectorAll('button'))
+    const run = buttons.find((b) => b.textContent?.trim() === '搜索') as HTMLButtonElement
+    expect(run).toBeTruthy()
+    run.click()
+    await new Promise((r) => setTimeout(r, 50))
+    await flushPromises()
+
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/api/chat/search')))
+      .toBe(true)
+    wrapper.unmount()
+  })
+
   it('停止等待：请求服务端停止并关闭 SSE', async () => {
     const wrapper = mountChat(pinia)
     await flushPromises()

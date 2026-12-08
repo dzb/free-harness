@@ -3,6 +3,7 @@ package com.jujin.harness.app.chat.handler;
 import com.jujin.harness.app.web.HandlerSupport;
 
 import com.jujin.harness.app.chat.ChatAgent;
+import com.jujin.harness.app.chat.ChatSessionStore;
 import com.jujin.harness.diagnosis.LlmReadiness;
 import com.jujin.harness.market.DataUtils;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -66,6 +67,42 @@ public final class ChatHandlers {
                 return;
             }
             ctx.sendJson(200, serializeResponse(response));
+        }
+    }
+
+    /** GET /api/chat/search?q=&userId=&accountId=&limit= — 当前用户跨会话消息搜索。 */
+    public static final class SearchMessages implements RouteHandler {
+        private final ChatSessionStore sessions;
+        public SearchMessages(@Inject ChatSessionStore sessions) { this.sessions = sessions; }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
+            String accountId = accountId(ctx);
+            String q = ctx.queryParam("q").orElse("").strip();
+            if (!HandlerSupport.requireSafeId(ctx, userId, "userId")) return;
+            if (!HandlerSupport.requireSafeId(ctx, accountId, "accountId")) return;
+            if (q.isBlank()) {
+                ctx.sendJson(400, Map.of("error", "q is required"));
+                return;
+            }
+            int limit = 30;
+            try {
+                limit = Math.max(1, Math.min(50,
+                    Integer.parseInt(ctx.queryParam("limit").orElse("30"))));
+            } catch (Exception ignored) { }
+            var hits = sessions.search(userId, accountId, q, limit);
+            ctx.sendJson(200, Map.of(
+                "query", q,
+                "count", hits.size(),
+                "hits", hits.stream().map(h -> {
+                    var m = new java.util.LinkedHashMap<String, Object>();
+                    m.put("sessionId", h.sessionId());
+                    m.put("sessionTitle", h.sessionTitle());
+                    m.put("role", h.role());
+                    m.put("messageIndex", h.messageIndex());
+                    m.put("timestamp", h.timestamp());
+                    m.put("snippet", h.snippet());
+                    return m;
+                }).toList()));
         }
     }
 

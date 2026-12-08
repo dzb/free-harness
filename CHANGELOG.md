@@ -3,6 +3,14 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 消息搜索
+
+- 新增 `GET /api/chat/search`：当前账户跨会话消息搜索（正文 + 工具摘要/附件名），
+  大小写不敏感、时间倒序、最多 50 条；线性扫描不建 FTS。
+- 对话页 🔍 / `⌘/Ctrl Shift F` 打开搜索弹窗，点击结果切换会话并按时间戳高亮定位。
+- `ChatSessionStore.search` 覆盖用户/账户隔离；思考块不参与搜索。
+- docs/message-search.md、快捷键文档/AGENTS/CHANGELOG。
+
 ## Unreleased — 键盘快捷键
 
 - 全局快捷键：`?` 帮助、`g h/c/a/b/x/e/s` 导航、`t` 切明暗、`⌘/Ctrl K`

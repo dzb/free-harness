@@ -12,6 +12,7 @@
         />
       </div>
       <div class="header-right">
+        <NButton text size="tiny" title="搜索消息（⌘/Ctrl Shift F）" @click="openSearch">🔍</NButton>
         <NButton size="tiny" secondary @click="newSession" :disabled="thinking">＋ 新会话</NButton>
         <NDropdown v-if="activeSessionId" trigger="click"
           :options="sessionMenuOptions" @select="onSessionMenu">
@@ -22,7 +23,7 @@
 
     <!-- Messages -->
     <div class="chat-messages" ref="msgContainer" :class="{ 'chat-messages--intro': showIntro }">
-      <div v-for="(m, i) in messages" :key="i" :class="['chat-msg', m.role]">
+      <div v-for="(m, i) in messages" :key="i" :class="['chat-msg', m.role, { 'chat-msg--hit': highlightIndex === i }]">
         <div class="chat-avatar">{{ m.role === 'user' ? '👤' : '🤖' }}</div>
         <div class="chat-bubble">
           <div class="chat-timestamp">{{ formatTime(m.timestamp) }}</div>
@@ -214,13 +215,37 @@
         <NTag v-for="ex in examplePrompts" :key="ex" size="small" @click="quickSend(ex)" style="cursor:pointer">{{ ex }}</NTag>
       </div>
     </div>
+
+    <NModal v-model:show="searchOpen" preset="card" title="搜索消息" style="max-width:640px" :auto-focus="false">
+      <div class="search-row">
+        <NInput v-model:value="searchQuery" size="small" clearable
+          placeholder="输入关键词，搜索当前账户所有会话（含工具结果摘要）"
+          @keyup.enter="runSearch" />
+        <NButton size="small" type="primary" :loading="searchBusy" :disabled="!searchQuery.trim()"
+          @click="runSearch">搜索</NButton>
+      </div>
+      <p class="search-hint">跨会话线性搜索，最多 30 条；点击结果跳到对应消息。</p>
+      <p v-if="searchError" class="search-error">{{ searchError }}</p>
+      <div v-if="searchResults.length" class="search-results">
+        <button v-for="(h, i) in searchResults" :key="i" type="button" class="search-hit"
+          @click="gotoSearchHit(h)">
+          <div class="search-hit-head">
+            <span class="search-role">{{ h.role === 'user' ? '用户' : '助手' }}</span>
+            <span class="search-title">{{ h.sessionTitle || h.sessionId }}</span>
+            <span class="search-time">{{ h.timestamp || '' }}</span>
+          </div>
+          <div class="search-snippet">{{ h.snippet }}</div>
+        </button>
+      </div>
+      <p v-else-if="searchQuery && !searchBusy && !searchError" class="search-empty">无命中</p>
+    </NModal>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import { formatDiagText, normalizeDiagView, parseChatEvent, parseDiagEvent } from '../../utils/diagnosisFormat'
-import { NInput, NButton, NTag, NSelect, NDropdown, useMessage } from 'naive-ui'
+import { NInput, NButton, NTag, NSelect, NDropdown, NModal, useMessage } from 'naive-ui'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { useUiStore } from '../../stores/ui'
@@ -318,6 +343,16 @@ interface SessionInfo {
 }
 const sessions = ref<SessionInfo[]>([])
 const activeSessionId = ref(localStorage.getItem('chat_session_id') || '')
+interface SearchHit {
+  sessionId: string; sessionTitle?: string; role: string
+  messageIndex: number; timestamp?: string; snippet: string
+}
+const searchOpen = ref(false)
+const searchQuery = ref('')
+const searchResults = ref<SearchHit[]>([])
+const searchBusy = ref(false)
+const searchError = ref('')
+const highlightIndex = ref(-1)
 const sessionOptions = computed(() => sessions.value.map(s => ({
   label: (s.title || s.preview || '（新会话）') + ` · ${s.messageCount}条`,
   value: s.sessionId,
@@ -521,6 +556,7 @@ let diagEventSource: EventSource | null = null
 // 页面是路由级卸载（非 keep-alive）— 离开时必须关掉在途 SSE，
 // 否则连接与 onmessage 回调继续向已销毁实例写入（审计 A2）
 onBeforeUnmount(() => {
+  window.removeEventListener('fh-message-search', openSearch)
   if (diagEventSource) { diagEventSource.close(); diagEventSource = null }
   if (chatEventSource.value) { chatEventSource.value.close(); chatEventSource.value = null }
   if (recognition && dictating.value) { try { recognition.stop() } catch { /* ignore */ } }
@@ -530,6 +566,7 @@ onBeforeUnmount(() => {
 
 let accountWatchReady = false
 onMounted(async () => {
+  window.addEventListener('fh-message-search', openSearch)
   // 历史恢复（对标 chat-demo 会话持久化）：后端 sessions/*.json 有落盘真源
   await restoreHistory()
   void loadGoal()
@@ -703,6 +740,49 @@ async function clearGoal() {
 }
 
 watch(activeSessionId, () => { void loadGoal() })
+
+function openSearch() {
+  searchOpen.value = true
+  searchError.value = ''
+}
+
+async function runSearch() {
+  const q = searchQuery.value.trim()
+  if (!q) return
+  searchBusy.value = true
+  searchError.value = ''
+  try {
+    const params = new URLSearchParams({
+      q, userId: sessionId.value, accountId: accountStore.activeId, limit: '30',
+    })
+    const r = await fetch('/api/chat/search?' + params.toString())
+    const data = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
+    searchResults.value = (data.hits || []) as SearchHit[]
+  } catch (e) {
+    searchError.value = e instanceof Error ? e.message : String(e)
+    searchResults.value = []
+  } finally { searchBusy.value = false }
+}
+
+async function gotoSearchHit(h: SearchHit) {
+  searchOpen.value = false
+  if (h.sessionId !== activeSessionId.value) {
+    await onSessionSwitch(h.sessionId)
+    await nextTick()
+  }
+  const ts = h.timestamp ? Date.parse(h.timestamp) : NaN
+  let idx = Number.isFinite(ts)
+    ? messages.value.findIndex(m => m.role === h.role && Math.abs(m.timestamp - ts) < 1000)
+    : -1
+  if (idx < 0) idx = h.messageIndex
+  if (idx < 0 || idx >= messages.value.length) return
+  highlightIndex.value = idx
+  await nextTick()
+  const el = msgContainer.value?.querySelectorAll('.chat-msg')[idx] as HTMLElement | undefined
+  el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  setTimeout(() => { highlightIndex.value = -1 }, 2500)
+}
 
 /** 刷新会话列表并同步当前会话 id（首条消息后服务端才建会话）。 */
 async function refreshSessions() {
@@ -1444,6 +1524,19 @@ function renderMarkdown(text: string): string {
   max-width: 100%; overflow-wrap: break-word;
 }
 .chat-msg.user .chat-bubble { background: var(--accent); color: #fff; border-bottom-right-radius: 5px; }
+.chat-msg--hit .chat-bubble { outline: 2px solid var(--accent); outline-offset: 2px; }
+.search-row { display: flex; gap: 8px; }
+.search-hint { color: var(--text-3); font-size: 11px; margin: 8px 0; }
+.search-error { color: var(--danger); font-size: 12px; }
+.search-empty { color: var(--text-3); font-size: 12px; text-align: center; padding: 16px; }
+.search-results { display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow: auto; }
+.search-hit { text-align: left; border: 1px solid var(--border); background: var(--surface-2); border-radius: 8px; padding: 8px 10px; cursor: pointer; }
+.search-hit:hover { border-color: var(--accent); }
+.search-hit-head { display: flex; gap: 8px; align-items: baseline; font-size: 11px; }
+.search-role { color: var(--accent); font-weight: 600; }
+.search-title { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-time { color: var(--text-3); margin-left: auto; font-family: ui-monospace, monospace; }
+.search-snippet { color: var(--text); font-size: 12px; margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .chat-msg.assistant .chat-bubble { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-bottom-left-radius: 5px; }
 .chat-timestamp { font-size: 10px; color: var(--text-3); margin-bottom: 4px; }
 .msg-actions { display: flex; gap: 4px; margin-top: 6px; opacity: 0; transition: opacity .15s; }

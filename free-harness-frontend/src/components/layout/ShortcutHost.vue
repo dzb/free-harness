@@ -52,6 +52,12 @@ function onKeydown(e: KeyboardEvent) {
   const key = e.key
   const lower = key.toLowerCase()
 
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && lower === 'f') {
+    e.preventDefault()
+    window.dispatchEvent(new CustomEvent('fh-message-search'))
+    return
+  }
+
   // ⌘/Ctrl+K：无论焦点在哪都聚焦诊股输入框（不触发浏览器搜索）
   if ((e.metaKey || e.ctrlKey) && !e.altKey && lower === 'k') {
     e.preventDefault()
