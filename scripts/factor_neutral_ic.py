@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from factor_ic_study import (bar_at, load_bars, load_industry_book, market_calendar,
-                             panel_files, pearson, rankdata)  # noqa: E402
+                             panel_files, pearson, rankdata, forward_exit_index)  # noqa: E402
 from harness_layout import factor_panel_dir, market_db  # noqa: E402
 
 
@@ -77,10 +77,10 @@ def main() -> int:
                     continue
                 fac = r.get("f") or {}
                 ci = bisect.bisect_left(calendar, d.isoformat())
-                if ci >= len(calendar) or calendar[ci] != d.isoformat() or ci + 1 + 20 >= len(calendar):
+                if ci >= len(calendar) or calendar[ci] != d.isoformat() or forward_exit_index(ci, 20) >= len(calendar):
                     continue
                 entry_bar = bar_at(rec, calendar[ci + 1])
-                exit_bar = bar_at(rec, calendar[ci + 1 + 20])
+                exit_bar = bar_at(rec, calendar[forward_exit_index(ci, 20)])
                 if entry_bar is None or exit_bar is None:
                     continue
                 entry, exitp = entry_bar[0], exit_bar[1]
@@ -151,7 +151,7 @@ def main() -> int:
             "from": start.isoformat(), "to": end.isoformat(),
             "sizeColumn": "ASSET_SCALE (estimated market cap: netProfit/EPS shares × QFQ close)",
             "industryUnknown": "excluded from industry-neutral groups; count per factor",
-            "industrySource": "market.db stock_industry_history by effective_date; JSONL/current cache fallback",
+            "industrySource": "market.db stock_industry_history by effective_date only; missing as-of history excluded",
         }, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0
 

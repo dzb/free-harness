@@ -23,7 +23,8 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -151,7 +152,7 @@ def main() -> int:
     args = ap.parse_args()
 
     start = date.fromisoformat(args.start)
-    end = date.fromisoformat(args.end) if args.end else date.today()
+    end = date.fromisoformat(args.end) if args.end else datetime.now(ZoneInfo("Asia/Shanghai")).date()
     step = args.step_days or args.test_days
     windows = split_windows(start, end, args.test_days, step)
     if args.print_windows:
