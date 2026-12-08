@@ -3,6 +3,17 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 会话目标（Goal）
+
+- 新增 `GoalStore` + `Goal` + `GoalStatus`：每会话单槽，目标/成功标准/状态/进度/
+  下一步/最近结果持久化到 `sessions/goals/{sid}.json`（原子写，随会话删除）。
+- `GoalAbility`（chat 能力池 `goal`）：`goal_get/create/update/clear`；目标元数据
+  owner 自动放行，但用户 DENY、只读模式与参数级规则仍优先。
+- `ChatAgent` 在 system 尾部注入当前目标（order=85）；会话规则提示长期/多步目标
+  用 goal 工具建档与更新。
+- `/api/goals`（GET/POST/update/DELETE）；前端目标条（🎯 + 暂停/继续/清除）。
+- v1 是用户驱动的目标状态机：不自动调度、不跑 Token/轮次预算、不做完成验证器。
+
 ## Unreleased — 会话排队（Queue）
 
 - 新增 `ChatQueue`：每会话保存一条「当前 run 结束后执行」的消息；当前 run 的
