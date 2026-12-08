@@ -19,6 +19,8 @@
   原子落盘 `sessions/hitl-pending.json`（0600）；重启后按 code 重建数据快照，用户提交
   剩余决策即可直接续跑。超过 8M 字符或旧格式快照降级为元数据恢复。
   TUI `/approvals` 与 Web 刷新会自动恢复未决卡片。
+- **审批卡参数编辑**：Web「修改参数」与 TUI 单卡 `e` 可编辑 JSON，批准时提交
+  `modifiedArgs`（按键覆盖；置 `null` 清空键）；后端 `mergeArgs` 与审计 `modifiedKeys` 已有链路。
 - 执行账本新增 `SKIPPED` 状态，模型不得把用户跳过/拒绝说成工具故障。
 - **审计账本**：审批生命周期 append-only JSONL 落 `<dataRoot>/audit/approvals.jsonl`
   （`batch_open` / `decision` / `batch_complete`）；工具参数只存指纹、修正参数只存键名，

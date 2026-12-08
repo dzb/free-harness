@@ -10,7 +10,7 @@ import java.util.Map;
  * <ul>
  *   <li>{@link #comment()}：拒绝理由/批准备注，会作为工具结果的一部分回给模型</li>
  *   <li>{@link #remember()}：本次会话内相同工具 + 完全相同的参数不再询问</li>
- *   <li>{@link #modifiedArgs()}：批准时修正参数（覆盖模型给的原始值）</li>
+ *   <li>{@link #modifiedArgs()}：批准时修正参数（按键覆盖；未给出的键保留原值）</li>
  * </ul>
  *
  * <p>不可变；{@code modifiedArgs} 做防御性拷贝，避免审批后的参数被调用方继续修改。

@@ -140,6 +140,47 @@ describe('NApprovalCard', () => {
     expect(highRisk.text()).toContain('高风险操作')
   })
 
+  it('修改参数后批准 → POST modifiedArgs', async () => {
+    vi.mocked(fetch).mockResolvedValue(okResponse({ type: 'TEXT', text: 'ok' }))
+    const wrapper = mountCard()
+
+    await findButton(wrapper, '修改参数')!.trigger('click')
+    const textarea = wrapper.find('textarea')
+    expect(textarea.exists()).toBe(true)
+    await textarea.setValue('{"code":"000001","k":"v"}')
+    await findButton(wrapper, '保存修改')!.trigger('click')
+    expect(wrapper.text()).toContain('已修改 2 个参数')
+
+    await findButton(wrapper, '批准')!.trigger('click')
+    await flushPromises()
+
+    const init = vi.mocked(fetch).mock.calls[0][1] as RequestInit
+    expect(JSON.parse(init.body as string)).toEqual({
+      toolCallId: 'call-1',
+      decision: 'approve',
+      sessionId: 's1',
+      modifiedArgs: { code: '000001', k: 'v' },
+    })
+  })
+
+  it('非法参数 JSON 不提交，取消后可按原参数批准', async () => {
+    vi.mocked(fetch).mockResolvedValue(okResponse({ type: 'TEXT', text: 'ok' }))
+    const wrapper = mountCard()
+
+    await findButton(wrapper, '修改参数')!.trigger('click')
+    await wrapper.find('textarea').setValue('not-json')
+    await findButton(wrapper, '保存修改')!.trigger('click')
+    expect(wrapper.text()).toContain('JSON')
+    expect(fetch).not.toHaveBeenCalled()
+
+    await findButton(wrapper, '取消')!.trigger('click')
+    await findButton(wrapper, '批准')!.trigger('click')
+    await flushPromises()
+    const init = vi.mocked(fetch).mock.calls[0][1] as RequestInit
+    const body = JSON.parse(init.body as string)
+    expect(body.modifiedArgs).toBeUndefined()
+  })
+
   it('请求失败时恢复按钮、不 emit', async () => {
     vi.mocked(fetch).mockResolvedValue({ ok: false, status: 500 } as unknown as Response)
     const wrapper = mountCard()

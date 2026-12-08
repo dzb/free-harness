@@ -7,7 +7,7 @@
  * 才把最终续跑响应 emit 给父组件。
  */
 import { computed, ref } from 'vue'
-import { NButton, NSpace, NTag, useMessage } from 'naive-ui'
+import { NButton, NInput, NSpace, NTag, useMessage } from 'naive-ui'
 
 export interface ApprovalCard {
   callId?: string
@@ -39,6 +39,10 @@ const message = useMessage()
 const deciding = ref(false)
 const decided = ref<'approve' | 'reject' | 'skip' | null>(null)
 const localCards = ref<ApprovalCard[]>(normalize(props))
+const editing = ref(false)
+const editedJson = ref('')
+const editError = ref('')
+const modifiedArgs = ref<Record<string, any> | null>(null)
 
 function normalize(p: typeof props): ApprovalCard[] {
   if (p.cards && p.cards.length) return p.cards.map((c) => ({ ...c }))
@@ -60,6 +64,57 @@ const total = computed(() => localCards.value.length)
 const callId = computed(() => current.value?.callId || current.value?.toolCallId || '')
 const args = computed(() => current.value?.argsJson || current.value?.toolArgsJson || '')
 
+/** 尽量美化；坏 JSON 原样给用户（后端会再校验）。 */
+function prettyArgs(raw: string): string {
+  try {
+    return JSON.stringify(JSON.parse(raw || '{}'), null, 2)
+  } catch {
+    return raw || '{}'
+  }
+}
+
+function resetEdit() {
+  editing.value = false
+  editedJson.value = ''
+  editError.value = ''
+  modifiedArgs.value = null
+}
+
+function startEdit() {
+  editError.value = ''
+  editedJson.value = modifiedArgs.value
+    ? JSON.stringify(modifiedArgs.value, null, 2)
+    : prettyArgs(args.value)
+  editing.value = true
+}
+
+function cancelEdit() {
+  editing.value = false
+  editError.value = ''
+}
+
+function saveEdit() {
+  try {
+    const parsed = JSON.parse(editedJson.value || '{}')
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('参数必须是 JSON 对象，例如 {"code":"600519"}')
+    }
+    modifiedArgs.value = Object.keys(parsed).length ? parsed as Record<string, any> : null
+    editing.value = false
+    editError.value = ''
+    message.success(modifiedArgs.value ? '参数已修改，批准时生效' : '已恢复为原参数')
+  } catch (e) {
+    editError.value = e instanceof Error ? e.message : String(e)
+  }
+}
+
+function resetOriginal() {
+  modifiedArgs.value = null
+  editedJson.value = prettyArgs(args.value)
+  editError.value = ''
+  editing.value = false
+}
+
 async function respond(decision: 'approve' | 'reject' | 'skip', remember = false) {
   if (deciding.value || !current.value) return
   deciding.value = true
@@ -71,6 +126,10 @@ async function respond(decision: 'approve' | 'reject' | 'skip', remember = false
       decision,
     }
     if (remember && decision === 'approve') body.remember = true
+    if (decision === 'approve' && modifiedArgs.value
+        && Object.keys(modifiedArgs.value).length) {
+      body.modifiedArgs = modifiedArgs.value
+    }
     const r = await fetch('/api/chat/hitl/respond', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -94,6 +153,7 @@ async function respond(decision: 'approve' | 'reject' | 'skip', remember = false
         localCards.value = next
         deciding.value = false
         decided.value = null
+        resetEdit()
         message.info(`还剩 ${next.length} 张待批准`)
         return
       }
@@ -131,9 +191,30 @@ async function respond(decision: 'approve' | 'reject' | 'skip', remember = false
         <pre>{{ args }}</pre>
       </details>
     </div>
-    <NSpace v-if="!decided" :size="8">
+    <div v-if="modifiedArgs && !editing" class="edit-note">
+      已修改 {{ Object.keys(modifiedArgs).length }} 个参数，批准时将使用修改值
+    </div>
+    <div v-if="editing" class="edit-area">
+      <NInput
+        v-model:value="editedJson"
+        type="textarea"
+        :autosize="{ minRows: 3, maxRows: 12 }"
+        placeholder='例如 {"code":"600519"}'
+      />
+      <div class="edit-hint">只覆盖给出的键，未给出的键保留原值；置 null 可清空该键。</div>
+      <div v-if="editError" class="edit-error">{{ editError }}</div>
+      <NSpace :size="8">
+        <NButton size="small" type="primary" @click="saveEdit">保存修改</NButton>
+        <NButton size="small" @click="cancelEdit">取消</NButton>
+        <NButton size="small" text @click="resetOriginal">恢复原参数</NButton>
+      </NSpace>
+    </div>
+    <NSpace v-if="!decided && !editing" :size="8">
       <NButton size="small" type="primary" :loading="deciding" @click="respond('approve')">
         ✓ 批准执行
+      </NButton>
+      <NButton size="small" secondary :disabled="deciding" @click="startEdit">
+        ✏️ {{ modifiedArgs ? '继续修改' : '修改参数' }}
       </NButton>
       <NButton
         v-if="current && !current.alwaysAsk"
@@ -149,7 +230,7 @@ async function respond(decision: 'approve' | 'reject' | 'skip', remember = false
         ✕ 拒绝
       </NButton>
     </NSpace>
-    <div v-else class="approval-done">
+    <div v-else-if="decided" class="approval-done">
       {{ decided === 'approve' ? '已批准，执行中…'
         : decided === 'skip' ? '已跳过' : '已拒绝' }}
     </div>
@@ -185,6 +266,26 @@ async function respond(decision: 'approve' | 'reject' | 'skip', remember = false
 .line { margin-top: 3px; }
 .reason { color: #a06a00; }
 .danger { color: #d03050; }
+.edit-note {
+  font-size: 12px;
+  color: #18a058;
+  margin: 4px 0 8px;
+}
+.edit-area {
+  margin: 6px 0 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.edit-hint {
+  font-size: 12px;
+  color: #888;
+}
+.edit-error {
+  color: #d03050;
+  font-size: 12px;
+  word-break: break-all;
+}
 .raw { margin-top: 6px; }
 .raw pre {
   max-height: 180px;
