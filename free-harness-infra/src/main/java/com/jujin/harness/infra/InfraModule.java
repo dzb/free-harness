@@ -37,8 +37,11 @@ public final class InfraModule implements ModuleEx {
         // ── IoC bindings ──────────────────────────────────────
         b.bind(com.jujin.harness.infra.memory.MemoryStore.class)
             .to(com.jujin.harness.infra.memory.MemoryStore.class);
+        b.bind(com.jujin.harness.infra.document.DocumentChunkStore.class)
+            .to(com.jujin.harness.infra.document.DocumentChunkStore.class);
         b.bind(com.jujin.harness.infra.web.DocumentKnowledgeIndex.class).to(c ->
-            new com.jujin.harness.infra.web.DocumentKnowledgeIndex(c.get(Database.class)));
+            new com.jujin.harness.infra.web.DocumentKnowledgeIndex(
+                c.get(Database.class), c.get(com.jujin.harness.infra.document.DocumentChunkStore.class)));
         // 搜索凭据/联网开关单一持有者（POST /api/setup/search 热更新，WebToolsService 每次调用读它）
         b.bind(com.jujin.harness.infra.web.SearchCredentials.class)
             .to(com.jujin.harness.infra.web.SearchCredentials.class);

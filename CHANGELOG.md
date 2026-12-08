@@ -3,6 +3,17 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 文档 RAG 管线
+
+- 新增 `DocumentChunkStore` + `TextChunker`：网页/上传文档按段落分块（900 字符、
+  120 重叠、单文档 200 块），落主库 `knowledge_documents/knowledge_chunks` + FTS5；
+  CJK LIKE 兜底；同 doc 同内容跳过，变化重建。
+- owner 隔离：网页片段全局共享；附件/API 笔记只对本人可见；删除校验 owner。
+- `web_fetch` 落全文时同步产出片段；chat 文档附件在 general chat 抽取时入索引。
+- `search_documents` 改为片段级检索：返回来源/标题/URL/片段号/snippet/时效；
+  `/api/documents` 提供列表、搜索、文本入库、删除。
+- 词法 RAG（不依赖 embedding）；向量检索留后续。
+
 ## Unreleased — 会话目标（Goal）
 
 - 新增 `GoalStore` + `Goal` + `GoalStatus`：每会话单槽，目标/成功标准/状态/进度/
