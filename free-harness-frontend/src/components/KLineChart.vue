@@ -5,8 +5,13 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch } from 'vue'
 import { createChart, ColorType, CandlestickSeries, HistogramSeries, LineSeries } from 'lightweight-charts'
+import { useUiStore } from '../stores/ui'
 
 const props = defineProps<{ data: any[], indicators?: any }>()
+const ui = useUiStore()
+const chartBg = () => ui.isLight ? '#ffffff' : '#1a1a2e'
+const chartText = () => ui.isLight ? '#5b6778' : '#ccc'
+const chartGrid = () => ui.isLight ? '#eef2f8' : '#2a2a3e'
 const c = ref<HTMLElement>()
 
 let chart: ReturnType<typeof createChart> | null = null
@@ -17,8 +22,8 @@ function initChart() {
   if (!c.value || chart) return
   chart = createChart(c.value, {
     width: c.value.clientWidth || 800, height: 400,
-    layout: { background: { type: ColorType.Solid, color: '#1a1a2e' }, textColor: '#ccc' },
-    grid: { vertLines: { color: '#2a2a3e' }, horzLines: { color: '#2a2a3e' } },
+    layout: { background: { type: ColorType.Solid, color: chartBg() }, textColor: chartText() },
+    grid: { vertLines: { color: chartGrid() }, horzLines: { color: chartGrid() } },
     timeScale: { timeVisible: true },
   })
   _cs = chart.addSeries(CandlestickSeries, {
@@ -29,6 +34,14 @@ function initChart() {
   _vs = chart.addSeries(HistogramSeries, { priceFormat: { type: 'volume' }, priceScaleId: 'vol' })
   chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.85, bottom: 0 } })
   return chart
+}
+
+function applyTheme() {
+  if (!chart) return
+  chart.applyOptions({
+    layout: { background: { type: ColorType.Solid, color: chartBg() }, textColor: chartText() },
+    grid: { vertLines: { color: chartGrid() }, horzLines: { color: chartGrid() } },
+  })
 }
 
 function renderBars() {
@@ -80,6 +93,8 @@ function renderOverlays() {
   } catch (e) { console.error('Overlay error:', e) }
   if (chart) chart.timeScale().fitContent()
 }
+
+watch(() => ui.isLight, () => applyTheme())
 
 watch(() => [props.data, props.indicators], () => {
   if (!props.data || props.data.length === 0) return

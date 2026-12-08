@@ -53,11 +53,11 @@ const openNames = ref<string[]>([])
   font-weight: 600;
 }
 .trace-ms {
-  color: #888;
+  color: var(--text-3);
 }
 .trace-args,
 .trace-result {
-  color: #888;
+  color: var(--text-3);
   white-space: pre-wrap;
   word-break: break-all;
   max-height: 60px;

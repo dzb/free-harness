@@ -84,10 +84,10 @@ const coverageNotice = computed(() => {
 <style scoped>
 .card-hdr { display: flex; align-items: center; justify-content: space-between; width: 100%; }
 .bt-metrics { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
-.bt-metric { background: #1a1a2e; border-radius: 4px; padding: 6px 8px; display: flex; flex-direction: column; align-items: center; }
-.bt-label { font-size: 11px; color: #888; }
+.bt-metric { background: var(--surface-2); border-radius: 4px; padding: 6px 8px; display: flex; flex-direction: column; align-items: center; }
+.bt-label { font-size: 11px; color: var(--text-3); }
 .bt-val { font-size: 14px; font-weight: 700; }
-.bt-val.up { color: #d03050; }
-.bt-val.down { color: #18a058; }
-.bt-coverage { margin-top: 8px; padding: 6px 8px; border-radius: 4px; background: #2a2214; color: #e0a020; font-size: 11px; line-height: 1.4; }
+.bt-val.up { color: var(--danger); }
+.bt-val.down { color: var(--success); }
+.bt-coverage { margin-top: 8px; padding: 6px 8px; border-radius: 4px; background: var(--warning-soft); color: var(--warning); font-size: 11px; line-height: 1.4; }
 </style>
