@@ -3,7 +3,7 @@
     :locale="zhCN" :date-locale="dateZhCN">
     <NMessageProvider placement="top" :container-style="{ top: '70px' }">
       <NDialogProvider>
-        <div class="app" :class="{ 'light-mode': uiStore.isLight }">
+        <div class="app" :class="{ 'light-mode': uiStore.isLight }" :style="uiStore.accentCssVars">
           <AppHeader />
           <BootStatusBar />
           <NLayoutContent>
@@ -38,8 +38,11 @@ const bootStore = useBootStore()
 
 watchEffect(() => {
   const light = uiStore.isLight
-  document.documentElement.classList.toggle('light-mode', light)
-  document.documentElement.style.colorScheme = light ? 'light' : 'dark'
+  const root = document.documentElement
+  root.classList.toggle('light-mode', light)
+  root.style.colorScheme = light ? 'light' : 'dark'
+  // html 背景在 .app 之外，单独跟随主题，避免切亮色时首屏闪黑
+  root.style.background = light ? '#f4f6f9' : '#0b0f15'
 })
 
 onMounted(async () => {
