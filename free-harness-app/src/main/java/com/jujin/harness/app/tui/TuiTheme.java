@@ -7,10 +7,12 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * TUI 语义色板 — 支持主题切换；默认 OpenCode 暗色，另保留原 256 色主题。
+ * TUI 语义色板 — 支持主题切换；默认 OpenCode 暗色，另保留原 256 色主题，
+ * 并提供一套重新设计的 256 色主题 Midnight。
  *
  * <p>终端支持 truecolor 时 OpenCode 使用 RGB，否则回退到 256 色索引；classic
- * 主题刻意只使用 256 色索引，保持旧终端的原始观感；{@code NO_COLOR} 时全部无颜色。
+ * 保持旧终端的原始观感；midnight 只使用 256 色索引，走冷灰蓝基调 + 暖琥珀强调，
+ * 不依赖 truecolor 也能保持层次；{@code NO_COLOR} 时全部无颜色。
  * 不设置背景色，保留终端自身背景/透明度。
  */
 final class TuiTheme {
@@ -20,10 +22,11 @@ final class TuiTheme {
         SUCCESS, WARNING, ERROR, CODE, BORDER, STRONG
     }
 
-    /** 新主题在这里加枚举值和对应 palette 即可。 */
+    /** 新主题在这里加枚举值、对应 palette 与 color() 分支即可。 */
     enum Theme {
         OPENCODE("opencode", "OpenCode"),
-        CLASSIC("classic", "Classic 256");
+        CLASSIC("classic", "Classic 256"),
+        MIDNIGHT("midnight", "Midnight 256");
 
         final String id;
         final String label;
@@ -37,7 +40,7 @@ final class TuiTheme {
         }
     }
 
-    private static final Map<Role, Color> OPENCODE = Map.ofEntries(
+    private static final Map<Role, Color> OPENCODE_PALETTE = Map.ofEntries(
         Map.entry(Role.TEXT,      Color.rgb(255, 0xe0, 0xe0, 0xe0)),
         Map.entry(Role.EMPHASIS,  Color.rgb(180, 0xe5, 0xc0, 0x7b)),
         Map.entry(Role.HEADING,   Color.rgb(180, 0xe5, 0xc0, 0x7b)),
@@ -55,7 +58,7 @@ final class TuiTheme {
     );
 
     /** 旧版 TUI 的 256 色观感，保留给 classic 主题。 */
-    private static final Map<Role, Color> CLASSIC = Map.ofEntries(
+    private static final Map<Role, Color> CLASSIC_PALETTE = Map.ofEntries(
         Map.entry(Role.TEXT,      Color.ansi(250)),
         Map.entry(Role.EMPHASIS,  Color.ansi(255)),
         Map.entry(Role.HEADING,   Color.ansi(110)),
@@ -70,6 +73,28 @@ final class TuiTheme {
         Map.entry(Role.CODE,      Color.ansi(117)),
         Map.entry(Role.BORDER,    Color.ansi(238)),
         Map.entry(Role.STRONG,    Color.ansi(255))
+    );
+
+    /**
+     * Midnight：冷灰蓝正文 + 蓝色标题 + 琥珀强调 + 青绿代码，全部走 256 色索引。
+     * 颜色分工——标题蓝、强调琥珀、工具名紫、成功绿、警告橙、错误暖红，
+     * 在普通 256 色终端里也能拉开层级，不靠背景色。
+     */
+    private static final Map<Role, Color> MIDNIGHT_PALETTE = Map.ofEntries(
+        Map.entry(Role.TEXT,      Color.ansi(252)),
+        Map.entry(Role.EMPHASIS,  Color.ansi(222)),
+        Map.entry(Role.HEADING,   Color.ansi(111)),
+        Map.entry(Role.MUTED,     Color.ansi(245)),
+        Map.entry(Role.SUBTLE,    Color.ansi(238)),
+        Map.entry(Role.PRIMARY,   Color.ansi(109)),
+        Map.entry(Role.INFO,      Color.ansi(75)),
+        Map.entry(Role.ACCENT,    Color.ansi(140)),
+        Map.entry(Role.SUCCESS,   Color.ansi(114)),
+        Map.entry(Role.WARNING,   Color.ansi(173)),
+        Map.entry(Role.ERROR,     Color.ansi(174)),
+        Map.entry(Role.CODE,      Color.ansi(116)),
+        Map.entry(Role.BORDER,    Color.ansi(240)),
+        Map.entry(Role.STRONG,    Color.ansi(231))
     );
 
     static final String RESET = "\u001b[0m";
@@ -142,7 +167,11 @@ final class TuiTheme {
     }
 
     private static Color color(Role role) {
-        return (active == Theme.CLASSIC ? CLASSIC : OPENCODE).get(role);
+        return switch (active) {
+            case OPENCODE -> OPENCODE_PALETTE.get(role);
+            case CLASSIC -> CLASSIC_PALETTE.get(role);
+            case MIDNIGHT -> MIDNIGHT_PALETTE.get(role);
+        };
     }
 
     private static boolean detectTrueColor() {
