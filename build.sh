@@ -64,4 +64,11 @@ done
 
 echo "==> app uber jar"
 ( cd "$ROOT/free-harness-app" && "$JENO" package --uber )
-echo "✅ 完成: $(ls -1t "$ROOT"/free-harness-app/target/dist/free-harness-app-*-uber.jar | head -1)"
+
+# jeno --uber 只合并文件、不写目录条目；freeway 的 MigrationRunner 通过
+# classLoader.getResources("db/migration/") 扫描迁移，缺少该目录条目会在启动时
+# 误判「已应用迁移的 SQL 文件丢失」。打包后补回目录条目。
+UBER_JAR="$(ls -1t "$ROOT"/free-harness-app/target/dist/free-harness-app-*-uber.jar | head -1)"
+jar uf "$UBER_JAR" -C "$ROOT/free-harness-app/src/main/resources" db/migration
+
+echo "✅ 完成: $UBER_JAR"
