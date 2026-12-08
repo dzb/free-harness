@@ -3,6 +3,15 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 设置页
+
+- `/settings` 重做为四 Tab：模型与联网（LLM 供应商/Key/模型、搜索开关/后端/权威站点）、
+  对话与界面（默认诊股模式/风格、TUI 工具轨迹）、账户管理、系统信息（构建/healthz/MCP/调试链接）。
+- LLM 保存后立即做连通性校验；模型支持 `/models` 探测或手填；Key 只回显脱敏值、
+  留空保留。搜索保存支持后端链与权威站点白名单。
+- 设置写端点复用 `/api/setup/llm`、`/api/settings/web`、`/api/settings/tui` 的
+  AdminAuth/热生效/落盘语义；`/setup` 仍只负责首启准备，不与本页重复。
+
 ## Unreleased — 会话历史持久化
 
 - 会话主文件与 meta 落盘改用 `AtomicWrite.writeForce`（fsync），已返回的最终回答
