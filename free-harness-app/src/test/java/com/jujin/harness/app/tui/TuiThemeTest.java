@@ -40,6 +40,31 @@ class TuiThemeTest {
     }
 
     @Test
+    void midnightUsesOnly256ColorsAndCanSwitchBack() {
+        try {
+            assertTrue(TuiTheme.setTheme("midnight"));
+            assertEquals("midnight", TuiTheme.themeId());
+            if (System.getenv("NO_COLOR") == null) {
+                for (var role : TuiTheme.Role.values()) {
+                    String ansi = TuiTheme.ansi(role);
+                    assertTrue(ansi.startsWith("\u001b[38;5;"),
+                        role + " 必须使用 256 色索引: " + ansi);
+                    assertFalse(ansi.contains("38;2;"),
+                        role + " 不应使用 truecolor: " + ansi);
+                }
+                assertTrue(TuiTheme.HEADING.contains("38;5;111"), TuiTheme.HEADING);
+                assertTrue(TuiTheme.BODY.contains("38;5;252"), TuiTheme.BODY);
+                assertTrue(TuiTheme.EMPHASIS.contains("38;5;222"), TuiTheme.EMPHASIS);
+                assertTrue(TuiTheme.BORDER.contains("38;5;240"), TuiTheme.BORDER);
+            }
+        } finally {
+            assertTrue(TuiTheme.setTheme("opencode"));
+        }
+        assertEquals("opencode", TuiTheme.themeId());
+        assertTrue(TuiTheme.isTheme("midnight"));
+    }
+
+    @Test
     void defaultPromptHidesDefaultAccountSuffix() {
         assertEquals("local", new TuiMain("http://localhost:1").promptLabel());
     }
