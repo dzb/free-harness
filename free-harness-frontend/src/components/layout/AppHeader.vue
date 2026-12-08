@@ -35,7 +35,7 @@
           @update:value="() => marketStore.fetchQuotes()" />
 
         <div class="diag-box">
-          <NInput v-model:value="diagCode" :placeholder="diagPlaceholder" class="code-input"
+          <NInput ref="diagInputRef" v-model:value="diagCode" :placeholder="diagPlaceholder" class="code-input"
             size="small" :disabled="diagStore.diagLoading" @keyup.enter="goDiagnosis" />
           <NSelect v-model:value="diagMode" :options="diagModeOptions" size="small" class="mode-select" />
           <NSelect v-model:value="investStyle" :options="investStyleOptions" size="small" class="style-select" />
@@ -69,7 +69,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NLayoutHeader, NInput, NSelect, NButton } from 'naive-ui'
 import { useMarketStore } from '../../stores/market'
 import { useDiagnosisStore } from '../../stores/diagnosis'
@@ -84,6 +84,8 @@ const notifStore = useNotificationStore()
 const uiStore = useUiStore()
 const accountStore = useAccountStore()
 
+const diagInputRef = ref<any>(null)
+function focusDiagInput() { diagInputRef.value?.focus?.() }
 const diagCode = ref(marketStore.selectedCode || '600519')
 watch(() => marketStore.selectedCode, (v) => { if (v) diagCode.value = v })
 const diagMode = ref(uiStore.defaultDiagMode || 'full')
@@ -168,7 +170,13 @@ watch(diagCode, () => {
   readyTimer = setTimeout(checkDataReady, 400)   // 防抖：每字符一次 invoke 太重（审计 P1-8）
 })
 
-onMounted(() => { accountStore.load(); fetchHealth(); checkDataReady() })
+onMounted(() => {
+  window.addEventListener('fh-focus-stock', focusDiagInput)
+  accountStore.load()
+  fetchHealth()
+  checkDataReady()
+})
+onBeforeUnmount(() => window.removeEventListener('fh-focus-stock', focusDiagInput))
 </script>
 
 <style scoped>
