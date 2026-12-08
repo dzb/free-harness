@@ -80,14 +80,26 @@ public final class ChatAttachments {
             throw new IllegalArgumentException("附件过大（上限约 4.5MB）");
         String safe = sanitizeName(name);
         byte[] bytes = Base64.getDecoder().decode(stripDataUrlPrefix(base64));
+        String resolvedMime = mime != null ? mime : guessMime(safe);
+        String kind = kindOf(safe, resolvedMime);
+
+        // 图片统一规范化：限制像素/最长边，GIF/WebP/超大截图转 JPEG/PNG。
+        // 解码失败保留原样；像素超保护上限抛 IllegalArgumentException（调用方 400）。
+        if ("image".equals(kind)) {
+            var normalized = ImageInput.normalize(bytes, safe, resolvedMime);
+            if (normalized != null) {
+                bytes = normalized.bytes();
+                safe = ImageInput.replaceExtension(safe, normalized.extension());
+                resolvedMime = normalized.mime();
+                kind = kindOf(safe, resolvedMime);
+            }
+        }
 
         Path dir = userDir(userId);
         rollOldest(dir, MAX_PER_USER - 1);
         String id = UUID.randomUUID().toString().replace("-", "");
         Path file = dir.resolve(id + "-" + safe);
         com.jujin.harness.kernel.AtomicWrite.writeBytes(file, bytes);
-        String resolvedMime = mime != null ? mime : guessMime(safe);
-        String kind = kindOf(safe, resolvedMime);
         LOG.info("附件入库: {} ({} {}B, user={})", safe, kind, bytes.length, userId);
         return new Attachment(id, safe, resolvedMime, kind, file, bytes.length);
     }
@@ -259,7 +271,9 @@ public final class ChatAttachments {
         if (mime != null && mime.toLowerCase().startsWith("image/")) return "image";
         String n = name.toLowerCase();
         return n.endsWith(".png") || n.endsWith(".jpg") || n.endsWith(".jpeg")
-            || n.endsWith(".gif") || n.endsWith(".webp") || n.endsWith(".bmp") ? "image" : "document";
+            || n.endsWith(".gif") || n.endsWith(".webp") || n.endsWith(".bmp")
+            || n.endsWith(".jfif") || n.endsWith(".avif") || n.endsWith(".heic")
+            ? "image" : "document";
     }
 
     private static String guessMime(String name) {
@@ -268,6 +282,9 @@ public final class ChatAttachments {
         if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "image/jpeg";
         if (n.endsWith(".gif")) return "image/gif";
         if (n.endsWith(".webp")) return "image/webp";
+        if (n.endsWith(".jfif")) return "image/jpeg";
+        if (n.endsWith(".avif")) return "image/avif";
+        if (n.endsWith(".heic")) return "image/heic";
         if (n.endsWith(".pdf")) return "application/pdf";
         if (n.endsWith(".html") || n.endsWith(".htm")) return "text/html";
         if (n.endsWith(".json")) return "application/json";
