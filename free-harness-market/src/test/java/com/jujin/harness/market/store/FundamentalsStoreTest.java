@@ -93,6 +93,43 @@ class FundamentalsStoreTest {
     }
 
     @Test
+    void reopeningStoreDoesNotBackdateLatestSnapshot() {
+        var code = "600010";
+        store.upsert(code, List.of(indPublishedEps("2024-09-30", "2024-10-15", 1.0)));
+        store.upsert(code, List.of(indPublishedEps("2024-09-30", "2024-10-15", 2.0)));
+        var reopened = new FundamentalsStore(db);
+        assertEquals(2, reopened.loadAllRows().get(code).size());
+        assertEquals(0L, reopened.replayCoverage(code).legacyRevisions());
+        assertTrue(reopened.query(code, LocalDate.of(2024, 10, 20)).contains("EPS:1"));
+        assertTrue(reopened.query(code, com.jujin.harness.market.TimeUtils.nowCn()).contains("EPS:2"));
+    }
+
+    @Test
+    void previouslyBackdatedLegacyRowLosesOnlyExactTies() {
+        var code = "600011";
+        store.upsert(code, List.of(indPublishedEps("2024-09-30", "2024-10-15", 1.0)));
+        store.upsert(code, List.of(indPublishedEps("2024-09-30", "2024-10-15", 2.0)));
+        db.execute("""
+            INSERT INTO fin_data_versions(code, report_date, visible_date, revision_id,
+                                          observed_date, publish_date, eps)
+            VALUES ('600011', '2024-09-30', '2024-10-15', 'legacy',
+                    '2024-10-15', '2024-10-15', 2)""");
+        var reopened = new FundamentalsStore(db);
+        var early = LocalDate.of(2024, 10, 20);
+        assertEquals(1L, reopened.replayCoverage(code).legacyRevisions());
+        assertTrue(reopened.query(code, early).contains("EPS:1"));
+        assertTrue(reopened.queryHistoryStrict(code, early, 90, 1).get(0).contains("\"eps\":1"));
+        var rows = reopened.loadAllRows().get(code);
+        assertEquals(3, rows.size());
+        // 批量面板按返回顺序取每个报告期第一条已可见的修订。
+        var firstVisible = rows.stream().filter(r -> !r.observedDate().isAfter(early))
+            .findFirst().orElseThrow();
+        assertEquals(1, firstVisible.eps().intValueExact());
+        assertEquals(2, rows.get(0).eps().intValueExact());
+        assertTrue(reopened.query(code, com.jujin.harness.market.TimeUtils.nowCn()).contains("EPS:2"));
+    }
+
+    @Test
     void loadAllRowsIncludesAllVisibleVersions() {
         store.upsert("600004", List.of(indPublishedEps("2024-09-30", "2024-10-15", 1.0)));
         store.upsert("600004", List.of(indPublishedEps("2024-09-30", "2024-11-20", 2.0)));
