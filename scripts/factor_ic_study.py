@@ -67,6 +67,13 @@ def market_calendar(bars):
     return sorted(days)
 
 
+def forward_exit_index(signal_index: int, holding_days: int) -> int:
+    """Exit at the close of the Hth session after next-session-open entry."""
+    if holding_days <= 0:
+        raise ValueError("holding_days must be positive")
+    return signal_index + holding_days
+
+
 def bar_at(rec, day):
     """返回该股票在指定交易日的 (open, close)；当日无 bar 返回 None。"""
     ds, opens, closes = rec
@@ -76,8 +83,12 @@ def bar_at(rec, day):
     return opens[i], closes[i]
 
 
+INDUSTRY_HISTORY_SOURCES = ("market.db stock_industry_history (effective_date) and "
+                            "stock_info_history.jsonl (effectiveFrom), where available")
+
+
 def load_industry_book():
-    """行业分类按 effectiveFrom 回放；没有历史记录时回退当前缓存。"""
+    """合并有生效日期的行业记录；仅在查询显式启用时回退当前缓存。"""
     current = {}
     cache = cache_dir()
     cur_file = cache / "stock_info.jsonl"
@@ -125,7 +136,7 @@ class IndustryBook:
         self.current = current
         self.history = history
 
-    def at(self, code, day):
+    def at(self, code, day, allow_current=False):
         vals = self.history.get(code)
         if vals:
             chosen = None
@@ -136,12 +147,12 @@ class IndustryBook:
                     break
             if chosen is not None:
                 return chosen
-        return self.current.get(code)
+        return self.current.get(code) if allow_current else None
 
-    def map_at(self, day):
+    def map_at(self, day, allow_current=False):
         codes = set(self.current) | set(self.history)
         return {code: ind for code in codes
-                if (ind := self.at(code, day)) is not None}
+                if (ind := self.at(code, day, allow_current=allow_current)) is not None}
 
 
 def rankdata(v):
@@ -236,7 +247,7 @@ def main() -> int:
                 entry = entry_bar[0]
                 fw = {}
                 for h in (5, 10, 20):
-                    j = ci + 1 + h
+                    j = forward_exit_index(ci, h)
                     exit_day = calendar[j] if j < len(calendar) else None
                     exit_bar = bar_at(rec, exit_day) if exit_day else None
                     fw[h] = (exit_bar[1] / entry - 1.0

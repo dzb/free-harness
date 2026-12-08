@@ -88,7 +88,8 @@ class ResearchHelpersTest(unittest.TestCase):
         )
         self.assertEqual("旧行业", book.at("A", date(2024, 6, 1)))
         self.assertEqual("新行业", book.at("A", date(2025, 6, 1)))
-        self.assertEqual("当前行业", book.at("B", date(2025, 6, 1)))
+        self.assertIsNone(book.at("B", date(2025, 6, 1)))
+        self.assertEqual("当前行业", book.at("B", date(2025, 6, 1), allow_current=True))
 
 
 class ResearchCommandTest(unittest.TestCase):
@@ -96,7 +97,7 @@ class ResearchCommandTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             codes = ("000001", "000002", "000003")
-            app, _, days, panel = make_market(root, codes, n_days=8)
+            app, _, days, panel = make_market(root, codes, n_days=6)
             write_panel(panel, days[0], [
                 {"c": code, "st": False, "bse": False, "lq": True,
                  "f": {"STABILITY": 10 * (i + 1)}} for i, code in enumerate(codes)])
@@ -113,26 +114,32 @@ class ResearchCommandTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             codes = tuple(f"{i:06d}" for i in range(1, 41))
-            app, _, days, panel = make_market(root, codes, n_days=30)
+            app, _, days, panel = make_market(root, codes, n_days=21)
             rows = [{"c": code, "st": False, "bse": False, "lq": True,
                      "f": {"STABILITY": i + 1}} for i, code in enumerate(codes)]
             write_panel(panel, days[0], rows)
-            no_labels = run_script(root, app, "factor_neutral_ic",
-                                   "--from", days[0], "--to", days[0], "--min-n", "3",
-                                   "--panel-dir", str(panel), out=root / "n1.json")
-            item = next(r for r in no_labels if r["factor"] == "STABILITY")
-            self.assertIsNone(item["industry"][0], "无行业标签不得产出行业中性 IC")
-
             cache = app / "cache"
             cache.mkdir()
             (cache / "stock_info.jsonl").write_text("".join(
                 json.dumps({"code": code, "industry": "A" if i < 20 else "B"}) + "\n"
+                for i, code in enumerate(codes)), encoding="utf-8")
+            no_labels = run_script(root, app, "factor_neutral_ic",
+                                   "--from", days[0], "--to", days[0], "--min-n", "3",
+                                   "--panel-dir", str(panel), out=root / "n1.json")
+            item = next(r for r in no_labels if r["factor"] == "STABILITY")
+            self.assertIsNone(item["industry"][0], "只有当前行业时不得产出历史行业中性 IC")
+            self.assertEqual(len(codes), item["unknownIndustrySamples"])
+
+            (cache / "stock_info_history.jsonl").write_text("".join(
+                json.dumps({"code": code, "industry": "A" if i < 20 else "B",
+                            "effectiveFrom": days[1] if i == 0 else days[0]}) + "\n"
                 for i, code in enumerate(codes)), encoding="utf-8")
             known = run_script(root, app, "factor_neutral_ic",
                                "--from", days[0], "--to", days[0], "--min-n", "3",
                                "--panel-dir", str(panel), out=root / "n2.json")
             item = next(r for r in known if r["factor"] == "STABILITY")
             self.assertIsNotNone(item["industry"][0], "有行业标签应计算行业中性 IC")
+            self.assertEqual(1, item["unknownIndustrySamples"], "信号日后才生效的行业仍属未知")
 
     def test_exposure_report_groups_by_industry_and_size(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -173,9 +180,10 @@ class ResearchCommandTest(unittest.TestCase):
             with sqlite3.connect(db) as con:
                 # 第一只从 10 涨到 11（+10%），第二只全程 10（0%）
                 con.execute("UPDATE kline_daily SET open=10, close=10 WHERE code=?", (codes[0],))
-                con.execute("UPDATE kline_daily SET close=11 WHERE code=? AND trade_date>=?",
-                            (codes[0], days[6]))
+                con.execute("UPDATE kline_daily SET close=11 WHERE code=? AND trade_date=?",
+                            (codes[0], days[5]))
                 con.execute("UPDATE kline_daily SET open=10, close=10 WHERE code=?", (codes[1],))
+                con.execute("UPDATE kline_index SET close=102 WHERE trade_date=?", (days[5],))
             high = {"STABILITY": 100, "DIVIDEND": 100, "CASH_QUALITY": 100,
                     "ACCUMULATION": 100, "PB": 0, "PRICE52W": 0, "MOMENTUM": 0,
                     "CHIP_PROFIT": 0, "PS": 0, "REVERSAL": 0, "PE": 0}
@@ -189,7 +197,8 @@ class ResearchCommandTest(unittest.TestCase):
                                   "--from", days[0], "--to", days[0], "--top", "2",
                                   "--panel-dir", str(panel), out=root / "p1.json")["2"]
             self.assertAlmostEqual(0.048, complete["total"], places=3)
-            self.assertIsNotNone(complete["nextCashDate"], "结果应输出下次可用现金日")
+            self.assertAlmostEqual(0.02, complete["bench"])
+            self.assertEqual(days[6], complete["nextCashDate"])
 
             # 交换面板行序后结果必须相同（必须在删除行情前运行）
             write_panel(panel, days[0], list(reversed(rows)))
