@@ -160,7 +160,7 @@ free-harness-kernel/   DataLayout, AtomicWrite, ConfigFile, CollectSettings, Llm
 
 free-harness-agent/    ability/（Ability/AnalysisAbility/AgentSpec/两池）
                        approval/（ApprovalDecision/Mode/Scope/Request：三态决策 + 会话记忆 + 硬闸）
-                       tool/（ToolDef/ToolRuntime/PermissionEngine/ToolLoopGuard/ToolErrorKind；preflight 唯一审批判定）
+                       tool/（ToolDef/ToolRuntime/PermissionEngine/PermissionGlob/ToolLoopGuard/ToolErrorKind；preflight 唯一审批判定）
                        runner/（AgentRunner）  prompt/  util/（Texts/CanonicalJson）
 
 free-harness-market/   model/ spi/ client/ http/ adapter/ service/ ability/ store/（含 db/）
@@ -271,6 +271,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - HITL（审批 v2，`docs/approval-v2.md`）：批级挂起（本批有 ASK 即零执行）→ 逐卡决策齐备后原子续跑；决策 `approve/reject/skip` + 备注/记住/参数修正；`ChatHitlStore.decide` 原子记录（重复提交幂等，同批只续跑一次），`resume` 校验 `sessionId` 归属。会话模式 `ask/auto/readonly`；`ToolDef.alwaysAsk`（删除/重资源）硬闸不受 AUTO 与记忆影响；「总是允许」只在本会话、按工具 + 完整参数指纹匹配、上限 100，不落盘。审批挂起态完整落盘（`suspension`/可持久化 `run`/`decisions`，0600），重启后按 code 重建数据快照直接续跑（>8M 字符或旧格式降级为元数据恢复）。审批卡支持参数编辑（TUI `e` / Web JSON 编辑），提交 `modifiedArgs` 按键覆盖（未给出键保留，`null` 清空）。审批生命周期另写 `audit/approvals.jsonl`（`batch_open`/`decision`/`batch_complete`；参数只存指纹，写失败 fail-open）。
 - 会话运行准入（`docs/chat-session-runs.md`）：`ChatSessionRuns` 每会话单飞（同会话并发 chat 返回 `BUSY`/409）；有未决审批时拒绝新输入；`GET /api/chat/status` 暴露 busy/pendingHitl/removable，`POST /api/chat/stop` 通过 `AgentRunner` 取消信号 + 线程 interrupt 中断 LLM/工具；`clearSession` 占用时 409。
 - `memory_write` 走审批（会注入后续 system prompt）；`memory_search` 只读免审。MCP 外部工具审批走 `MCP_APPROVAL`（ask|allow，缺省 ask）。
+- 用户权限规则 `permissions.json`（`docs/permissions.md`）：工具级 + 参数级（顶层 `field` + glob，只允许 DENY/ASK）；priority<100，热重载；参数级 ALLOW 拒绝（配置不能放宽权限）。
 - 策略 id：插件 id 精确优先，未知 id fail-fast（不再静默回落 VALUE）；评分缓存文件名带 `ScoringProfile` 权重指纹，legacy 无指纹缓存不再复用。
 - 长尾目录（`tool_search`/`tool_invoke`）尊重 `AgentSpec.deniedTools`，被排除工具不会经目录复活。
 - CI 产物一致性：`build-info.json` 源码哈希 + 逻辑 chunk 集合（不比较跨平台 chunk 哈希）；`check-structure.sh` 加 `set -e`；前后端版本单源（9 个 `jeno.toml` + 前端 `package.json`）。
@@ -305,6 +306,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - `docs/approval-v2.md` — 工具审批 v2：批挂起/三态决策/会话模式与记忆/硬闸，含 solon-ai 对标
 - `docs/chat-session-runs.md` — 会话运行准入：单飞/状态/停止/删除保护（P0 Infra）
 - `docs/tool-boundary.md` — 工具边界：错误分类/只读重试/canonical 指纹/长轮询排除（P0/P1 Infra）
+- `docs/permissions.md` — permissions.json 工具级/参数级权限规则（只收紧）
 - `docs/ops-api.md` — 运维接口（curl/脚本）与典型操作
 - `docs/aigu-framework.md` / `docs/aigu-theory-standard.md` / `docs/aigu-pattern-standard.md`
 - `free-harness-app/src/main/resources/db/migration/` — SQL 迁移（V1 账本清理 / V2 存储所有权收尾；框架 MigrationRunner 只跑主库 `market.db`，其余库由各 Store `ensureTable`）

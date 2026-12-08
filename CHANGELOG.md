@@ -3,6 +3,14 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 参数级权限规则（permissions.json）
+
+- `permissions.json` 支持顶层参数 glob 规则：`field` + `pattern`（`*`/`?`，区分大小写），
+  可对 `web_fetch` 的 url、`backfill_data` 的 all 等做 DENY/ASK。
+- **只收紧**：参数级 `ALLOW` 被拒绝并告警；priority<100；`field` 不存在不命中；
+  显式 DENY/ASK 优先于 AUTO 与「总是允许」记忆。
+- 新增 `PermissionGlob`（无正则注入面）；规则热重载/计数/非法字段校验补齐测试。
+
 ## Unreleased — 工具边界（错误分类 / 只读重试 / canonical 指纹）
 
 - `ToolErrorKind` + `ToolErrorClassifier` + `ToolReply.errorKind()`：失败按
