@@ -130,6 +130,28 @@
       </div>
     </div>
 
+    <!-- 当前会话目标（单槽；模型/用户都可更新） -->
+    <div v-if="goal" class="goal-bar">
+      <div class="goal-main">
+        <span class="goal-icon">🎯</span>
+        <div class="goal-text">
+          <div class="goal-objective">{{ goal.objective }}</div>
+          <div v-if="goal.progress" class="goal-sub">进度：{{ goal.progress }}</div>
+          <div v-if="goal.nextStep" class="goal-sub">下一步：{{ goal.nextStep }}</div>
+        </div>
+        <NTag size="tiny" :type="goalTagType(goal.status)">{{ goalStatusLabel(goal.status) }}</NTag>
+        <NButton
+          v-if="goal.status === 'pursuing'"
+          text size="tiny" :disabled="thinking" @click="advanceGoal"
+        >推进</NButton>
+        <NButton
+          v-if="goal.status !== 'achieved' && goal.status !== 'abandoned'"
+          text size="tiny" @click="toggleGoal"
+        >{{ goal.status === 'pursuing' ? '暂停' : '继续' }}</NButton>
+        <NButton text size="tiny" @click="clearGoal">清除</NButton>
+      </div>
+    </div>
+
     <!-- Input area -->
     <div class="chat-input-area" @dragover.prevent @drop.prevent="onDrop">
       <div class="input-toolbar">
@@ -215,6 +237,17 @@ interface BlockItem {
   elapsedMs?: number
 }
 
+interface GoalView {
+  id: string
+  objective: string
+  successCriteria?: string
+  status: string
+  progress?: string
+  nextStep?: string
+  lastResult?: string
+  statusReason?: string
+}
+
 interface ChatMsg {
   role: 'user' | 'assistant'
   content: string
@@ -257,6 +290,7 @@ interface DiagProgress {
 const messages = ref<ChatMsg[]>([])
 const inputText = ref('')
 const thinking = ref(false)
+const goal = ref<GoalView | null>(null)
 const queuedChat = ref<{ queueId: string; sid: string; text: string; placeholder: ChatMsg } | null>(null)
 let queuePollTimer: ReturnType<typeof setInterval> | null = null
 // 停止等待：关闭 SSE（服务端任务不受影响，结果照常落会话历史，刷新可恢复）
@@ -397,6 +431,7 @@ let accountWatchReady = false
 onMounted(async () => {
   // 历史恢复（对标 chat-demo 会话持久化）：后端 sessions/*.json 有落盘真源
   await restoreHistory()
+  void loadGoal()
   if (!messages.value.length) pushGreeting()
   accountWatchReady = true
   // F3：跨视图"问 Agent"上下文——预填输入框（用户确认后发送）
@@ -491,6 +526,82 @@ async function restorePendingApproval(sid?: string) {
     scrollDown()
   } catch { /* 后端不可达时忽略 */ }
 }
+
+const GOAL_STATUS_TEXT: Record<string, string> = {
+  pursuing: '进行中', paused: '已暂停', blocked: '受阻',
+  achieved: '已达成', abandoned: '已放弃',
+}
+
+function goalStatusLabel(status: string) {
+  return GOAL_STATUS_TEXT[status] || status
+}
+
+function goalTagType(status: string): 'success' | 'warning' | 'error' | 'info' | 'default' {
+  if (status === 'achieved') return 'success'
+  if (status === 'blocked' || status === 'abandoned') return 'error'
+  if (status === 'paused') return 'warning'
+  return 'info'
+}
+
+async function loadGoal() {
+  const sid = activeSessionId.value
+  if (!sid) { goal.value = null; return }
+  try {
+    const res = await fetch(`/api/goals?sessionId=${encodeURIComponent(sid)}`
+      + `&userId=${encodeURIComponent(sessionId.value)}&accountId=${encodeURIComponent(accountStore.activeId)}`)
+    if (!res.ok) return
+    const data = await res.json()
+    goal.value = data.goal || null
+  } catch { /* 目标接口不可用时不影响对话 */ }
+}
+
+/** 用户显式点「推进」：发一条带目标上下文的普通消息，不绕过准入/停止。 */
+function advanceGoal() {
+  if (thinking.value || !goal.value) return
+  if (inputText.value.trim()) {
+    messageApi.info('请先发送或清空当前草稿，再推进目标')
+    return
+  }
+  inputText.value = '继续推进当前目标：先检查进度和下一步，再执行下一步；完成后更新目标状态。'
+  void sendMessage()
+}
+
+async function toggleGoal() {
+  if (!goal.value || !activeSessionId.value) return
+  const next = goal.value.status === 'pursuing' ? 'paused' : 'pursuing'
+  try {
+    const res = await fetch('/api/goals/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: activeSessionId.value,
+        status: next,
+        userId: sessionId.value,
+        accountId: accountStore.activeId,
+        reason: next === 'paused' ? '用户暂停' : '用户恢复',
+      }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { messageApi.warning('目标状态更新失败：' + (data.error || `HTTP ${res.status}`)); return }
+    goal.value = data.goal || goal.value
+    messageApi.success(next === 'paused' ? '目标已暂停' : '目标已恢复')
+  } catch { messageApi.warning('目标状态更新失败（网络）') }
+}
+
+async function clearGoal() {
+  if (!goal.value || !activeSessionId.value) return
+  if (!confirm('清除当前会话目标？进度与下一步也会一并删除。')) return
+  try {
+    const res = await fetch(`/api/goals?sessionId=${encodeURIComponent(activeSessionId.value)}`
+      + `&userId=${encodeURIComponent(sessionId.value)}&accountId=${encodeURIComponent(accountStore.activeId)}`,
+      { method: 'DELETE' })
+    if (!res.ok) { messageApi.warning('清除目标失败：' + (await res.text())); return }
+    goal.value = null
+    messageApi.success('目标已清除')
+  } catch { messageApi.warning('清除目标失败（网络）') }
+}
+
+watch(activeSessionId, () => { void loadGoal() })
 
 /** 刷新会话列表并同步当前会话 id（首条消息后服务端才建会话）。 */
 async function refreshSessions() {
@@ -714,7 +825,10 @@ async function pollQueue(sid: string) {
       const failed = state !== 'done'
       const failedText = failed ? current.text : ''
       queuedChat.value = null
-      if (sid === activeSessionId.value) await restoreHistory()
+      if (sid === activeSessionId.value) {
+        await restoreHistory()
+        void loadGoal()
+      }
       if (failed) {
         if (failedText && !inputText.value.trim()) inputText.value = failedText
         messageApi.warning('排队消息未执行：' + (data.error || state)
@@ -828,6 +942,7 @@ function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: stri
         thinking.value = false
         scrollDown()
         refreshSessions()   // 首条消息后服务端才建会话——同步会话列表与当前 id
+        void loadGoal()
       } else if (ev.status === 'error') {
         es.close(); chatEventSource.value = null
         const hint = (ev.condition && ERROR_CONDITION_TEXT[ev.condition]) || ERROR_CONDITION_TEXT.other
@@ -976,6 +1091,7 @@ function onApprovalResponded(payload: Record<string, any>) {
   messages.value.push(msg)
   applyChatResponse(payload, msg)
   scrollDown()
+  void loadGoal()
 }
 
 /** 只有 A 股一条诊断管线，url 原样返回（港股/美股端点已移除）。 */
@@ -1286,6 +1402,16 @@ function renderMarkdown(text: string): string {
 .send-btn { height: 34px; min-width: 68px; }
 .steer-btn { height: 34px; }
 .queue-btn { height: 34px; }
+.goal-bar { padding: 6px 12px; border-top: 1px solid rgba(128,128,128,.18); background: rgba(128,128,128,.04); }
+.goal-main { display: flex; align-items: center; gap: 8px; }
+.goal-icon { flex: none; }
+.goal-text { flex: 1; min-width: 0; }
+.goal-objective { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.goal-sub { font-size: 11px; opacity: .72; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 600px) {
+  .goal-main { flex-wrap: wrap; }
+  .goal-text { flex-basis: calc(100% - 28px); }
+}
 .example-prompts { margin-top: 8px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .example-label { font-size: 11px; color: var(--text-3); }
 
