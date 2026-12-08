@@ -1,12 +1,13 @@
 # 设置页
 
-`/settings` 是日常配置面，不承担首启门（首启准备仍在 `/setup`）。四个 Tab：
+`/settings` 是日常配置面，不承担首启门（首启准备仍在 `/setup`）。五个 Tab：
 
 | Tab | 内容 | 落点 |
 |---|---|---|
 | 模型与联网 | LLM 供应商/网关/Key/Fast-Deep 模型；联网开关/搜索 Key/后端链/权威站点 | `POST /api/setup/llm`、`POST /api/settings/web`（热生效 + 写 config 文件） |
 | 对话与界面 | 默认诊股模式、新建账户默认投资风格；TUI 工具轨迹展开 | localStorage（前两项）/ `POST /api/settings/tui`（TUI） |
 | 账户管理 | 账户列表/新建/删除；切换当前账户 | `/api/accounts` |
+| 数据导出 | 对话 Markdown/JSON、诊断历史 CSV/JSON、组合 CSV/JSON、最近回测；见 [export.md](export.md) |
 | 系统 | 版本/commit/构建时间/Java/工作区；healthz；MCP server；调试链接 | `/api/runtime/build-info`、`/healthz`、`/api/tools/mcp/status` |
 
 ## 模型与联网
@@ -24,6 +25,11 @@
   主题细节见 [themes.md](themes.md)；
 - TUI「工具轨迹默认展开」走 `/api/settings/tui`，仅影响 `free.sh` 终端客户端；
 - 账户风格是服务端账户属性，在本页账户管理里新建时选择。
+
+## 数据导出
+
+- 下载当前会话、诊断账本、组合持仓/成交、最近回测结果；端点与格式见 [export.md](export.md)；
+- 对话页会话菜单的「导出 Markdown/JSON」走同一 `/api/export/chat`。
 
 ## 账户
 
@@ -53,6 +59,6 @@
 
 ## 测试
 
-- `SettingsView.spec.ts`：四个 Tab 渲染；系统 Tab 展示版本/commit/健康；保存模型 Key
-  调用 `/api/setup/llm` 并显示成功消息。
+- `SettingsView.spec.ts`：五个 Tab 渲染；外观切换写 `fh-theme`；数据导出 Tab 四类卡片；
+  系统 Tab 展示版本/commit/健康；保存模型 Key 调用 `/api/setup/llm` 并显示成功消息。
 - `SetupView.spec.ts` 继续覆盖首启准备页；后端 setup handler 测试不变。
