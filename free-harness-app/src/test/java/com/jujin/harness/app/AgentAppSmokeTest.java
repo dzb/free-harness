@@ -276,6 +276,28 @@ class AgentAppSmokeTest {
                 .DELETE().build(), HttpResponse.BodyHandlers.ofString());
             assertEquals(200, docDelete.statusCode(), docDelete.body());
             assertTrue(docDelete.body().contains("\"deleted\":true"), docDelete.body());
+
+            // 数据导出：对话/诊断/组合为附件下载（loopback 通过 AdminAuth）
+            HttpResponse<String> chatExport = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/export/chat?sessionId="
+                        + goalSession + "&userId=local&accountId=default&format=json"))
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, chatExport.statusCode(), chatExport.body());
+            assertTrue(chatExport.headers().firstValue("Content-Disposition").orElse("")
+                .contains("attachment"), chatExport.headers().map().toString());
+
+            HttpResponse<String> diagExport = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port
+                        + "/api/export/diagnosis?code=600519&format=csv"))
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, diagExport.statusCode(), diagExport.body());
+
+            HttpResponse<String> pfExport = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port
+                        + "/api/export/portfolio?account=default&format=csv"))
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, pfExport.statusCode(), pfExport.body());
+            assertTrue(pfExport.body().contains("type,id,date,code"), pfExport.body());
         } finally {
             app.close();   // 完整停机路径：scheduler exec / FlowDriver executor / 缓存 hook
         }
