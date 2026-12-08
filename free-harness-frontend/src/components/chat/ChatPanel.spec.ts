@@ -205,6 +205,38 @@ describe('ChatPanel', () => {
     expect(wrapper.text()).toContain('[插话] 重点看风险')
   })
 
+  it('运行中排队：POST /api/chat/queue 并显示排队占位', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.startsWith('/api/chat/history')) return historyResponse([])
+      if (url.startsWith('/api/chat/queue')) {
+        if (init?.method === 'POST') return ok({ queued: true, queueId: 'q-1', sessionId: 'sess_1' })
+        if (init?.method === 'DELETE') return ok({ cleared: true })
+        return ok({ state: 'queued', queueId: 'q-1', sessionId: 'sess_1', preview: '再查一下' })
+      }
+      return ok({})
+    })
+    const wrapper = mountChat(pinia)
+    await flushPromises()
+
+    await wrapper.find('textarea').setValue('先看一下')
+    await wrapper.findAll('button').find((b) => b.text().includes('发送'))!.trigger('click')
+    await flushPromises()
+    await wrapper.find('textarea').setValue('再查一下')
+    const queue = wrapper.findAll('button').find((b) => b.text().includes('排队'))
+    expect(queue).toBeTruthy()
+    await queue!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('[排队] 再查一下')
+    expect(wrapper.text()).toContain('已排队')
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/api/chat/queue')))
+      .toBe(true)
+    const call = vi.mocked(fetch).mock.calls.find(([url]) => String(url).includes('/api/chat/queue'))
+    expect(String(call?.[1]?.body)).toContain('再查一下')
+    wrapper.unmount()
+  })
+
   it('停止等待：请求服务端停止并关闭 SSE', async () => {
     const wrapper = mountChat(pinia)
     await flushPromises()
