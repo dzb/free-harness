@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """因子中性化 IC — 对比原始 / 行业内 / 市值分组内的 fwd20 rank IC。
 
-用途：判断 IC 是否只是行业或小市值暴露。数据用 FactorPanel + stock_info.jsonl；
+用途：判断 IC 是否只是行业或小市值暴露。数据用 FactorPanel、行情和有生效日期的行业记录；
 不跑组合，不接策略。
 """
 from __future__ import annotations
@@ -17,7 +17,7 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from factor_ic_study import (bar_at, load_bars, load_industry_book, market_calendar,
+from factor_ic_study import (INDUSTRY_HISTORY_SOURCES, bar_at, load_bars, load_industry_book, market_calendar,
                              panel_files, pearson, rankdata, forward_exit_index)  # noqa: E402
 from harness_layout import factor_panel_dir, market_db  # noqa: E402
 
@@ -57,7 +57,7 @@ def main() -> int:
     bars = load_bars(db, start, date.fromordinal(end.toordinal() + 45))
     calendar = market_calendar(bars)
     industry = load_industry_book()
-    print(f"db={db}\npanel={root}\ncodes={len(bars)} industry={len(industry.current)}", file=sys.stderr)
+    print(f"db={db}\npanel={root}\ncodes={len(bars)} industryHistoryCodes={len(industry.history)}", file=sys.stderr)
     files = panel_files(root, start, end)[::max(1, args.step)]
     print(f"panels={len(files)}", file=sys.stderr)
 
@@ -135,15 +135,17 @@ def main() -> int:
             return (m, m / sd if sd else None, sum(1 for x in v if x > 0) / len(v))
         result.append({"factor": fac, "raw": stat(raw), "industry": stat(inds),
                        "sizeProxy": stat(sizes),
-                       "unknownIndustrySamples": unknown_industry})
+                       "unknownIndustrySamples": unknown_industry, "industryDays": len(inds)})
 
-    result.sort(key=lambda x: -(x["industry"][0] or -9))
-    print(f"{'factor':24} {'raw':>9} {'ind':>9} {'estMarketCap':>15} {'indIR':>7} {'indHit':>7} {'n':>5}")
+    result.sort(key=lambda x: (x["industry"][0] is None, -(x["industry"][0] or 0)))
+    print(f"{'factor':24} {'raw':>9} {'ind':>9} {'estMarketCap':>15} {'indIR':>7} {'indHit':>7} {'indDays':>7}")
     for x in result:
         r, i, s = x["raw"], x["industry"], x["sizeProxy"]
         fmt = lambda t: "   -   " if t[0] is None else f"{t[0]:+.4f}"
+        ir = "-" if i[1] is None else f"{i[1]:+.2f}"
+        hit = "-" if i[2] is None else f"{i[2]:.1%}"
         print(f"{x['factor']:24} {fmt(r):>9} {fmt(i):>9} {fmt(s):>9} "
-              f"{(i[1] or 0):+7.2f} {(i[2] or 0)*100:6.1f}% {len(per_date):5d}")
+              f"{ir:>7} {hit:>7} {x['industryDays']:7d}")
     if args.out:
         Path(args.out).write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
         Path(str(args.out) + ".meta.json").write_text(json.dumps({
@@ -151,7 +153,7 @@ def main() -> int:
             "from": start.isoformat(), "to": end.isoformat(),
             "sizeColumn": "ASSET_SCALE (estimated market cap: netProfit/EPS shares × QFQ close)",
             "industryUnknown": "excluded from industry-neutral groups; count per factor",
-            "industrySource": "market.db stock_industry_history by effective_date only; missing as-of history excluded",
+            "industrySource": INDUSTRY_HISTORY_SOURCES,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0
 

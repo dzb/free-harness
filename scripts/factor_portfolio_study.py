@@ -21,13 +21,14 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from factor_ic_study import (bar_at, load_bars, load_industry_book, panel_files, rankdata,
-                             forward_exit_index)  # noqa: E402
+from factor_ic_study import (INDUSTRY_HISTORY_SOURCES, bar_at, load_bars, load_industry_book,
+                             panel_files, rankdata, forward_exit_index)  # noqa: E402
 from harness_layout import cache_dir, factor_panel_dir, market_db  # noqa: E402
 
 POS = {"STABILITY", "DIVIDEND", "CASH_QUALITY", "ACCUMULATION"}
 NEG = {"PB", "PRICE52W", "MOMENTUM", "CHIP_PROFIT", "PS", "REVERSAL", "PE"}
 HOLD = 5
+MA_WINDOW = 200
 COST = 0.001  # 单边
 
 
@@ -155,17 +156,61 @@ def composite_raw(rows):
     return out
 
 
-def load_index(db: Path, code: str, start: date, end: date):
+def load_index(db: Path, code: str, start: date, end: date, *, lookback: int = 0):
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-    rows = con.execute(
-        """SELECT trade_date, open, close FROM kline_index
-           WHERE code=? AND trade_date BETWEEN ? AND ? ORDER BY trade_date""",
-        (code, start.isoformat(), end.isoformat())).fetchall()
-    con.close()
-    if not rows:
+    try:
+        rows = con.execute(
+            """WITH history AS (
+                   SELECT trade_date, open, close FROM kline_index
+                   WHERE code=? AND trade_date < ? ORDER BY trade_date DESC LIMIT ?
+               )
+               SELECT trade_date, open, close FROM history
+               UNION ALL
+               SELECT trade_date, open, close FROM kline_index
+               WHERE code=? AND trade_date BETWEEN ? AND ? ORDER BY trade_date""",
+            (code, start.isoformat(), lookback, code, start.isoformat(), end.isoformat())
+        ).fetchall()
+    finally:
+        con.close()
+    if not rows or rows[-1][0] < start.isoformat():
         return None
-    ds = [r[0] for r in rows]
-    return ds, [r[1] for r in rows], [r[2] for r in rows]
+    return [r[0] for r in rows], [r[1] for r in rows], [r[2] for r in rows]
+
+
+def valid_price(value):
+    return isinstance(value, (int, float)) and math.isfinite(value) and value > 0
+
+
+def benchmark_window(bench, signal_index, exit_index, market_filter):
+    dates, opens, closes = bench
+    entry_price, exit_price = opens[signal_index + 1], closes[exit_index]
+    for day, price in ((dates[signal_index + 1], entry_price), (dates[exit_index], exit_price)):
+        if not valid_price(price):
+            raise ValueError(f"invalid benchmark price on {day}")
+    invest = True
+    if market_filter == "ma200":
+        history = closes[max(0, signal_index - MA_WINDOW + 1):signal_index + 1]
+        if len(history) < MA_WINDOW or not all(map(valid_price, history)):
+            raise ValueError(f"MA200 requires {MA_WINDOW} valid closes through {dates[signal_index]}")
+        invest = history[-1] > sum(history) / MA_WINDOW
+    return exit_price / entry_price - 1, invest
+
+
+def strategy_metrics(periods):
+    rets = [period[3] for period in periods]
+    if not rets or any(r is None for r in rets):
+        return dict(total=None, ann=None, mdd=None, sharpe=None)
+    equity = peak = 1.0
+    mdd = 0.0
+    for r in rets:
+        equity *= 1 + r
+        peak = max(peak, equity)
+        mdd = max(mdd, 1 - equity / peak)
+    years = max(0.1, (periods[-1][1] - periods[0][0]).days / 365.0)
+    mean = sum(rets) / len(rets)
+    sd = math.sqrt(sum((r - mean) ** 2 for r in rets) / len(rets))
+    sharpe = mean / sd * math.sqrt(252 / HOLD) if sd > 0 else 0
+    return dict(total=equity - 1, ann=equity ** (1 / years) - 1, mdd=mdd, sharpe=sharpe)
 
 
 def main() -> int:
@@ -180,12 +225,15 @@ def main() -> int:
     ap.add_argument("--panel-dir", default=None)
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
+    if any(n <= 0 for n in args.top):
+        ap.error("--top values must be positive")
     start, end = date.fromisoformat(args.start), date.fromisoformat(args.end)
     root = Path(args.panel_dir) if args.panel_dir else factor_panel_dir()
     db = market_db()
     bars = load_bars(db, start, date.fromordinal(end.toordinal() + 45))
-    industry = load_industry_book()
-    bench = load_index(db, "SH000906", start, date.fromordinal(end.toordinal() + 45))
+    industry = load_industry_book() if args.neutral in ("industry", "both") else None
+    bench = load_index(db, "SH000906", start, date.fromordinal(end.toordinal() + 45),
+                       lookback=MA_WINDOW - 1 if args.filter == "ma200" else 0)
     if not bench:
         print(f"missing SH000906 index in {db}", file=sys.stderr)
         return 1
@@ -193,44 +241,57 @@ def main() -> int:
     print(f"db={db}\npanel={root}\npanels={len(files)} codes={len(bars)}", file=sys.stderr)
 
     results = {}
-    def ma200_ok(d: date) -> bool:
-        if args.filter == "none":
-            return True
-        ds, _, closes = bench
-        k = bisect.bisect_left(ds, d.isoformat())
-        if k < 200:
-            return False
-        return closes[k] > sum(closes[k - 199:k + 1]) / 200
-
     for top_n in args.top:
-        equity = 1.0
         periods = []
+        b_rets = []
+        b_timed = []
+        incomplete_from = None
+        unscoreable_dates = []
+        cash_periods = unfilled_slots = missing_price_positions = 0
         i = 0
         while i < len(files):
             d, p = files[i]
             # 组合窗口由基准交易日历决定，不能取最后一只有效股票的退出日。
-            dsb, _, closesb = bench
+            dsb = bench[0]
             kb = bisect.bisect_left(dsb, d.isoformat())
-            if kb >= len(dsb) or dsb[kb] != d.isoformat() or forward_exit_index(kb, HOLD) >= len(closesb):
+            if kb >= len(dsb) or dsb[kb] != d.isoformat():
+                print(f"missing SH000906 index on signal date {d}", file=sys.stderr)
+                return 1
+            exit_index = forward_exit_index(kb, HOLD)
+            if exit_index >= len(dsb):
+                incomplete_from = d.isoformat()
+                print(f"top{top_n}: incomplete benchmark horizon from {d}; "
+                      f"last available session {dsb[-1]}", file=sys.stderr)
                 break
-            exit_date = date.fromisoformat(dsb[forward_exit_index(kb, HOLD)])
+            try:
+                bench_return, invest = benchmark_window(bench, kb, exit_index, args.filter)
+            except ValueError as error:
+                print(f"SH000906: {error}", file=sys.stderr)
+                return 1
+            exit_date = date.fromisoformat(dsb[exit_index])
             rows = load_panel(d, p)
-            scored = composite(rows, args.neutral, industry.map_at(d, allow_current=args.allow_current_industry_fallback))
+            ind_map = industry.map_at(d, allow_current=args.allow_current_industry_fallback) if industry else {}
+            scored = composite(rows, args.neutral, ind_map)
             scored.sort(key=lambda x: -x[1])
             picked = [c for c, _ in scored[:top_n]]
-            weight = 1.0 / max(1, top_n)
+            weight = 1.0 / top_n
             ret_sum = 0.0
             valued = 0
-            valued_weight = 0.0
-            exit_pos = bisect.bisect_left(dsb, exit_date.isoformat())
-            next_cash = (date.fromisoformat(dsb[exit_pos + 1])
-                         if exit_pos >= 0 and exit_pos + 1 < len(dsb) else None)
-            if not ma200_ok(d):
+            next_cash = (date.fromisoformat(dsb[exit_index + 1])
+                         if exit_index + 1 < len(dsb) else None)
+            if not invest:
                 # 市场过滤：空仓现金，持有期仍按基准交易日推进
-                periods.append((d, exit_date, 0, 0.0, 0.0, 1.0, next_cash))
+                cash_periods += 1
+                periods.append((d, exit_date, 0, 0.0, None, 0.0, next_cash))
+            elif not picked:
+                unscoreable_dates.append({
+                    "signalDate": d.isoformat(), "panelCandidates": len(rows),
+                    "candidatesWithIndustry": sum(code in ind_map for code, _ in rows) if industry else None,
+                })
+                periods.append((d, exit_date, 0, None, None, 0.0, next_cash))
             else:
                 entry_day = dsb[kb + 1]
-                exit_day = dsb[forward_exit_index(kb, HOLD)]
+                exit_day = dsb[exit_index]
                 for code in picked:
                     rec = bars.get(code)
                     if not rec:
@@ -243,66 +304,52 @@ def main() -> int:
                         continue
                     entry = entry_bar[0]
                     exitp = exit_bar[1]
-                    if entry <= 0 or exitp <= 0:
+                    if not valid_price(entry) or not valid_price(exitp):
                         continue
                     # 固定 1/top_n 权重；缺退出价的仓位保留权重、按 0 收益冻结，
                     # 不再把它的权重事后分给其他股票（R3）。
                     ret_sum += weight * (exitp / entry - 1 - 2 * COST)
                     valued += 1
-                    valued_weight += weight
+                missing = len(picked) - valued
+                missing_price_positions += missing
+                unfilled_slots += top_n - len(picked)
                 periods.append((d, exit_date, valued, ret_sum,
-                                valued_weight, 1.0 - valued_weight, next_cash))
-                equity *= (1 + ret_sum)
+                                valued / top_n, missing * weight, next_cash))
+            b_rets.append(bench_return)
+            b_timed.append(bench_return if invest else 0.0)
             # 非重叠：跳到 exit_date 之后的第一个 panel
             while i < len(files) and files[i][0] <= exit_date:
                 i += 1
-        if not periods:
-            print(f"top{top_n}: no periods")
-            continue
-        total = equity - 1
-        rets = [x[3] for x in periods]
-        mean = sum(rets) / len(rets)
-        sd = math.sqrt(sum((x - mean) ** 2 for x in rets) / len(rets)) if len(rets) > 1 else 0
-        min_coverage = min((x[4] for x in periods), default=0.0)
+        metrics = strategy_metrics(periods)
+        min_coverage = min((x[4] for x in periods if x[4] is not None), default=None)
         unvalued_periods = sum(1 for x in periods if x[5] > 0)
-        b_rets = []
-        b_timed = []
-        for d, ex, _, _, _, _, _ in periods:
-            if not bench:
-                continue
-            ds, opens, closes = bench
-            k = bisect.bisect_left(ds, d.isoformat())
-            if k < 0 or k >= len(ds) or forward_exit_index(k, HOLD) >= len(closes):
-                continue
-            e = opens[k + 1]
-            x = closes[forward_exit_index(k, HOLD)]
-            if e > 0:
-                r = x / e - 1
-                b_rets.append(r)
-                b_timed.append(r if ma200_ok(d) else 0.0)
-        bench_total = math.prod(1 + x for x in b_rets) - 1 if b_rets else 0
-        bench_timed = math.prod(1 + x for x in b_timed) - 1 if b_timed else 0
-        years = max(0.1, (periods[-1][1] - periods[0][0]).days / 365.0)
-        ann = (1 + total) ** (1 / years) - 1
-        eq = 1.0
-        peak = 1.0
-        mdd = 0.0
-        for x in rets:
-            eq *= 1 + x
-            peak = max(peak, eq)
-            mdd = max(mdd, 1 - eq / peak)
-        sharpe = mean / sd * math.sqrt(252 / HOLD) if sd > 0 else 0
-        results[top_n] = dict(total=total, ann=ann, mdd=mdd, sharpe=sharpe,
-                              periods=len(periods), avg_hold=HOLD, bench=bench_total,
-                              bench_timed=bench_timed,
+        bench_total = math.prod(1 + x for x in b_rets) - 1 if b_rets else None
+        bench_timed = math.prod(1 + x for x in b_timed) - 1 if b_timed else None
+        if unscoreable_dates:
+            status = "insufficient_scores"
+            summary = f"unavailable (no scoreable candidates on {len(unscoreable_dates)} signal dates)"
+        elif not periods:
+            status = "incomplete_horizon" if incomplete_from else "no_panels"
+            summary = f"no completed windows ({status})"
+        else:
+            status = "incomplete_tail" if incomplete_from else "ok"
+            summary = ("total={total:.2%} ann={ann:.2%} maxDD={mdd:.2%} Sharpe={sharpe:.2f}"
+                       .format(**metrics))
+        results[top_n] = dict(**metrics, status=status,
+                              unscoreableDates=unscoreable_dates, marketFilterCashPeriods=cash_periods,
+                              unfilledSlots=unfilled_slots, missingPricePositions=missing_price_positions,
+                              periods=len(periods), avg_hold=HOLD if periods else None, bench=bench_total,
+                              bench_timed=bench_timed, incompleteHorizonFrom=incomplete_from,
                               minCoverage=min_coverage, unvaluedPeriods=unvalued_periods,
                               nextCashDate=(periods[-1][6].isoformat()
                                             if periods and periods[-1][6] else None),
                               benchmark="SH000906", weight="fixed 1/top_n",
                               db=str(db), panel=str(root))
-        print(f"top{top_n}: total={total*100:.2f}% ann={ann*100:.2f}% maxDD={mdd*100:.2f}% "
-              f"Sharpe={sharpe:.2f} periods={len(periods)} bench={bench_total*100:.2f}% "
-              f"bench_timed={bench_timed*100:.2f}% minCoverage={min_coverage*100:.1f}% "
+        bench_text = "-" if bench_total is None else f"{bench_total:.2%}"
+        timed_text = "-" if bench_timed is None else f"{bench_timed:.2%}"
+        coverage = "-" if min_coverage is None else f"{min_coverage:.1%}"
+        print(f"top{top_n}: {summary} periods={len(periods)} bench={bench_text} "
+              f"bench_timed={timed_text} minCoverage={coverage} "
               f"unvaluedPeriods={unvalued_periods}")
     if args.out:
         Path(args.out).write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -310,7 +357,15 @@ def main() -> int:
             "script": "factor_portfolio_study", "db": str(db), "panel": str(root),
             "from": start.isoformat(), "to": end.isoformat(), "benchmark": "SH000906",
             "weights": "fixed 1/top_n; missing exit price freezes its weight at 0 return",
-            "industrySource": ("effective_date history only" if not args.allow_current_industry_fallback else "history plus current-cache fallback; look-ahead risk"),
+            "neutral": args.neutral, "filter": args.filter,
+            "rebalance": "first sampled panel strictly after the previous exit; gaps remain in cash",
+            "sharpe": "period-return Sharpe scaled by sqrt(252/5); excludes gaps between holding periods",
+            "industrySource": INDUSTRY_HISTORY_SOURCES if industry else None,
+            "currentIndustryFallback": bool(industry and args.allow_current_industry_fallback),
+            "fallbackWarning": ("stock_info.jsonl current-cache fallback carries look-ahead risk"
+                                if industry and args.allow_current_industry_fallback else None),
+            "minCoverage": "minimum priced weight (fixed 1/top_n) among periods with selections",
+            "unvaluedPeriods": "periods with a selection missing an entry or exit price",
         }, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0
 
