@@ -253,7 +253,8 @@ public final class ChatSessionStore {
             root.put("schema", SCHEMA_V2);
             root.put("messages", rows);
             Path file = persistDir.resolve(safeName(sessionId) + ".json");
-            com.jujin.harness.kernel.AtomicWrite.write(file,
+            // 历史落盘必须 fsync：崩溃/断电后已返回的最终回答不能只停在页缓存
+            com.jujin.harness.kernel.AtomicWrite.writeForce(file,
                 com.jujin.freeway.commons.json.JsonUtils.toJson(root));
             writeMeta(sessionId);
         } catch (Exception e) {
@@ -347,7 +348,7 @@ public final class ChatSessionStore {
             if (md.lastReminder != null) o.put("lastReminder", md.lastReminder);
             if (md.memorySnapshot != null) o.put("memorySnapshot", md.memorySnapshot);
             if (md.title != null && !md.title.isBlank()) o.put("title", md.title);
-            com.jujin.harness.kernel.AtomicWrite.write(
+            com.jujin.harness.kernel.AtomicWrite.writeForce(
                 persistDir.resolve(safeName(sessionId) + ".meta.json"),
                 com.jujin.freeway.commons.json.JsonUtils.toJson(o));
         } catch (Exception e) {

@@ -3,6 +3,16 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 会话历史持久化
+
+- 会话主文件与 meta 落盘改用 `AtomicWrite.writeForce`（fsync），已返回的最终回答
+  不再只停在页缓存。
+- 新增 `ChatRunJournal`：每 run 追加 NDJSON（start/delta/tool/usage/end），
+  `sessions/runs/{sid}/{runId}.jsonl`；保留 50 个/7 天，清空会话删除。
+- 崩溃恢复：会话加载时扫描无 `end` 的运行，追加「⚠️ 上次运行在生成中中断」+
+  已生成部分/工具摘要，并补写 `end:recovered`，避免重复；运行中不扫描。
+- 不自动重跑、不重放 SSE；assistant 已落盘但 journal 未写 end 的极小窗口可能重复。
+
 ## Unreleased — 多模态输入
 
 - 新增 `ImageInput`：上传图片解码前做 4000 万像素保护，最长边缩放到 1600，
