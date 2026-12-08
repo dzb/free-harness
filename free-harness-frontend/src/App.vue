@@ -6,6 +6,7 @@
         <div class="app" :class="{ 'light-mode': uiStore.isLight }" :style="uiStore.accentCssVars">
           <AppHeader />
           <BootStatusBar />
+          <ShortcutHost />
           <NLayoutContent>
             <router-view v-slot="{ Component, route }">
               <keep-alive>
@@ -30,6 +31,7 @@ import { useMarketStore } from './stores/market'
 import { useBootStore } from './stores/boot'
 import AppHeader from './components/layout/AppHeader.vue'
 import BootStatusBar from './components/layout/BootStatusBar.vue'
+import ShortcutHost from './components/layout/ShortcutHost.vue'
 
 const uiStore = useUiStore()
 const notifStore = useNotificationStore()
