@@ -352,7 +352,8 @@ public final class KLineStore {
         String factorPriorSql = "SELECT code, MIN(trade_date) AS first_f"
             + " FROM " + AdjustmentFactorStore.TABLE
             + " WHERE market = 'CN' AND trade_date <= :required GROUP BY code";
-        String factorWindowSql = "SELECT code, COUNT(*) AS f_days"
+        String factorWindowSql = "SELECT code, MIN(trade_date) AS first_f_win,"
+            + " COUNT(*) AS f_days"
             + " FROM " + AdjustmentFactorStore.TABLE
             + " WHERE market = 'CN' AND trade_date BETWEEN :required AND :start"
             + " GROUP BY code";
@@ -361,8 +362,10 @@ public final class KLineStore {
             for (Row r : db.query(factorPriorSql, required).list(Row.class)) {
                 factorFirst.put(r.asString("code"), r.asLocalDate("first_f"));
             }
+            var factorWindowFirst = new HashMap<String, LocalDate>();
             var factorDays = new HashMap<String, Long>();
             for (Row r : db.query(factorWindowSql, required, start).list(Row.class)) {
+                factorWindowFirst.put(r.asString("code"), r.asLocalDate("first_f_win"));
                 factorDays.put(r.asString("code"), r.asLong("f_days"));
             }
             int expected = 0, covered = 0;
@@ -378,9 +381,13 @@ public final class KLineStore {
                 LocalDate firstF = factorFirst.get(code);
                 long kDays = r.asLong("k_days");
                 long fDays = factorDays.getOrDefault(code, 0L);
-                // 首因子必须不晚于 required；窗口内逐日因子数必须覆盖 K 线日数。
+                // 窗口起点之后上市的股票没有上市前行情，也没有上市前因子；
+                // 其因子覆盖应从首个交易日算起，否则会被永久误报为缺失。
+                LocalDate effectiveRequired = firstK.isAfter(required) ? firstK : required;
+                if (firstF == null) firstF = factorWindowFirst.get(code);
+                // 首因子必须不晚于有效起点；窗口内逐日因子数必须覆盖 K 线日数。
                 // 不再留 5 日容差：停牌/源对齐造成的缺口也应显式报 PARTIAL。
-                boolean coveredRow = firstF != null && !firstF.isAfter(required)
+                boolean coveredRow = firstF != null && !firstF.isAfter(effectiveRequired)
                     && fDays >= kDays;
                 if (coveredRow) {
                     covered++;
