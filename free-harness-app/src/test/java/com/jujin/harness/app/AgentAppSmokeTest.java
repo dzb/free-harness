@@ -278,6 +278,13 @@ class AgentAppSmokeTest {
             assertTrue(docDelete.body().contains("\"deleted\":true"), docDelete.body());
 
             // 数据导出：对话/诊断/组合为附件下载（loopback 通过 AdminAuth）
+            HttpResponse<String> msgSearch = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port
+                        + "/api/chat/search?q=茅台&userId=local&accountId=default&limit=10"))
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, msgSearch.statusCode(), msgSearch.body());
+            assertTrue(msgSearch.body().contains("\"count\""), msgSearch.body());
+
             HttpResponse<String> chatExport = client.send(HttpRequest.newBuilder(
                     URI.create("http://127.0.0.1:" + port + "/api/export/chat?sessionId="
                         + goalSession + "&userId=local&accountId=default&format=json"))
