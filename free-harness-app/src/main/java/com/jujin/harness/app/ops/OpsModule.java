@@ -97,6 +97,11 @@ public final class OpsModule implements ModuleEx {
 
         // ── data-pack（公共数据打包 / 还原）────────────────────
         routes.add(Route.post("/api/admin/export-datapack", com.jujin.harness.app.ops.handler.OpsHandlers.DataPackExport.class));
+        // 用户数据导出（loopback / admin token；附件下载）
+        routes.add(Route.get("/api/export/chat", com.jujin.harness.app.export.ExportHandlers.ChatExport.class));
+        routes.add(Route.get("/api/export/diagnosis", com.jujin.harness.app.export.ExportHandlers.DiagnosisExport.class));
+        routes.add(Route.get("/api/export/portfolio", com.jujin.harness.app.export.ExportHandlers.PortfolioExport.class));
+        routes.add(Route.get("/api/export/backtest", com.jujin.harness.app.export.ExportHandlers.BacktestExport.class));
         routes.add(Route.post("/api/admin/import-datapack", com.jujin.harness.app.ops.handler.OpsHandlers.DataPackImport.class));
     }
 

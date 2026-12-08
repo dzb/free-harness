@@ -100,6 +100,22 @@ describe('SettingsView', () => {
     wrapper.unmount()
   })
 
+  it('数据导出 Tab 渲染四类导出', async () => {
+    const wrapper = mountSettings(pinia)
+    await flushPromises()
+
+    const exportTab = wrapper.findAll('.n-tabs-tab').find((t) => t.text().includes('数据导出'))
+    expect(exportTab).toBeTruthy()
+    await exportTab!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('对话记录')
+    expect(wrapper.text()).toContain('诊断历史')
+    expect(wrapper.text()).toContain('持仓与成交')
+    expect(wrapper.text()).toContain('回测与报告')
+    wrapper.unmount()
+  })
+
   it('保存模型 Key 调用 /api/setup/llm', async () => {
     const wrapper = mountSettings(pinia)
     await flushPromises()

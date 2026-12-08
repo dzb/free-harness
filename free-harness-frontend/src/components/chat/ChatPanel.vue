@@ -327,13 +327,15 @@ const showIntro = computed(() =>
   messages.value.length === 1 && messages.value[0]?.role === 'assistant' && !thinking.value)
 const sessionMenuOptions = computed(() => [
   { label: '重命名', key: 'rename' },
-  { label: '导出记录', key: 'export', disabled: !messages.value.length },
+  { label: '导出 Markdown', key: 'export-md', disabled: !messages.value.length },
+  { label: '导出 JSON', key: 'export-json', disabled: !messages.value.length },
   { label: '清空消息', key: 'clear', disabled: !messages.value.length },
   { label: '删除会话', key: 'delete' },
 ])
 function onSessionMenu(key: string) {
   if (key === 'rename') renameSession()
-  else if (key === 'export') exportChat()
+  else if (key === 'export-md') exportChat('md')
+  else if (key === 'export-json') exportChat('json')
   else if (key === 'clear') clearHistory()
   else if (key === 'delete') deleteSession(activeSessionId.value)
 }
@@ -1349,16 +1351,31 @@ async function clearHistory() {
   messageApi.success('对话历史已清空')
 }
 
-function exportChat() {
-  const text = messages.value
-    .map(m => `[${formatTime(m.timestamp)}] ${m.role === 'user' ? '用户' : 'AI'}:\n${m.content}`)
-    .join('\n\n')
-  const blob = new Blob([text], { type: 'text/plain' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url; a.download = `chat-${Date.now()}.txt`; a.click()
-  URL.revokeObjectURL(url)
-  messageApi.success('对话已导出')
+async function exportChat(format: 'md' | 'json') {
+  try {
+    const params = new URLSearchParams({
+      userId: sessionId.value,
+      accountId: accountStore.activeId,
+      format,
+    })
+    if (activeSessionId.value) params.set('sessionId', activeSessionId.value)
+    const r = await fetch('/api/export/chat?' + params.toString())
+    if (!r.ok) {
+      const body = await r.json().catch(() => ({}))
+      messageApi.warning('导出失败：' + (body.error || `HTTP ${r.status}`))
+      return
+    }
+    const blob = await r.blob()
+    const disp = r.headers.get('content-disposition') || ''
+    const name = /filename="?([^";]+)"?/i.exec(disp)?.[1] || `chat-${Date.now()}.${format}`
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url; a.download = name; a.click()
+    URL.revokeObjectURL(url)
+    messageApi.success('对话已导出：' + name)
+  } catch {
+    messageApi.warning('导出失败（网络）')
+  }
 }
 
 function scrollDown() {
