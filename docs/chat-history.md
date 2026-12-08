@@ -68,3 +68,8 @@ new ChatHistoryPolicy(6, 2, 2, 1500, 3000, 2000, 1500, 8000)
   分层边界与单轮预算。
 - `ChatHistoryBuilderTest`：最近 FULL、之后 DIGEST、更早 FINAL；sidecar 缺失回落；
   总预算严格不超且近期优先；空/无回答轮跳过。
+
+## 运行中插话
+
+插话（`docs/chat-steer.md`）只进当前 run 的邮箱，**不写入** `ChatSessionStore`；
+因此历史回放不会包含插话文本，刷新后也不会出现。它影响的是当前 run 后续轮次的上下文。

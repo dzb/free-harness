@@ -175,6 +175,17 @@ class AgentAppSmokeTest {
                 .build(), HttpResponse.BodyHandlers.ofString());
             assertEquals(200, stop.statusCode(), "chat stop 应可用: " + stop.body());
             assertTrue(stop.body().contains("\"stopped\":false"), stop.body());
+
+            assertTrue(status.body().contains("\"queuedSteers\":0"), status.body());
+            HttpResponse<String> steer = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/chat/steer"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                    "{\"sessionId\":\"sess_none\",\"message\":\"重点看风险\","
+                        + "\"userId\":\"local\",\"accountId\":\"default\"}"))
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(409, steer.statusCode(), "没有活跃运行时插话应 409: " + steer.body());
+            assertTrue(steer.body().contains("\"reason\":\"no_active_run\""), steer.body());
         } finally {
             app.close();   // 完整停机路径：scheduler exec / FlowDriver executor / 缓存 hook
         }
