@@ -243,6 +243,39 @@ class AgentAppSmokeTest {
                 .DELETE().build(), HttpResponse.BodyHandlers.ofString());
             assertEquals(200, goalClear.statusCode(), goalClear.body());
             assertTrue(goalClear.body().contains("\"cleared\":true"), goalClear.body());
+
+            // 文档 RAG：文本入库 → 片段检索 → 列表 → 删除
+            HttpResponse<String> docIngest = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/documents"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                    "{\"userId\":\"local\",\"title\":\"减持新规笔记\","
+                        + "\"content\":\"减持新规自 2026 年起实施。\\n\\n过渡期安排另行通知。\"}"))
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(201, docIngest.statusCode(), docIngest.body());
+            String docId = com.jujin.freeway.commons.json.JsonUtils
+                .parseObject(docIngest.body()).getString("docId");
+            assertNotNull(docId);
+
+            HttpResponse<String> docSearch = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port
+                        + "/api/documents/search?q=减持新规&userId=local&limit=5"))
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, docSearch.statusCode(), docSearch.body());
+            assertTrue(docSearch.body().contains("减持新规"), docSearch.body());
+
+            HttpResponse<String> docList = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/documents?userId=local"))
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, docList.statusCode(), docList.body());
+            assertTrue(docList.body().contains(docId), docList.body());
+
+            HttpResponse<String> docDelete = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/documents?docId="
+                        + docId + "&userId=local"))
+                .DELETE().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, docDelete.statusCode(), docDelete.body());
+            assertTrue(docDelete.body().contains("\"deleted\":true"), docDelete.body());
         } finally {
             app.close();   // 完整停机路径：scheduler exec / FlowDriver executor / 缓存 hook
         }

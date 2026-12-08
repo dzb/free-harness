@@ -3,6 +3,7 @@ package com.jujin.harness.infra.web;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
 import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.harness.infra.document.DocumentChunkStore;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
@@ -36,13 +37,23 @@ public final class DocumentKnowledgeIndex {
     private static final int MAX_CONTENT = 200_000;
 
     private final Database db;
+    private final DocumentChunkStore chunks;
     private final Object writeLock = new Object();
 
     @Inject
-    public DocumentKnowledgeIndex(Database db) {
+    public DocumentKnowledgeIndex(Database db, DocumentChunkStore chunks) {
         this.db = db;
+        this.chunks = chunks != null ? chunks : new DocumentChunkStore(db);
         ensureTable();
     }
+
+    /** 兼容测试/旧装配：自建片段层（与注入版本共享同一主库）。 */
+    public DocumentKnowledgeIndex(Database db) {
+        this(db, new DocumentChunkStore(db));
+    }
+
+    /** 片段级 RAG 检索层（search_documents / 文档 API 共用）。 */
+    public DocumentChunkStore chunks() { return chunks; }
 
     private void ensureTable() {
         db.execute("""
@@ -91,6 +102,9 @@ public final class DocumentKnowledgeIndex {
                 });
             }
             LOG.debug("Document indexed: {} ({} chars)", url, trimmed.length());
+            // 片段级 RAG（失败不影响全文真源）
+            try { chunks.indexWeb(url, title, trimmed); }
+            catch (Exception e) { LOG.warn("文档分块失败 {}（全文已保留）: {}", url, e.getMessage()); }
         } catch (Exception e) {
             LOG.warn("web 文档落库失败 {}（不影响 fetch）: {}", url, e.getMessage());
         }

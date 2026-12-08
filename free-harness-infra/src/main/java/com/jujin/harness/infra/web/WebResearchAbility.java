@@ -48,23 +48,33 @@ public final class WebResearchAbility implements Ability {
                 return b.build();
             })
             .toList());
-        // 知识层检索 — 本系统自己抓过的页面（阶段 C：web 结果不再纯透传）
-        if (documents != null) {
+        // 片段级知识层 — 抓取网页 + 上传文档的 RAG 检索（来源/片段引用）
+        if (documents != null && documents.chunks() != null) {
+            String owner = run.get("userId", String.class);
             out.add(ToolDef.builder("search_documents")
-                .description("检索本系统此前用 web_fetch 抓取过的网页全文（政策原文/公告/研报页）。"
-                    + "先查这里能省一次联网——『之前抓的那个页面』类问题必用。")
-                .param("query", "关键词（全文匹配）")
+                .description("检索知识库片段：本系统此前用 web_fetch 抓取过的网页，以及用户上传的"
+                    + "文档（PDF/Word/文本）。按片段返回来源、标题和上下文，引用时标明来源；"
+                    + "先查这里能省一次联网——『之前抓的那个页面/文件』类问题必用。")
+                .param("query", "关键词（全文/片段匹配）")
                 .readOnly().timeoutMs(5_000)
                 .executor(args -> {
                     String q = args != null ? args.getString("query") : null;
                     if (q == null || q.isBlank()) return "query 参数缺失";
-                    var hits = documents.search(q, 8);
-                    if (hits.isEmpty()) return "知识层无命中（抓取过的页面才可检索）";
-                    var sb = new StringBuilder();
+                    var hits = documents.chunks().search(q, 8, owner);
+                    if (hits.isEmpty()) return "知识库无命中（只检索已索引的网页/上传文档）";
+                    var sb = new StringBuilder("知识库命中（按片段）：\n");
                     for (var h : hits) {
-                        sb.append("- ").append(h.get("title")).append("\n  ")
-                          .append(h.get("url")).append("\n  ")
-                          .append(h.get("excerpt")).append("\n");
+                        String kind = "attachment".equals(h.source()) ? "附件"
+                            : "web".equals(h.source()) ? "网页" : "笔记";
+                        sb.append("- [").append(kind).append("] ")
+                          .append(h.title() == null || h.title().isBlank() ? "(无标题)" : h.title())
+                          .append(" · 片段 ").append(h.chunkIndex() + 1)
+                          .append('/').append(h.chunks());
+                        if (h.url() != null && !h.url().isBlank()) {
+                            sb.append(" · ").append(h.url());
+                        }
+                        if (h.ageDays() > 30) sb.append(" · ⏳旧 ").append(h.ageDays()).append(" 天");
+                        sb.append("\n  ").append(h.snippet()).append("\n");
                     }
                     return sb.toString();
                 })
