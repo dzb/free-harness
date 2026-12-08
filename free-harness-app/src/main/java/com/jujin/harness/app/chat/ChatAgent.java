@@ -1004,6 +1004,8 @@ public final class ChatAgent {
         toolRuntime.resetRun();   // resume 是新 run——ThreadLocal 守卫/aborted 不串（审计 P2-6）
         try {
             var suspension = pend.suspension();
+            // 运行绑定只持久化了简单值；按 code 重建数据快照（旧快照不可跨进程复用）
+            var liveRun = ChatRunState.restore(pend.run(), localDataStore);
             // resume 用同一会话快照（与首注入同前缀——缓存前缀不因审批中断漂移）
             // 轮次 3：会话在挂起后可能被删除——userIdOf 返回 null 时落 default 账户
             String resumeUser = chatMemory.userIdOf(pend.sessionId());
@@ -1020,7 +1022,7 @@ public final class ChatAgent {
                         : "## 长期记忆（自动注入，可直接引用）\n" + memCtx2));
             var opts = new com.jujin.harness.agent.runner.AgentRunner.Options(preamble2, null,
                 true, null, null, "chat").withToolDirectory().withApprovalScope(scope);
-            var report = chatRunner().resume(SPEC, Ability.Bindings.of(pend.run()), opts,
+            var report = chatRunner().resume(SPEC, Ability.Bindings.of(liveRun), opts,
                 suspension, pend.decisions());
             boolean anyApproved = pend.decisions().values().stream()
                 .anyMatch(ApprovalDecision::approved);
@@ -1053,8 +1055,8 @@ public final class ChatAgent {
             .map(p -> new ChatHitlStore.Call(p.callId(), p.toolName(), p.argsJson(),
                 p.reason(), p.readOnly(), p.alwaysAsk()))
             .toList();
-        var pending = new ChatHitlStore.Pending(sessionId, batchId, calls, Map.of(), e, run,
-            java.time.Instant.now().toString());
+        var pending = new ChatHitlStore.Pending(sessionId, batchId, calls, Map.of(), e,
+            ChatRunState.serialize(run), java.time.Instant.now().toString());
         hitlStore.put(pending);
         approvalAudit.batchOpen(sessionId, chatMemory.userIdOf(sessionId), accountOfRun(run),
             pending);

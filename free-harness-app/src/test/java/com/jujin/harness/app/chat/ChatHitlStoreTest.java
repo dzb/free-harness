@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.jujin.harness.agent.approval.ApprovalDecision;
+import com.jujin.harness.agent.runner.AgentRunner;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -117,5 +118,47 @@ class ChatHitlStoreTest {
             Instant.now().minusMillis(ChatHitlStore.TTL_MS + 60_000).toString()));
         assertNull(store.get("c1"));
         assertTrue(store.list("s1").isEmpty());
+    }
+
+    @Test
+    void persistenceKeepsFullSuspensionForRestartResume() {
+        var file = dir.resolve("hitl-pending.json");
+        var store = new ChatHitlStore(file);
+        var suspended = AgentRunner.Suspended.restore(
+            List.of(Map.of("role", "system", "content", "sys"),
+                Map.of("role", "assistant", "tool_calls", List.of())),
+            List.of(new AgentRunner.SuspendedCall("c1", "memory_write",
+                com.jujin.freeway.commons.json.JsonUtils.parseObject("{\"k\":\"v\"}"),
+                AgentRunner.CallKind.TOOL,
+                com.jujin.harness.agent.tool.PermissionEngine.Decision.ASK, "need approval")),
+            List.of(new com.jujin.harness.agent.approval.ApprovalRequest("c1", "memory_write",
+                "{\"k\":\"v\"}", "need approval", false, false)),
+            "notes", List.of("t1"),
+            List.of(new AgentRunner.ToolUse("t1", "{}", "ok", 5,
+                AgentRunner.ToolUse.Status.OK, "full")), false);
+        var p = new ChatHitlStore.Pending("s1", "b1",
+            List.of(new ChatHitlStore.Call("c1", "memory_write", "{\"k\":\"v\"}",
+                "need approval", false, false)),
+            Map.of(), suspended, Map.of("market", "CN", "code", "600519", "account", "default"),
+            Instant.now().toString());
+        store.put(p);
+
+        var reloaded = new ChatHitlStore(file);
+        var got = reloaded.get("c1");
+        assertNotNull(got);
+        assertFalse(got.degraded(), "完整挂起态落盘后不再是降级态");
+        assertNotNull(got.suspension());
+        assertEquals(2, got.suspension().messages.size());
+        assertEquals("notes", got.suspension().scratchpad);
+        assertEquals(1, got.suspension().batch.size());
+        assertEquals("600519", got.run().get("code"));
+        var liveRun = ChatRunState.restore(got.run(), null);
+        assertEquals(com.jujin.harness.market.Market.CN, liveRun.get("market"),
+            "重启后运行绑定可还原为工具面需要的 Market 枚举");
+
+        var result = reloaded.decide("s1", "c1", ApprovalDecision.approve());
+        assertNotNull(result);
+        assertTrue(result.complete());
+        assertNotNull(result.pending().suspension(), "决策后仍能拿到续跑态");
     }
 }

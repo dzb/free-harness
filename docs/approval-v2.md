@@ -183,10 +183,20 @@ AgentRunner.resume(spec, bindings, opts, suspension, decisions)
 ## 6. 失效与恢复
 
 - TTL 1 小时；过期批次在 `get/list/decide` 时清理。
-- 元数据（batchId/sessionId/calls/decisions/createdAt）原子落盘
-  `sessions/hitl-pending.json`；重启后审批卡还在，但 `suspension/run` 不可安全
-  序列化 → 降级态。用户提交决策后返回明确的「服务重启，请重新发起」，
-  不再 404/NPE。
+- **完整挂起态**原子落盘 `sessions/hitl-pending.json`（文件权限 600）：
+  - `suspension`：到挂起点为止的完整 messages（system + history + assistant
+    tool_calls）、本批 `batch`/`pendingApprovals`、`toolTrace`（含 fullResult）、
+    scratchpad、toolsUsed、gaveUp；
+  - `run`：运行绑定的可持久化投影（market/code/account/userId 等简单值）；
+    `DataFetchSnapshot` 不序列化，重启时按 code **重建新快照**（旧快照本来也不可
+    跨进程复用，丢缓存只会多取一次数据）。
+- 重启后 `SuspensionCodec` 还原 `Suspended`，`ChatRunState` 还原 bindings；用户提交
+  剩余决策、本批齐备后直接续跑——不再返回「服务重启，请重新发起」。
+- TUI `/approvals` 与 Web 刷新都会从 `/api/chat/hitl/pending` 恢复卡片；
+  已提交的决策也随批次恢复（未决卡继续显示）。
+- 两种降级态（仍返回明确提示，不 404/NPE）：
+  - 单个挂起态超过 8,000,000 字符（例如超大图片 data URL）→ 只落元数据；
+  - 旧版 `hitl-pending.json`（没有 `suspension` 字段）。
 - 同一会话同时只允许一批在途审批；新挂起会作废旧批（一次对话只有一个活动循环）。
 
 ## 7. TUI（JLine）
@@ -232,13 +242,16 @@ AgentRunner.resume(spec, bindings, opts, suspension, decisions)
 - `AgentRunnerTest`：批挂起零执行、整批卡片、续跑顺序、跳过/拒绝、记住生效。
 - `ChatHitlStoreTest`：逐张决策、全批齐备、重复决策幂等、跨会话拒绝、
   同会话新批作废旧批、重启降级恢复、TTL。
+- `SuspensionCodecTest`：完整挂起态 JSON 往返（messages/batch/toolTrace/pending）。
+- `RestartResumeTest`：序列化 → 反序列化 → 批准 → 执行挂起批 → 出结论的引擎端到端路径。
+- `ChatRunStateTest`：运行绑定只存简单值、重启按 code 重建快照、market 回落 CN。
+- `ChatHitlStoreTest`：完整挂起态落盘后重启不再是降级态，决策后仍可续跑。
 - `ApprovalAuditTest`：三段生命周期 JSONL、参数不落原文、指纹稳定、写失败 fail-open。
 - `TuiApprovalTest`：动作映射、新/旧卡片协议解析。
 - 前端 `NApprovalCard.spec.ts`：单卡批准/拒绝、批逐张切换、记住、高风险隐藏。
 
 ## 10. 后续可做（不在本次范围）
 
-- 挂起态完整序列化（messages + 可重建的 bindings），重启后直接续跑而非降级；
 - 会话级「撤销记忆」（目前只能等 TTL/重启或换会话）；
 - 审批卡的参数编辑 UI（后端已支持 `modifiedArgs`，TUI/Web 尚未暴露编辑器）；
 - 审计账本的查询/汇总接口（当前直接读 JSONL）。
