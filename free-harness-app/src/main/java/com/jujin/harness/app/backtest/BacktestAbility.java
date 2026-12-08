@@ -121,6 +121,7 @@ public final class BacktestAbility implements Ability {
             .param("start", "开始日期，缺省 2025-01-01")
             .param("end", "结束日期，缺省今天")
             .param("grid", "object", false, "旋钮→取值数组（JSON 对象）")
+            .alwaysAsk()
             .timeoutMs(10_000)
             .executor(args -> {
                 if (calibration == null) return "标定服务不可用";

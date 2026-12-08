@@ -212,7 +212,24 @@ interface ChatMsg {
   type?: 'text' | 'recommendations' | 'tool_trace' | 'approval'
   recommendations?: { code: string; name: string; score: number; reason: string }[]
   tools?: ToolUseItem[]
-  approval?: { sessionId: string; toolCallId: string; toolName: string; toolArgsJson: string }
+  approval?: {
+    sessionId: string
+    batchId?: string
+    cards?: Array<{
+      callId?: string
+      toolCallId?: string
+      toolName: string
+      title?: string
+      summary?: string
+      argsJson?: string
+      toolArgsJson?: string
+      reason?: string
+      alwaysAsk?: boolean
+    }>
+    toolCallId?: string
+    toolName?: string
+    toolArgsJson?: string
+  }
   resolved?: boolean
 }
 
@@ -696,6 +713,8 @@ function applyChatResponse(data: any, assistantMsg: ChatMsg) {
       assistantMsg.content = data.text
       assistantMsg.approval = {
         sessionId: data.sessionId,
+        batchId: data.batchId,
+        cards: data.cards,
         toolCallId: data.toolCallId,
         toolName: data.toolName,
         toolArgsJson: data.toolArgsJson,

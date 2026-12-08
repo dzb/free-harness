@@ -4,14 +4,19 @@ import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AbilityRegistry;
+import com.jujin.harness.agent.approval.ApprovalDecision;
+import com.jujin.harness.agent.approval.ApprovalRequest;
+import com.jujin.harness.agent.approval.ApprovalScope;
 import com.jujin.harness.agent.util.Texts;
 import com.jujin.harness.agent.ability.AgentSpec;
+import com.jujin.harness.agent.tool.PermissionEngine;
 import com.jujin.harness.agent.tool.ToolDef;
 import com.jujin.harness.agent.tool.ToolLoopGuard;
 import com.jujin.harness.agent.tool.ToolReply;
 import com.jujin.harness.agent.tool.ToolRuntime;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -95,7 +100,7 @@ public final class AgentRunner {
                        long elapsedMs, Status status) {
             this(tool, argsSummary, resultSummary, elapsedMs, status, null);
         }
-        public enum Status { OK, FAILED, TIMEOUT, EMPTY }
+        public enum Status { OK, FAILED, TIMEOUT, EMPTY, SKIPPED }
     }
 
     /**
@@ -114,22 +119,26 @@ public final class AgentRunner {
     public record Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk,
                           java.util.function.Consumer<ToolUse> toolObserver,
                           java.util.function.Consumer<String> deltaObserver, String source,
-                          boolean toolDirectory) {
+                          boolean toolDirectory, ApprovalScope approvalScope) {
         public Options {
             if (source == null || source.isBlank()) source = "unknown";
+            if (approvalScope == null) approvalScope = ApprovalScope.ask();
         }
 
         public Options(String systemPreamble, String outputInstruction) {
-            this(systemPreamble, outputInstruction, false, null, null, "unknown", false);
+            this(systemPreamble, outputInstruction, false, null, null, "unknown", false,
+                ApprovalScope.ask());
         }
 
         public Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk) {
-            this(systemPreamble, outputInstruction, suspendOnAsk, null, null, "unknown", false);
+            this(systemPreamble, outputInstruction, suspendOnAsk, null, null, "unknown", false,
+                ApprovalScope.ask());
         }
 
         public Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk,
                        java.util.function.Consumer<ToolUse> toolObserver) {
-            this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, null, "unknown", false);
+            this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, null, "unknown",
+                false, ApprovalScope.ask());
         }
 
         /** 兼容旧 5 参调用（source 缺省 unknown）。 */
@@ -137,7 +146,7 @@ public final class AgentRunner {
                        java.util.function.Consumer<ToolUse> toolObserver,
                        java.util.function.Consumer<String> deltaObserver) {
             this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, deltaObserver,
-                "unknown", false);
+                "unknown", false, ApprovalScope.ask());
         }
 
         /** 兼容旧 6 参调用（长尾目录缺省关闭）。 */
@@ -145,23 +154,47 @@ public final class AgentRunner {
                        java.util.function.Consumer<ToolUse> toolObserver,
                        java.util.function.Consumer<String> deltaObserver, String source) {
             this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, deltaObserver,
-                source, false);
+                source, false, ApprovalScope.ask());
         }
 
         /** 打开长尾工具目录（tool_search/tool_invoke）——研究型对话用。 */
         public Options withToolDirectory() {
             return toolDirectory ? this : new Options(systemPreamble, outputInstruction,
-                suspendOnAsk, toolObserver, deltaObserver, source, true);
+                suspendOnAsk, toolObserver, deltaObserver, source, true, approvalScope);
+        }
+
+        /** 绑定会话级审批上下文（模式 + 「总是允许」记忆）。 */
+        public Options withApprovalScope(ApprovalScope scope) {
+            return scope == approvalScope ? this : new Options(systemPreamble, outputInstruction,
+                suspendOnAsk, toolObserver, deltaObserver, source, toolDirectory, scope);
         }
     }
 
+    /** 挂起批次里的一次工具调用（含内部笔记/长尾目录调用）。 */
+    public enum CallKind { NOTES, DIRECTORY_SEARCH, DIRECTORY_INVOKE, TOOL }
+
     /**
-     * HITL 挂起 — 携带续跑所需全部状态。messages 已闭合：assistant tool_calls 的
-     * 每个 id 都有对应 tool 消息（已执行的为真实结果、同批未派发的为占位文本）；
-     * 被挂起的这一个由消费方批准后复用原 call id 补真实结果，再经 {@link #resume} 续跑。
+     * 挂起批次的调用快照 — 预检结果冻结在此。
+     *
+     * <p>引擎在「本批零执行」处挂起：任何一次调用都不先跑，避免半批副作用。
+     * 续跑时按原顺序执行（内部笔记/目录调用 + 已批准工具 + 自动放行工具），
+     * 未批准的直接写跳过/拒绝 observation。
+     */
+    public record SuspendedCall(String callId, String toolName, JsonObject args, CallKind kind,
+                                PermissionEngine.Decision preflight,
+                                String reason) {}
+
+    /**
+     * HITL 挂起 — 携带续跑所需全部状态。
+     *
+     * <p>与旧实现不同：挂起时本批**零执行**，messages 停在 assistant(tool_calls)；
+     * {@link #batch} 保存整批调用及预检结果，{@link #pendingApprovals} 是本批需要
+     * 人工决策的卡片。消费方逐张决策后把 {@code callId → ApprovalDecision} 交给
+     * {@link #resume}，由 runner 按原顺序补全全部 tool 消息再续跑。
      */
     public static final class Suspended extends RuntimeException {
         public final List<Map<String, Object>> messages;
+        /** 兼容旧单卡字段：本批第一张待批卡；无待批卡时为 null。 */
         public final String toolCallId;
         public final String toolName;
         public final JsonObject args;
@@ -169,19 +202,35 @@ public final class AgentRunner {
         public final List<String> toolsUsed;
         public final List<ToolUse> toolTrace;
         public final boolean gaveUp;
+        /** 本批全部调用（原顺序）。 */
+        public final List<SuspendedCall> batch;
+        /** 本批需要人工决策的卡片（原顺序，非空）。 */
+        public final List<ApprovalRequest> pendingApprovals;
 
-        Suspended(List<Map<String, Object>> messages, String toolCallId, String toolName,
-                  JsonObject args, String scratchpad, List<String> toolsUsed,
-                  List<ToolUse> toolTrace, boolean gaveUp) {
-            super("工具调用待人工审批: " + toolName);
+        Suspended(List<Map<String, Object>> messages, List<SuspendedCall> batch,
+                  List<ApprovalRequest> pendingApprovals, String scratchpad,
+                  List<String> toolsUsed, List<ToolUse> toolTrace, boolean gaveUp) {
+            super("工具调用待人工审批: "
+                + (pendingApprovals.isEmpty() ? "?" : pendingApprovals.get(0).toolName()));
             this.messages = messages;
-            this.toolCallId = toolCallId;
-            this.toolName = toolName;
-            this.args = args;
+            this.batch = List.copyOf(batch);
+            this.pendingApprovals = List.copyOf(pendingApprovals);
+            var first = pendingApprovals.isEmpty() ? null : pendingApprovals.get(0);
+            this.toolCallId = first != null ? first.callId() : null;
+            this.toolName = first != null ? first.toolName() : null;
+            this.args = first != null ? parseArgs(first.argsJson()) : null;
             this.scratchpad = scratchpad;
             this.toolsUsed = toolsUsed;
             this.toolTrace = toolTrace;
             this.gaveUp = gaveUp;
+        }
+
+        private static JsonObject parseArgs(String json) {
+            try {
+                return json != null && !json.isBlank() ? JsonUtils.parseObject(json) : null;
+            } catch (Exception e) {
+                return null;
+            }
         }
     }
 
@@ -264,20 +313,36 @@ public final class AgentRunner {
     }
 
     /**
-     * 从 {@link Suspended} 挂起点续跑 — 消费方已批准/拒绝挂起的那次调用并把
-     * tool 结果（复用原 call id）追加进 messages。scratchpad/toolsUsed/gaveUp
-     * 由消费方透传（挂起时随异常带出），进度自检与压缩在新一轮预算里继续。
+     * 从 {@link Suspended} 挂起点续跑 — 消费方已逐张给出本批决策。
+     *
+     * <p>本方法负责：按原顺序执行整批（内部笔记/目录调用 + 已批准工具 + 自动放行
+     * 工具），为每个 call id 补 tool 消息（跳过/拒绝也有 observation），然后回到
+     * 自由循环。全程零执行 → 全批补全，不在挂起点留下半批副作用。
+     *
+     * @param decisions callId → 人工决策；未出现在表中的工具按预检自动放行（并重新
+     *                  预检一次，防止审批期间规则被改）
      */
     public RunReport resume(AgentSpec spec, Ability.Bindings bindings, Options opts,
-                            List<Map<String, Object>> messages, String scratchpad,
-                            List<String> toolsUsed, List<ToolUse> toolTrace, boolean gaveUp)
+                            Suspended suspension, Map<String, ApprovalDecision> decisions)
         throws IOException, InterruptedException {
         var face = abilities.resolve(spec, bindings);
         var directoryFace = directoryFace(spec, bindings, opts);
         var tools = withNotesTool(face);
         if (directoryFace != null) tools.addAll(directoryTools());
-        return drive(spec, face, directoryFace, tools, new ArrayList<>(messages), scratchpad,
-            new ArrayList<>(toolsUsed), new ArrayList<>(toolTrace), gaveUp, opts);
+
+        var messages = new ArrayList<>(suspension.messages);
+        var toolsUsed = new ArrayList<>(suspension.toolsUsed);
+        var toolTrace = new ArrayList<>(suspension.toolTrace);
+        var batchRun = executeBatch(suspension.batch, face, directoryFace, messages,
+            suspension.scratchpad, toolsUsed, toolTrace, suspension.gaveUp,
+            decisions != null ? decisions : Map.of(), scopeOf(opts), spec, opts);
+        if (batchRun.giveUpInstruction() != null) {
+            messages.add(Map.of("role", "user", "content",
+                "复核层裁定放弃当前子目标。请基于已获得的信息直接产出最终结论，"
+                    + "不要再尝试该方向；结论中注明哪些部分因放弃而存疑。"));
+        }
+        return drive(spec, face, directoryFace, tools, messages, batchRun.scratchpad(),
+            toolsUsed, toolTrace, batchRun.gaveUp(), opts);
     }
 
     // ── 循环本体 ────────────────────────────────────────────
@@ -567,98 +632,26 @@ public final class AgentRunner {
                     break;
                 }
                 messages.add(assistantMsg(reply));
-                String giveUpInstruction = null;
-                for (var tc : reply.toolCalls()) {
-                    if (NOTES_TOOL.equals(tc.name())) {
-                        if (tc.args() != null && tc.args().get("notes") != null) {
-                            scratchpad = tc.args().get("notes").toString();   // 缺参保留原笔记（防畸形调用清空）
-                            turnsSinceNotes = 0;
-                        }
-                        messages.add(toolMsg(tc.id(), "saved"));
-                        continue;
-                    }
-                    if (directoryFace != null
-                        && (TOOL_SEARCH.equals(tc.name()) || TOOL_INVOKE.equals(tc.name()))) {
-                        long dirStart = System.currentTimeMillis();
-                        String dirOut;
-                        ToolReply dirReply;
-                        String recordedName;
-                        if (TOOL_SEARCH.equals(tc.name())) {
-                            dirOut = searchDirectory(directoryFace, face, tc.args());
-                            dirReply = ToolReply.ok(dirOut);
-                            recordedName = TOOL_SEARCH;
-                        } else {
-                            String target = tc.args() != null ? tc.args().getString("tool") : null;
-                            JsonObject innerArgs = tc.args() != null
-                                ? tc.args().getObject("args") : null;
-                            // 兼容模型把 args 序列化成字符串（网关/模型差异）
-                            if (innerArgs == null && tc.args() != null
-                                && tc.args().get("args") instanceof String s && !s.isBlank()) {
-                                try { innerArgs = JsonUtils.parseObject(s); } catch (Exception ignored) { }
-                            }
-                            var inv = invokeDirectory(directoryFace, target, innerArgs);
-                            dirOut = inv.output();
-                            dirReply = inv.reply();
-                            recordedName = inv.toolName();
-                        }
-                        long dirElapsed = System.currentTimeMillis() - dirStart;
-                        toolsUsed.add(recordedName);
-                        var dirUse = new ToolUse(recordedName,
-                            Texts.truncate(String.valueOf(tc.args()), 120),
-                            Texts.truncate(dirOut, 200), dirElapsed,
-                            classifyOutcome(dirReply, dirOut, dirElapsed, budget), dirOut);
-                        toolTrace.add(dirUse);
-                        if (opts != null && opts.toolObserver() != null) {
-                            try { opts.toolObserver().accept(dirUse); } catch (Exception ignored) { }
-                        }
-                        messages.add(toolMsg(tc.id(), dirOut));
-                        continue;
-                    }
-                    ToolRuntime.DispatchResult dr;
-                    long toolCallStart = System.currentTimeMillis();
-                    try {
-                        dr = toolRuntime.dispatchWithVerdict(face, tc.name(), tc.args(), suspendOnAsk);
-                    } catch (ToolRuntime.AbortedException e) {
-                        LOG.warn("AgentRunner HARD abort at turn {}: {}", turn, e.getMessage());
-                        return new RunReport(null, scratchpad, StopReason.HARD_ABORT, turn,
-                            List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
-                    } catch (ToolRuntime.PendingApprovalException pend) {
-                        // P0（审计 2026-11-12）：同 reply 的兄弟 tool_call 必须各有 tool 消息，
-                        // 否则挂起快照尾部悬空 tool_call，恢复请求必 400。未派发的补占位；
-                        // 被挂起的这一个由消费方批准后补真实结果。
-                        for (var rest : reply.toolCalls().stream()
-                                .skip(reply.toolCalls().indexOf(tc) + 1L).toList()) {
-                            messages.add(toolMsg(rest.id(), "（本轮未派发——前序工具调用待审批，未执行）"));
-                        }
-                        throw new Suspended(new ArrayList<>(messages), tc.id(), tc.name(),
-                            tc.args(), scratchpad, List.copyOf(toolsUsed),
-                            List.copyOf(toolTrace), gaveUp);
-                    }
-                    toolsUsed.add(tc.name());
-                    var use = new ToolUse(tc.name(),
-                        Texts.truncate(String.valueOf(tc.args()), 120),
-                        Texts.truncate(dr.output(), 200), System.currentTimeMillis() - toolCallStart,
-                        classifyOutcome(dr.reply(), dr.output(), System.currentTimeMillis() - toolCallStart, budget),
-                        dr.output());
-                    toolTrace.add(use);
-                    if (opts != null && opts.toolObserver() != null) {
-                        try { opts.toolObserver().accept(use); } catch (Exception ignored) { }
-                    }
-                    String out = dr.output();
-                    if (dr.verdict().kind() == ToolLoopGuard.Kind.SUSPECTED) {
-                        var ruling = reviewGate.judge(dr.verdict(), toolRuntime.evidence(), spec);
-                        switch (ruling.outcome()) {
-                            case CORRECT -> out = out + "\n\n[复核裁定] " + ruling.instruction();
-                            case GIVE_UP_SUBGOAL -> {
-                                gaveUp = true;
-                                giveUpInstruction = ruling.instruction();
-                                out = out + "\n\n[复核裁定] 放弃当前子目标：" + ruling.instruction();
-                            }
-                            default -> { }
-                        }
-                    }
-                    messages.add(toolMsg(tc.id(), out));
+                var scope = scopeOf(opts);
+                var batch = buildBatch(reply.toolCalls(), face, directoryFace, scope);
+                var pending = batch.stream()
+                    .filter(c -> c.kind() == CallKind.TOOL
+                        && c.preflight() == PermissionEngine.Decision.ASK)
+                    .toList();
+                // 批级预检：本批只要有一张待批卡，整批零执行后挂起。
+                // 这样不会出现“前两个写操作已生效、第三个在等审批”的半批副作用；
+                // 已执行的读调用也不会留下与审批卡不一致的证据。
+                if (suspendOnAsk && !pending.isEmpty()) {
+                    var requests = pending.stream().map(c -> approvalRequest(c, face)).toList();
+                    throw new Suspended(new ArrayList<>(messages), batch, requests, scratchpad,
+                        List.copyOf(toolsUsed), List.copyOf(toolTrace), gaveUp);
                 }
+                var batchRun = executeBatch(batch, face, directoryFace, messages, scratchpad,
+                    toolsUsed, toolTrace, gaveUp, Map.of(), scope, spec, opts);
+                scratchpad = batchRun.scratchpad();
+                gaveUp = batchRun.gaveUp();
+                if (batchRun.notesUpdated()) turnsSinceNotes = 0;
+                String giveUpInstruction = batchRun.giveUpInstruction();
                 if (giveUpInstruction != null) {
                     messages.add(Map.of("role", "user", "content",
                         "复核层裁定放弃当前子目标。请基于已获得的信息直接产出最终结论，"
@@ -692,6 +685,10 @@ public final class AgentRunner {
             throw e;   // LLM 失败原样上抛——调用方失败路径，不落缓存
         } catch (Suspended e) {
             throw e;   // 挂起原样上抛——消费方走审批流
+        } catch (ToolRuntime.AbortedException e) {
+            LOG.warn("AgentRunner HARD abort at turn {}: {}", turn, e.getMessage());
+            return new RunReport(null, scratchpad, StopReason.HARD_ABORT, turn,
+                List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
         } catch (RuntimeException e) {
             LOG.error("AgentRunner unexpected failure at turn {}: {}", turn, e.getMessage(), e);
             return new RunReport(null, scratchpad, StopReason.ERROR, turn, List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
@@ -713,6 +710,236 @@ public final class AgentRunner {
             return new RunReport(null, scratchpad, StopReason.ERROR, turn,
                 List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
         }
+    }
+
+    // ── 批执行（预检 / 挂起 / 续跑共用）────────────────────
+
+    private static ApprovalScope scopeOf(Options opts) {
+        return opts != null && opts.approvalScope() != null
+            ? opts.approvalScope() : ApprovalScope.ask();
+    }
+
+    /** 冻结本批调用及预检结果；不执行任何工具。 */
+    private List<SuspendedCall> buildBatch(List<TurnChat.ToolCall> calls,
+                                           AbilityRegistry.ToolFace face,
+                                           AbilityRegistry.ToolFace directoryFace,
+                                           ApprovalScope scope) {
+        var out = new ArrayList<SuspendedCall>(calls.size());
+        for (var tc : calls) {
+            if (NOTES_TOOL.equals(tc.name())) {
+                out.add(new SuspendedCall(tc.id(), tc.name(), tc.args(), CallKind.NOTES,
+                    PermissionEngine.Decision.ALLOW, "内置笔记"));
+                continue;
+            }
+            if (directoryFace != null && TOOL_SEARCH.equals(tc.name())) {
+                out.add(new SuspendedCall(tc.id(), tc.name(), tc.args(),
+                    CallKind.DIRECTORY_SEARCH, PermissionEngine.Decision.ALLOW, "长尾工具检索"));
+                continue;
+            }
+            if (directoryFace != null && TOOL_INVOKE.equals(tc.name())) {
+                out.add(new SuspendedCall(tc.id(), tc.name(), tc.args(),
+                    CallKind.DIRECTORY_INVOKE, PermissionEngine.Decision.ALLOW, "长尾工具调用"));
+                continue;
+            }
+            var pf = toolRuntime.preflight(face, tc.name(), tc.args(), scope);
+            out.add(new SuspendedCall(tc.id(), tc.name(), tc.args(), CallKind.TOOL,
+                pf.decision(), pf.reason() != null ? pf.reason() : ""));
+        }
+        return out;
+    }
+
+    private ApprovalRequest approvalRequest(SuspendedCall call, AbilityRegistry.ToolFace face) {
+        var def = face.tool(call.toolName());
+        return new ApprovalRequest(call.callId(), call.toolName(),
+            call.args() != null ? JsonUtils.toJson(call.args()) : "{}",
+            call.reason(), def != null && def.readOnly(), def != null && def.alwaysAsk());
+    }
+
+    private record BatchRun(String scratchpad, boolean gaveUp, String giveUpInstruction,
+                            boolean notesUpdated) {}
+
+    /**
+     * 按原顺序执行一批调用 — 挂起恢复与正常循环共用同一条路径。
+     *
+     * <p>每个 call id 都必须拿到一条 tool 消息（执行/跳过/拒绝），否则续跑请求会
+     * 因悬空 tool_call 被网关 400。
+     *
+     * @param decisions callId → 人工决策；空表示正常循环或自动放行
+     */
+    private BatchRun executeBatch(List<SuspendedCall> batch, AbilityRegistry.ToolFace face,
+                                  AbilityRegistry.ToolFace directoryFace,
+                                  List<Map<String, Object>> messages, String scratchpad0,
+                                  List<String> toolsUsed, List<ToolUse> toolTrace,
+                                  boolean gaveUp0, Map<String, ApprovalDecision> decisions,
+                                  ApprovalScope scope, AgentSpec spec, Options opts) {
+        String scratchpad = scratchpad0;
+        boolean gaveUp = gaveUp0;
+        boolean notesUpdated = false;
+        String giveUpInstruction = null;
+
+        for (var call : batch) {
+            if (call.kind() == CallKind.NOTES) {
+                if (call.args() != null && call.args().get("notes") != null) {
+                    scratchpad = call.args().get("notes").toString();
+                    notesUpdated = true;
+                }
+                messages.add(toolMsg(call.callId(), "saved"));
+                continue;
+            }
+            if (call.kind() == CallKind.DIRECTORY_SEARCH || call.kind() == CallKind.DIRECTORY_INVOKE) {
+                long start = System.currentTimeMillis();
+                String out;
+                ToolReply reply;
+                String recordedName;
+                if (call.kind() == CallKind.DIRECTORY_SEARCH) {
+                    out = searchDirectory(directoryFace, face, call.args());
+                    reply = ToolReply.ok(out);
+                    recordedName = TOOL_SEARCH;
+                } else {
+                    String target = call.args() != null ? call.args().getString("tool") : null;
+                    JsonObject innerArgs = call.args() != null
+                        ? call.args().getObject("args") : null;
+                    if (innerArgs == null && call.args() != null
+                        && call.args().get("args") instanceof String s && !s.isBlank()) {
+                        try { innerArgs = JsonUtils.parseObject(s); } catch (Exception ignored) { }
+                    }
+                    var inv = invokeDirectory(directoryFace, target, innerArgs);
+                    out = inv.output();
+                    reply = inv.reply();
+                    recordedName = inv.toolName();
+                }
+                long elapsed = System.currentTimeMillis() - start;
+                toolsUsed.add(recordedName);
+                var use = new ToolUse(recordedName,
+                    Texts.truncate(String.valueOf(call.args()), 120),
+                    Texts.truncate(out, 200), elapsed,
+                    classifyOutcome(reply, out, elapsed, budget), out);
+                toolTrace.add(use);
+                notifyObserver(opts, use);
+                messages.add(toolMsg(call.callId(), out));
+                continue;
+            }
+
+            ApprovalDecision decision = decisions.get(call.callId());
+            if (decision != null && !decision.approved()) {
+                String out = decision.skipped()
+                    ? "已跳过（用户选择跳过该工具）" + commentSuffix(decision.comment())
+                        + "。请继续，但不要重复同一调用。"
+                    : "用户拒绝执行该工具" + commentSuffix(decision.comment())
+                        + "。不要重试该操作，请直接向用户说明并给出替代方案。";
+                recordSkipped(toolTrace, opts, call, out);
+                messages.add(toolMsg(call.callId(), out));
+                continue;
+            }
+
+            JsonObject effectiveArgs = call.args();
+            if (decision != null && decision.approved() && !decision.modifiedArgs().isEmpty()) {
+                effectiveArgs = mergeArgs(call.args(), decision.modifiedArgs());
+            }
+
+            PermissionEngine.Decision pre = decision != null && decision.approved()
+                ? PermissionEngine.Decision.ALLOW : null;
+            if (pre == null) {
+                // 自动放行的调用在续跑时重新预检：审批期间用户可能改了 permissions.json /
+                // 切了只读模式。规则变严就不执行，给模型一条可解释的 observation。
+                var pf = toolRuntime.preflight(face, call.toolName(), effectiveArgs, scope);
+                if (pf.decision() != PermissionEngine.Decision.ALLOW) {
+                    String label = pf.ruleName() != null ? pf.ruleName() : "权限策略";
+                    String out;
+                    if (pf.decision() == PermissionEngine.Decision.DENY) {
+                        out = "工具调用被拒绝（" + label + "）: " + pf.reason();
+                    } else if (call.preflight() == PermissionEngine.Decision.ASK) {
+                        // 本来就在等审批，但当前运行不可挂起（诊断/研究循环）——维持旧语义：
+                        // 返回一句可执行的降级说明，而不是假装“权限变了”。
+                        out = "工具调用待人工审批（" + pf.reason()
+                            + "）— 请改用其他数据源或直接给出结论";
+                    } else {
+                        out = "工具未执行：审批状态已变化（" + label + "）: " + pf.reason()
+                            + "。请向用户说明并重新发起。";
+                    }
+                    recordSkipped(toolTrace, opts, call, out);
+                    messages.add(toolMsg(call.callId(), out));
+                    continue;
+                }
+            }
+
+            long start = System.currentTimeMillis();
+            ToolRuntime.DispatchResult dr;
+            try {
+                dr = toolRuntime.dispatchWithVerdict(face, call.toolName(), effectiveArgs,
+                    false, pre, scope);
+            } catch (ToolRuntime.AbortedException e) {
+                throw e;   // 守卫 HARD 是红线，交给调用方终止整轮
+            }
+            long elapsed = System.currentTimeMillis() - start;
+            toolsUsed.add(call.toolName());
+            var use = new ToolUse(call.toolName(),
+                Texts.truncate(String.valueOf(effectiveArgs), 120),
+                Texts.truncate(dr.output(), 200), elapsed,
+                classifyOutcome(dr.reply(), dr.output(), elapsed, budget), dr.output());
+            toolTrace.add(use);
+            notifyObserver(opts, use);
+
+            String out = dr.output();
+            if (decision != null && decision.approved()) {
+                if (!decision.comment().isBlank()) {
+                    out = out + "\n\n[批准备注] " + decision.comment();
+                }
+                if (!decision.modifiedArgs().isEmpty()) {
+                    out = out + "\n\n[参数已按人工审批修正] " + JsonUtils.toJson(decision.modifiedArgs());
+                }
+            }
+            if (dr.verdict().kind() == ToolLoopGuard.Kind.SUSPECTED) {
+                var ruling = reviewGate.judge(dr.verdict(), toolRuntime.evidence(), spec);
+                switch (ruling.outcome()) {
+                    case CORRECT -> out = out + "\n\n[复核裁定] " + ruling.instruction();
+                    case GIVE_UP_SUBGOAL -> {
+                        gaveUp = true;
+                        giveUpInstruction = ruling.instruction();
+                        out = out + "\n\n[复核裁定] 放弃当前子目标：" + ruling.instruction();
+                    }
+                    default -> { }
+                }
+            }
+            messages.add(toolMsg(call.callId(), out));
+
+            if (decision != null && decision.approved() && decision.remember()) {
+                var def = face.tool(call.toolName());
+                if (def != null && !def.alwaysAsk()) {
+                    scope.remember(call.toolName(), effectiveArgs != null ? effectiveArgs.toMap() : Map.of());
+                }
+            }
+        }
+        return new BatchRun(scratchpad, gaveUp, giveUpInstruction, notesUpdated);
+    }
+
+    private void recordSkipped(List<ToolUse> toolTrace, Options opts, SuspendedCall call,
+                               String out) {
+        LOG.info("Tool {} not executed: {}", call.toolName(),
+            Texts.truncate(out, 160));
+        var use = new ToolUse(call.toolName(),
+            Texts.truncate(String.valueOf(call.args()), 120),
+            Texts.truncate(out, 200), 0, ToolUse.Status.SKIPPED, out);
+        toolTrace.add(use);
+        notifyObserver(opts, use);
+    }
+
+    private static void notifyObserver(Options opts, ToolUse use) {
+        if (opts != null && opts.toolObserver() != null) {
+            try { opts.toolObserver().accept(use); } catch (Exception ignored) { }
+        }
+    }
+
+    private static String commentSuffix(String comment) {
+        return comment == null || comment.isBlank() ? "" : "：" + comment;
+    }
+
+    /** 用人工修正值覆盖模型给的参数（保留未提及的参数）。 */
+    private static JsonObject mergeArgs(JsonObject base, Map<String, Object> overrides) {
+        var map = new LinkedHashMap<String, Object>();
+        if (base != null) map.putAll(base.toMap());
+        map.putAll(overrides);
+        return JsonUtils.parseObject(JsonUtils.toJson(map));
     }
 
     // ── 系统提示 ────────────────────────────────────────────
@@ -798,7 +1025,8 @@ public final class AgentRunner {
         if (output == null || output.isBlank()) return ToolUse.Status.EMPTY;
         if (output.startsWith("工具执行超时（")) return ToolUse.Status.TIMEOUT;
         String o = output.strip();
-        if (o.startsWith("Error:") || o.startsWith("参数缺失") || o.contains("参数缺失或非法")
+        if (o.startsWith("Error:") || o.startsWith("Unknown tool") || o.startsWith("参数缺失")
+                || o.contains("参数缺失或非法")
                 || o.contains("不可用") || o.contains("未知分析师") || o.startsWith("无数据")
                 || o.startsWith("无匹配") || o.startsWith("code 与 name 参数均必需")
                 || o.startsWith("question 参数缺失") || o.contains("请基于已有信息综合并直接给出结论"))
@@ -819,26 +1047,31 @@ public final class AgentRunner {
                 + "→ 若结论依赖外部事实（行情/财务/新闻），必须在 confidenceBasis 中说明未经工具核验。";
         }
         long ok = trace.stream().filter(t -> t.status() == ToolUse.Status.OK).count();
-        long failed = trace.size() - ok;
+        long skipped = trace.stream().filter(t -> t.status() == ToolUse.Status.SKIPPED).count();
+        long failed = trace.size() - ok - skipped;
         var sb = new StringBuilder();
         sb.append("【执行账本 — 代码生成的权威执行记录，不得改写】\n");
-        sb.append("共 ").append(trace.size()).append(" 次调用：成功 ").append(ok)
-          .append("，失败/超时/空 ").append(failed).append("\n");
+        sb.append("共 ").append(trace.size()).append(" 次调用：成功 ").append(ok);
+        if (skipped > 0) sb.append("，跳过/未执行 ").append(skipped);
+        sb.append("，失败/超时/空 ").append(failed).append("\n");
 
         // 按工具聚合（2026-11-17 二次修复）：逐条列出时模型会含混概括
         // （"6 次问询全部失败"实际 3 成功 3 因预算被拒）——聚合行明确"成功 N/共 M"，
         // 使任何"全部失败"式陈述与账本直接冲突。
-        var byTool = new java.util.LinkedHashMap<String, int[]>();   // [ok, fail]
+        var byTool = new java.util.LinkedHashMap<String, int[]>();   // [ok, fail, skipped]
         for (var t : trace) {
-            var c = byTool.computeIfAbsent(t.tool(), k -> new int[2]);
-            if (t.status() == ToolUse.Status.OK) c[0]++; else c[1]++;
+            var c = byTool.computeIfAbsent(t.tool(), k -> new int[3]);
+            if (t.status() == ToolUse.Status.OK) c[0]++;
+            else if (t.status() == ToolUse.Status.SKIPPED) c[2]++;
+            else c[1]++;
         }
         sb.append("按工具：\n");
         for (var e : byTool.entrySet()) {
             int[] c = e.getValue();
             sb.append("- ").append(e.getKey()).append("：成功 ").append(c[0])
-              .append(" / 共 ").append(c[0] + c[1]);
+              .append(" / 共 ").append(c[0] + c[1] + c[2]);
             if (c[1] > 0) sb.append("（").append(c[1]).append(" 次未成功）");
+            if (c[2] > 0) sb.append("（").append(c[2]).append(" 次未执行/跳过）");
             sb.append("\n");
         }
         sb.append("逐条明细：\n");
@@ -846,12 +1079,14 @@ public final class AgentRunner {
             sb.append("- ").append(t.tool()).append(" [").append(t.status()).append("] ")
               .append(t.status() == ToolUse.Status.OK
                   ? Texts.truncate(t.resultSummary(), 90)
-                  : "（未成功：" + Texts.truncate(t.resultSummary(), 60) + "）")
+                  : (t.status() == ToolUse.Status.SKIPPED ? "（未执行：" : "（未成功：")
+                      + Texts.truncate(t.resultSummary(), 60) + "）")
               .append("\n");
         }
         sb.append("→ 规则：①工具成败只能依据本账本，不得凭印象声称「某工具全部失败/报错」；"
             + "②若某工具部分成功，必须写「N 次成功 M 次未成功」并说明未成功原因（预算耗尽/超时/空返）；"
-            + "③未成功的调用不得计为「已核验证据」。");
+            + "③未成功的调用不得计为「已核验证据」；"
+            + "④SKIPPED = 用户跳过或权限变化后未执行，不得当作工具故障。");
         return sb.toString();
     }
 

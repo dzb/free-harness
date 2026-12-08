@@ -1,0 +1,66 @@
+package com.jujin.harness.app.tui;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** TUI 审批输入/卡片解析的纯逻辑（不启动终端）。 */
+class TuiApprovalTest {
+
+    @Test
+    void approvalActionMapsSingleKeysAndWords() {
+        assertEquals("approve", TuiMain.approvalActionOf("y"));
+        assertEquals("approve", TuiMain.approvalActionOf("YES"));
+        assertEquals("approve", TuiMain.approvalActionOf("allow"));
+        assertEquals("approve-remember", TuiMain.approvalActionOf("a"));
+        assertEquals("approve-remember", TuiMain.approvalActionOf("always"));
+        assertEquals("reject", TuiMain.approvalActionOf("n"));
+        assertEquals("reject", TuiMain.approvalActionOf("deny"));
+        assertEquals("skip", TuiMain.approvalActionOf("s"));
+        assertEquals("view", TuiMain.approvalActionOf("v"));
+        assertEquals("quit", TuiMain.approvalActionOf("q"));
+        assertNull(TuiMain.approvalActionOf(""));
+        assertNull(TuiMain.approvalActionOf("maybe"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void approvalCardsPreferNewProtocol() {
+        var resp = Map.<String, Object>of(
+            "type", "APPROVAL_REQUEST",
+            "sessionId", "s1",
+            "cards", List.of(
+                Map.of("callId", "c1", "toolName", "w1", "title", "写一",
+                    "summary", "a=1", "argsJson", "{}", "reason", "r", "alwaysAsk", true),
+                Map.of("callId", "c2", "toolName", "w2", "title", "写二",
+                    "summary", "b=2", "argsJson", "{}", "reason", "r", "alwaysAsk", false)));
+        var cards = TuiMain.approvalCards(resp);
+        assertEquals(2, cards.size());
+        assertEquals("c1", TuiMain.callOf(cards.get(0)));
+        assertTrue(TuiMain.alwaysAsk(cards.get(0)));
+        assertFalse(TuiMain.alwaysAsk(cards.get(1)));
+    }
+
+    @Test
+    void approvalCardsFallBackToLegacySingleCard() {
+        var resp = Map.<String, Object>of(
+            "type", "APPROVAL_REQUEST",
+            "sessionId", "s1",
+            "toolCallId", "c1",
+            "toolName", "memory_write",
+            "toolArgsJson", "{\"k\":\"v\"}");
+        var cards = TuiMain.approvalCards(resp);
+        assertEquals(1, cards.size());
+        assertEquals("c1", TuiMain.callOf(cards.get(0)));
+        assertEquals("memory_write", TuiMain.toolOf(cards.get(0)));
+        assertFalse(TuiMain.alwaysAsk(cards.get(0)));
+    }
+
+    @Test
+    void emptyResponseYieldsNoCards() {
+        assertTrue(TuiMain.approvalCards(Map.of("type", "APPROVAL_REQUEST")).isEmpty());
+    }
+}
