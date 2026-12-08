@@ -61,6 +61,10 @@ public final class ChatHandlers {
             ChatAgent.ChatResponse response = chatAgent.chat(
                 userId, message, null, sessionId, bodyList(body, "attachmentIds"), accountId);
 
+            if (response instanceof ChatAgent.ChatResponse.BusyResponse) {
+                ctx.sendJson(409, serializeResponse(response));
+                return;
+            }
             ctx.sendJson(200, serializeResponse(response));
         }
     }
@@ -216,6 +220,15 @@ public final class ChatHandlers {
                             }
                         }
                     }, sessionId, attachmentIds, accountId);
+                    if (response instanceof ChatAgent.ChatResponse.BusyResponse busy) {
+                        synchronized (emitter) {
+                            emitter.send(JsonUtils.toJson(Map.of(
+                                "status", "error",
+                                "condition", "busy",
+                                "message", busy.text())));
+                        }
+                        return;
+                    }
                     synchronized (emitter) {
                         emitter.send(JsonUtils.toJson(Map.of(
                             "status", "result", "data", serializeResponse(response))));
@@ -409,8 +422,81 @@ public final class ChatHandlers {
             if (!accountId.equals(accountOf(chatAgent, sessionId))) {
                 ctx.sendJson(404, Map.of("error", "会话不属于当前账户")); return;
             }
-            chatAgent.clearSession(sessionId);
+            try {
+                chatAgent.clearSession(sessionId);
+            } catch (ChatAgent.SessionBusyException busy) {
+                ctx.sendJson(409, Map.of(
+                    "error", busy.getMessage(),
+                    "status", statusMap(busy.status)));
+                return;
+            }
             ctx.sendJson(200, Map.of("success", true, "cleared", sessionId));
+        }
+    }
+
+    /** GET /api/chat/status — 会话运行态（busy / pendingHitl / removable）。 */
+    public static final class GetChatStatus implements RouteHandler {
+        private final ChatAgent chatAgent;
+        public GetChatStatus(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            String sessionId = ctx.queryParam("sessionId").orElse("");
+            String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
+            if (!HandlerSupport.requireSafeId(ctx, userId, "userId")) return;
+            String accountId = accountId(ctx);
+            if (!HandlerSupport.requireSafeId(ctx, accountId, "accountId")) return;
+            if (sessionId.isBlank()) sessionId = chatAgent.currentSession(userId, accountId);
+            if (sessionId == null || sessionId.isBlank()) {
+                ctx.sendJson(200, Map.of("sessionId", "", "busy", false, "admitting", false,
+                    "pendingHitl", 0, "cancelRequested", false, "occupied", false,
+                    "removable", true));
+                return;
+            }
+            if (!HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
+            String owner = chatAgent.sessionOwner(sessionId);
+            if (owner != null && !owner.equals(userId)) {
+                ctx.sendJson(404, Map.of("error", "会话不存在或不属于当前用户: " + sessionId));
+                return;
+            }
+            if (!accountId.equals(accountOf(chatAgent, sessionId))) {
+                ctx.sendJson(404, Map.of("error", "会话不属于当前账户"));
+                return;
+            }
+            ctx.sendJson(200, statusMap(chatAgent.status(sessionId)));
+        }
+    }
+
+    /** POST /api/chat/stop — 停止当前会话的 chat 运行（不清历史、不删会话）。 */
+    public static final class StopChat implements RouteHandler {
+        private final ChatAgent chatAgent;
+        public StopChat(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
+        @Override @SuppressWarnings("unchecked")
+        public void handle(HttpExchange ctx) throws Exception {
+            Map<String, Object> body = ctx.bodyAsJson(Map.class);
+            String sessionId = body.get("sessionId") instanceof String s ? s : "";
+            String userId = body.get("userId") instanceof String s && !s.isBlank()
+                ? s : ChatAgent.DEFAULT_USER_ID;
+            String accountId = body.get("accountId") instanceof String s && !s.isBlank()
+                ? s : com.jujin.harness.app.chat.ChatSessionStore.DEFAULT_ACCOUNT;
+            if (!HandlerSupport.requireSafeId(ctx, userId, "userId")) return;
+            if (!HandlerSupport.requireSafeId(ctx, accountId, "accountId")) return;
+            if (sessionId.isBlank()) sessionId = chatAgent.currentSession(userId, accountId);
+            if (sessionId == null || sessionId.isBlank()) {
+                ctx.sendJson(200, Map.of("stopped", false, "sessionId", ""));
+                return;
+            }
+            if (!HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
+            String owner = chatAgent.sessionOwner(sessionId);
+            if (owner != null && !owner.equals(userId)) {
+                ctx.sendJson(404, Map.of("error", "会话不存在或不属于当前用户: " + sessionId));
+                return;
+            }
+            if (!accountId.equals(accountOf(chatAgent, sessionId))) {
+                ctx.sendJson(404, Map.of("error", "会话不属于当前账户"));
+                return;
+            }
+            boolean stopped = chatAgent.stop(sessionId);
+            ctx.sendJson(200, Map.of("stopped", stopped, "sessionId", sessionId,
+                "status", statusMap(chatAgent.status(sessionId))));
         }
     }
 
@@ -461,6 +547,10 @@ public final class ChatHandlers {
             if (response == null) {
                 ctx.sendJson(404, Map.of("error", "挂起单不存在、已过期或不属于当前会话: "
                     + toolCallId));
+                return;
+            }
+            if (response instanceof ChatAgent.ChatResponse.BusyResponse) {
+                ctx.sendJson(409, serializeResponse(response));
                 return;
             }
             ctx.sendJson(200, serializeResponse(response));
@@ -550,6 +640,21 @@ public final class ChatHandlers {
         }
     }
 
+    /** 会话运行态 → JSON（status/stop/clear 共用）。 */
+    private static Map<String, Object> statusMap(ChatAgent.ChatSessionStatus s) {
+        var m = new java.util.LinkedHashMap<String, Object>();
+        m.put("sessionId", s.sessionId());
+        m.put("busy", s.busy());
+        m.put("admitting", s.admitting());
+        m.put("pendingHitl", s.pendingHitl());
+        if (s.activeRunId() != null) m.put("activeRunId", s.activeRunId());
+        m.put("startedAt", s.startedAt());
+        m.put("cancelRequested", s.cancelRequested());
+        m.put("occupied", s.occupied());
+        m.put("removable", s.removable());
+        return m;
+    }
+
     /**
      * 序列化ChatResponse为JSON
      */
@@ -636,6 +741,12 @@ public final class ChatHandlers {
                 m.put("toolArgsJson", appr.toolArgsJson());
                 yield m;
             }
+            case ChatAgent.ChatResponse.BusyResponse busy -> Map.of(
+                "type", "BUSY",
+                "text", busy.text(),
+                "sessionId", busy.sessionId(),
+                "pendingHitl", busy.pendingHitl()
+            );
             case ChatAgent.ChatResponse.RecommendationsResponse recs -> Map.of(
                 "type", "RECOMMENDATIONS",
                 "text", recs.text(),
