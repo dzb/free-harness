@@ -121,27 +121,29 @@ public final class AgentRunner {
                           java.util.function.Consumer<ToolUse> toolObserver,
                           java.util.function.Consumer<String> deltaObserver, String source,
                           boolean toolDirectory, ApprovalScope approvalScope,
-                          java.util.function.BooleanSupplier cancelled) {
+                          java.util.function.BooleanSupplier cancelled,
+                          java.util.function.Supplier<List<String>> steerSource) {
         public Options {
             if (source == null || source.isBlank()) source = "unknown";
             if (approvalScope == null) approvalScope = ApprovalScope.ask();
             if (cancelled == null) cancelled = () -> false;
+            if (steerSource == null) steerSource = List::of;
         }
 
         public Options(String systemPreamble, String outputInstruction) {
             this(systemPreamble, outputInstruction, false, null, null, "unknown", false,
-                ApprovalScope.ask(), () -> false);
+                ApprovalScope.ask(), () -> false, List::of);
         }
 
         public Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk) {
             this(systemPreamble, outputInstruction, suspendOnAsk, null, null, "unknown", false,
-                ApprovalScope.ask(), () -> false);
+                ApprovalScope.ask(), () -> false, List::of);
         }
 
         public Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk,
                        java.util.function.Consumer<ToolUse> toolObserver) {
             this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, null, "unknown",
-                false, ApprovalScope.ask(), () -> false);
+                false, ApprovalScope.ask(), () -> false, List::of);
         }
 
         /** 兼容旧 5 参调用（source 缺省 unknown）。 */
@@ -149,7 +151,7 @@ public final class AgentRunner {
                        java.util.function.Consumer<ToolUse> toolObserver,
                        java.util.function.Consumer<String> deltaObserver) {
             this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, deltaObserver,
-                "unknown", false, ApprovalScope.ask(), () -> false);
+                "unknown", false, ApprovalScope.ask(), () -> false, List::of);
         }
 
         /** 兼容旧 6 参调用（长尾目录缺省关闭）。 */
@@ -157,26 +159,35 @@ public final class AgentRunner {
                        java.util.function.Consumer<ToolUse> toolObserver,
                        java.util.function.Consumer<String> deltaObserver, String source) {
             this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, deltaObserver,
-                source, false, ApprovalScope.ask(), () -> false);
+                source, false, ApprovalScope.ask(), () -> false, List::of);
         }
 
         /** 打开长尾工具目录（tool_search/tool_invoke）——研究型对话用。 */
         public Options withToolDirectory() {
             return toolDirectory ? this : new Options(systemPreamble, outputInstruction,
-                suspendOnAsk, toolObserver, deltaObserver, source, true, approvalScope, cancelled);
+                suspendOnAsk, toolObserver, deltaObserver, source, true, approvalScope, cancelled,
+                steerSource);
         }
 
         /** 绑定会话级审批上下文（模式 + 「总是允许」记忆）。 */
         public Options withApprovalScope(ApprovalScope scope) {
             return scope == approvalScope ? this : new Options(systemPreamble, outputInstruction,
-                suspendOnAsk, toolObserver, deltaObserver, source, toolDirectory, scope, cancelled);
+                suspendOnAsk, toolObserver, deltaObserver, source, toolDirectory, scope, cancelled,
+                steerSource);
         }
 
         /** 绑定停止信号（会话受理的 ActiveRun）。 */
         public Options withCancellation(java.util.function.BooleanSupplier cancelled) {
             return cancelled == this.cancelled ? this : new Options(systemPreamble,
                 outputInstruction, suspendOnAsk, toolObserver, deltaObserver, source,
-                toolDirectory, approvalScope, cancelled);
+                toolDirectory, approvalScope, cancelled, steerSource);
+        }
+
+        /** 绑定运行中插话邮箱（ActiveRun.drainSteers）。 */
+        public Options withSteerSource(java.util.function.Supplier<List<String>> steerSource) {
+            return steerSource == this.steerSource ? this : new Options(systemPreamble,
+                outputInstruction, suspendOnAsk, toolObserver, deltaObserver, source,
+                toolDirectory, approvalScope, cancelled, steerSource);
         }
     }
 
@@ -615,6 +626,17 @@ public final class AgentRunner {
                     LOG.info("AgentRunner cancelled before turn {}", turn);
                     return cancelledReport(turn, scratchpad, toolsUsed, toolTrace, lastUsage);
                 }
+                // 插话只在第 2 轮及以后生效：保留初始提示词采样，且此时上批 tool_calls 已闭合
+                if (turn > 1) {
+                    var steers = drainSteers(opts);
+                    if (!steers.isEmpty()) {
+                        LOG.info("AgentRunner injects {} steer message(s) at turn {}", steers.size(), turn);
+                        for (String steer : steers) {
+                            messages.add(Map.of("role", "user", "content",
+                                "[用户实时补充] " + steer));
+                        }
+                    }
+                }
                 // 最后一轮：提前一轮收敛——注入收尾指令并给空工具面（见 FINAL_TURN_INSTRUCTION）。
                 // 账本注入/笔记提醒/criteria 自检在这轮没有意义（已无再调工具的机会）。
                 boolean finalTurn = turn == budget.maxTurns();
@@ -775,6 +797,17 @@ public final class AgentRunner {
 
     private static boolean isCancelled(Options opts) {
         return opts != null && opts.cancelled() != null && opts.cancelled().getAsBoolean();
+    }
+
+    private static List<String> drainSteers(Options opts) {
+        if (opts == null || opts.steerSource() == null) return List.of();
+        try {
+            var steers = opts.steerSource().get();
+            return steers != null ? steers : List.of();
+        } catch (RuntimeException e) {
+            LOG.warn("drainSteers failed: {}", e.getMessage());
+            return List.of();
+        }
     }
 
     private static RunReport cancelledReport(int turn, String scratchpad,

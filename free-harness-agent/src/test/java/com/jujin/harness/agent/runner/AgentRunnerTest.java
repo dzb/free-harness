@@ -72,6 +72,24 @@ class AgentRunnerTest {
     }
 
     @Test
+    void steerSourceFailureDoesNotAbortRun() throws Exception {
+        var chat = new ScriptedChat();
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(3));
+        chat.turns.add(toolTurn("c1", "t1", "a"));
+        chat.turns.add(reply("done"));
+        var opts = new AgentRunner.Options("preamble", null, false)
+            .withSteerSource(() -> { throw new IllegalStateException("mailbox down"); });
+
+        var r = runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", opts);
+
+        assertEquals(AgentRunner.StopReason.ANSWERED, r.reason(), "插话邮箱故障不得中断主流程");
+        assertEquals("done", r.answer());
+    }
+
+    @Test
     void compactionTriggersAndKeepsRecent() throws Exception {
         var chat = new ScriptedChat();
         var longTool = ToolDef.builder("t1").description("d").readOnly()
@@ -109,6 +127,34 @@ class AgentRunnerTest {
         assertEquals(AgentRunner.StopReason.CANCELLED, r.reason());
         assertNull(r.answer());
         assertEquals(0, chat.turns.size(), "停止后不应再调用 LLM");
+    }
+
+    @Test
+    void steerInjectedAtNextTurnOnly() throws Exception {
+        var chat = new ScriptedChat();
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(3));
+        chat.turns.add(toolTurn("c1", "t1", "a"));
+        chat.turns.add(reply("done"));
+        var drained = new java.util.concurrent.atomic.AtomicInteger();
+        var opts = new AgentRunner.Options("preamble", null, false)
+            .withSteerSource(() -> {
+                drained.incrementAndGet();
+                return List.of("重点看风险");
+            });
+
+        var r = runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", opts);
+
+        assertEquals(AgentRunner.StopReason.ANSWERED, r.reason());
+        assertEquals(1, drained.get(), "只在第 2 轮（首个推理边界）取一次插话");
+        assertTrue(chat.turnCalls.get(0).messages().stream().noneMatch(m ->
+            String.valueOf(m.get("content")).contains("[用户实时补充]")),
+            "第一轮不得注入，保留初始提示词");
+        assertTrue(chat.turnCalls.get(1).messages().stream().anyMatch(m ->
+            String.valueOf(m.get("content")).contains("[用户实时补充] 重点看风险")),
+            "第二轮应看到插话");
     }
 
     @Test

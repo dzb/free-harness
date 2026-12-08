@@ -3,6 +3,16 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 运行中插话（Steer）
+
+- `ChatSessionRuns.ActiveRun` 新增插话邮箱（单 run 5 条 / 单条 2000 字符）；
+  `AgentRunner.Options.withSteerSource` 在每轮开始 drain，第 2 轮起以
+  `[用户实时补充] ...` user 消息注入，不新起 run、不落会话历史。
+- `POST /api/chat/steer` + `GET /api/chat/status.queuedSteers`；Web 运行中输入框保持可用，
+  回车/`💬 插话` 触发；停止时清空邮箱。
+- 零持久化 + 收尾竞态（最后一轮后到达的插话可能不生效）明确写入 `docs/chat-steer.md`；
+  Queue（busy 时排到下一轮）仍属后续层，默认行为不变。
+
 ## Unreleased — 多轮历史分层回放
 
 - `ChatHistoryPolicy`：最近 2 轮 FULL（工具结果优先取 `ChatBlockStore` sidecar 全文）、

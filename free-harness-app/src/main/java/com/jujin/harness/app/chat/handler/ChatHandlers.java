@@ -447,8 +447,8 @@ public final class ChatHandlers {
             if (sessionId.isBlank()) sessionId = chatAgent.currentSession(userId, accountId);
             if (sessionId == null || sessionId.isBlank()) {
                 ctx.sendJson(200, Map.of("sessionId", "", "busy", false, "admitting", false,
-                    "pendingHitl", 0, "cancelRequested", false, "occupied", false,
-                    "removable", true));
+                    "pendingHitl", 0, "queuedSteers", 0, "cancelRequested", false,
+                    "occupied", false, "removable", true));
                 return;
             }
             if (!HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
@@ -497,6 +497,53 @@ public final class ChatHandlers {
             boolean stopped = chatAgent.stop(sessionId);
             ctx.sendJson(200, Map.of("stopped", stopped, "sessionId", sessionId,
                 "status", statusMap(chatAgent.status(sessionId))));
+        }
+    }
+
+    /** POST /api/chat/steer — 运行中插话（只入当前 run 邮箱，不新起一轮）。 */
+    public static final class SteerChat implements RouteHandler {
+        private final ChatAgent chatAgent;
+        public SteerChat(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
+        @Override @SuppressWarnings("unchecked")
+        public void handle(HttpExchange ctx) throws Exception {
+            Map<String, Object> body = ctx.bodyAsJson(Map.class);
+            String sessionId = body.get("sessionId") instanceof String s ? s : "";
+            String message = body.get("message") instanceof String s ? s : "";
+            String userId = body.get("userId") instanceof String s && !s.isBlank()
+                ? s : ChatAgent.DEFAULT_USER_ID;
+            String accountId = body.get("accountId") instanceof String s && !s.isBlank()
+                ? s : com.jujin.harness.app.chat.ChatSessionStore.DEFAULT_ACCOUNT;
+            if (!HandlerSupport.requireSafeId(ctx, userId, "userId")) return;
+            if (!HandlerSupport.requireSafeId(ctx, accountId, "accountId")) return;
+            if (sessionId.isBlank()) sessionId = chatAgent.currentSession(userId, accountId);
+            if (sessionId == null || sessionId.isBlank()) {
+                ctx.sendJson(409, Map.of("steered", false, "reason", "no_active_run",
+                    "sessionId", ""));
+                return;
+            }
+            if (!HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
+            String owner = chatAgent.sessionOwner(sessionId);
+            if (owner != null && !owner.equals(userId)) {
+                ctx.sendJson(404, Map.of("error", "会话不存在或不属于当前用户: " + sessionId));
+                return;
+            }
+            if (!accountId.equals(accountOf(chatAgent, sessionId))) {
+                ctx.sendJson(404, Map.of("error", "会话不属于当前账户"));
+                return;
+            }
+            var result = chatAgent.steer(sessionId, message);
+            if (result.steered()) {
+                ctx.sendJson(200, Map.of("steered", true, "sessionId", sessionId,
+                    "queuedSteers", result.queuedSteers(),
+                    "status", statusMap(chatAgent.status(sessionId))));
+                return;
+            }
+            int httpStatus = switch (result.reason()) {
+                case "message_too_long", "empty_message" -> 400;
+                default -> 409;
+            };
+            ctx.sendJson(httpStatus, Map.of("steered", false, "reason", result.reason(),
+                "sessionId", sessionId, "queuedSteers", result.queuedSteers()));
         }
     }
 
@@ -647,6 +694,7 @@ public final class ChatHandlers {
         m.put("busy", s.busy());
         m.put("admitting", s.admitting());
         m.put("pendingHitl", s.pendingHitl());
+        m.put("queuedSteers", s.queuedSteers());
         if (s.activeRunId() != null) m.put("activeRunId", s.activeRunId());
         m.put("startedAt", s.startedAt());
         m.put("cancelRequested", s.cancelRequested());
