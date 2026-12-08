@@ -22,6 +22,8 @@ class TuiSettingsServiceTest {
         assertEquals("opencode", settings.theme());
         settings.setTheme("classic");
         assertEquals("classic", new TuiSettingsService(dir).theme());
+        settings.setTheme("midnight");
+        assertEquals("midnight", new TuiSettingsService(dir).theme());
         assertTrue(Files.readString(dir.resolve("config.json")).contains("TUI_THEME"));
         assertThrows(IllegalArgumentException.class, () -> settings.setTheme("unknown"));
     }
