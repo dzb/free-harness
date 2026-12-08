@@ -459,6 +459,12 @@ public final class DataLayout {
     /** 诊断 FTS 派生索引（JSONL 是真源，索引可重建 — 与真源同目录同所有权）。 */
     public static Path diagnosisIndexDb() { return diagnosisDir().resolve("search.db"); }
 
+    /**
+     * 审计账本目录（append-only，跨重启保留）：审批决策等安全相关事实。
+     * 与 {@code logs/} 分开——日志可轮转/清理，审计不可。
+     */
+    public static Path auditDir() { return dataRoot().resolve("audit"); }
+
     /** 实验产物（可再生）。 */
     public static Path outputsDir() { return dataRoot().resolve("outputs"); }
 

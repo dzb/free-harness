@@ -87,6 +87,40 @@ describe('ChatPanel', () => {
     expect(text).not.toContain('智能选股助手')
   })
 
+  it('刷新后恢复未决审批卡（重启续跑入口）', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('/api/chat/history')) {
+        return ok({
+          current: 'sess_1',
+          sessions: [{ sessionId: 'sess_1', messageCount: 1, preview: '写一下' }],
+          messages: [{ role: 'user', content: '把这条记下来', timestamp: 1 }],
+        })
+      }
+      if (url.startsWith('/api/chat/hitl/pending')) {
+        return ok({
+          pending: [{
+            batchId: 'b-1',
+            degraded: false,
+            calls: [{
+              toolCallId: 'call-1', toolName: 'memory_write',
+              title: '写入长期记忆', summary: 'key=k', toolArgsJson: '{"key":"k"}',
+              reason: 'owner=memory', alwaysAsk: false, decided: false,
+            }],
+          }],
+        })
+      }
+      return ok({})
+    })
+
+    const wrapper = mountChat(pinia)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('待你批准')
+    expect(wrapper.text()).toContain('写入长期记忆')
+    expect(wrapper.text()).toContain('批准执行')
+  })
+
   it('空历史显示欢迎语', async () => {
     const wrapper = mountChat(pinia)
     await flushPromises()

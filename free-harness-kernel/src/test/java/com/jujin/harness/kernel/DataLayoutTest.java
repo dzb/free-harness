@@ -49,6 +49,11 @@ class DataLayoutTest {
         return db;
     }
 
+    @Test
+    void auditDirLivesUnderUserDataRoot() {
+        assertEquals(dataRoot.resolve("audit"), DataLayout.auditDir());
+    }
+
     // ── 单文件迁移：SQLite 主文件 + WAL/SHM 必须一起搬 ──
 
     @Test

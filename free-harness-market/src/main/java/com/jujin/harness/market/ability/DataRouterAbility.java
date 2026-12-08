@@ -317,6 +317,7 @@ public final class DataRouterAbility implements Ability {
             .param("code", "string", false, "6 位股票代码（与 all 二选一）")
             .param("all", "string", false, "填 \"true\" = 全市场")
             .param("phases", "string", false, "逗号分隔：kline_daily,fundamentals（缺省两者）")
+            .alwaysAsk()
             .param("since", "string", false, "起始日 YYYY-MM-DD（缺省跟随统一窗口 collect.historyYears）")
             .timeoutMs(15_000)
             .executor(args -> {

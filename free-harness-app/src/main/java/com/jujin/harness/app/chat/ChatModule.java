@@ -36,6 +36,10 @@ public final class ChatModule implements ModuleEx {
         routes.add(Route.post("/api/chat/session/rename", com.jujin.harness.app.chat.handler.ChatHandlers.RenameSession.class));
         // HITL 审批决定 — 恢复挂起的 chat 工具循环
         routes.add(Route.post("/api/chat/hitl/respond", com.jujin.harness.app.chat.handler.ChatHandlers.RespondHitl.class));
+        routes.add(Route.get("/api/chat/hitl/pending", com.jujin.harness.app.chat.handler.ChatHandlers.PendingHitl.class));
+        // 会话审批模式（ask/auto/readonly）
+        routes.add(Route.get("/api/chat/approval/mode", com.jujin.harness.app.chat.handler.ChatHandlers.GetApprovalMode.class));
+        routes.add(Route.post("/api/chat/approval/mode", com.jujin.harness.app.chat.handler.ChatHandlers.SetApprovalMode.class));
         // chat 附件 — 上传（存 sessions/attachments/{userId}/），发送时随消息注入
         routes.add(Route.post("/api/chat/attachment", com.jujin.harness.app.chat.handler.ChatHandlers.UploadAttachment.class));
     }

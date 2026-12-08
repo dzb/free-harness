@@ -34,6 +34,11 @@ public final class ToolDef {
     /** JSON Schema（object 形态）的字符串表示 — 直接序列化进 LLM function 定义。 */
     private final String inputSchema;
     private final boolean readOnly;
+    /**
+     * 硬审批闸：即使会话处于 AUTO 模式、即使本会话已记住同类批准，也必须逐次询问。
+     * 用于不可恢复（删除）、重资源（全量回填/网格标定）与真实资金操作。
+     */
+    private final boolean alwaysAsk;
     /** 执行预算（毫秒）；0 = 不限（由底层客户端自身超时兜底）。 */
     private final long timeoutMs;
 
@@ -51,17 +56,19 @@ public final class ToolDef {
         this.description = b.description;
         this.inputSchema = b.schema.toString();
         this.readOnly = b.readOnly;
+        this.alwaysAsk = b.alwaysAsk;
         this.timeoutMs = b.timeoutMs;
         this.executor = b.executor;
     }
 
     /** fromRawSchema / degraded 专用（绕过 Builder 的 schema 累积）。 */
     private ToolDef(String name, String description, String rawSchema, boolean readOnly,
-                    long timeoutMs, Executor executor) {
+                    boolean alwaysAsk, long timeoutMs, Executor executor) {
         this.name = name;
         this.description = description;
         this.inputSchema = rawSchema;
         this.readOnly = readOnly;
+        this.alwaysAsk = alwaysAsk;
         this.timeoutMs = timeoutMs;
         this.executor = executor;
     }
@@ -98,7 +105,7 @@ public final class ToolDef {
         JsonObject parsed = JsonUtils.parseObject(rawSchema);
         if (parsed == null) throw new IllegalArgumentException("rawSchema 不是合法 JSON 对象");
         return new ToolDef(name, description != null ? description.strip() : "",
-            rawSchema, readOnly, 0, executor);
+            rawSchema, readOnly, false, 0, executor);
     }
 
     public String name() { return name; }
@@ -112,6 +119,9 @@ public final class ToolDef {
     }
     /** 只读工具 = 无副作用（供权限层自动放行的静态证据）。 */
     public boolean readOnly() { return readOnly; }
+
+    /** 硬审批闸：AUTO 模式与「总是允许」记忆都不能绕过。 */
+    public boolean alwaysAsk() { return alwaysAsk; }
 
     /** 执行预算（毫秒）；0 = 不限。 */
     public long timeoutMs() { return timeoutMs; }
@@ -134,7 +144,7 @@ public final class ToolDef {
      * 阶段 2 把完整 schema 换成空对象桩以省 token，细节经 {@code mcp_tool_detail} 取回。
      */
     public ToolDef degraded(String newDescription, String stubSchema) {
-        return new ToolDef(name, newDescription, stubSchema, readOnly, timeoutMs, executor);
+        return new ToolDef(name, newDescription, stubSchema, readOnly, alwaysAsk, timeoutMs, executor);
     }
 
     // ── Builder ─────────────────────────────────────────────
@@ -145,6 +155,7 @@ public final class ToolDef {
         private final StringBuilder schema = new StringBuilder();
         private boolean schemaClosed;
         private boolean readOnly;
+        private boolean alwaysAsk;
         private long timeoutMs;
         private Executor executor;
         /** 属性名 → (type, required, description) 的有序累积，用于惰性拼 JSON Schema。 */
@@ -186,6 +197,12 @@ public final class ToolDef {
 
         /** 标记只读（无副作用）— 权限层自动放行的静态证据。 */
         public Builder readOnly() { this.readOnly = true; return this; }
+
+        /**
+         * 标记硬审批闸：会话 AUTO 模式与「总是允许」记忆都不放过，每次都要人工确认。
+         * 只用于不可恢复 / 重资源 / 资金类操作，不要当普通写工具标签。
+         */
+        public Builder alwaysAsk() { this.alwaysAsk = true; return this; }
 
         /** 执行预算（毫秒）— 超时返回错误文本，防慢源拖住整轮工具循环。 */
         public Builder timeoutMs(long ms) { this.timeoutMs = Math.max(0, ms); return this; }

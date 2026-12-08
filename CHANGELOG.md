@@ -3,6 +3,30 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 工具审批 v2（HITL）
+
+- **批级挂起**：同一 assistant 回复里存在待批工具时整批零执行，逐张决策齐备后按原顺序
+  续跑；每个 call id 都补 tool 消息，消除半批副作用与悬空 tool_call。
+- **三态决策**：`approve / reject / skip`（兼容旧 `allow / deny`），支持备注、
+  `remember`（会话级逐字参数记忆）与 `modifiedArgs`（批准时修正参数）。
+- **会话审批模式**：`ask / auto / readonly`（`/api/chat/approval/mode`、TUI `/mode`）；
+  `auto` 不绕过用户 DENY/ASK 规则，也不绕过 `ToolDef.alwaysAsk` 硬闸。
+- **硬审批闸**：`delete_research_task`、`backfill_data`、`submit_calibration` 标记
+  `alwaysAsk`（不可恢复/重资源，AUTO 与「总是允许」都不能绕过）。
+- **TUI（JLine）**：审批改为阻塞式逐卡交互（y/a/s/n/v/q，多卡 Y/A/i/S/N/q），
+  新增 `/approvals` 与 `/mode`；Web 审批卡支持批逐张、跳过、记住与原始参数折叠。
+- **重启续跑**：完整挂起态（messages/batch/toolTrace/scratchpad 等 + 可持久化运行绑定）
+  原子落盘 `sessions/hitl-pending.json`（0600）；重启后按 code 重建数据快照，用户提交
+  剩余决策即可直接续跑。超过 8M 字符或旧格式快照降级为元数据恢复。
+  TUI `/approvals` 与 Web 刷新会自动恢复未决卡片。
+- **审批卡参数编辑**：Web「修改参数」与 TUI 单卡 `e` 可编辑 JSON，批准时提交
+  `modifiedArgs`（按键覆盖；置 `null` 清空键）；后端 `mergeArgs` 与审计 `modifiedKeys` 已有链路。
+- 执行账本新增 `SKIPPED` 状态，模型不得把用户跳过/拒绝说成工具故障。
+- **审计账本**：审批生命周期 append-only JSONL 落 `<dataRoot>/audit/approvals.jsonl`
+  （`batch_open` / `decision` / `batch_complete`）；工具参数只存指纹、修正参数只存键名，
+  写失败 fail-open。
+- 设计说明见 `docs/approval-v2.md`（含 solon-ai / soloncode 对标与取舍）。
+
 ## 0.1.11 — 2026-12-07
 
 ### 版本升级

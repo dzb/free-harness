@@ -212,7 +212,24 @@ interface ChatMsg {
   type?: 'text' | 'recommendations' | 'tool_trace' | 'approval'
   recommendations?: { code: string; name: string; score: number; reason: string }[]
   tools?: ToolUseItem[]
-  approval?: { sessionId: string; toolCallId: string; toolName: string; toolArgsJson: string }
+  approval?: {
+    sessionId: string
+    batchId?: string
+    cards?: Array<{
+      callId?: string
+      toolCallId?: string
+      toolName: string
+      title?: string
+      summary?: string
+      argsJson?: string
+      toolArgsJson?: string
+      reason?: string
+      alwaysAsk?: boolean
+    }>
+    toolCallId?: string
+    toolName?: string
+    toolArgsJson?: string
+  }
   resolved?: boolean
 }
 
@@ -415,7 +432,46 @@ async function restoreHistory() {
       })
     }
     if (history.length) scrollDown()
+    await restorePendingApproval(data.current)
   } catch { /* 后端不可达时保持空会话 */ }
+}
+
+/** 刷新/重启后恢复未决审批卡（后端已持久化完整挂起态，可直接续跑）。 */
+async function restorePendingApproval(sid?: string) {
+  if (!sid) return
+  try {
+    const res = await fetch(`/api/chat/hitl/pending?sessionId=${encodeURIComponent(sid)}`)
+    if (!res.ok) return
+    const data = await res.json()
+    const pending = (data.pending || []) as any[]
+    if (!pending.length) return
+    const batch = pending[0]
+    const cards = (batch.calls || [])
+      .filter((c: any) => !c.decided)
+      .map((c: any) => ({
+        callId: c.toolCallId,
+        toolCallId: c.toolCallId,
+        toolName: c.toolName,
+        title: c.title || c.toolName,
+        summary: c.summary,
+        argsJson: c.toolArgsJson,
+        toolArgsJson: c.toolArgsJson,
+        reason: c.reason,
+        alwaysAsk: c.alwaysAsk === true,
+      }))
+    if (!cards.length) return
+    const degraded = batch.degraded === true
+    messages.value.push({
+      role: 'assistant',
+      content: degraded
+        ? `⏸ 有 ${cards.length} 个工具调用待批准（服务重启后执行上下文已丢失，只能拒绝或重新发起）。`
+        : `⏸ 有 ${cards.length} 个工具调用待你批准（服务重启后已恢复）。`,
+      timestamp: Date.now(),
+      type: 'approval',
+      approval: { sessionId: sid, batchId: batch.batchId, cards },
+    })
+    scrollDown()
+  } catch { /* 后端不可达时忽略 */ }
 }
 
 /** 刷新会话列表并同步当前会话 id（首条消息后服务端才建会话）。 */
@@ -696,6 +752,8 @@ function applyChatResponse(data: any, assistantMsg: ChatMsg) {
       assistantMsg.content = data.text
       assistantMsg.approval = {
         sessionId: data.sessionId,
+        batchId: data.batchId,
+        cards: data.cards,
         toolCallId: data.toolCallId,
         toolName: data.toolName,
         toolArgsJson: data.toolArgsJson,

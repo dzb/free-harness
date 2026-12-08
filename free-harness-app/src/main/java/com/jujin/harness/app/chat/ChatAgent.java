@@ -11,6 +11,9 @@ import com.jujin.harness.market.TickerNormalizer;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AbilityRegistry;
 import com.jujin.harness.agent.ability.AgentSpec;
+import com.jujin.harness.agent.approval.ApprovalDecision;
+import com.jujin.harness.agent.approval.ApprovalMode;
+import com.jujin.harness.agent.approval.ApprovalScope;
 import com.jujin.harness.agent.tool.ToolRuntime;
 import com.jujin.harness.app.profile.InvestorProfile;
 import com.jujin.harness.app.profile.ProfileGuidanceAgent;
@@ -56,6 +59,11 @@ public final class ChatAgent {
     private final ToolRuntime toolRuntime;
     private final com.jujin.harness.market.store.CachedDataReader localDataStore;
     private final ChatHitlStore hitlStore = new ChatHitlStore();
+    /** 审批决策审计（append-only JSONL；不参与权限判定，写失败不阻断审批）。 */
+    private final ApprovalAudit approvalAudit = new ApprovalAudit();
+    /** 会话级审批上下文：模式 + 「总是允许」记忆。重启丢失（宁可多问一次）。 */
+    private final java.util.concurrent.ConcurrentHashMap<String, ApprovalScope> approvalScopes =
+        new java.util.concurrent.ConcurrentHashMap<>();
 
     /** 缺省 chat 用户——没显式 userId 的请求都归到 local（对应 account_store 同名账户）。 */
     public static final String DEFAULT_USER_ID = "local";
@@ -683,7 +691,8 @@ public final class ChatAgent {
                 listener == null ? null : delta -> {
                     try { listener.onDelta(delta); } catch (Exception ignored) { }
                 },
-                "chat").withToolDirectory();
+                "chat").withToolDirectory()
+                .withApprovalScope(approvalScope(sessionId));
             var history = chatHistory(sessionId);
             com.jujin.harness.agent.runner.AgentRunner.RunReport report;
             try {
@@ -701,13 +710,11 @@ public final class ChatAgent {
             }
             return chatReply(report, "", sessionId);
         } catch (com.jujin.harness.agent.runner.AgentRunner.Suspended e) {
-            // HITL 挂起（语义已上收 AgentRunner）— 存恢复态，返回审批卡片
-            String toolArgs = e.args != null ? e.args.toString() : "{}";
-            hitlStore.put(new ChatHitlStore.Pending(
-                sessionId, e.toolCallId, e.toolName, toolArgs, e.getMessage(),
-                face, e, run, java.time.Instant.now().toString()));
-            LOG.info("Chat suspended pending approval: {} (session {})", e.toolName, sessionId);
-            return ChatResponse.approvalRequest(sessionId, e.toolCallId, e.toolName, toolArgs);
+            // HITL 挂起（语义已上收 AgentRunner）— 存本批恢复态，返回审批卡片
+            var pending = storePending(sessionId, e, run);
+            LOG.info("Chat suspended pending approval: {} card(s), batch {} (session {})",
+                pending.calls().size(), pending.batchId(), sessionId);
+            return approvalResponse(pending);
         } catch (IOException | InterruptedException e) {
             LOG.error("General chat failed: {}", e.getMessage());
             return ChatResponse.text("抱歉，这次没能好好回答您（" + e.getMessage() + "）。"
@@ -907,53 +914,100 @@ public final class ChatAgent {
             LOG.warn("Session consolidation dispatch failed: {}", e.getMessage());
         }
         chatMemory.clearSession(sessionId);
+        approvalScopes.remove(sessionId);
         if (blockStore != null) blockStore.deleteSession(sessionId);   // 工具结果 sidecar
+    }
+
+    /** 会话级审批上下文（模式 + 总是允许记忆）。 */
+    public ApprovalScope approvalScope(String sessionId) {
+        String key = sessionId == null || sessionId.isBlank() ? "__default" : sessionId;
+        return approvalScopes.computeIfAbsent(key, k -> ApprovalScope.ask());
+    }
+
+    public ApprovalMode approvalMode(String sessionId) {
+        return approvalScope(sessionId).mode();
+    }
+
+    public void setApprovalMode(String sessionId, ApprovalMode mode) {
+        approvalScope(sessionId).setMode(mode);
+    }
+
+    /** 当前会话所有未决批次（TUI / 刷新页面后恢复审批卡）。 */
+    public List<ChatHitlStore.Pending> pendingApprovals(String sessionId) {
+        return hitlStore.list(sessionId);
     }
 
     /**
      * 审批恢复（原子消费）。
      *
-     * @param sessionId 调用方所在会话；必须与挂起单归属一致（防跨会话批准）
+     * <p>逐张卡片提交决策；本批全部决策齐备时才真正续跑（零执行 → 全批执行）。
+     *
+     * @param sessionId 调用方所在会话；必须与挂起批次归属一致（防跨会话批准）
      */
     public ChatResponse resume(String toolCallId, String decision, String sessionId) {
-        var peek = hitlStore.get(toolCallId);
-        if (peek == null) return null;
-        if (sessionId == null || sessionId.isBlank()
-            || !sessionId.equals(peek.sessionId())) {
-            LOG.warn("HITL respond session mismatch: requested={} pending={}", sessionId, peek.sessionId());
-            return null;   // 不消费别人的挂起单
+        ApprovalDecision parsed;
+        try {
+            parsed = ApprovalDecision.parse(decision);
+        } catch (IllegalArgumentException e) {
+            return ChatResponse.text("未知审批动作：" + decision
+                + "（可用 approve/allow、reject/deny、skip）");
         }
-        var pend = hitlStore.take(toolCallId);   // 原子领取：并发双击只有一次成功
-        if (pend == null) return null;           // 已被另一请求领取或刚过期
-        // 重启恢复的降级态（face/suspension 不可序列化）——明确告知而非 NPE
-        if (pend.face() == null || pend.suspension() == null) {
-            return ChatResponse.text("⛔ 审批单 " + pend.toolCallId()
-                + " 因服务重启丢失了执行上下文，无法恢复。请重新发起请求"
-                + "（原工具：" + pend.toolName() + "，参数：" + pend.toolArgsJson() + "）");
+        return resume(toolCallId, parsed, sessionId);
+    }
+
+    /** 结构化决策入口（备注 / 记住 / 参数修正）。 */
+    public ChatResponse resume(String toolCallId, ApprovalDecision decision, String sessionId) {
+        var result = hitlStore.decide(sessionId, toolCallId, decision);
+        if (result == null) return null;   // 不存在/过期/跨会话
+        var pend = result.pending();
+        var scope = approvalScope(pend.sessionId());
+
+        if (result.duplicate()) {
+            if (!result.complete()) return approvalResponse(pend);
+            return ChatResponse.text("该审批已提交，正在恢复对话。");
         }
 
-        boolean allow = "allow".equalsIgnoreCase(decision) || "approve".equalsIgnoreCase(decision);
-        var pre = allow
-            ? com.jujin.harness.agent.tool.PermissionEngine.Decision.ALLOW
-            : com.jujin.harness.agent.tool.PermissionEngine.Decision.DENY;
+        var auditUser = chatMemory.userIdOf(pend.sessionId());
+        var auditAccount = accountOfRun(pend.run());
+        var auditCall = pend.call(toolCallId);
+        if (auditCall != null) {
+            approvalAudit.decision(pend.sessionId(), auditUser, auditAccount, pend,
+                auditCall, decision, pend.degraded());
+        }
+        if (result.complete()) {
+            approvalAudit.batchComplete(pend.sessionId(), auditUser, auditAccount, pend);
+        }
 
+        if (!result.complete()) {
+            // 并发决策竞态：另一请求可能已补齐本批并移出；这时不能再展示已失效的卡。
+            if (hitlStore.getBatch(pend.batchId()) == null) {
+                return ChatResponse.text("该审批已由另一请求完成，正在恢复对话。");
+            }
+            LOG.info("HITL decision recorded: {} (session {}) — {} card(s) remaining",
+                toolCallId, sessionId, pend.undecided().size());
+            return approvalResponse(pend);
+        }
+
+        // 重启恢复的降级态（suspension/run 不可安全序列化）——明确告知而非 NPE
+        if (pend.degraded()) {
+            var first = pend.calls().isEmpty() ? null : pend.calls().get(0);
+            return ChatResponse.text("⛔ 审批单因服务重启丢失了执行上下文，无法恢复。请重新发起请求"
+                + (first != null ? "（原工具：" + first.toolName()
+                    + "，参数：" + first.toolArgsJson() + "）" : ""));
+        }
+
+        LOG.info("HITL batch complete: {} call(s), decisions={} (session {})",
+            pend.calls().size(),
+            pend.decisions().entrySet().stream()
+                .map(e -> e.getKey() + "=" + e.getValue().action()).toList(),
+            pend.sessionId());
         toolRuntime.resetRun();   // resume 是新 run——ThreadLocal 守卫/aborted 不串（审计 P2-6）
         try {
-            var e = pend.suspension();
-            // 1) 执行被批准/拒绝的那次调用（复用原 call id——预决策压过一切审批）
-            String result = toolRuntime.dispatch(pend.face(), pend.toolName(),
-                pend.toolArgsJson() != null && !pend.toolArgsJson().isBlank()
-                    ? com.jujin.freeway.commons.json.JsonUtils.parseObject(pend.toolArgsJson())
-                    : null, false, pre);
-            // 2) 续跑循环（消息里最后一条 = 原 assistant tool_calls + 本次 tool 结果）
-            var messages = new java.util.ArrayList<>(e.messages);
-            messages.add(java.util.Map.of("role", "tool",
-                "tool_call_id", pend.toolCallId(), "content", result));
-            var carried = new java.util.ArrayList<>(e.toolsUsed);
-            if (allow) carried.add(pend.toolName());   // 批准执行的调用计入 toolsUsed（核验标注口径）
+            var suspension = pend.suspension();
+            // 运行绑定只持久化了简单值；按 code 重建数据快照（旧快照不可跨进程复用）
+            var liveRun = ChatRunState.restore(pend.run(), localDataStore);
             // resume 用同一会话快照（与首注入同前缀——缓存前缀不因审批中断漂移）
             // 轮次 3：会话在挂起后可能被删除——userIdOf 返回 null 时落 default 账户
-            // （ChatAgent.DEFAULT_USER_ID 口径），记忆注入不串账户
             String resumeUser = chatMemory.userIdOf(pend.sessionId());
             Object boundAccount = pend.run() != null ? pend.run().get("account") : null;
             String resumeAccount = boundAccount instanceof String a ? a : null;
@@ -966,23 +1020,23 @@ public final class ChatAgent {
                 new com.jujin.harness.agent.prompt.PromptSections.Section("memory", 90,
                     memCtx2.isBlank() ? null
                         : "## 长期记忆（自动注入，可直接引用）\n" + memCtx2));
-            var report = chatRunner().resume(SPEC, Ability.Bindings.of(pend.run()),
-                new com.jujin.harness.agent.runner.AgentRunner.Options(preamble2, null, true,
-                    null, null, "chat").withToolDirectory(),
-                messages, e.scratchpad, carried, e.toolTrace, e.gaveUp);
-            String prefix = allow ? "\ud83d\udcdd 已按你的批准执行 " + pend.toolName() + "。\n\n" : "";
+            var opts = new com.jujin.harness.agent.runner.AgentRunner.Options(preamble2, null,
+                true, null, null, "chat").withToolDirectory().withApprovalScope(scope);
+            var report = chatRunner().resume(SPEC, Ability.Bindings.of(liveRun), opts,
+                suspension, pend.decisions());
+            boolean anyApproved = pend.decisions().values().stream()
+                .anyMatch(ApprovalDecision::approved);
+            String prefix = anyApproved
+                ? "\ud83d\udcdd 已按你的批准执行。\n\n"
+                : "\u23ed 已按你的决定跳过本次工具调用。\n\n";
             var resumed = chatReply(report, prefix, pend.sessionId());
             if (resumed.text() != null)
                 chatMemory.addMessage(pend.sessionId(), ChatMessage.assistant(resumed.text()));
             return resumed;
         } catch (com.jujin.harness.agent.runner.AgentRunner.Suspended e2) {
-            // 续跑中再次挂起 — 更新恢复态
-            hitlStore.put(new ChatHitlStore.Pending(
-                pend.sessionId(), e2.toolCallId, e2.toolName,
-                e2.args != null ? e2.args.toString() : "{}", e2.getMessage(),
-                pend.face(), e2, pend.run(), java.time.Instant.now().toString()));
-            return ChatResponse.approvalRequest(pend.sessionId(), e2.toolCallId,
-                e2.toolName, e2.args != null ? e2.args.toString() : "{}");
+            // 续跑中再次挂起 — 登记新批次
+            var next = storePending(pend.sessionId(), e2, pend.run());
+            return approvalResponse(next);
         } catch (com.jujin.harness.agent.tool.ToolRuntime.AbortedException ex) {
             LOG.warn("Chat resume aborted by guard: {}", ex.getMessage());
             return ChatResponse.text("检测到工具调用异常循环，已中止本次回答。");
@@ -990,6 +1044,105 @@ public final class ChatAgent {
             LOG.error("Chat resume failed: {}", ex.getMessage(), ex);
             return ChatResponse.text("恢复对话时出错（" + ex.getMessage() + "）。");
         }
+    }
+
+    /** 把一次挂起登记为批次并落盘（元数据可恢复，suspension/run 仅内存）。 */
+    private ChatHitlStore.Pending storePending(String sessionId,
+            com.jujin.harness.agent.runner.AgentRunner.Suspended e, Map<String, Object> run) {
+        String batchId = "b-" + java.util.UUID.randomUUID().toString()
+            .replace("-", "").substring(0, 16);
+        var calls = e.pendingApprovals.stream()
+            .map(p -> new ChatHitlStore.Call(p.callId(), p.toolName(), p.argsJson(),
+                p.reason(), p.readOnly(), p.alwaysAsk()))
+            .toList();
+        var pending = new ChatHitlStore.Pending(sessionId, batchId, calls, Map.of(), e,
+            ChatRunState.serialize(run), java.time.Instant.now().toString());
+        hitlStore.put(pending);
+        approvalAudit.batchOpen(sessionId, chatMemory.userIdOf(sessionId), accountOfRun(run),
+            pending);
+        return pending;
+    }
+
+    private static String accountOfRun(Map<String, Object> run) {
+        return run != null && run.get("account") instanceof String a && !a.isBlank()
+            ? a : null;
+    }
+
+    /** 批次 → 审批卡片响应（只展示仍待决策的卡；全部已决策时回退全量）。 */
+    private ChatResponse approvalResponse(ChatHitlStore.Pending p) {
+        var targets = p.undecided().isEmpty() ? p.calls() : p.undecided();
+        String expiresAt0;
+        try {
+            expiresAt0 = java.time.Instant.parse(p.createdAt())
+                .plusMillis(ChatHitlStore.TTL_MS).toString();
+        } catch (Exception e) {
+            expiresAt0 = null;
+        }
+        final String expiresAt = expiresAt0;
+        var cards = targets.stream()
+            .map(c -> new ApprovalCard(c.toolCallId(), c.toolName(), approvalTitle(c.toolName()),
+                approvalSummary(c.toolArgsJson()), c.toolArgsJson(), c.reason(),
+                c.alwaysAsk(), expiresAt))
+            .toList();
+        return ChatResponse.approvalRequest(p.sessionId(), p.batchId(), cards);
+    }
+
+    /** 工具的人类可读动作名（审批卡标题）；未列出的回退工具名。 */
+    public static String approvalTitle(String tool) {
+        return switch (tool) {
+            case "memory_write" -> "写入长期记忆（会注入后续对话）";
+            case "backfill_data" -> "深度回补行情/财务数据";
+            case "rebuild_periods" -> "重建周/月线";
+            case "create_research_task" -> "创建定时研究任务";
+            case "update_research_task" -> "修改定时研究任务";
+            case "run_research_task" -> "立即试跑定时研究任务";
+            case "delete_research_task" -> "删除定时研究任务（不可恢复）";
+            case "submit_backtest" -> "提交组合回测（分钟级计算）";
+            case "submit_calibration" -> "提交权重标定（多轮回测）";
+            case "save_calibration" -> "保存标定提案";
+            case "export_research_report" -> "导出研究报告文件";
+            case "watchlist_add" -> "加入自选";
+            case "watchlist_remove" -> "移出自选";
+            case "watchlist_set_context" -> "更新自选关注信息";
+            case "thesis_save" -> "保存投资论点";
+            case "thesis_close" -> "关闭投资论点";
+            case "research_note_save" -> "保存研究笔记";
+            case "settle_invalidation" -> "结案失效验证单";
+            case "mcp_call_tool" -> "调用外部 MCP 工具";
+            default -> tool;
+        };
+    }
+
+    /** 审批卡摘要：挑人类关心的参数，避免把整段 JSON 糊到用户脸上。 */
+    public static String approvalSummary(String toolArgsJson) {
+        if (toolArgsJson == null || toolArgsJson.isBlank() || "{}".equals(toolArgsJson.strip())) {
+            return "无参数";
+        }
+        try {
+            var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(toolArgsJson);
+            if (o == null) return truncate(toolArgsJson, 180);
+            var keys = List.of("code", "codes", "name", "id", "tool", "type", "key",
+                "title", "strategy", "start", "end", "since", "all", "note", "command",
+                "target", "instrument");
+            var parts = new ArrayList<String>();
+            for (String k : keys) {
+                Object v = o.get(k);
+                if (v == null) continue;
+                String s = String.valueOf(v).strip();
+                if (s.isEmpty()) continue;
+                parts.add(k + "=" + truncate(s, 60));
+                if (parts.size() >= 4) break;
+            }
+            return parts.isEmpty() ? truncate(o.toString(), 180) : String.join(" · ", parts);
+        } catch (Exception e) {
+            return truncate(toolArgsJson, 180);
+        }
+    }
+
+    private static String truncate(String s, int max) {
+        if (s == null) return "";
+        String v = s.replace('\n', ' ').strip();
+        return v.length() <= max ? v : v.substring(0, max) + "…";
     }
 
     /** 网关可能把回答包进任意形状的 JSON —— 取最长的字符串值当回答。 */
@@ -1121,6 +1274,16 @@ public final class ChatAgent {
     }
 
     /**
+     * 审批卡片（宿主渲染所需事实 + 人类可读摘要）。
+     *
+     * <p>{@code callId} 必须原样回传；{@code alwaysAsk} 为 true 的卡不提供
+     * 「总是允许」选项（不可恢复/重资源/资金类操作）。
+     */
+    public record ApprovalCard(String callId, String toolName, String title, String summary,
+                               String argsJson, String reason, boolean alwaysAsk,
+                               String expiresAt) {}
+
+    /**
      * 对话响应
      */
     public sealed interface ChatResponse {
@@ -1196,17 +1359,32 @@ public final class ChatAgent {
             }
         }
 
-        /** 审批请求 — 工具调用待人工批准；前端渲染批准/拒绝卡片，经
-         *  POST /api/chat/hitl/respond 回传决定后恢复对话。 */
-        record ApprovalResponse(String text, String sessionId, String toolCallId,
+        /** 审批请求 — 一批工具调用待人工批准；前端逐张渲染卡片，经
+         *  POST /api/chat/hitl/respond 回传决定，全部决策齐备后恢复对话。 */
+        record ApprovalResponse(String text, String sessionId, String batchId,
+                                List<ApprovalCard> cards, String toolCallId,
                                 String toolName, String toolArgsJson) implements ChatResponse {}
 
-        static ChatResponse approvalRequest(String sessionId, String toolCallId,
-                                            String toolName, String toolArgsJson) {
-            return new ApprovalResponse(
-                "⏸ 需要你的批准才能执行工具：" + toolName + "\n参数：" + toolArgsJson
-                    + "\n\n批准后我将继续本次回答（工具调用 ID: " + toolCallId + "）。",
-                sessionId, toolCallId, toolName, toolArgsJson);
+        static ChatResponse approvalRequest(String sessionId, String batchId,
+                                            List<ApprovalCard> cards) {
+            var list = cards == null ? List.<ApprovalCard>of() : List.copyOf(cards);
+            var sb = new StringBuilder();
+            sb.append("⏸ 需要你的批准才能执行 ").append(list.size()).append(" 个工具调用：\n");
+            for (int i = 0; i < list.size(); i++) {
+                var c = list.get(i);
+                sb.append(i + 1).append(". ").append(c.title()).append(" · ").append(c.toolName())
+                  .append("\n   参数：").append(c.summary());
+                if (c.reason() != null && !c.reason().isBlank())
+                    sb.append("\n   原因：").append(c.reason());
+                if (c.alwaysAsk())
+                    sb.append("\n   ⚠ 高风险操作：每次都需要确认");
+                sb.append("\n");
+            }
+            var first = list.isEmpty() ? null : list.get(0);
+            return new ApprovalResponse(sb.toString().strip(), sessionId, batchId, list,
+                first != null ? first.callId() : null,
+                first != null ? first.toolName() : null,
+                first != null ? first.argsJson() : "{}");
         }
 
         // Factory methods

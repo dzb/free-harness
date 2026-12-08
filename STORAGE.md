@@ -39,7 +39,7 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 ├── data/                              # app 级池的用户级落点（开发态唯一点；
                                        #   部署态：安装目录无库时用它，首启安装目录不可写时兜底）
 ├── accounts/{id}.db                   # 每账号全态（文件即账号，目录扫描即注册表）
-├── sessions/                          # 对话会话（sess_*.json + `{userId}.{accountId}.session`（默认账户另写旧 `{userId}.session`） + sess_*.meta.json 归属 + sess_*.digested 水位线 + hitl-pending.json 审批单）
+├── sessions/                          # 对话会话（sess_*.json + `{userId}.{accountId}.session`（默认账户另写旧 `{userId}.session`） + sess_*.meta.json 归属 + sess_*.digested 水位线 + hitl-pending.json 审批挂起态（完整 suspension/run/decisions，0600））
 │   └── attachments/{userId}/          #   chat 附件（chat 附件支持；内容不进会话历史）
 ├── profiles/{userId}.json             # 用户画像
 ├── alerts.json.bak-migrated           # 旧版全局预警（已迁移到账户库 account_alerts，保留备份）
@@ -52,6 +52,7 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 │   └── search.db                      #   FTS5 派生索引（可重建，DiagnosisSearchIndex）
 ├── thesis/{CODE}.jsonl                # 投资论点账本（append-only 修订，ResearchAbility）
 ├── notes/notes.jsonl                  # 研究笔记（append-only，ResearchNoteStore）
+├── audit/approvals.jsonl              # 审批决策审计（append-only；参数只存指纹，不轮转）
 ├── schedules/research-tasks.json      # 自定义研究任务（只读 brief；含定时/手动 lastRun 状态）
 ├── outputs/                           # 生成物（可重算；每日 04:00 cleanup）
 │   ├── reports/{id}.md                #   研究导出报告（export_research_report；/api/reports；不参与 30 天清理）
@@ -79,7 +80,7 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 
 **新装默认走 XDG 规范目录；检测到 `~/.free-harness` 的老用户继续沿用旧布局。**
 
-用户数据根（accounts/sessions/diagnosis/outputs/profiles/users）按顺序命中即停：
+用户数据根（accounts/sessions/diagnosis/audit/outputs/profiles/users）按顺序命中即停：
 
 1. `HARNESS_DATA_DIR`（或 `-Dharness.data.dir`）—— 显式意图，永远最高
 2. `~/.free-harness` **存在且是目录** —— 老用户，布局保持不变
@@ -89,7 +90,7 @@ config / logs 跟随同一判定：
 
 | 路径 | 1. 显式覆盖（永远最高） | 2. legacy（老用户） | 3. 新装（xdg） |
 |---|---|---|---|
-| **用户数据根**<br>accounts/ sessions/ diagnosis/ outputs/ profiles/ users/ runtime/ | `HARNESS_DATA_DIR` / `-Dharness.data.dir` | `~/.free-harness` | `${XDG_DATA_HOME:-$HOME/.local/share}/free-harness` |
+| **用户数据根**<br>accounts/ sessions/ diagnosis/ audit/ outputs/ profiles/ users/ runtime/ | `HARNESS_DATA_DIR` / `-Dharness.data.dir` | `~/.free-harness` | `${XDG_DATA_HOME:-$HOME/.local/share}/free-harness` |
 | **config**<br>config.toml（优先）/ config.json（LLM key）/ mcp.json | `HARNESS_CONFIG_DIR` / `-Dharness.config.dir` | 用户数据根 | `${XDG_CONFIG_HOME:-$HOME/.config}/free-harness` |
 | **logs** | `HARNESS_LOG_DIR` / `-Dharness.log.dir` | `<用户数据根>/logs` | `${XDG_STATE_HOME:-$HOME/.local/state}/free-harness/logs` |
 | **易失 port/pid**<br>http.port / app.pid | `HARNESS_RUNTIME_DIR` / `-Dharness.runtime.dir` | `<用户数据根>/runtime` | `$XDG_RUNTIME_DIR/free-harness`（0700）→ 回落 `<用户数据根>/runtime` |
@@ -125,7 +126,7 @@ legacy 下也认，老用户的 config 会被引导到 `~/.config/free-harness/`
 ```
 ~/.free-harness/
 ├── config.toml / config.json  LLM key / search key（0600；TOML 优先）
-├── accounts/  sessions/  diagnosis/  profiles/  outputs/  users/
+├── accounts/  sessions/  diagnosis/  audit/  profiles/  outputs/  users/
 ├── data/                      app 级：market.db 等
 ├── logs/
 └── runtime/                   持久运行态：boot.json、backfill/（水位线）、
@@ -140,7 +141,7 @@ $XDG_RUNTIME_DIR/free-harness/      易失，tmpfs，登出即清
 
 ```
 ~/.local/share/free-harness/     数据根
-├── accounts/  sessions/  diagnosis/  profiles/  outputs/  users/
+├── accounts/  sessions/  diagnosis/  audit/  profiles/  outputs/  users/
 ├── data/                        app 级：market.db 等
 └── runtime/                     持久运行态（同上）
 ~/.config/free-harness/          config.toml / config.json / mcp.json
@@ -279,6 +280,8 @@ curl -s http://127.0.0.1:$(cat $XDG_RUNTIME_DIR/free-harness/http.port)/api/boot
 | 评分缓存 | `outputs/score-cache/{sid}_{ver}_{date}.jsonl` | 版本内嵌文件名 |
 | 会话 | `sessions/sess_{id}.json` + `sessions/`{userId}.{accountId}.session`（默认账户另写旧 `{userId}.session`）`（当前索引）+ `sess_{id}.meta.json`（归属/时间，多会话切换器真源）+ `sess_{id}.digested`（巩固水位线） | — |
 | chat 附件 | `sessions/attachments/{userId}/{attachmentId}-{name}`（50 个滚动清理；内容不落会话历史，仅随轮注入） | — |
+| 审批挂起态 | `sessions/hitl-pending.json`（完整 `suspension` + 可持久化 `run` + `decisions`；0600；>8M 字符只落元数据并降级） | — |
+| 审批审计 | `audit/approvals.jsonl`（append-only：`batch_open` / `decision` / `batch_complete`；参数只存 SHA-256 指纹） | — |
 
 **CODE 规范化**：大写去前后缀，与 `TickerNormalizer.normalize()` 一致——仅 6 位 A 股（`600519`）；非 6 位 = 无效代码。
 **MARKET**：仅 `CN`（`Market.detect` 恒 CN）。
