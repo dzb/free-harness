@@ -20,8 +20,12 @@ public final class ChatModule implements ModuleEx {
         binder.bind(ChatSessionStore.class).to(ChatSessionStore.class);
         binder.bind(ChatAgent.class).to(ChatAgent.class);
         binder.bind(SessionConsolidator.class).to(SessionConsolidator.class);
+        binder.bind(com.jujin.harness.app.goal.GoalStore.class)
+            .to(com.jujin.harness.app.goal.GoalStore.class);
         binder.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.app.tui.TuiCommandAbility.class);
+        binder.contribute(com.jujin.harness.agent.ability.Ability.class)
+            .addDeferred(com.jujin.harness.app.goal.GoalAbility.class);
 
         // ── Chat endpoints ─────────────────────────────────────
         var routes = binder.contribute(Route.class);
@@ -49,5 +53,10 @@ public final class ChatModule implements ModuleEx {
         routes.add(Route.post("/api/chat/approval/mode", com.jujin.harness.app.chat.handler.ChatHandlers.SetApprovalMode.class));
         // chat 附件 — 上传（存 sessions/attachments/{userId}/），发送时随消息注入
         routes.add(Route.post("/api/chat/attachment", com.jujin.harness.app.chat.handler.ChatHandlers.UploadAttachment.class));
+        // 会话目标 — 用户/前端直接建改查清，不经过 LLM
+        routes.add(Route.get("/api/goals", com.jujin.harness.app.goal.handler.GoalHandlers.GetGoal.class));
+        routes.add(Route.post("/api/goals", com.jujin.harness.app.goal.handler.GoalHandlers.CreateGoal.class));
+        routes.add(Route.post("/api/goals/update", com.jujin.harness.app.goal.handler.GoalHandlers.UpdateGoal.class));
+        routes.add(Route.delete("/api/goals", com.jujin.harness.app.goal.handler.GoalHandlers.ClearGoal.class));
     }
 }

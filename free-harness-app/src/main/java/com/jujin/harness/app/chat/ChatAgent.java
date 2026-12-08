@@ -15,6 +15,8 @@ import com.jujin.harness.agent.approval.ApprovalDecision;
 import com.jujin.harness.agent.approval.ApprovalMode;
 import com.jujin.harness.agent.approval.ApprovalScope;
 import com.jujin.harness.agent.tool.ToolRuntime;
+import com.jujin.harness.app.goal.Goal;
+import com.jujin.harness.app.goal.GoalStore;
 import com.jujin.harness.app.profile.InvestorProfile;
 import com.jujin.harness.app.profile.ProfileGuidanceAgent;
 import com.jujin.harness.app.profile.StyleBasedStockPicker;
@@ -62,6 +64,7 @@ public final class ChatAgent {
     /** 会话运行准入：同一会话同一时刻只允许一条 chat 流。 */
     private final ChatSessionRuns sessionRuns = new ChatSessionRuns();
     private final ChatQueue chatQueue = new ChatQueue();
+    private final GoalStore goals;
     /** 当前线程占住的会话运行（供 handleGeneralChat/底层检查取消）。 */
     private final ThreadLocal<ChatSessionRuns.ActiveRun> currentRun = new ThreadLocal<>();
     /** 审批决策审计（append-only JSONL；不参与权限判定，写失败不阻断审批）。 */
@@ -84,7 +87,7 @@ public final class ChatAgent {
     private ChatBlockStore blockStore;
 
     /**
-     * Chat = 核心研究面：65 个核心工具（含默认开启的 web_search/web_fetch；开关走
+     * Chat = 核心研究面：69 个核心工具（含默认开启的 web_search/web_fetch；开关走
      * /api/settings/web）+ MCP 元工具。
      *
      * <p>长尾能力（回测标定、数据补采/重建、系统自检、艾古专项、反思/记忆列表）不常驻
@@ -95,7 +98,7 @@ public final class ChatAgent {
     public static final AgentSpec SPEC = new AgentSpec("chat", "对话助手",
         List.of("quotes", "market-data", "fundamentals", "web-research", "diagnosis-history", "diagnosis-run",
             "batch-analyze", "portfolio", "research", "brief", "research-reports", "macro", "moneyflow",
-            "research-schedule", "memory",
+            "research-schedule", "memory", "goal",
             "data-router", "invalidation", "screen", "fundamental-screen",
             "aigu-framework", "strategy-screen", "tui-commands",
             "ops-status", "mcp-external"),
@@ -126,6 +129,7 @@ public final class ChatAgent {
         ToolRuntime toolRuntime,
         com.jujin.harness.market.store.CachedDataReader localDataStore,
         com.jujin.harness.app.diagnosis.DiagnosisRunService diagnosisRunService,
+        GoalStore goals,
         @com.jujin.freeway.ioc.annotation.Symbol("${chat.session.persist:true}") boolean sessionPersist
     ) {
         this.intentClassifier = intentClassifier;
@@ -141,6 +145,7 @@ public final class ChatAgent {
         this.toolRuntime = toolRuntime;
         this.localDataStore = localDataStore;
         this.diagnosisRunService = diagnosisRunService;
+        this.goals = goals;
         var sessionsDir = sessionPersist
             ? com.jujin.harness.kernel.DataLayout.sessionsDir() : null;
         this.attachments = new ChatAttachments(sessionsDir);
@@ -606,6 +611,7 @@ public final class ChatAgent {
         toolRuntime.resetRun();
         var run = new java.util.LinkedHashMap<String, Object>();
         run.put("market", Market.CN);
+        run.put("sessionId", sessionId);
         String code = extractCode(message);
         if (code != null) run.put("code", code);
 
@@ -645,6 +651,7 @@ public final class ChatAgent {
                 new com.jujin.harness.agent.prompt.PromptSections.Section("data-intent", 80, dataHint),
                 new com.jujin.harness.agent.prompt.PromptSections.Section("batch-intent", 81, batchHint),
                 new com.jujin.harness.agent.prompt.PromptSections.Section("watchlist-intent", 82, watchlistHint),
+                new com.jujin.harness.agent.prompt.PromptSections.Section("goal", 85, goalContext(sessionId)),
                 new com.jujin.harness.agent.prompt.PromptSections.Section("memory", 90,
                     memCtx.isBlank() ? null
                         : "## 长期记忆（自动注入，可直接引用）\n" + memCtx));
@@ -938,6 +945,7 @@ public final class ChatAgent {
             }
             chatQueue.cancel(sessionId);
             chatQueue.clear(sessionId);
+            goals.clear(sessionId);
             chatMemory.clearSession(sessionId);
             approvalScopes.remove(sessionId);
             if (blockStore != null) blockStore.deleteSession(sessionId);   // 工具结果 sidecar
@@ -1254,6 +1262,8 @@ public final class ChatAgent {
                     : SessionConsolidator.accountOf(null);
             String memCtx2 = memorySnapshotCtx(pend.sessionId(), resumeAccount);
             var preamble2 = com.jujin.harness.agent.prompt.PromptSections.assemble(chatPrompt(),
+                new com.jujin.harness.agent.prompt.PromptSections.Section("goal", 85,
+                    goalContext(pend.sessionId())),
                 new com.jujin.harness.agent.prompt.PromptSections.Section("memory", 90,
                     memCtx2.isBlank() ? null
                         : "## 长期记忆（自动注入，可直接引用）\n" + memCtx2));
@@ -1452,6 +1462,9 @@ public final class ChatAgent {
             + "失效条件复核 → `list_invalidations`/`settle_invalidation`。\n");
         sb.append("- 批量分析自选（\"把自选都分析一遍\"）→ `batch_analyze`（异步），进度 `get_batch_status`。\n");
         sb.append("- 过往认知 → `memory_search`；值得长期保留的认知用 `memory_write` 沉淀。\n");
+        sb.append("- 长期/多步目标（持续跟踪、先…再…、分阶段完成）→ `goal_create` 建档；"
+            + "每次推进后用 `goal_update` 写 progress/next_step，达成或受阻时更新 status；"
+            + "同一会话只有一个目标，不要重复创建。\n");
         sb.append("- TUI 只读视图（账号/持仓/预警/状态/指标/角色/工具目录/覆盖）→ `tui_command`；"
             + "会话切换、附件、密钥等客户端命令不能由对话代执行。\n");
         sb.append("\n## 输出\n直接用中文纯文本回答；不要输出 JSON、字段名或过程说明。"
@@ -1462,6 +1475,12 @@ public final class ChatAgent {
             + "数据来自哪个源、截至哪天、是否降级及原因；"
             + "降级时不要让用户以为拿到的是实时主源数据。\n");
         return sb.toString();
+    }
+
+    /** 当前目标注入段；无目标返回 null（PromptSections 忽略空段）。 */
+    private String goalContext(String sessionId) {
+        Goal goal = goals.get(sessionId);
+        return goal == null ? null : goal.renderPrompt();
     }
 
     /**

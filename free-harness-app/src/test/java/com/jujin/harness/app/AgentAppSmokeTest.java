@@ -203,6 +203,46 @@ class AgentAppSmokeTest {
                 .GET().build(), HttpResponse.BodyHandlers.ofString());
             assertEquals(200, queueStatus.statusCode(), queueStatus.body());
             assertTrue(queueStatus.body().contains("\"queued\":false"), queueStatus.body());
+
+            // 会话目标：建 → 查 → 暂停 → 清（不经过 LLM；验证会话归属 + 状态机 + 路由）
+            HttpResponse<String> newSession = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port
+                        + "/api/chat/session/new?userId=local&accountId=default"))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, newSession.statusCode(), newSession.body());
+            String goalSession = com.jujin.freeway.commons.json.JsonUtils
+                .parseObject(newSession.body()).getString("sessionId");
+            assertNotNull(goalSession);
+
+            HttpResponse<String> goalCreate = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/goals"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                    "{\"sessionId\":\"" + goalSession + "\","
+                        + "\"objective\":\"完成估值研究\","
+                        + "\"successCriteria\":\"给出三档估值\","
+                        + "\"userId\":\"local\",\"accountId\":\"default\"}"))
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(201, goalCreate.statusCode(), goalCreate.body());
+            assertTrue(goalCreate.body().contains("完成估值研究"), goalCreate.body());
+
+            HttpResponse<String> goalPause = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/goals/update"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                    "{\"sessionId\":\"" + goalSession + "\",\"status\":\"paused\","
+                        + "\"userId\":\"local\",\"accountId\":\"default\"}"))
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, goalPause.statusCode(), goalPause.body());
+            assertTrue(goalPause.body().contains("\"status\":\"paused\""), goalPause.body());
+
+            HttpResponse<String> goalClear = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/goals?sessionId="
+                        + goalSession + "&userId=local&accountId=default"))
+                .DELETE().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, goalClear.statusCode(), goalClear.body());
+            assertTrue(goalClear.body().contains("\"cleared\":true"), goalClear.body());
         } finally {
             app.close();   // 完整停机路径：scheduler exec / FlowDriver executor / 缓存 hook
         }
