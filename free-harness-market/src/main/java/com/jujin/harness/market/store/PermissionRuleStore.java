@@ -4,6 +4,7 @@ import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.tool.PermissionEngine;
+import com.jujin.harness.agent.tool.PermissionGlob;
 import com.jujin.harness.kernel.DataLayout;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,7 +16,10 @@ import java.nio.file.WatchKey;
 import java.nio.file.WatchService;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiPredicate;
+import java.util.regex.Pattern;
 
 /**
  * 用户工具权限规则源 — permissions.json（用户级 dataRoot）→ {@link PermissionEngine}。
@@ -29,11 +33,18 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * {
  *   "rules": [
  *     {"name": "禁删账号", "tool": "delete_account", "behavior": "DENY",
- *      "priority": 50, "reason": "账号删除需走 Web 界面二次确认"}
+ *      "priority": 50, "reason": "账号删除需走 Web 界面二次确认"},
+ *     {"name": "禁止抓取恶意域名", "tool": "web_fetch", "behavior": "DENY",
+ *      "priority": 80, "field": "url", "pattern": "https://*.evil.example/*",
+ *      "reason": "域名黑名单"}
  *   ]
  * }
  * }</pre>
- * behavior: ALLOW | DENY | ASK。priority &lt; 100（≥100 是框架内置段保留位）。
+ *
+ * <p>behavior: ALLOW | DENY | ASK。priority &lt; 100（≥100 是框架内置段保留位）。
+ * 带 {@code field}/{@code pattern} 的规则按**顶层参数字段**做 glob 匹配（{@code *}/{@code ?}，
+ * 区分大小写），只允许 DENY/ASK——参数级 ALLOW 会被拒绝，避免通过配置放宽权限。
+ * 不带字段的规则仍是工具级规则，行为与旧版一致。
  *
  * <p>热重载：WatchService 守护线程监听 dataRoot 目录变化，文件变更即
  * {@link PermissionEngine#replaceRules}（同一引擎实例换规则，注入方引用不变）。
@@ -102,7 +113,48 @@ public final class PermissionRuleStore {
                         LOG.warn("permissions.json 规则[{}] priority≥100 侵入内置段 — 跳过", i);
                         continue;
                     }
-                    rules.add(PermissionEngine.Rule.of(name, tool, d, priority,
+
+                    String field = r.getString("field");
+                    String pattern = r.getString("pattern");
+                    if ((field == null) != (pattern == null)) {
+                        LOG.warn("permissions.json 规则[{}] field/pattern 必须同时给出 — 跳过", i);
+                        continue;
+                    }
+                    BiPredicate<Map<String, Object>, StringBuilder> matcher = null;
+                    if (field != null) {
+                        // 只收紧：参数级 ALLOW 会放大权限，直接拒绝；用户要放行请删规则/用工具级
+                        if (d == PermissionEngine.Decision.ALLOW) {
+                            LOG.warn("permissions.json 规则[{}] 参数级 ALLOW 不允许（只收紧）— 跳过", i);
+                            continue;
+                        }
+                        if (!field.matches("[A-Za-z0-9_-]{1,64}")) {
+                            LOG.warn("permissions.json 规则[{}] field 非法（仅支持顶层键 {}）— 跳过",
+                                i, field);
+                            continue;
+                        }
+                        if (pattern.isBlank() || pattern.length() > 512) {
+                            LOG.warn("permissions.json 规则[{}] pattern 为空或超过 512 字符 — 跳过", i);
+                            continue;
+                        }
+                        final Pattern compiled;
+                        try {
+                            compiled = PermissionGlob.compile(pattern);
+                        } catch (Exception e) {
+                            LOG.warn("permissions.json 规则[{}] pattern 编译失败 — 跳过: {}",
+                                i, e.getMessage());
+                            continue;
+                        }
+                        final String fieldName = field;
+                        matcher = (args, category) -> {
+                            Object value = args != null ? args.get(fieldName) : null;
+                            if (value == null) return false;
+                            String text = String.valueOf(value);
+                            if (!compiled.matcher(text).matches()) return false;
+                            if (category != null) category.append(fieldName).append('=').append(text);
+                            return true;
+                        };
+                    }
+                    rules.add(PermissionEngine.Rule.of(name, tool, d, priority, matcher,
                         r.getString("reason") != null ? r.getString("reason") : name));
                 }
             }
