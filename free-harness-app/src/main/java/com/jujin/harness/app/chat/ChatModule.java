@@ -39,6 +39,7 @@ public final class ChatModule implements ModuleEx {
         // 会话运行态 / 停止（P0：会话级单飞，避免两个 chat run 共享 history）
         routes.add(Route.get("/api/chat/status", com.jujin.harness.app.chat.handler.ChatHandlers.GetChatStatus.class));
         routes.add(Route.post("/api/chat/stop", com.jujin.harness.app.chat.handler.ChatHandlers.StopChat.class));
+        routes.add(Route.post("/api/chat/steer", com.jujin.harness.app.chat.handler.ChatHandlers.SteerChat.class));
         routes.add(Route.get("/api/chat/hitl/pending", com.jujin.harness.app.chat.handler.ChatHandlers.PendingHitl.class));
         // 会话审批模式（ask/auto/readonly）
         routes.add(Route.get("/api/chat/approval/mode", com.jujin.harness.app.chat.handler.ChatHandlers.GetApprovalMode.class));

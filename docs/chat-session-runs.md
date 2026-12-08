@@ -118,3 +118,9 @@ Web 停止按钮先 `POST /api/chat/stop`，再关闭 SSE；TUI 提供 `/stop`�
 - Queue/Steer（solon-ai `BusyPolicy` / `SteerInterceptor`）——依赖本层的占位与代际。
 - 诊断/回测的运行也纳入同一套 `RunHandle` + `/api/runs/status`（目前各自单飞）。
 - 多节点/多租户时再引入 owner/forwarding；本层刻意不提前做。
+
+## 运行中补充
+
+运行中插话（`POST /api/chat/steer`）复用本层的 `ActiveRun` 邮箱，不改变单飞语义：
+同一会话仍只有一条 run；插话进入当前 run 的下一个推理边界，不新起 run。
+详见 [chat-steer.md](chat-steer.md)。

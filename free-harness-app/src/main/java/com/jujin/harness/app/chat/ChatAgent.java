@@ -691,8 +691,11 @@ public final class ChatAgent {
                 },
                 "chat").withToolDirectory()
                 .withApprovalScope(approvalScope(sessionId))
-                .withCancellation(this::isCancelled);
+                .withCancellation(this::isCancelled)
+                .withSteerSource(this::drainSteers);
             var history = chatHistory(sessionId);
+            var active = currentRun.get();
+            if (active != null) active.markSteerable();
             com.jujin.harness.agent.runner.AgentRunner.RunReport report;
             try {
                 report = chatRunner().run(SPEC, Ability.Bindings.of(run), userTurn, history, opts);
@@ -921,7 +924,7 @@ public final class ChatAgent {
             if (!pending.isEmpty()) {
                 int cards = pending.stream().mapToInt(x -> x.undecided().size()).sum();
                 throw new SessionBusyException(new ChatSessionStatus(sessionId,
-                    false, false, cards, null, 0L, false, true, false));
+                    false, false, cards, 0, null, 0L, false, true, false));
             }
             hitlStore.removeSession(sessionId);
             // 会话收尾巩固（memory-design §3 M2 L1）：同步快照（删文件前最后机会）+ 异步提炼——
@@ -958,14 +961,15 @@ public final class ChatAgent {
     /** 会话运行态（busy / pending HITL / 可删除性）。 */
     public ChatSessionStatus status(String sessionId) {
         if (sessionId == null || sessionId.isBlank()) {
-            return new ChatSessionStatus("", false, false, 0, null, 0L, false, false, true);
+            return new ChatSessionStatus("", false, false, 0, 0, null, 0L, false, false, true);
         }
         var run = sessionRuns.status(sessionId);
         var pending = hitlStore.list(sessionId);
         int pendingCards = pending.stream().mapToInt(p -> p.undecided().size()).sum();
         boolean occupied = run.busy() || !pending.isEmpty();
         return new ChatSessionStatus(sessionId, run.busy(), false, pendingCards,
-            run.activeRunId(), run.startedAt(), run.cancelRequested(), occupied, !occupied);
+            run.pendingSteers(), run.activeRunId(), run.startedAt(), run.cancelRequested(),
+            occupied, !occupied);
     }
 
     /** 请求停止当前会话的 chat 运行；返回 false = 当前没有活跃运行。 */
@@ -973,10 +977,49 @@ public final class ChatAgent {
         return sessionRuns.cancel(sessionId);
     }
 
+    /**
+     * 运行中插话：把用户补充写进当前 run 的邮箱，下一个推理边界生效。
+     *
+     * <p>零持久化：插话不写入会话历史，也不触发新一轮 run；run 结束后邮箱清空。
+     */
+    public SteerResult steer(String sessionId, String text) {
+        if (sessionId == null || sessionId.isBlank()) {
+            return new SteerResult(false, "missing_session", 0);
+        }
+        if (text == null || text.isBlank()) {
+            return new SteerResult(false, "empty_message", 0);
+        }
+        String clean = text.strip();
+        if (clean.length() > ChatSessionRuns.MAX_STEER_CHARS) {
+            return new SteerResult(false, "message_too_long", 0);
+        }
+        var run = sessionRuns.active(sessionId);
+        if (run == null || run.cancelled()) {
+            return new SteerResult(false, "no_active_run", 0);
+        }
+        if (!run.steerable()) {
+            return new SteerResult(false, "not_steerable", 0);
+        }
+        boolean accepted = run.steer(clean);
+        return accepted
+            ? new SteerResult(true, null, run.pendingSteers())
+            : new SteerResult(false, run.pendingSteers() >= ChatSessionRuns.MAX_STEERS
+                ? "steer_queue_full" : "steer_rejected", run.pendingSteers());
+    }
+
+    /** AgentRunner 在每轮开始取插话（运行线程调用，读 ThreadLocal 当前 run）。 */
+    private java.util.List<String> drainSteers() {
+        var run = currentRun.get();
+        return run == null ? java.util.List.of() : run.drainSteers();
+    }
+
+    /** 插话结果；reason 为 null 表示已入队。 */
+    public record SteerResult(boolean steered, String reason, int queuedSteers) {}
+
     /** 会话运行态快照。 */
     public record ChatSessionStatus(String sessionId, boolean busy, boolean admitting,
-                                    int pendingHitl, String activeRunId, long startedAt,
-                                    boolean cancelRequested, boolean occupied,
+                                    int pendingHitl, int queuedSteers, String activeRunId,
+                                    long startedAt, boolean cancelRequested, boolean occupied,
                                     boolean removable) {}
 
     /** 会话占用（运行中或有未决审批）导致删除/清空被拒。 */
@@ -1103,7 +1146,10 @@ public final class ChatAgent {
                         : "## 长期记忆（自动注入，可直接引用）\n" + memCtx2));
             var opts = new com.jujin.harness.agent.runner.AgentRunner.Options(preamble2, null,
                 true, null, null, "chat").withToolDirectory().withApprovalScope(scope)
-                .withCancellation(this::isCancelled);
+                .withCancellation(this::isCancelled)
+                .withSteerSource(this::drainSteers);
+            var activeRun = currentRun.get();
+            if (activeRun != null) activeRun.markSteerable();
             var report = chatRunner().resume(SPEC, Ability.Bindings.of(liveRun), opts,
                 suspension, pend.decisions());
             boolean anyApproved = pend.decisions().values().stream()

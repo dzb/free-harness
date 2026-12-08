@@ -147,14 +147,20 @@
           v-model:value="inputText"
           type="textarea"
           :autosize="{minRows:1,maxRows:4}"
-          placeholder="输入消息... 支持股票名称/代码、画像引导、推荐请求"
-          @keydown.enter.exact.prevent="sendMessage"
-          :disabled="thinking"
+          :placeholder="thinking ? '运行中，可输入插话（下一轮生效）' : '输入消息... 支持股票名称/代码、画像引导、推荐请求'"
+          @keydown.enter.exact.prevent="thinking ? steerCurrent() : sendMessage()"
           :maxlength="500"
         />
         <NButton text size="tiny" class="att-btn" title="附件（报告/截图）" @click="fileInput?.click()">📎</NButton>
         <input ref="fileInput" type="file" multiple hidden
           @change="addFiles(($event.target as HTMLInputElement).files); ($event.target as HTMLInputElement).value = ''" />
+        <NButton
+          v-if="thinking"
+          secondary size="small" class="steer-btn"
+          :disabled="!inputText.trim() || pendingFiles.length > 0"
+          title="插话：把补充要求送进当前回答，不新起一轮"
+          @click="steerCurrent()"
+        >💬 插话</NButton>
         <NButton
           :type="thinking ? 'warning' : 'primary'"
           @click="thinking ? stopWaiting() : sendMessage()"
@@ -554,6 +560,51 @@ function pushGreeting() {
 function quickSend(text: string) {
   inputText.value = text
   sendMessage()
+}
+
+/**
+ * 运行中插话：只把补充要求送进当前 run 的邮箱（下一推理边界生效），
+ * 不新起一轮、不落会话历史；刷新后这条本地消息会消失。
+ */
+async function steerCurrent() {
+  const text = inputText.value.trim()
+  if (!thinking.value || !text) return
+  if (pendingFiles.value.length) {
+    messageApi.warning('插话暂不支持附件，请先移除附件')
+    return
+  }
+  try {
+    const res = await fetch('/api/chat/steer', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: activeSessionId.value || undefined,
+        message: text,
+        userId: sessionId.value,
+        accountId: accountStore.activeId,
+      }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data.steered) {
+      const reason = data.reason === 'steer_queue_full' ? '插话队列已满（最多 5 条）'
+        : data.reason === 'no_active_run' ? '当前没有运行中的回答'
+        : data.reason === 'not_steerable' ? '当前回答不支持插话（诊断/批量任务）'
+        : data.reason === 'message_too_long' ? '插话不能超过 2000 字符'
+        : '插话失败'
+      messageApi.warning(reason)
+      return
+    }
+    inputText.value = ''
+    // 插在正在生成的 assistant 气泡之前：它是本轮用户补充，不是回答之后的新问题；
+    // 仅本地展示（服务端零持久化，刷新后消失）。
+    const last = messages.value.length - 1
+    const at = last >= 0 && messages.value[last].role === 'assistant' ? last : messages.value.length
+    messages.value.splice(at, 0, { role: 'user', content: `[插话] ${text}`, timestamp: Date.now() })
+    scrollDown()
+    messageApi.success('已插话，将在下一轮生效')
+  } catch {
+    messageApi.warning('插话失败（网络）')
+  }
 }
 
 async function sendMessage() {
@@ -1110,6 +1161,7 @@ function renderMarkdown(text: string): string {
 .input-row :deep(.n-input) { flex: 1; }
 .input-row :deep(.n-input__textarea-el) { line-height: 1.6; }
 .send-btn { height: 34px; min-width: 68px; }
+.steer-btn { height: 34px; }
 .example-prompts { margin-top: 8px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .example-label { font-size: 11px; color: var(--text-3); }
 
