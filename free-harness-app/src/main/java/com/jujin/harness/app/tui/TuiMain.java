@@ -500,7 +500,8 @@ public final class TuiMain {
                         println(terminal, "  " + th.id + "	" + th.label
                             + (th.id.equals(TuiTheme.themeId()) ? "  * 当前" : ""));
                     }
-                    dim(terminal, "  切换：/theme " + TuiTheme.themeId() + " | classic");
+                    dim(terminal, "  切换：/theme "
+                        + String.join(" | ", TuiTheme.themes().stream().map(t -> t.id).toList()));
                     break;
                 }
                 applyTheme(parts[1], terminal);
@@ -2060,7 +2061,7 @@ public final class TuiMain {
             new Item("数据", "/coverage [code]", "数据覆盖与缺口摘要（最早/最新/覆盖数/缺口段）"),
             new Item("设置", "/setup",
                 "设置与数据准备：LLM 供应商/模型 → 联网（可选）→ 生效状态"),
-            new Item("设置", "/theme [id]", "切换 TUI 主题（opencode/classic；记住偏好）"),
+            new Item("设置", "/theme [id]", "切换 TUI 主题（opencode/classic/midnight；记住偏好）"),
             new Item("设置", "/key llm|search", "改密钥（掩码输入，保存即热生效）"),
             new Item("设置", "/web on|off", "打开/关闭联网搜索"),
             new Item("账号", "/accounts", "列出本地账号（* 为当前；自选/持仓/盈亏各自独立）"),
