@@ -1,5 +1,10 @@
 import unittest
+import sys
 from datetime import date
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from factor_ic_study import IndustryBook, forward_exit_index
 class ResearchHorizonTest(unittest.TestCase):
  def test_holding_period(self):
