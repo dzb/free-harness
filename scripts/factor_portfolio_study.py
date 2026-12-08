@@ -21,7 +21,8 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from factor_ic_study import bar_at, load_bars, load_industry_book, panel_files, rankdata  # noqa: E402
+from factor_ic_study import (bar_at, load_bars, load_industry_book, panel_files, rankdata,
+                             forward_exit_index)  # noqa: E402
 from harness_layout import cache_dir, factor_panel_dir, market_db  # noqa: E402
 
 POS = {"STABILITY", "DIVIDEND", "CASH_QUALITY", "ACCUMULATION"}
@@ -175,6 +176,7 @@ def main() -> int:
     ap.add_argument("--top", type=int, nargs="+", default=[20, 50])
     ap.add_argument("--filter", choices=["none", "ma200"], default="none")
     ap.add_argument("--neutral", choices=["none", "industry", "size", "both"], default="none")
+    ap.add_argument("--allow-current-industry-fallback", action="store_true", help="仅敏感性分析；允许当前行业回退（有前视风险）")
     ap.add_argument("--panel-dir", default=None)
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
@@ -209,11 +211,11 @@ def main() -> int:
             # 组合窗口由基准交易日历决定，不能取最后一只有效股票的退出日。
             dsb, _, closesb = bench
             kb = bisect.bisect_left(dsb, d.isoformat())
-            if kb >= len(dsb) or dsb[kb] != d.isoformat() or kb + 1 + HOLD >= len(closesb):
+            if kb >= len(dsb) or dsb[kb] != d.isoformat() or forward_exit_index(kb, HOLD) >= len(closesb):
                 break
-            exit_date = date.fromisoformat(dsb[kb + 1 + HOLD])
+            exit_date = date.fromisoformat(dsb[forward_exit_index(kb, HOLD)])
             rows = load_panel(d, p)
-            scored = composite(rows, args.neutral, industry.map_at(d))
+            scored = composite(rows, args.neutral, industry.map_at(d, allow_current=args.allow_current_industry_fallback))
             scored.sort(key=lambda x: -x[1])
             picked = [c for c, _ in scored[:top_n]]
             weight = 1.0 / max(1, top_n)
@@ -270,10 +272,10 @@ def main() -> int:
                 continue
             ds, opens, closes = bench
             k = bisect.bisect_left(ds, d.isoformat())
-            if k < 0 or k >= len(ds) or k + 1 + HOLD >= len(closes):
+            if k < 0 or k >= len(ds) or forward_exit_index(k, HOLD) >= len(closes):
                 continue
             e = opens[k + 1]
-            x = closes[k + 1 + HOLD]
+            x = closes[forward_exit_index(k, HOLD)]
             if e > 0:
                 r = x / e - 1
                 b_rets.append(r)
@@ -308,7 +310,7 @@ def main() -> int:
             "script": "factor_portfolio_study", "db": str(db), "panel": str(root),
             "from": start.isoformat(), "to": end.isoformat(), "benchmark": "SH000906",
             "weights": "fixed 1/top_n; missing exit price freezes its weight at 0 return",
-            "industrySource": "stock_info_history.jsonl by effectiveFrom; current cache fallback",
+            "industrySource": ("effective_date history only" if not args.allow_current_industry_fallback else "history plus current-cache fallback; look-ahead risk"),
         }, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0
 
