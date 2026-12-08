@@ -69,7 +69,8 @@ def market_calendar(bars):
 
 def forward_exit_index(signal_index: int, holding_days: int) -> int:
     """Exit at the close of the Hth session after next-session-open entry."""
-    if holding_days <= 0: raise ValueError("holding_days must be positive")
+    if holding_days <= 0:
+        raise ValueError("holding_days must be positive")
     return signal_index + holding_days
 
 
@@ -82,8 +83,12 @@ def bar_at(rec, day):
     return opens[i], closes[i]
 
 
+INDUSTRY_HISTORY_SOURCES = ("market.db stock_industry_history (effective_date) and "
+                            "stock_info_history.jsonl (effectiveFrom), where available")
+
+
 def load_industry_book():
-    """行业分类按 effectiveFrom 回放；没有历史记录时回退当前缓存。"""
+    """合并有生效日期的行业记录；仅在查询显式启用时回退当前缓存。"""
     current = {}
     cache = cache_dir()
     cur_file = cache / "stock_info.jsonl"
