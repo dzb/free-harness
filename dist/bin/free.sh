@@ -10,6 +10,7 @@
 #   后端健康检查通过 → 直接进入所选界面
 #   后端未运行   → nohup 拉起 bin/free-harness.jar → 轮询 /healthz（首次启动
 #                  含数据热身，30–60s）→ 就绪后进入 TUI / WebUI
+#   TUI 退出    → 若后端是本次脚本拉起的，自动停掉，避免残留；已在运行的后端不动
 #   日志         → $HARNESS_DATA_DIR(默认 ~/.free-harness)/logs/backend.log
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -154,6 +155,8 @@ if [ "${1:-}" = "--url" ] && [ -n "${2:-}" ]; then BASE="$2"; EXPLICIT_URL=1; fi
 if [ -z "$BASE" ]; then BASE="$(discover_base || true)"; fi
 
 # ── 后端就绪检查 / 自动拉起 ──
+STARTED_BACKEND=0
+LAUNCHED_PID=""
 if [ -n "$BASE" ] && healthy "$BASE"; then
   echo "✓ 后端已在运行: $BASE"
 else
@@ -171,6 +174,7 @@ else
   fi
   nohup java -XX:+UseZGC -Xms512m -Xmx6g -jar "$JAR" >> "$LOG_FILE" 2>&1 &
   LAUNCHED_PID=$!
+  STARTED_BACKEND=1
   write_pid "$LAUNCHED_PID"
   write_last_launch "$LAUNCHED_PID"
   for i in $(seq 1 60); do
@@ -212,4 +216,26 @@ if [ "$MODE" = "web" ]; then
 fi
 
 # ── 默认：进 TUI ──
-exec java -cp "$JAR" com.jujin.harness.app.tui.TuiMain --url "$BASE"
+# TUI 是前台客户端；如果后端是本次脚本拉起的，退出 TUI 时一并停掉，避免残留进程。
+# 后端如果本来就在运行（WebUI/另一个 TUI 拉起），不动它，避免误停共享实例。
+stop_backend_on_tui_exit() {
+  local rc=$?
+  trap - EXIT
+  if [ "${STARTED_BACKEND:-0}" = "1" ] && [ -n "${LAUNCHED_PID:-}" ]; then
+    if kill -0 "$LAUNCHED_PID" 2>/dev/null; then
+      echo "● 停止本次 TUI 拉起的后端 (pid $LAUNCHED_PID)…"
+      kill "$LAUNCHED_PID" 2>/dev/null || true
+      for _ in $(seq 1 20); do
+        kill -0 "$LAUNCHED_PID" 2>/dev/null || break
+        sleep 0.2
+      done
+      kill -9 "$LAUNCHED_PID" 2>/dev/null || true
+    fi
+    if [ "$(read_pid 2>/dev/null)" = "$LAUNCHED_PID" ]; then rm -f "$PID_FILE"; fi
+    if [ "$(last_launch_pid 2>/dev/null)" = "$LAUNCHED_PID" ]; then rm -f "$LAST_LAUNCH"; fi
+  fi
+  exit "$rc"
+}
+trap stop_backend_on_tui_exit EXIT
+trap 'exit 130' INT TERM HUP
+java -cp "$JAR" com.jujin.harness.app.tui.TuiMain --url "$BASE"

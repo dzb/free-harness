@@ -52,9 +52,13 @@ export function parseDiagEvent(raw: unknown): DiagEvent | null {
  */
 export interface ChatStreamEvent {
   status: string
+  runId?: string
   index?: number
+  callId?: string
   blockType?: string
   tool?: string
+  title?: string
+  argsView?: string
   argsSummary?: string
   summary?: string
   elapsedMs?: number
