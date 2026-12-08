@@ -268,7 +268,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 **安全/一致性**
 
 - `CsrfFilter` 对 `/api/**` 写方法校验 `Origin`/`Referer` 与 `Host` 同源（loopback 允许端口不同，兼容 Vite 代理）；无浏览器头的 curl/TUI 放行。
-- HITL（审批 v2，`docs/approval-v2.md`）：批级挂起（本批有 ASK 即零执行）→ 逐卡决策齐备后原子续跑；决策 `approve/reject/skip` + 备注/记住/参数修正；`ChatHitlStore.decide` 原子记录（重复提交幂等，同批只续跑一次），`resume` 校验 `sessionId` 归属。会话模式 `ask/auto/readonly`；`ToolDef.alwaysAsk`（删除/重资源）硬闸不受 AUTO 与记忆影响；「总是允许」只在本会话、按工具 + 完整参数指纹匹配、上限 100，不落盘。
+- HITL（审批 v2，`docs/approval-v2.md`）：批级挂起（本批有 ASK 即零执行）→ 逐卡决策齐备后原子续跑；决策 `approve/reject/skip` + 备注/记住/参数修正；`ChatHitlStore.decide` 原子记录（重复提交幂等，同批只续跑一次），`resume` 校验 `sessionId` 归属。会话模式 `ask/auto/readonly`；`ToolDef.alwaysAsk`（删除/重资源）硬闸不受 AUTO 与记忆影响；「总是允许」只在本会话、按工具 + 完整参数指纹匹配、上限 100，不落盘。审批生命周期另写 `audit/approvals.jsonl`（`batch_open`/`decision`/`batch_complete`；参数只存指纹，写失败 fail-open）。
 - `memory_write` 走审批（会注入后续 system prompt）；`memory_search` 只读免审。MCP 外部工具审批走 `MCP_APPROVAL`（ask|allow，缺省 ask）。
 - 策略 id：插件 id 精确优先，未知 id fail-fast（不再静默回落 VALUE）；评分缓存文件名带 `ScoringProfile` 权重指纹，legacy 无指纹缓存不再复用。
 - 长尾目录（`tool_search`/`tool_invoke`）尊重 `AgentSpec.deniedTools`，被排除工具不会经目录复活。

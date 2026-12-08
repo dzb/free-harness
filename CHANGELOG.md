@@ -18,6 +18,9 @@
 - **持久化**：挂起批次元数据（含已提交决策）原子落盘 `sessions/hitl-pending.json`；
   重启后降级恢复（卡片仍在，续跑明确提示重新发起），不再 404/NPE。
 - 执行账本新增 `SKIPPED` 状态，模型不得把用户跳过/拒绝说成工具故障。
+- **审计账本**：审批生命周期 append-only JSONL 落 `<dataRoot>/audit/approvals.jsonl`
+  （`batch_open` / `decision` / `batch_complete`）；工具参数只存指纹、修正参数只存键名，
+  写失败 fail-open。
 - 设计说明见 `docs/approval-v2.md`（含 solon-ai / soloncode 对标与取舍）。
 
 ## 0.1.11 — 2026-12-07
