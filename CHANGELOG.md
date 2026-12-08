@@ -3,6 +3,15 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 会话排队（Queue）
+
+- 新增 `ChatQueue`：每会话保存一条「当前 run 结束后执行」的消息；当前 run 的
+  `finally` claim 后在虚拟线程走正常 `ChatAgent.chat`，单飞语义不变。
+- `POST /api/chat/queue`（202）+ `GET /api/chat/queue`（状态）+ `DELETE /api/chat/queue`
+  （取消/清理）；`POST /api/chat/stop` 同时取消当前 run 与队列。
+- Web 运行中显示 `⏳ 排队`；排队 run 无 SSE，客户端轮询状态后刷新历史；
+  失败/取消把原文放回输入框。队列仅内存、单会话一条、不跨重启。
+
 ## Unreleased — 运行中插话（Steer）
 
 - `ChatSessionRuns.ActiveRun` 新增插话邮箱（单 run 5 条 / 单条 2000 字符）；

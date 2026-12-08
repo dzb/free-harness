@@ -40,6 +40,9 @@ public final class ChatModule implements ModuleEx {
         routes.add(Route.get("/api/chat/status", com.jujin.harness.app.chat.handler.ChatHandlers.GetChatStatus.class));
         routes.add(Route.post("/api/chat/stop", com.jujin.harness.app.chat.handler.ChatHandlers.StopChat.class));
         routes.add(Route.post("/api/chat/steer", com.jujin.harness.app.chat.handler.ChatHandlers.SteerChat.class));
+        routes.add(Route.post("/api/chat/queue", com.jujin.harness.app.chat.handler.ChatHandlers.QueueChat.class));
+        routes.add(Route.get("/api/chat/queue", com.jujin.harness.app.chat.handler.ChatHandlers.GetQueue.class));
+        routes.add(Route.delete("/api/chat/queue", com.jujin.harness.app.chat.handler.ChatHandlers.ClearQueue.class));
         routes.add(Route.get("/api/chat/hitl/pending", com.jujin.harness.app.chat.handler.ChatHandlers.PendingHitl.class));
         // 会话审批模式（ask/auto/readonly）
         routes.add(Route.get("/api/chat/approval/mode", com.jujin.harness.app.chat.handler.ChatHandlers.GetApprovalMode.class));
