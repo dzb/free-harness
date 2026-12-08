@@ -38,6 +38,16 @@ class DocumentKnowledgeIndexTest {
     }
 
     @Test
+    void webIndexAlsoFeedsChunkRag() {
+        idx.index("https://example.com/chunked", "分块政策",
+            "第一段。\n\n第二段：减持新规的过渡期安排。", "t");
+        var hits = idx.chunks().search("过渡期", 5, "");
+        assertFalse(hits.isEmpty(), "网页全文落库同时应可片段检索");
+        assertEquals("分块政策", hits.get(0).title());
+        assertEquals("https://example.com/chunked", hits.get(0).url());
+    }
+
+    @Test
     void sameUrlRefreshesNotDuplicates() {
         idx.index("https://example.com/a", "标题A", "第一版内容 alpha", "t");
         idx.index("https://example.com/a", "标题A-新", "第二版内容 beta gamma", "t");
