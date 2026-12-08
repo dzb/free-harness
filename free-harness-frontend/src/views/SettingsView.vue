@@ -60,6 +60,10 @@
         </NCard>
       </NTabPane>
 
+      <NTabPane name="export" tab="数据导出">
+        <SettingsExportPanel />
+      </NTabPane>
+
       <NTabPane name="system" tab="系统">
         <SettingsSystemPanel />
       </NTabPane>
@@ -76,6 +80,7 @@ import SettingsAppearancePanel from '../components/settings/SettingsAppearancePa
 import SettingsLlmPanel from '../components/settings/SettingsLlmPanel.vue'
 import SettingsWebPanel from '../components/settings/SettingsWebPanel.vue'
 import SettingsSystemPanel from '../components/settings/SettingsSystemPanel.vue'
+import SettingsExportPanel from '../components/settings/SettingsExportPanel.vue'
 
 const uiStore = useUiStore()
 const accountStore = useAccountStore()

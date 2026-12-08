@@ -3,6 +3,15 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 数据导出
+
+- 新增 `/api/export/{chat,diagnosis,portfolio,backtest}`：对话 Markdown/JSON
+  （含工具 blocks）、诊断历史 CSV/JSON、组合持仓/成交 CSV/JSON、最近回测 JSON/CSV；
+  全部走 AdminAuth，附件下载，UTF-8 BOM + CSV 公式注入转义。
+- 设置页新增「数据导出」Tab；对话页会话菜单改为服务端导出 Markdown/JSON，
+  不再只导前端可见文本。
+- 对话导出校验会话归属/账户；组合导出校验账户；CSV 文件名固定 ASCII。
+
 ## Unreleased — 主题切换
 
 - Web 新增暗色/亮色/跟随系统三种模式与蓝/青/紫/琥珀四套强调色；
