@@ -289,7 +289,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 
 - 源恶化直补脚本驻 `scripts/`：`backfill_cn_kline_sina*.py`（新浪→sqlite NONE 口径，只补 `trade_date > db_max`；重叠区价格 0.1% 零容忍 + 逐股量纲探测）与 `backfill_cn_index_sina.py`（指数，量纲 /100）。统一经 `scripts/harness_layout.py` 解析库路径（与 Java `kernel.DataLayout` 同一套语义：`HARNESS_APP_DIR` 覆盖 → 部署/开发态解析；旧 `store/sqlite/*.db` 仅只读回退并告警）。**不要写死路径。** 补完必须 `POST /api/data/periods/rebuild` 重建周/月线（异步，GET 轮询）。
 - 新浪 money 接口有惩罚窗口：burst 并发（≥3 worker）后 ~10 分钟全返回空 json，慢速（1req/2s）可绕过；尾部 empty 大半是停牌/退市股，需 `sina最新<=db_max` 甄别。
-- **第二锚点降级（自动）**：腾讯熔断（`isBlocked`）或返回空时，`SinaKLineClient` raw 增量自动补齐有基准的代码——经 `AnchorValidator` 重叠区校验（OHLC 0.1% + 量纲）通过才写 NONE，校验不过留待主源（宁缺勿污染）；`-Dcollect.sinaFallback=false` 关闭。量纲按板块：主板/创业板 新浪按股→手（/100），**科创板 688 新浪与腾讯同为股（不要 /100）**。实时报价：`QuoteService` 腾讯→`SinaQuoteClient`→本地 PE/PB 补齐；估值分位/股息率走 `get_valuation_history`（`ValuationService`：本地财报 TTM×前复权价，送转摊薄校正）。
+- **第二锚点降级（自动）**：腾讯熔断（`isBlocked`）或返回空时，`SinaKLineClient` raw 增量自动补齐有基准的代码——经 `AnchorValidator` 重叠区校验（OHLC 0.1% + 量纲）通过才写 NONE，校验不过留待主源（宁缺勿污染）；`-Dcollect.sinaFallback=false` 关闭。量纲按板块：主板/创业板 新浪按股→手（/100），**科创板 688 新浪与腾讯同为股（不要 /100）**。实时报价：`QuoteService` 腾讯→`SinaQuoteClient`→本地 PE/PB 补齐；估值分位/股息率走 `get_valuation_history`（`ValuationService`：本地财报 TTM×前复权价，送转摊薄校正；股息率合并本地 `corporate_events` + 东财分红明细，同日去重，12 个月窗口只计已除权现金分红）。
 - 920xxx（北交所）：日线采集与周/月线派生已全量覆盖（新浪 `bj` 前缀 + rebuild 实测可派生 92 前缀）；主源限流时增量走第二锚点自动降级 + 慢补脚本 + 源恶化 webhook 告警前置。新日期无 factor_daily 行时 QFQ 读取降级（factor=1），由 `forceSyncFromRatio`/`syncFromEvents` 自愈。
 
 **研究/策略边界**

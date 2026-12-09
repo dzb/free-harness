@@ -2050,7 +2050,29 @@ public final class TuiMain {
             .POST(HttpRequest.BodyPublishers.ofString(Json.write(body))).build();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
         if (resp.statusCode() != 200) {
-            return Map.of("type", "TEXT", "text", "审批失败：HTTP " + resp.statusCode());
+            String errorBody;
+            try (var in = resp.body()) {
+                errorBody = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+            return Map.of("type", "ERROR",
+                "text", "审批失败：HTTP " + resp.statusCode()
+                    + (errorBody.isBlank() ? "" : "（" + errorBody.strip() + "）"));
+        }
+        // 跨版本兼容：旧后端忽略 ?stream=1，仍返回 application/json。
+        String contentType = resp.headers().firstValue("Content-Type").orElse("").toLowerCase();
+        if (!contentType.contains("text/event-stream")) {
+            String raw;
+            try (var in = resp.body()) {
+                raw = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+            if (raw.isBlank()) {
+                return Map.of("type", "ERROR", "text", "审批恢复没有返回内容");
+            }
+            var parsed = Json.parse(raw);
+            if (parsed.isEmpty()) {
+                return Map.of("type", "ERROR", "text", "审批恢复返回无法解析");
+            }
+            return parsed;
         }
         var waiter = new SpinWaiter(terminal);
         try {

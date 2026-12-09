@@ -21,7 +21,12 @@ function sseResponse(chunks: string[]): Response {
       else controller.close()
     },
   })
-  return { ok: true, status: 200, body } as unknown as Response
+  return {
+    ok: true,
+    status: 200,
+    body,
+    headers: { get: (name: string) => name.toLowerCase() === 'content-type' ? 'text/event-stream' : null },
+  } as unknown as Response
 }
 
 /** 可控 EventSource 桩：记录 URL，手动 emit 事件驱动流式渲染。 */

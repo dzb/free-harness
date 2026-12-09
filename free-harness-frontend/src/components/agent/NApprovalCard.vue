@@ -129,6 +129,30 @@ async function respond(decision: 'approve' | 'reject' | 'skip', remember = false
       emit('stream-start')
     }
   }
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null
+  const handleJsonResult = (data: Record<string, any>) => {
+    if (data?.type === 'APPROVAL_REQUEST') {
+      const next = normalize({
+        ...props,
+        cards: data.cards,
+        toolCallId: data.toolCallId,
+        toolName: data.toolName,
+        toolArgsJson: data.toolArgsJson,
+      })
+      if (next.length) {
+        localCards.value = next
+        deciding.value = false
+        decided.value = null
+        resetEdit()
+        message.info(`还剩 ${next.length} 张待批准`)
+        return
+      }
+    }
+    message.success(decision === 'approve'
+      ? (remember ? '已批准并记住同类操作' : '已批准，agent 继续执行')
+      : decision === 'skip' ? '已跳过' : '已拒绝')
+    emit('responded', data)
+  }
   try {
     const body: Record<string, any> = {
       sessionId: props.sessionId,
@@ -149,9 +173,17 @@ async function respond(decision: 'approve' | 'reject' | 'skip', remember = false
       const detail = await r.json().catch(() => ({}))
       throw new Error(detail.error || `HTTP ${r.status}`)
     }
+    // 跨版本兼容：旧后端没有 SSE 恢复，仍返回 application/json。
+    const contentType = (r.headers.get('content-type') || '').toLowerCase()
+    if (!contentType.includes('text/event-stream')) {
+      const data = await r.json().catch(() => null)
+      if (!data) throw new Error('审批恢复返回无法解析')
+      handleJsonResult(data as Record<string, any>)
+      return
+    }
     if (!r.body) throw new Error('审批恢复没有可读流')
 
-    const reader = r.body.getReader()
+    reader = r.body.getReader()
     const decoder = new TextDecoder()
     let buffer = ''
     let finalData: Record<string, any> | null = null
@@ -226,10 +258,7 @@ async function respond(decision: 'approve' | 'reject' | 'skip', remember = false
       return
     }
     if (!finalData) throw new Error('审批恢复流未返回结果')
-    message.success(decision === 'approve'
-      ? (remember ? '已批准并记住同类操作' : '已批准，agent 继续执行')
-      : decision === 'skip' ? '已跳过' : '已拒绝')
-    emit('responded', finalData)
+    handleJsonResult(finalData)
   } catch (e) {
     const text = e instanceof Error ? e.message : String(e)
     message.error(text)
@@ -239,6 +268,11 @@ async function respond(decision: 'approve' | 'reject' | 'skip', remember = false
     }
     deciding.value = false
     decided.value = null
+  } finally {
+    // 读到 result 后主动取消，避免留下未读完的响应体/连接。
+    if (reader) {
+      try { await reader.cancel() } catch { /* 已关闭/已取消 */ }
+    }
   }
 }
 </script>
