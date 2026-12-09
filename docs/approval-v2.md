@@ -206,8 +206,9 @@ AgentRunner.resume(spec, bindings, opts, suspension, decisions)
 - 两种降级态（仍返回明确提示，不 404/NPE）：
   - 单个挂起态超过 8,000,000 字符（例如超大图片 data URL）→ 只落元数据；
   - 旧版 `hitl-pending.json`（没有 `suspension` 字段）。
-- 续跑沿用同一 run 的剩余预算：轮次从挂起点继续计，墙钟扣掉挂起前已消耗部分，
-  多次审批不会每次重置 8 轮 / 15 分钟；旧挂起态缺 `turn`/`elapsedMs` 时按 0 处理。
+- 续跑沿用同一 run 的剩余预算：轮次从挂起点继续计，墙钟扣掉挂起前已消耗部分；
+  链式挂起把各段 `turn`/`elapsedMs` 累加，不会每次审批重置 8 轮 / 15 分钟；
+  旧挂起态缺字段时按 0 处理。
 - 同一会话同时只允许一批在途审批；新挂起会作废旧批（一次对话只有一个活动循环）。
 - 审批卡本身不写会话主消息流：刷新后由 `/api/chat/hitl/pending` 重建；
   续跑后的最终回答才作为 assistant 消息落盘。

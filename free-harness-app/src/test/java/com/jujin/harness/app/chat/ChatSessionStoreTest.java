@@ -193,8 +193,12 @@ class ChatSessionStoreTest {
         sandbox(dir);
         var m = new ChatSessionStore(true);
         String sessionId = m.getOrCreateSession("userC");
+        ChatMessage lastEvicted = null;
         for (int i = 0; i < 120; i++)
-            m.addMessage(sessionId, new ChatMessage(ChatMessage.Role.USER, "消息" + i, LocalDateTime.now()));
+            lastEvicted = m.addMessage(sessionId,
+                new ChatMessage(ChatMessage.Role.USER, "消息" + i, LocalDateTime.now()));
         assertEquals(100, m.getMessages(sessionId).size(), "滚动窗口上限保持");
+        assertNotNull(lastEvicted);
+        assertEquals("消息19", lastEvicted.content(), "淘汰消息必须返回给 sidecar 清理方");
     }
 }
