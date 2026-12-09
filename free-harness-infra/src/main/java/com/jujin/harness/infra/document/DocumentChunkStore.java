@@ -111,7 +111,8 @@ public final class DocumentChunkStore {
     public boolean hasAttachment(String userId, String attachmentId) {
         if (userId == null || userId.isBlank() || attachmentId == null
             || attachmentId.isBlank()) return false;
-        ensureTable();
+        // 表已在构造器建好；这里不再跑 ensureTable——请求路径的 DDL 会在数据采集
+        // 持事务时撞上 freeway 的跨线程事务守卫，导致整条对话直接失败（2026-12-09）。
         try {
             return db.query("SELECT 1 FROM knowledge_documents WHERE doc_id = ?",
                 "att-" + shortHash(userId + "|" + attachmentId))
@@ -204,7 +205,6 @@ public final class DocumentChunkStore {
      */
     public List<Hit> search(String query, int limit, String owner) {
         if (query == null || query.isBlank() || limit <= 0) return List.of();
-        ensureTable();
         int max = Math.min(limit, 30);
         String q = query.strip();
         String safeOwner = owner == null ? "" : owner.strip();
@@ -276,7 +276,6 @@ public final class DocumentChunkStore {
 
     /** 文档列表：全局网页 + 当前用户（按更新时间倒序）。 */
     public List<Document> documents(String owner, int limit) {
-        ensureTable();
         int max = Math.max(1, Math.min(limit, 100));
         String safeOwner = owner == null ? "" : owner.strip();
         try {
@@ -297,7 +296,6 @@ public final class DocumentChunkStore {
     }
 
     public Stats stats(String owner) {
-        ensureTable();
         String safeOwner = owner == null ? "" : owner.strip();
         try {
             int docs = db.query("SELECT COUNT(*) AS n FROM knowledge_documents "

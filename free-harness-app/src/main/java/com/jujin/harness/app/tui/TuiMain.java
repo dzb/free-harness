@@ -94,6 +94,12 @@ public final class TuiMain {
     private final List<String> lastToolTrace = new ArrayList<>();
     private int turnToolCount;
     private final LinkedHashMap<String, Integer> turnToolCounts = new LinkedHashMap<>();
+    /**
+     * 审批挂起前已发生的工具调用。续跑 SSE 是同一轮的第二段流，计数必须接着上一段，
+     * 否则摘要只剩审批后的调用；同时在 APPROVAL_REQUEST 时不能先打一次摘要。
+     */
+    private int deferredToolCount;
+    private final LinkedHashMap<String, Integer> deferredToolCounts = new LinkedHashMap<>();
     /** 多会话：当前活动会话（/api/chat/session 生命周期；空 = 未建，首条消息服务端自建）。 */
     private String activeSessionId = "";
     /** 状态行快照：后台 poller 更新，printStatusBar 只读缓存，不阻塞命令/对话。 */
@@ -819,6 +825,12 @@ public final class TuiMain {
             dim(terminal, "  本批已全部决策，等待恢复…");
             return;
         }
+        // 这条路径没有挂起前的 SSE 上下文：不要继承上一轮/另一批的工具计数。
+        turnToolCount = 0;
+        turnToolCounts.clear();
+        deferredToolCount = 0;
+        deferredToolCounts.clear();
+        lastToolTrace.clear();
         renderApproval(Map.of("type", "APPROVAL_REQUEST", "sessionId", activeSessionId,
             "cards", cards), terminal);
     }
@@ -1084,9 +1096,16 @@ public final class TuiMain {
     private Map<String, Object> readChatStreamEvents(BufferedReader rdr, Terminal terminal,
                                                      SpinWaiter waiter,
                                                      boolean deferApprovalResult) throws Exception {
-        lastToolTrace.clear();
-        turnToolCount = 0;
-        turnToolCounts.clear();
+        if (deferApprovalResult) {
+            // 续跑流延续挂起前的本轮计数，最终只打一次合并摘要。
+            turnToolCount = deferredToolCount;
+            turnToolCounts.clear();
+            turnToolCounts.putAll(deferredToolCounts);
+        } else {
+            lastToolTrace.clear();
+            turnToolCount = 0;
+            turnToolCounts.clear();
+        }
         tableBuf.clear();
         inCodeBlock = false;
         boolean deltaPrinted = false;
@@ -1177,9 +1196,19 @@ public final class TuiMain {
                     @SuppressWarnings("unchecked")
                     var data = (Map<String, Object>) ev.get("data");
                     finalData = data;
+                    boolean approvalRequest = data != null
+                        && "APPROVAL_REQUEST".equals(str(data, "type"));
+                    if (approvalRequest) {
+                        // 在 renderApproval 触发续跑前保存计数：续跑流会从这里继续累加。
+                        deferredToolCount = turnToolCount;
+                        deferredToolCounts.clear();
+                        deferredToolCounts.putAll(turnToolCounts);
+                    } else {
+                        deferredToolCount = 0;
+                        deferredToolCounts.clear();
+                    }
                     if (data != null) {
-                        boolean deferred = deferApprovalResult
-                            && "APPROVAL_REQUEST".equals(str(data, "type"));
+                        boolean deferred = deferApprovalResult && approvalRequest;
                         if (!deferred) {
                             // 只有 result 正文与已流式输出完全一致才跳过重渲：
                             // 不一致（例如正文只在 result 里给）宁可重复一次，也不能把答案吞掉
@@ -1190,8 +1219,9 @@ public final class TuiMain {
                             if (deferApprovalResult) decisionStreamRendered = true;
                         }
                     }
-                    if (hasTools && !(deferApprovalResult && data != null
-                            && "APPROVAL_REQUEST".equals(str(data, "type")))) {
+                    // APPROVAL_REQUEST 不是本轮终点：摘要等续跑流结束后合并打印，
+                    // 否则会在嵌套的续跑流之后再打一次（真机表现为同一条摘要重复两遍）。
+                    if (hasTools && !approvalRequest) {
                         if (!traceExpanded) printToolSummary(terminal);
                         else divider(terminal);
                     }
