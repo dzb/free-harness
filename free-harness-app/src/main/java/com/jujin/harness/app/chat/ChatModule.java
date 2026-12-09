@@ -55,6 +55,8 @@ public final class ChatModule implements ModuleEx {
         routes.add(Route.post("/api/chat/approval/mode", com.jujin.harness.app.chat.handler.ChatHandlers.SetApprovalMode.class));
         // chat 附件 — 上传（存 sessions/attachments/{userId}/），发送时随消息注入
         routes.add(Route.post("/api/chat/attachment", com.jujin.harness.app.chat.handler.ChatHandlers.UploadAttachment.class));
+        // 深度诊断 SSE 完成后补写最终报告到会话历史
+        routes.add(Route.post("/api/chat/diagnosis", com.jujin.harness.app.chat.handler.ChatHandlers.RecordDiagnosis.class));
         // 会话目标 — 用户/前端直接建改查清，不经过 LLM
         routes.add(Route.get("/api/goals", com.jujin.harness.app.goal.handler.GoalHandlers.GetGoal.class));
         routes.add(Route.post("/api/goals", com.jujin.harness.app.goal.handler.GoalHandlers.CreateGoal.class));
