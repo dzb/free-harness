@@ -7,7 +7,7 @@
 
 旧 chat 链路里：
 
-- `POST /api/chat` / `GET /api/chat/stream` 直接进入 `ChatAgent.chat`；
+- `POST /api/chat` / `POST /api/chat/stream`（兼容 GET）直接进入 `ChatAgent.chat`；
   `ChatSessionStore` 只同步消息列表的单次写入，不阻止两个 run 同时跑同一会话。
 - 同一会话并发请求会同时 `bumpTurn`、追加 user/assistant 消息、争用工具绑定与
   `ToolRuntime` 的 ThreadLocal 状态，最终 history 交错、结论互相覆盖。
@@ -105,7 +105,7 @@ Web 停止按钮先 `POST /api/chat/stop`，再关闭 SSE；TUI 提供 `/stop`�
 | GET | `/api/chat/status?sessionId=&userId=&accountId=` | 运行态快照；空白 sessionId 取当前会话 |
 | POST | `/api/chat/stop` | body `{sessionId?, userId?, accountId?}`；返回 `{stopped, sessionId, status}` |
 | POST | `/api/chat` | 忙/待审批时 409，body `type=BUSY` |
-| GET | `/api/chat/stream` | 忙/待审批时发 `error {condition:"busy"}` |
+| POST | `/api/chat/stream` | 忙/待审批时发 `error {condition:"busy"}`；message 走 JSON body，兼容 GET query |
 | DELETE | `/api/chat/session` | 占用时 409，带 `status` |
 | POST | `/api/chat/session/truncate` | run/待审批时 409，带 `status`（编辑重发） |
 
