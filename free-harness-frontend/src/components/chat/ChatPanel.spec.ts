@@ -473,6 +473,52 @@ describe('ChatPanel', () => {
     wrapper.unmount()
   })
 
+  it('编辑重发：先按 content+index 截断，再发送新文本', async () => {
+    const stream = new ControlledSse()
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('/api/chat/history')) {
+        return ok({
+          current: 'sess_1',
+          sessions: [{ sessionId: 'sess_1', messageCount: 4, preview: '第一问' }],
+          messages: [
+            { role: 'user', content: '第一问', timestamp: 1 },
+            { role: 'assistant', content: '答一', timestamp: 2 },
+            { role: 'user', content: '要编辑', timestamp: 3 },
+            { role: 'assistant', content: '答二', timestamp: 4 },
+          ],
+        })
+      }
+      if (url.startsWith('/api/chat/session/truncate')) return ok({ truncated: true })
+      if (url === '/api/chat/stream') return stream.response
+      return ok({})
+    })
+    const wrapper = mountChat(pinia)
+    await flushPromises()
+
+    const edit = wrapper.findAll('button').find((b) => b.text().includes('编辑'))
+    expect(edit).toBeTruthy()
+    await edit!.trigger('click')
+    const editBox = wrapper.find('.edit-box textarea')
+    expect(editBox.exists()).toBe(true)
+    await editBox.setValue('改后的问题')
+    await wrapper.findAll('button').find((b) => b.text().includes('重发'))!.trigger('click')
+    await flushPromises()
+
+    const calls = vi.mocked(fetch).mock.calls
+    const cut = calls.find(([url]) => String(url).includes('/api/chat/session/truncate'))
+    expect(cut).toBeTruthy()
+    const cutUrl = new URL(String(cut![0]), 'http://localhost')
+    expect(cutUrl.searchParams.get('content')).toBe('要编辑')
+    expect(cutUrl.searchParams.get('index')).toBe('2')
+    const cutCall = calls.indexOf(cut!)
+    const streamIdx = calls.findIndex(([url]) => String(url) === '/api/chat/stream')
+    expect(streamIdx).toBeGreaterThan(cutCall)
+    expect(JSON.parse(String(calls[streamIdx][1]?.body)).message).toBe('改后的问题')
+    stream.close()
+    wrapper.unmount()
+  })
+
   it('停止等待：请求服务端停止并中止流', async () => {
     const stream = new ControlledSse()
     let signal: AbortSignal | undefined

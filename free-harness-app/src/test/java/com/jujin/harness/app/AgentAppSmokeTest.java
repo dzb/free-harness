@@ -246,6 +246,15 @@ class AgentAppSmokeTest {
             assertEquals(503, regenerate.statusCode(),
                 "无 LLM key 时重新生成预检必须 503（路由存在且不会先截断）: " + regenerate.body());
 
+            // 编辑重发：content 路径存在；空会话无匹配必须 404（不能假成功）
+            HttpResponse<String> truncate = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/chat/session/truncate"
+                        + "?sessionId=" + goalSession + "&userId=local&accountId=default"
+                        + "&content=not-found"))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(404, truncate.statusCode(), truncate.body());
+
             HttpResponse<String> goalCreate = client.send(HttpRequest.newBuilder(
                     URI.create("http://127.0.0.1:" + port + "/api/goals"))
                 .header("Content-Type", "application/json")
