@@ -308,7 +308,7 @@ class AgentRunnerTest {
             new AgentRunner.RunBudget(3, 300_000, 50));
         var r = runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
         assertEquals(AgentRunner.StopReason.BUDGET_EXHAUSTED, r.reason());
-        assertNull(r.answer(), "超时 worker 被取消，不把迟到回答当结果");
+        assertEquals("done", r.answer(), "改走空工具面强制收尾，不把迟到回答记成 ANSWERED");
     }
 
     @Test
@@ -706,6 +706,61 @@ class AgentRunnerTest {
         assertEquals("恢复后结论", r.answer());
         assertTrue(r.toolsUsed().contains("t1"), "挂起前用过的工具应透传累计");
         assertTrue(r.toolsUsed().contains("w1"), "批准的写调用已执行");
+    }
+
+    @Test
+    void resumeKeepsWrapupWindowAfterSlowApprovedTool() throws Exception {
+        var chat = new ScriptedChat();
+        var slowWrite = ToolDef.builder("w1").description("d")
+            .executor(args -> { Thread.sleep(1_500); return "ok"; }).build();
+        var registry = new AbilityRegistry(List.of(ability(slowWrite)));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()),
+            new AgentRunner.RunBudget(3, 300_000, 600));
+        chat.turns.add(toolTurn("c1", "w1", "data"));
+        var ex = assertThrows(AgentRunner.Suspended.class, () -> runner.run(SPEC,
+            Ability.Bindings.of(Map.of()), "任务",
+            new AgentRunner.Options("preamble", null, true)));
+        chat.turns.add(reply("收尾结论"));
+
+        var r = runner.resume(SPEC, Ability.Bindings.of(Map.of()),
+            new AgentRunner.Options("preamble", null, true), ex,
+            Map.of("c1", ApprovalDecision.approve()));
+        assertEquals("收尾结论", r.answer(),
+            "慢工具不能把最终收尾窗口吃光");
+        assertTrue(r.toolTrace().stream().anyMatch(t -> "w1".equals(t.tool())),
+            "已批准的慢工具结果必须保留在报告里");
+    }
+
+    @Test
+    void resumeWrapupKeepsFullMinimumWindow() {
+        assertEquals(30_000L, AgentRunner.resumeWrapupMs(30_000));
+        assertEquals(600L, AgentRunner.resumeWrapupMs(600));
+        assertEquals(0L, AgentRunner.resumeWrapupMs(0));
+    }
+
+    @Test
+    void resumeChargesApprovedToolTimeToNextSuspension() throws Exception {
+        var chat = new ScriptedChat();
+        var slowWrite = ToolDef.builder("w1").description("d")
+            .executor(args -> { Thread.sleep(80); return "ok"; }).build();
+        var registry = new AbilityRegistry(List.of(ability(slowWrite, writeTool("w2"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()),
+            AgentRunner.RunBudget.of(3, 300_000));
+        chat.turns.add(toolTurn("c1", "w1", "data"));
+        var first = assertThrows(AgentRunner.Suspended.class, () -> runner.run(SPEC,
+            Ability.Bindings.of(Map.of()), "任务",
+            new AgentRunner.Options("preamble", null, true)));
+        chat.turns.add(toolTurn("c2", "w2", "data"));
+
+        var second = assertThrows(AgentRunner.Suspended.class, () -> runner.resume(
+            SPEC, Ability.Bindings.of(Map.of()), new AgentRunner.Options("preamble", null, true),
+            first, Map.of("c1", ApprovalDecision.approve())));
+        assertTrue(second.elapsedMs >= 70,
+            "批准工具耗时必须计入下一次挂起的 elapsedMs: " + second.elapsedMs);
     }
 
     @Test
