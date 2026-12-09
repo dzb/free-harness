@@ -1226,6 +1226,12 @@ public final class ChatAgent {
 
     /** 结构化决策入口（备注 / 记住 / 参数修正）——先占会话运行，再记录决策。 */
     public ChatResponse resume(String toolCallId, ApprovalDecision decision, String sessionId) {
+        return resume(toolCallId, decision, sessionId, null);
+    }
+
+    /** 流式恢复入口：listener 只在本批最后一张卡真正续跑时收到增量。 */
+    public ChatResponse resume(String toolCallId, ApprovalDecision decision, String sessionId,
+                               ChatListener listener) {
         var peek = hitlStore.get(toolCallId);
         if (peek == null) return null;
         if (sessionId == null || !sessionId.equals(peek.sessionId())) return null;
@@ -1238,7 +1244,7 @@ public final class ChatAgent {
         ChatRunJournal journal = null;
         try {
             run.bind(Thread.currentThread());
-            return resumeAdmitted(toolCallId, decision, sessionId);
+            return resumeAdmitted(toolCallId, decision, sessionId, listener);
         } finally {
             Thread.interrupted();
             currentRun.remove();
@@ -1247,7 +1253,7 @@ public final class ChatAgent {
     }
 
     private ChatResponse resumeAdmitted(String toolCallId, ApprovalDecision decision,
-                                        String sessionId) {
+                                        String sessionId, ChatListener listener) {
         var result = hitlStore.decide(sessionId, toolCallId, decision);
         if (result == null) return null;   // 不存在/过期/跨会话
         var pend = result.pending();
@@ -1314,13 +1320,23 @@ public final class ChatAgent {
                     memCtx2.isBlank() ? null
                         : "## 长期记忆（自动注入，可直接引用）\n" + memCtx2));
             var opts = new com.jujin.harness.agent.runner.AgentRunner.Options(preamble2, null,
-                true, null, null, "chat").withToolDirectory().withApprovalScope(scope)
+                true,
+                listener == null ? null : u -> {
+                    try { listener.onToolUse(u); } catch (Exception ignored) { }
+                },
+                listener == null ? null : delta -> {
+                    try { listener.onDelta(delta); } catch (Exception ignored) { }
+                },
+                "chat").withToolDirectory().withApprovalScope(scope)
                 .withCancellation(this::isCancelled)
                 .withSteerSource(this::drainSteers);
             var activeRun = currentRun.get();
             if (activeRun != null) activeRun.markSteerable();
             var report = chatRunner().resume(SPEC, Ability.Bindings.of(liveRun), opts,
                 suspension, pend.decisions());
+            if (listener != null && report.usage() != null) {
+                try { listener.onUsage(report.usage()); } catch (Exception ignored) { }
+            }
             boolean anyApproved = pend.decisions().values().stream()
                 .anyMatch(ApprovalDecision::approved);
             String prefix = anyApproved

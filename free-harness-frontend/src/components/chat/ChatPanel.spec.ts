@@ -12,6 +12,18 @@ const ok = (body: unknown) => ({
   json: () => Promise.resolve(body),
 }) as unknown as Response
 
+function sseResponse(chunks: string[]): Response {
+  const encoder = new TextEncoder()
+  let i = 0
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (i < chunks.length) controller.enqueue(encoder.encode(chunks[i++]))
+      else controller.close()
+    },
+  })
+  return { ok: true, status: 200, body } as unknown as Response
+}
+
 /** 可控 EventSource 桩：记录 URL，手动 emit 事件驱动流式渲染。 */
 class FakeEventSource {
   static instances: FakeEventSource[] = []
@@ -110,6 +122,16 @@ describe('ChatPanel', () => {
           }],
         })
       }
+      if (url.startsWith('/api/chat/hitl/respond')) {
+        return sseResponse([
+          'data: {"status":"reset","runId":"run_1"}\n\n',
+          'data: {"status":"start","runId":"run_1"}\n\n',
+          'data: {"status":"block_start","runId":"run_1","index":0,"blockType":"text"}\n\n',
+          'data: {"status":"block_delta","runId":"run_1","index":0,"text":"恢复结果"}\n\n',
+          'data: {"status":"result","runId":"run_1","data":{"type":"TEXT","text":"恢复结果"}}\n\n',
+          'data: {"status":"done","runId":"run_1"}\n\n',
+        ])
+      }
       return ok({})
     })
 
@@ -119,6 +141,12 @@ describe('ChatPanel', () => {
     expect(wrapper.text()).toContain('待你批准')
     expect(wrapper.text()).toContain('写入长期记忆')
     expect(wrapper.text()).toContain('批准执行')
+
+    await wrapper.findAll('button').find((b) => b.text().includes('批准'))!.trigger('click')
+    await flushPromises()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await flushPromises()
+    expect(wrapper.text()).toContain('恢复结果')
   })
 
   it('恢复当前会话目标并可暂停', async () => {

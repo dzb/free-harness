@@ -159,6 +159,7 @@ AgentRunner.resume(spec, bindings, opts, suspension, decisions)
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | `/api/chat/hitl/respond` | 单卡决策；`decision` 接受 `approve/allow`、`reject/deny`、`skip`；可选 `comment`/`remember`/`modifiedArgs` |
+| POST | `/api/chat/hitl/respond?stream=1` | 同上，但最后一张卡齐备后的恢复轮返回 SSE（reset/start→block→result/error→done）；未齐备时只返回剩余卡 |
 | GET | `/api/chat/hitl/pending?sessionId=` | 当前会话未决批次（TUI `/approvals`、刷新页面恢复） |
 | GET | `/api/chat/approval/mode?sessionId=` | 当前模式 + 记忆条数 |
 | POST | `/api/chat/approval/mode` | `{sessionId, mode: ask|auto|readonly}` |

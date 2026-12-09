@@ -4,11 +4,25 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { NMessageProvider } from 'naive-ui'
 import NApprovalCard from './NApprovalCard.vue'
 
-const okResponse = (body: unknown) => ({
-  ok: true,
-  status: 200,
-  json: () => Promise.resolve(body),
-}) as unknown as Response
+function sseResponse(chunks: string[]): Response {
+  const encoder = new TextEncoder()
+  let i = 0
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (i < chunks.length) controller.enqueue(encoder.encode(chunks[i++]))
+      else controller.close()
+    },
+  })
+  return { ok: true, status: 200, body } as unknown as Response
+}
+
+/** 审批 v2 的单一终态响应 → SSE（测试里只关心 result 载荷）。 */
+const okResponse = (body: unknown) => sseResponse([
+  'data: {"status":"reset","runId":"run_test"}\n\n',
+  'data: {"status":"start","runId":"run_test"}\n\n',
+  `data: ${JSON.stringify({ status: 'result', runId: 'run_test', data: body })}\n\n`,
+  'data: {"status":"done","runId":"run_test"}\n\n',
+])
 
 type CardProps = {
   sessionId: string
@@ -66,9 +80,9 @@ describe('NApprovalCard', () => {
     await approve!.trigger('click')
     await flushPromises()
 
-    expect(fetch).toHaveBeenCalledWith('/api/chat/hitl/respond', expect.objectContaining({
+    expect(fetch).toHaveBeenCalledWith('/api/chat/hitl/respond?stream=1', expect.objectContaining({
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
     }))
     const init = vi.mocked(fetch).mock.calls[0][1] as RequestInit
     expect(JSON.parse(init.body as string)).toEqual({
@@ -78,6 +92,30 @@ describe('NApprovalCard', () => {
     expect(wrapper.text()).toContain('已批准，执行中…')
     const card = wrapper.findComponent(NApprovalCard)
     expect(card.emitted('responded')?.[0]?.[0]).toEqual({ ok: true, resumed: true })
+  })
+
+  it('流式恢复 → 先 emit stream-start/delta，再 emit responded', async () => {
+    vi.mocked(fetch).mockResolvedValue(sseResponse([
+      'data: {"status":"reset","runId":"run_1"}\n\n',
+      'data: {"status":"start","runId":"run_1"}\n\n',
+      'data: {"status":"block_start","runId":"run_1","index":0,"blockType":"text"}\n\n',
+      'data: {"status":"block_delta","runId":"run_1","index":0,"text":"恢复中"}\n\n',
+      'data: {"status":"result","runId":"run_1","data":{"type":"TEXT","text":"恢复中"}}\n\n',
+      'data: {"status":"done","runId":"run_1"}\n\n',
+    ]))
+    const wrapper = mountCard()
+    await findButton(wrapper, '批准')!.trigger('click')
+    await flushPromises()
+
+    const card = wrapper.findComponent(NApprovalCard)
+    expect(card.emitted('stream-start')).toHaveLength(1)
+    expect(card.emitted('stream-event')?.[0]?.[0]).toMatchObject({
+      status: 'block_start', blockType: 'text',
+    })
+    expect(card.emitted('stream-event')?.[1]?.[0]).toMatchObject({
+      status: 'block_delta', text: '恢复中',
+    })
+    expect(card.emitted('responded')?.[0]?.[0]).toMatchObject({ type: 'TEXT', text: '恢复中' })
   })
 
   it('拒绝 → POST decision=deny', async () => {
