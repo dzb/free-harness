@@ -43,7 +43,9 @@ class DeepDiagnosisRecordTest {
         sessions.addMessage(sid, ChatMessage.user("要重发的问题"));
         sessions.addMessage(sid, ChatMessage.assistant("要丢弃的回答"));
 
-        agent(sessions, null).truncateForRegenerate(sid);
+        var regenerated = agent(sessions, null).truncateForRegenerate(sid);
+        assertNotNull(regenerated);
+        assertEquals("要重发的问题", regenerated.message());
 
         var left = sessions.getMessages(sid);
         assertEquals(2, left.size(), "应从最后一条 user 起连同旧回答一起截断");

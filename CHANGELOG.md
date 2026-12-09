@@ -6,8 +6,12 @@
 ## Unreleased — 重新生成截断
 
 - 新增 `POST /api/chat/session/regenerate`：服务端从最后一条 user 起截断
-  （含旧 assistant），不再依赖前端渲染索引；前端先调用成功后再本地重发。
-- 回归：服务端最后 user/assistant 被截断、前端重新生成前先调用端点；docs/chat-session-runs 同步。
+  （含旧 assistant），不再依赖前端渲染索引；响应回传被移除的 user 文本与
+  attachmentIds，前端原样重发（附件内容不丢）。
+- 端点先做 LLM 就绪预检；无 user/未知会话 404；run/待审批 409。
+- Web 先调用成功后再本地重发；重发失败把问题放回输入框。
+- 回归：服务端最后 user/assistant 被截断、前端调用顺序与重发内容；
+  docs/chat-session-runs 同步。
 
 ## Unreleased — 深度诊断结果写入会话
 
