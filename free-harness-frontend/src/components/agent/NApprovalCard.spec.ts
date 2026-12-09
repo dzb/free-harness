@@ -13,7 +13,21 @@ function sseResponse(chunks: string[]): Response {
       else controller.close()
     },
   })
-  return { ok: true, status: 200, body } as unknown as Response
+  return {
+    ok: true,
+    status: 200,
+    body,
+    headers: { get: (name: string) => name.toLowerCase() === 'content-type' ? 'text/event-stream' : null },
+  } as unknown as Response
+}
+
+function jsonResponse(body: unknown): Response {
+  return {
+    ok: true,
+    status: 200,
+    headers: { get: (name: string) => name.toLowerCase() === 'content-type' ? 'application/json' : null },
+    json: () => Promise.resolve(body),
+  } as unknown as Response
 }
 
 /** 审批 v2 的单一终态响应 → SSE（测试里只关心 result 载荷）。 */
@@ -116,6 +130,20 @@ describe('NApprovalCard', () => {
       status: 'block_delta', text: '恢复中',
     })
     expect(card.emitted('responded')?.[0]?.[0]).toMatchObject({ type: 'TEXT', text: '恢复中' })
+  })
+
+  it('旧后端 JSON fallback：没有 SSE 时按 JSON 渲染', async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({ type: 'TEXT', text: '旧后端恢复完成' }))
+    const wrapper = mountCard()
+    await findButton(wrapper, '批准')!.trigger('click')
+    await flushPromises()
+
+    const card = wrapper.findComponent(NApprovalCard)
+    expect(card.emitted('stream-start')).toBeUndefined()
+    expect(card.emitted('responded')?.[0]?.[0]).toEqual({
+      type: 'TEXT', text: '旧后端恢复完成',
+    })
+    expect(wrapper.text()).toContain('已批准，执行中…')
   })
 
   it('拒绝 → POST decision=deny', async () => {
