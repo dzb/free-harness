@@ -129,6 +129,8 @@ public final class DiagnosisRunService {
                 : graph.diagnose(req.code(), req.market(), req.listener(), styleId,
                     req.account(), req.attachmentText());
             store.save(result, req.market(), styleId, fingerprint(req).orElse(null));
+            // 落账之后再发 result：ChatAgent 的深度诊断补写/客户端刷新依赖账本已可见。
+            if (req.listener() != null) req.listener().onEvent(DiagnosisEvent.result(result));
             return new Outcome(Optional.empty(), result);
         } finally {
             com.jujin.harness.diagnosis.DiagnosisInFlight.end(
