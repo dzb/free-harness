@@ -223,6 +223,10 @@ public final class AgentRunner {
         public final List<String> toolsUsed;
         public final List<ToolUse> toolTrace;
         public final boolean gaveUp;
+        /** 挂起发生在第几轮（从 1 开始）；0 = 旧快照/未知。 */
+        public final int turn;
+        /** 首段 run 已消耗的墙钟毫秒；0 = 旧快照/未知。 */
+        public final long elapsedMs;
         /** 本批全部调用（原顺序）。 */
         public final List<SuspendedCall> batch;
         /** 本批需要人工决策的卡片（原顺序，非空）。 */
@@ -231,6 +235,14 @@ public final class AgentRunner {
         Suspended(List<Map<String, Object>> messages, List<SuspendedCall> batch,
                   List<ApprovalRequest> pendingApprovals, String scratchpad,
                   List<String> toolsUsed, List<ToolUse> toolTrace, boolean gaveUp) {
+            this(messages, batch, pendingApprovals, scratchpad, toolsUsed, toolTrace,
+                gaveUp, 0, 0L);
+        }
+
+        Suspended(List<Map<String, Object>> messages, List<SuspendedCall> batch,
+                  List<ApprovalRequest> pendingApprovals, String scratchpad,
+                  List<String> toolsUsed, List<ToolUse> toolTrace, boolean gaveUp,
+                  int turn, long elapsedMs) {
             super("工具调用待人工审批: "
                 + (pendingApprovals.isEmpty() ? "?" : pendingApprovals.get(0).toolName()));
             this.messages = messages == null ? List.of() : List.copyOf(messages);
@@ -245,6 +257,8 @@ public final class AgentRunner {
             this.toolsUsed = toolsUsed == null ? List.of() : List.copyOf(toolsUsed);
             this.toolTrace = toolTrace == null ? List.of() : List.copyOf(toolTrace);
             this.gaveUp = gaveUp;
+            this.turn = Math.max(0, turn);
+            this.elapsedMs = Math.max(0L, elapsedMs);
         }
 
         /**
@@ -257,8 +271,19 @@ public final class AgentRunner {
                                         List<ApprovalRequest> pendingApprovals,
                                         String scratchpad, List<String> toolsUsed,
                                         List<ToolUse> toolTrace, boolean gaveUp) {
+            return restore(messages, batch, pendingApprovals, scratchpad, toolsUsed,
+                toolTrace, gaveUp, 0, 0L);
+        }
+
+        /** 带预算快照的恢复（旧快照 turn/elapsed 传 0）。 */
+        public static Suspended restore(List<Map<String, Object>> messages,
+                                        List<SuspendedCall> batch,
+                                        List<ApprovalRequest> pendingApprovals,
+                                        String scratchpad, List<String> toolsUsed,
+                                        List<ToolUse> toolTrace, boolean gaveUp,
+                                        int turn, long elapsedMs) {
             return new Suspended(messages, batch, pendingApprovals, scratchpad,
-                toolsUsed, toolTrace, gaveUp);
+                toolsUsed, toolTrace, gaveUp, turn, elapsedMs);
         }
 
         private static JsonObject parseArgs(String json) {
@@ -299,14 +324,27 @@ public final class AgentRunner {
     private final AbilityRegistry abilities;
     private final ReviewGate reviewGate;
     private final RunBudget budget;
+    /**
+     * notes 工具是否属于本 run 的工具面。不能看“剩余 maxTurns”：续跑预算会小于 8，
+     * 但挂起前 system prompt 已经承诺了 update_notes，中途摘掉会破坏前缀/提示一致性。
+     */
+    private final boolean notesEnabled;
 
     public AgentRunner(TurnChat llm, ToolRuntime toolRuntime, AbilityRegistry abilities,
                        ReviewGate reviewGate, RunBudget budget) {
+        this(llm, toolRuntime, abilities, reviewGate, budget,
+            budget != null && budget.maxTurns() >= 8);
+    }
+
+    /** 测试/续跑用：显式决定 notes 工具是否挂载（与剩余轮次解耦）。 */
+    public AgentRunner(TurnChat llm, ToolRuntime toolRuntime, AbilityRegistry abilities,
+                       ReviewGate reviewGate, RunBudget budget, boolean notesEnabled) {
         this.llm = llm;
         this.toolRuntime = toolRuntime;
         this.abilities = abilities;
         this.reviewGate = reviewGate;
         this.budget = budget;
+        this.notesEnabled = notesEnabled;
     }
 
     /**
@@ -707,7 +745,8 @@ public final class AgentRunner {
                 if (suspendOnAsk && !pending.isEmpty()) {
                     var requests = pending.stream().map(c -> approvalRequest(c, face)).toList();
                     throw new Suspended(new ArrayList<>(messages), batch, requests, scratchpad,
-                        List.copyOf(toolsUsed), List.copyOf(toolTrace), gaveUp);
+                        List.copyOf(toolsUsed), List.copyOf(toolTrace), gaveUp, turn,
+                        System.currentTimeMillis() - t0);
                 }
                 var batchRun = executeBatch(batch, face, directoryFace, messages, scratchpad,
                     toolsUsed, toolTrace, gaveUp, Map.of(), scope, spec, opts);
@@ -1074,7 +1113,7 @@ public final class AgentRunner {
             + "明确区分已完成与未完成部分。\n");
         // notes 指引按预算条件化：短预算 run（如 chat 3 轮）看到"8 轮长任务"规则
         // 是无效指令（只占前缀）——工具面与指引一致（cindy 分层原则：没挂的能力一个字都不提）
-        if (budget.maxTurns() >= 8) {
+        if (notesEnabled) {
             rules.append("- ").append(NOTES_TOOL).append(" 仅在预期超过 8 轮的长任务中用于固化结论"
                 + "（笔记不被压缩、工具结果会被压缩）；短任务不要调用——它会占掉一轮。\n");
         }
@@ -1207,7 +1246,7 @@ public final class AgentRunner {
      *  与 Rules 条件化同一语义（工具面与指引一致，cindy 分层原则）。 */
     private List<ToolDef> withNotesTool(AbilityRegistry.ToolFace face) {
         var tools = new ArrayList<>(face.tools());
-        if (budget.maxTurns() >= 8) tools.add(notesTool());
+        if (notesEnabled) tools.add(notesTool());
         return tools;
     }
 

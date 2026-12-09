@@ -169,7 +169,8 @@ class ChatSessionStoreTest {
         m.addMessage(sid, ChatMessage.assistant("旧回答"));
         m.addMessage(sid, ChatMessage.user("要保留的问题"));
 
-        m.truncateFrom(sid, 1);
+        var removed = m.truncateFrom(sid, 1);
+        assertEquals(2, removed.size(), "返回被移除的消息供 sidecar 清理");
         assertTrue(m.recentAttachments(sid).isEmpty(), "截断后不能继续注入旧附件");
         assertNull(m.memorySnapshot(sid), "截断后记忆快照应重建");
         assertEquals(1, m.getMessages(sid).size());
@@ -192,8 +193,12 @@ class ChatSessionStoreTest {
         sandbox(dir);
         var m = new ChatSessionStore(true);
         String sessionId = m.getOrCreateSession("userC");
+        ChatMessage lastEvicted = null;
         for (int i = 0; i < 120; i++)
-            m.addMessage(sessionId, new ChatMessage(ChatMessage.Role.USER, "消息" + i, LocalDateTime.now()));
+            lastEvicted = m.addMessage(sessionId,
+                new ChatMessage(ChatMessage.Role.USER, "消息" + i, LocalDateTime.now()));
         assertEquals(100, m.getMessages(sessionId).size(), "滚动窗口上限保持");
+        assertNotNull(lastEvicted);
+        assertEquals("消息19", lastEvicted.content(), "淘汰消息必须返回给 sidecar 清理方");
     }
 }

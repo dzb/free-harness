@@ -55,6 +55,8 @@ final class SuspensionCodec {
         }
         o.put("toolTrace", trace);
         o.put("gaveUp", s.gaveUp);
+        o.put("turn", s.turn);
+        o.put("elapsedMs", s.elapsedMs);
 
         var batch = JsonUtils.array();
         for (var c : s.batch) {
@@ -152,9 +154,12 @@ final class SuspensionCodec {
                 for (int i = 0; i < ua.size(); i++) used.add(ua.getString(i));
             }
 
+            Integer turn = o.getInt("turn");
+            Long elapsed = o.getLong("elapsedMs");
             return AgentRunner.Suspended.restore(messages, batch, pending,
                 scratchpad != null ? scratchpad : "", used, trace,
-                Boolean.TRUE.equals(o.getBoolean("gaveUp")));
+                Boolean.TRUE.equals(o.getBoolean("gaveUp")),
+                turn != null ? turn : 0, elapsed != null ? elapsed : 0L);
         } catch (Exception e) {
             LOG.warn("审批挂起态反序列化失败（降级为不可续跑）: {}", e.getMessage());
             return null;
