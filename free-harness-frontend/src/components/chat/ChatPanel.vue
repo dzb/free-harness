@@ -915,10 +915,20 @@ async function submitEdit(i: number) {
   const text = editText.value.trim()
   if (!text || thinking.value || editingIndex.value === null) return
   try {
-    const res = await fetch(
-      `/api/chat/session/truncate?sessionId=${encodeURIComponent(activeSessionId.value)}&userId=${encodeURIComponent(sessionId.value)}&${accountQuery()}&index=${i}`,
-      { method: 'POST' })
-    if (!res.ok) { messageApi.warning('截断失败：' + (await res.text())); return }
+    const target = messages.value[i]
+    const params = new URLSearchParams({
+      sessionId: activeSessionId.value,
+      userId: sessionId.value,
+      accountId: accountStore.activeId,
+      index: String(i),
+      content: target?.content || '',
+    })
+    const res = await fetch(`/api/chat/session/truncate?${params.toString()}`, { method: 'POST' })
+    if (!res.ok) {
+      const detail = await res.json().catch(() => ({}))
+      messageApi.warning('截断失败：' + (detail.error || `HTTP ${res.status}`))
+      return
+    }
   } catch { messageApi.warning('截断失败（网络）'); return }
   editingIndex.value = null
   editText.value = ''
@@ -929,8 +939,14 @@ async function submitEdit(i: number) {
   // 否则流式增量/工具轨迹不会实时渲染（组件测试抓到的真实 bug）
   const assistantMsg: ChatMsg = reactive({ role: 'assistant', content: '', timestamp: Date.now() })
   messages.value.push(assistantMsg)
+  thinking.value = true
   scrollDown()
-  chatViaStream(text, assistantMsg)
+  const ok = await chatViaStream(text, assistantMsg)
+  if (!ok) {
+    // 服务端已截断旧分支；至少把用户编辑文本放回输入框。
+    inputText.value = text
+    messageApi.warning('重发未完成，编辑内容已放回输入框')
+  }
 }
 
 function pushGreeting() {

@@ -54,6 +54,39 @@ class DeepDiagnosisRecordTest {
     }
 
     @Test
+    void editTruncatesByContentInsteadOfClientIndex(@TempDir Path dir) {
+        System.setProperty("harness.data.dir", dir.toString());
+        var sessions = new ChatSessionStore(false);
+        String sid = sessions.getOrCreateSession("local");
+        sessions.addMessage(sid, ChatMessage.user("问候"));
+        sessions.addMessage(sid, ChatMessage.assistant("忽略"));
+        sessions.addMessage(sid, ChatMessage.user("要编辑的问题"));
+        sessions.addMessage(sid, ChatMessage.assistant("旧回答"));
+
+        assertTrue(agent(sessions, null).truncateForEdit(sid, "要编辑的问题"));
+        var left = sessions.getMessages(sid);
+        assertEquals(2, left.size(), "按内容定位，不受前端问候/空消息索引偏移影响");
+        assertEquals("问候", left.get(0).content());
+    }
+
+    @Test
+    void editUsesIndexOnlyAsHintForDuplicateContent(@TempDir Path dir) {
+        System.setProperty("harness.data.dir", dir.toString());
+        var sessions = new ChatSessionStore(false);
+        String sid = sessions.getOrCreateSession("local");
+        sessions.addMessage(sid, ChatMessage.user("重复问题"));
+        sessions.addMessage(sid, ChatMessage.assistant("第一答"));
+        sessions.addMessage(sid, ChatMessage.user("另一问题"));
+        sessions.addMessage(sid, ChatMessage.assistant("第二答"));
+        sessions.addMessage(sid, ChatMessage.user("重复问题"));
+        sessions.addMessage(sid, ChatMessage.assistant("第三答"));
+
+        assertTrue(agent(sessions, null).truncateForEdit(sid, "重复问题", 0));
+        assertEquals(0, sessions.getMessages(sid).size(),
+            "hint 指向第一条重复内容时应从第一条截断，而不是最后一条");
+    }
+
+    @Test
     void writesTodayResultOnceAndIgnoresStaleFallback(@TempDir Path dir) {
         System.setProperty("harness.data.dir", dir.toString());
         var sessions = new ChatSessionStore(false);

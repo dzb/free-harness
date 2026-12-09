@@ -1063,8 +1063,8 @@ public final class ChatAgent {
     }
 
     /** 从 index 起截断会话消息流（消息编辑重发的服务端同断）。 */
-    public void truncateMessages(String sessionId, int index) {
-        if (sessionId == null || sessionId.isBlank()) return;
+    public int truncateMessages(String sessionId, int index) {
+        if (sessionId == null || sessionId.isBlank()) return 0;
         var run = sessionRuns.tryAcquire(sessionId);
         if (run == null) throw new SessionBusyException(status(sessionId));
         try {
@@ -1073,15 +1073,12 @@ public final class ChatAgent {
             }
             var removed = chatMemory.truncateFrom(sessionId, index);
             for (var message : removed) cleanupSidecars(blockStore, sessionId, message);
+            return removed.size();
         } finally {
             run.close();
         }
     }
 
-    /**
-     * 重新生成：服务端从最后一条 user 消息起截断（连同旧 assistant 回复）。
-     * 前端只按自己的渲染索引传 index 会受欢迎语/空消息影响，这里由服务端自己定位。
-     */
     /** 重新生成前被移除的最后一条 user 内容（附件 id 供客户端原样重发）。 */
     public record Regenerated(String message, java.util.List<String> attachmentIds) {}
 
@@ -1113,6 +1110,55 @@ public final class ChatAgent {
             var removed = chatMemory.truncateFrom(sessionId, userIdx);
             for (var message : removed) cleanupSidecars(blockStore, sessionId, message);
             return new Regenerated(prompt, attachments);
+        } finally {
+            run.close();
+        }
+    }
+
+    /**
+     * 编辑重发：按 user 消息原文定位（最后一条匹配），不再依赖客户端渲染索引。
+     * 历史 API 可能过滤问候/空消息，客户端 index 与服务端消息流并无稳定对应关系。
+     *
+     * @return false = 没有匹配的 user 消息
+     */
+    public boolean truncateForEdit(String sessionId, String content) {
+        return truncateForEdit(sessionId, content, null);
+    }
+
+    public boolean truncateForEdit(String sessionId, String content, Integer hintIndex) {
+        if (sessionId == null || sessionId.isBlank() || content == null || content.isBlank()) {
+            return false;
+        }
+        if (chatMemory.userIdOf(sessionId) == null) return false;
+        var run = sessionRuns.tryAcquire(sessionId);
+        if (run == null) throw new SessionBusyException(status(sessionId));
+        try {
+            if (!hitlStore.list(sessionId).isEmpty()) {
+                throw new SessionBusyException(status(sessionId));
+            }
+            var messages = chatMemory.getMessages(sessionId);
+            int userIdx = -1;
+            // 客户端 index 只是 hint（本地问候/空消息会让绝对下标漂移）；
+            // 只有它确实指向同内容 USER 时才采用，否则回落到最后一条匹配。
+            if (hintIndex != null && hintIndex >= 0 && hintIndex < messages.size()) {
+                var hinted = messages.get(hintIndex);
+                if (hinted.role() == ChatMessage.Role.USER && content.equals(hinted.content())) {
+                    userIdx = hintIndex;
+                }
+            }
+            if (userIdx < 0) {
+                for (int i = messages.size() - 1; i >= 0; i--) {
+                    var m = messages.get(i);
+                    if (m.role() == ChatMessage.Role.USER && content.equals(m.content())) {
+                        userIdx = i;
+                        break;
+                    }
+                }
+            }
+            if (userIdx < 0) return false;
+            var removed = chatMemory.truncateFrom(sessionId, userIdx);
+            for (var message : removed) cleanupSidecars(blockStore, sessionId, message);
+            return true;
         } finally {
             run.close();
         }
