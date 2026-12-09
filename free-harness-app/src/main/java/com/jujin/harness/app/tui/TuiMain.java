@@ -96,6 +96,12 @@ public final class TuiMain {
     private final LinkedHashMap<String, Integer> turnToolCounts = new LinkedHashMap<>();
     /** 多会话：当前活动会话（/api/chat/session 生命周期；空 = 未建，首条消息服务端自建）。 */
     private String activeSessionId = "";
+    /** 状态行快照缓存：命令后刷新，1.5s 内复用，避免每条行都打两个 HTTP。 */
+    private TuiStatusLine.Snapshot statusSnapshot;
+    private long statusFetchedAt;
+    private String statusSession;
+    private String statusAccount;
+
     /** 诊断完成事件游标（/api/diagnosis/events?after=）。 */
     private long diagnosisEventCursor = 0;
     /** 待发附件（/attach 上传后的 id+名），随下一条消息发出后清空。 */
@@ -203,6 +209,7 @@ public final class TuiMain {
         tui.loadStatus(terminal);
         tui.loadPrefs();
         tui.restoreSession(terminal);
+        tui.printStatusBar(terminal);
 
         while (true) {
             tui.pollDiagnosisEvents(terminal);   // 异步诊断完成通知（有则打印一行）
@@ -221,10 +228,12 @@ public final class TuiMain {
                 } else {
                     tui.chat(line, terminal);
                 }
+                tui.printStatusBar(terminal);   // 每条命令/每轮对话后刷新状态行
             } catch (UserInterruptException ignored) {
             } catch (EndOfFileException e) { break;
             } catch (Exception e) {
                 err(terminal, e.getMessage());
+                tui.printStatusBar(terminal);
             }
         }
         println(terminal, DIM + "  再见" + R);
@@ -361,6 +370,76 @@ public final class TuiMain {
             b.append("/help", TuiTheme.fg(TuiTheme.Role.PRIMARY));
             terminal.writer().println(b.toAnsi());
         } catch (Exception ignored) { toolCount = 0; }
+    }
+
+    /**
+     * 命令后的状态行：● 在线 · 账号 · 会话 · 运行中 · 待审批/排队/插话 · /help。
+     *
+     * <p>在线时每条命令后都重新取（状态必须新鲜）；离线时 5s 内复用失败结果，
+     * 避免后端不可达时每条命令都等两个 2s 超时。
+     */
+    void printStatusBar(Terminal terminal) {
+        var snap = fetchStatusSnapshot();
+        if (snap == null) return;
+        println(terminal, DIM + "  " + TuiStatusLine.render(snap) + R);
+    }
+
+    private TuiStatusLine.Snapshot fetchStatusSnapshot() {
+        long now = System.currentTimeMillis();
+        boolean sameTarget = statusSnapshot != null
+            && java.util.Objects.equals(statusSession, activeSessionId)
+            && java.util.Objects.equals(statusAccount, activeAccountId);
+        if (sameTarget && statusSnapshot != null && !statusSnapshot.online()
+                && now - statusFetchedAt < 5_000L) {
+            return statusSnapshot;
+        }
+
+        boolean online = false;
+        boolean busy = false;
+        int pending = 0;
+        int steers = 0;
+        int queued = 0;
+        String queueState = "";
+        try {
+            String path = "/api/chat/status?userId=" + ChatAgent.DEFAULT_USER_ID
+                + "&accountId=" + java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8);
+            if (activeSessionId != null && !activeSessionId.isBlank()) {
+                path += "&sessionId=" + java.net.URLEncoder.encode(activeSessionId, StandardCharsets.UTF_8);
+            }
+            var st = Json.parse(getRaw(path, 2));
+            online = true;
+            busy = Boolean.TRUE.equals(st.get("busy"));
+            pending = intOf(st.get("pendingHitl"));
+            steers = intOf(st.get("queuedSteers"));
+        } catch (Exception ignored) {
+            // 状态接口不可达：保留离线降级，不打印错误（下一行命令会重试）
+        }
+        try {
+            String path = "/api/chat/queue?userId=" + ChatAgent.DEFAULT_USER_ID
+                + "&accountId=" + java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8);
+            if (activeSessionId != null && !activeSessionId.isBlank()) {
+                path += "&sessionId=" + java.net.URLEncoder.encode(activeSessionId, StandardCharsets.UTF_8);
+            }
+            var q = Json.parse(getRaw(path, 2));
+            queueState = str(q, "state");
+            queued = ("queued".equals(queueState) || "running".equals(queueState)) ? 1 : 0;
+        } catch (Exception ignored) {
+            // 队列接口失败不影响状态行主体
+        }
+
+        statusSnapshot = new TuiStatusLine.Snapshot(online,
+            "default".equals(activeAccountId) ? "local" : activeAccountId,
+            activeSessionId, busy, pending, queued, steers, queueState);
+        statusFetchedAt = now;
+        statusSession = activeSessionId;
+        statusAccount = activeAccountId;
+        return statusSnapshot;
+    }
+
+    private static int intOf(Object v) {
+        if (v instanceof Number n) return Math.max(0, n.intValue());
+        try { return v == null ? 0 : Math.max(0, Integer.parseInt(String.valueOf(v))); }
+        catch (RuntimeException e) { return 0; }
     }
 
     // ── Tab 补全 ──
