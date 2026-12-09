@@ -380,7 +380,7 @@ const goal = ref<GoalView | null>(null)
 const queuedChat = ref<{ queueId: string; sid: string; text: string; placeholder: ChatMsg } | null>(null)
 let queuePollTimer: ReturnType<typeof setInterval> | null = null
 // 停止等待：关闭 SSE（服务端任务不受影响，结果照常落会话历史，刷新可恢复）
-const chatEventSource = ref<EventSource | null>(null)
+const chatAbortController = ref<AbortController | null>(null)
 
 // ── 多会话模型（chat-demo 第二批 2/3）──
 // sessionId（旧键 chat_session）= 浏览器侧稳定用户 id（保持既有数据连续性）；
@@ -609,7 +609,8 @@ let diagEventSource: EventSource | null = null
 onBeforeUnmount(() => {
   window.removeEventListener('fh-message-search', openSearch)
   if (diagEventSource) { diagEventSource.close(); diagEventSource = null }
-  if (chatEventSource.value) { chatEventSource.value.close(); chatEventSource.value = null }
+  chatAbortController.value?.abort()
+  chatAbortController.value = null
   if (recognition && dictating.value) { try { recognition.stop() } catch { /* ignore */ } }
   clearPending()
   stopQueuePoll()
@@ -634,8 +635,8 @@ onMounted(async () => {
 watch(() => accountStore.activeId, async (id, old) => {
   if (!accountWatchReady || !old || id === old) return
   if (thinking.value) {
-    chatEventSource.value?.close()
-    chatEventSource.value = null
+    chatAbortController.value?.abort()
+    chatAbortController.value = null
     thinking.value = false
   }
   resetQueueLocal()
@@ -1172,40 +1173,91 @@ function applyChatStreamEvent(assistantMsg: ChatMsg, ev: ChatStreamEvent): 'resu
 }
 
 /**
- * 对话 SSE 流式通道（对标 chat-demo 流式回复；chat-demo 第一批遗留项 1）。
+ * 对话 SSE 流式通道 — POST body 传消息，避免长文本/附件列表撞 URL 长度上限。
  * 工具调用事件渐进填进轨迹卡，result 事件形状与 POST /api/chat 一致——
  * applyChatResponse 一套逻辑通吃，HITL 审批卡 / 诊断升级流不受影响。
  */
-function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: string[]) {
+async function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: string[]) {
   lastStreamScroll = 0
-  const es = new EventSource(
-    `/api/chat/stream?userId=${encodeURIComponent(sessionId.value || 'default')}&message=${encodeURIComponent(text)}`
-    + `&accountId=${encodeURIComponent(accountStore.activeId)}`
-    + (activeSessionId.value ? `&sessionId=${encodeURIComponent(activeSessionId.value)}` : '')
-    + (attachmentIds?.length ? `&attachmentIds=${encodeURIComponent(attachmentIds.join(','))}` : ''))
-  chatEventSource.value = es
-  es.onmessage = (e) => {
-    if (!e.data || e.data.startsWith(':')) return   // heartbeat 注释行
-    try {
-      const ev = parseChatEvent(JSON.parse(e.data))
-      if (!ev) return
-      const outcome = applyChatStreamEvent(assistantMsg, ev)
-      if (!outcome) return
-      es.close(); chatEventSource.value = null
+  const abort = new AbortController()
+  chatAbortController.value = abort
+  let sawResult = false
+  try {
+    const res = await fetch('/api/chat/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify({
+        userId: sessionId.value || 'default',
+        message: text,
+        accountId: accountStore.activeId,
+        sessionId: activeSessionId.value || undefined,
+        attachmentIds: attachmentIds?.length ? attachmentIds : undefined,
+      }),
+      signal: abort.signal,
+    })
+    if (!res.ok) {
+      const detail = await res.json().catch(() => ({}))
+      assistantMsg.content = '❌ ' + (detail.error || `HTTP ${res.status}`)
       thinking.value = false
+      scrollDown()
+      return
+    }
+    if (!res.headers.get('content-type')?.toLowerCase().includes('text/event-stream')) {
+      throw new Error('服务端没有返回 SSE 流')
+    }
+    if (!res.body) throw new Error('响应没有可读流')
+
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    const handleEvent = (ev: ReturnType<typeof parseChatEvent>): boolean => {
+      if (!ev) return false
+      const outcome = applyChatStreamEvent(assistantMsg, ev)
+      if (!outcome) return false
+      thinking.value = false
+      scrollDown()
       if (outcome === 'result') {
+        sawResult = true
         refreshSessions()   // 首条消息后服务端才建会话——同步会话列表与当前 id
         void loadGoal()
       }
+      return true
+    }
+
+    try {
+      while (!sawResult) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        let nl: number
+        while ((nl = buffer.indexOf('\n')) >= 0 && !sawResult) {
+          const line = buffer.slice(0, nl).replace(/\r$/, '')
+          buffer = buffer.slice(nl + 1)
+          if (!line.startsWith('data:')) continue
+          const raw = line.slice(5).trim()
+          if (!raw) continue
+          try {
+            const ev = parseChatEvent(JSON.parse(raw))
+            if (handleEvent(ev)) break
+          } catch { /* skip parse errors */ }
+        }
+      }
+    } finally {
+      try { await reader.cancel() } catch { /* already closed */ }
+    }
+    if (!sawResult && thinking.value) {
+      assistantMsg.content = '⚠️ 连接中断——回复可能已在后台完成，刷新会话可见'
+      thinking.value = false
       scrollDown()
-    } catch { /* skip parse errors */ }
-  }
-  es.onerror = () => {
-    es.close(); chatEventSource.value = null
-    if (!thinking.value) return   // result 后的正常关闭
+    }
+  } catch (e) {
+    if (abort.signal.aborted) return
+    if (!thinking.value) return
     assistantMsg.content = '⚠️ 连接中断——回复可能已在后台完成，刷新会话可见'
     thinking.value = false
     scrollDown()
+  } finally {
+    if (chatAbortController.value === abort) chatAbortController.value = null
   }
 }
 
@@ -1222,8 +1274,8 @@ async function stopWaiting() {
       }),
     })
   } catch { /* 停止失败也关闭本地流，服务端结果仍会落历史 */ }
-  chatEventSource.value?.close()
-  chatEventSource.value = null
+  chatAbortController.value?.abort()
+  chatAbortController.value = null
   if (thinking.value) {
     const lastMsg = messages.value[messages.value.length - 1]
     if (lastMsg?.role === 'assistant' && !lastMsg.content) {
