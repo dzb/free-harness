@@ -176,7 +176,9 @@ async function respond(decision: 'approve' | 'reject' | 'skip', remember = false
     })
     if (!r.ok) {
       const detail = await r.json().catch(() => ({}))
-      throw new Error(detail.error || `HTTP ${r.status}`)
+      throw new Error(r.status === 403
+        ? '审批需要本机访问或 admin token；请使用本机或带鉴权的反向代理'
+        : (detail.error || `HTTP ${r.status}`))
     }
     // 跨版本兼容：旧后端没有 SSE 恢复，仍返回 application/json。
     const contentType = (r.headers.get('content-type') || '').toLowerCase()

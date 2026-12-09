@@ -682,7 +682,12 @@ async function restorePendingApproval(sid?: string) {
   try {
     const res = await fetch(`/api/chat/hitl/pending?sessionId=${encodeURIComponent(sid)}`
       + `&userId=${encodeURIComponent(sessionId.value)}&${accountQuery()}`)
-    if (!res.ok) return
+    if (!res.ok) {
+      if (res.status === 403) {
+        messageApi.warning('审批卡需要本机访问或 admin token；请使用本机或带鉴权的反向代理')
+      }
+      return
+    }
     const data = await res.json()
     const pending = (data.pending || []) as any[]
     if (!pending.length) return
@@ -1217,7 +1222,9 @@ async function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?
     })
     if (!res.ok) {
       const detail = await res.json().catch(() => ({}))
-      assistantMsg.content = '❌ ' + (detail.error || `HTTP ${res.status}`)
+      assistantMsg.content = '❌ ' + (res.status === 403
+        ? '对话需要本机访问或 admin token；请使用本机或带鉴权的反向代理'
+        : (detail.error || `HTTP ${res.status}`))
       thinking.value = false
       scrollDown()
       return false

@@ -110,6 +110,18 @@ public final class AppModule implements ModuleEx {
         binder.contribute(com.jujin.freeway.http.filter.HttpFilter.class)
             .addDeferred("csrf", c -> new CsrfFilter());
 
+        // ── chat 端点传输鉴权（非 loopback 需 admin token）──
+        binder.contribute(com.jujin.freeway.http.filter.HttpFilter.class)
+            .addDeferred("chat-auth", c -> {
+                try {
+                    return new ChatAuthFilter(c.get(com.jujin.harness.app.ops.AdminAuth.class));
+                } catch (RuntimeException noOpsModule) {
+                    // 部分模块容器（无 OpsModule）没有 AdminAuth，也没有 chat 路由；
+                    // 过滤器保持直通，避免单模块装配测试被意外阻塞。
+                    return new ChatAuthFilter(null);
+                }
+            });
+
         // ── Static frontend ─────────────────────────────────
         // withSpaFallback（freeway 2.0.0）：history-mode 深链（/chat 等）在静态与
         // 路由链都未命中时回退本 mount 的 index.html；带扩展名的缺失仍 404，

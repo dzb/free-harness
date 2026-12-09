@@ -9,8 +9,9 @@
 Free-Harness 是**单用户、本地优先**的 A 股分析/回测工具，不是多租户 SaaS：
 
 - HTTP 默认只绑定 `127.0.0.1`；非 loopback 部署必须在反向代理层做认证/隔离。
-- 配置了 `HARNESS_ADMIN_TOKEN` 后，非 loopback 来源访问 `/api/admin/**` 与 MCP 管理端点
-  必须带 `Authorization: Bearer <token>`；loopback 来源免 token（本机 Web UI）。
+- 配置了 `HARNESS_ADMIN_TOKEN` 后，非 loopback 来源访问 `/api/admin/**`、MCP 管理端点
+  以及整组 `/api/chat/**`（对话/审批/会话写入）必须带 `Authorization: Bearer <token>`；
+  loopback 来源免 token（本机 Web UI）。审批端点的 `userId` 是归属标签，不是认证凭证。
 - 对 `/api/**` 请求（含会执行 agent/诊断的 GET）有 Origin/Referer/Sec-Fetch-Site 同源校验；
   无浏览器头的 curl/TUI 放行。web_fetch 与远程 MCP 传输固定 DNS 解析结果，避免 rebinding。
 - HITL 审批：工具审批卡、记忆写入审批；`ChatHitlStore.take` 原子消费，同一 `toolCallId` 只能恢复一次；
