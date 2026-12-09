@@ -179,7 +179,7 @@ public final class ChatHandlers {
      * result {data}                           最终结果（含完整 blocks 序列）
      * error {condition, message}              错误（condition 供前端映射文案）
      * </pre>
-     * 兼容：旧客户端只看 delta/tool 事件仍可工作——新事件是增量补充。
+     * 只发块协议事件；旧 GET 客户端（TUI）同时识别 block_* 与旧字段。
      * result 事件复用 serializeResponse 形状——前端 applyChatResponse 一套逻辑通吃。
      * 断连不中止服务端对话（结果照常落会话历史，刷新可恢复）。
      */
@@ -225,7 +225,7 @@ public final class ChatHandlers {
         public void handle(HttpExchange ctx) throws Exception {
             if (!HandlerSupport.requireLlm(ctx, llm)) return;
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
-            String userId = body.get("userId") instanceof String s && !s.isBlank()
+            String userId = body.get("userId") instanceof String s
                 ? s : ChatAgent.DEFAULT_USER_ID;
             if (!HandlerSupport.requireSafeId(ctx, userId, "userId")) return;
             String message = body.get("message") instanceof String s ? s : "";
@@ -426,6 +426,12 @@ public final class ChatHandlers {
             for (Object o : l) if (o != null) out.add(o.toString());
             return out;
         }
+        // 兼容 GET 的逗号串搬进 JSON body；空串/空白视为无附件。
+        if (v instanceof String s && !s.isBlank()) {
+            var out = new ArrayList<String>();
+            for (String part : s.split(",")) if (!part.isBlank()) out.add(part.strip());
+            return out;
+        }
         return List.of();
     }
 
@@ -579,7 +585,7 @@ public final class ChatHandlers {
         public void handle(HttpExchange ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             String sessionId = body.get("sessionId") instanceof String s ? s : "";
-            String userId = body.get("userId") instanceof String s && !s.isBlank()
+            String userId = body.get("userId") instanceof String s
                 ? s : ChatAgent.DEFAULT_USER_ID;
             String accountId = body.get("accountId") instanceof String s && !s.isBlank()
                 ? s : com.jujin.harness.app.chat.ChatSessionStore.DEFAULT_ACCOUNT;
@@ -614,7 +620,7 @@ public final class ChatHandlers {
         public void handle(HttpExchange ctx) throws Exception {
             // 不预检 LLM：只有会话已有活跃 run 才会受理排队，而活跃 run 意味着 LLM 已就绪。
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
-            String userId = body.get("userId") instanceof String s && !s.isBlank()
+            String userId = body.get("userId") instanceof String s
                 ? s : ChatAgent.DEFAULT_USER_ID;
             String message = body.get("message") instanceof String s ? s : "";
             String sessionId = body.get("sessionId") instanceof String s ? s : "";
@@ -739,7 +745,7 @@ public final class ChatHandlers {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             String sessionId = body.get("sessionId") instanceof String s ? s : "";
             String message = body.get("message") instanceof String s ? s : "";
-            String userId = body.get("userId") instanceof String s && !s.isBlank()
+            String userId = body.get("userId") instanceof String s
                 ? s : ChatAgent.DEFAULT_USER_ID;
             String accountId = body.get("accountId") instanceof String s && !s.isBlank()
                 ? s : com.jujin.harness.app.chat.ChatSessionStore.DEFAULT_ACCOUNT;
@@ -822,7 +828,7 @@ public final class ChatHandlers {
                 return;
             }
             if (!HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
-            String userId = body.get("userId") instanceof String s && !s.isBlank()
+            String userId = body.get("userId") instanceof String s
                 ? s : ChatAgent.DEFAULT_USER_ID;
             String accountId = body.get("accountId") instanceof String s && !s.isBlank()
                 ? s : ChatSessionStore.DEFAULT_ACCOUNT;
@@ -966,7 +972,7 @@ public final class ChatHandlers {
                 return;
             }
             if (!HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
-            String userId = body.get("userId") instanceof String s && !s.isBlank()
+            String userId = body.get("userId") instanceof String s
                 ? s : ChatAgent.DEFAULT_USER_ID;
             String accountId = body.get("accountId") instanceof String s && !s.isBlank()
                 ? s : ChatSessionStore.DEFAULT_ACCOUNT;
