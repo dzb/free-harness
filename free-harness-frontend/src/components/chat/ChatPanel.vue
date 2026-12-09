@@ -281,6 +281,7 @@ interface HistoryMessage {
   blocks?: Array<{
     type?: string
     text?: string
+    thinking?: string
     name?: string
     argsSummary?: string
     summary?: string
@@ -295,7 +296,7 @@ function restoreChatMessage(m: HistoryMessage): ChatMsg {
     return [{
       index,
       blockType,
-      text: b.text,
+      text: b.type === 'thinking' ? b.thinking : b.text,
       tool: b.name,
       argsSummary: b.argsSummary,
       summary: b.summary,
@@ -308,7 +309,7 @@ function restoreChatMessage(m: HistoryMessage): ChatMsg {
       tool: b.tool || '',
       argsSummary: '',
       resultSummary: b.summary || '',
-      elapsedMs: 0,
+      elapsedMs: -1,
     }))
   return {
     role: m.role === 'user' ? 'user' : 'assistant',

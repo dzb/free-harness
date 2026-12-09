@@ -25,7 +25,7 @@ const openNames = ref<string[]>([])
       <div v-for="(t, i) in tools" :key="i" class="trace-item">
         <div class="trace-head">
           <span class="trace-tool">{{ t.title || t.tool }}</span>
-          <span class="trace-ms">{{ t.elapsedMs }}ms</span>
+          <span v-if="t.elapsedMs >= 0" class="trace-ms">{{ t.elapsedMs }}ms</span>
         </div>
         <div v-if="t.argsView || (t.argsSummary && t.argsSummary !== 'null')" class="trace-args">{{ t.argsView || t.argsSummary }}</div>
         <div v-if="t.resultSummary" class="trace-result">{{ t.resultSummary }}</div>

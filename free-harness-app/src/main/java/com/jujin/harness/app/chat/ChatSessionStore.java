@@ -174,7 +174,8 @@ public final class ChatSessionStore {
     /**
      * 添加消息到会话
      */
-    public void addMessage(String sessionId, ChatMessage message) {
+    /** @return 因滚动窗口被淘汰的旧消息（null = 未淘汰），供调用方清理 sidecar */
+    public ChatMessage addMessage(String sessionId, ChatMessage message) {
         loadIfPersisted(sessionId);
         List<ChatMessage> messages = sessionMessages.get(sessionId);
         if (messages == null) {
@@ -185,9 +186,10 @@ public final class ChatSessionStore {
 
         messages.add(message);
 
-        // 限制消息数量
+        // 限制消息数量；返回被淘汰的消息，避免 ChatBlockStore 全文成为孤儿。
+        ChatMessage evicted = null;
         if (messages.size() > MAX_MESSAGES_PER_SESSION) {
-            messages.remove(0);
+            evicted = messages.remove(0);
         }
 
         // 更新最后活跃时间
@@ -202,6 +204,7 @@ public final class ChatSessionStore {
         if (persistDir != null && md != null) {
             writeIndex(md.userId, md.accountId, sessionId);
         }
+        return evicted;
     }
 
     /** 账户级索引：sessions/{userId}.{account}.session；默认账户同时写旧索引。 */
