@@ -304,6 +304,8 @@ public final class AgentRunner {
     public static final double COMPACTION_THRESHOLD = 0.6;
     /** 压缩后保留的最近消息轮数下限（防压过头）。 */
     public static final int COMPACTION_KEEP_RECENT = 8;
+    /** 续跑批次耗时最多前置多少，必须给最终收尾留一个最小窗口。 */
+    static final long MIN_RESUME_WRAPUP_MS = 30_000L;
     private static final String NOTES_TOOL = "update_notes";
 
     /**
@@ -393,6 +395,8 @@ public final class AgentRunner {
      * 工具），为每个 call id 补 tool 消息（跳过/拒绝也有 observation），然后回到
      * 自由循环。全程零执行 → 全批补全，不在挂起点留下半批副作用。
      *
+     * @param opts      调用方必须传入**剩余**预算（轮次/墙钟）；本方法只额外计入批准批次
+     *                  的执行耗时，不会替调用方扣减前段轮次
      * @param decisions callId → 人工决策；未出现在表中的工具按预检自动放行（并重新
      *                  预检一次，防止审批期间规则被改）
      */
@@ -644,14 +648,25 @@ public final class AgentRunner {
         DeadlineExceeded() { super("agent turn exceeded wall-clock deadline"); }
     }
 
+    /** 续跑批次耗时前置时，deadline 中必须留下的最终收尾窗口。 */
+    static long resumeWrapupMs(long deadlineMs) {
+        return deadlineMs <= 0 ? 0L : Math.min(MIN_RESUME_WRAPUP_MS, deadlineMs);
+    }
+
     private RunReport driveOnce(AgentSpec spec, AbilityRegistry.ToolFace face,
                                 AbilityRegistry.ToolFace directoryFace, List<ToolDef> tools,
                                 List<Map<String, Object>> messages, String scratchpad0,
                                 List<String> toolsUsed, List<ToolUse> toolTrace0, boolean gaveUp0,
                                 Options opts, long priorElapsedMs)
         throws IOException, InterruptedException {
-        // 续跑前批准工具的执行时间必须计入同一 run 墙钟，而不是从 0 重新计时。
-        long t0 = System.currentTimeMillis() - Math.max(0L, priorElapsedMs);
+        // 续跑前批准工具的执行时间计入同一 run 墙钟，但最多前置到
+        // deadline 前留下 MIN_RESUME_WRAPUP_MS，避免慢工具把最终收尾窗口吃光。
+        // deadline 本身不足 30s 时全额保留，不能对折生产最小收尾窗口。
+        long wrapup = resumeWrapupMs(budget.deadlineMs());
+        long maxPrior = budget.deadlineMs() <= 0 ? 0L
+            : Math.max(0L, budget.deadlineMs() - wrapup);
+        long chargedPrior = Math.min(Math.max(0L, priorElapsedMs), maxPrior);
+        long t0 = System.currentTimeMillis() - chargedPrior;
         var toolTrace = new ArrayList<>(toolTrace0);
         boolean suspendOnAsk = opts != null && opts.suspendOnAsk();
         String scratchpad = scratchpad0;
@@ -697,8 +712,10 @@ public final class AgentRunner {
                 try {
                     reply = callTurn(messages, turnTools, opts, t0, budget);
                 } catch (DeadlineExceeded de) {
-                    return new RunReport(null, scratchpad, StopReason.BUDGET_EXHAUSTED, turn,
-                        List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
+                    // 与循环底部墙钟耗尽一致：先离开循环，再走无 deadline 守卫的
+                    // 空工具面强制收尾，避免批准工具已执行却只回一句失败。
+                    LOG.info("AgentRunner turn deadline hit at turn {}", turn);
+                    break;
                 }
                 if (reply.usage() != null) lastUsage = reply.usage();
 
