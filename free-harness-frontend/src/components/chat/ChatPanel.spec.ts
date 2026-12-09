@@ -239,6 +239,28 @@ describe('ChatPanel', () => {
     wrapper.unmount()
   })
 
+  it('刷新时服务端仍在跑 → 恢复停止入口', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('/api/chat/history')) {
+        return ok({
+          current: 'sess_1',
+          sessions: [{ sessionId: 'sess_1', messageCount: 1, preview: '长分析' }],
+          messages: [{ role: 'user', content: '写一段长分析', timestamp: 1 }],
+        })
+      }
+      if (url.startsWith('/api/chat/status')) return ok({ busy: true, pendingHitl: 0 })
+      return ok({})
+    })
+
+    const wrapper = mountChat(pinia)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('写一段长分析')
+    expect(wrapper.findAll('button').some((b) => b.text().includes('停止'))).toBe(true)
+    wrapper.unmount()
+  })
+
   it('空历史显示欢迎语', async () => {
     const wrapper = mountChat(pinia)
     await flushPromises()

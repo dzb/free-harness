@@ -672,6 +672,7 @@ async function restoreHistory() {
     }
     if (history.length) scrollDown()
     await restorePendingApproval(data.current)
+    await restoreChatStatus(data.current)
   } catch { /* 后端不可达时保持空会话 */ }
 }
 
@@ -718,6 +719,24 @@ async function restorePendingApproval(sid?: string) {
     })
     scrollDown()
   } catch { /* 后端不可达时忽略 */ }
+}
+
+/** 刷新/重进页面：服务端仍在跑时恢复“停止”入口，避免孤儿 run 只能等 15 分钟。 */
+async function restoreChatStatus(sid?: string) {
+  if (!sid) return
+  try {
+    const res = await fetch(`/api/chat/status?sessionId=${encodeURIComponent(sid)}`
+      + `&userId=${encodeURIComponent(sessionId.value)}&${accountQuery()}`)
+    if (!res.ok) return
+    const data = await res.json()
+    if (!data.busy || thinking.value) return
+    thinking.value = true
+    const last = messages.value[messages.value.length - 1]
+    if (!last || last.role !== 'assistant' || last.content || last.type) {
+      messages.value.push(reactive({ role: 'assistant', content: '', timestamp: Date.now() }))
+    }
+    scrollDown()
+  } catch { /* 状态不可达时保持空闲视图 */ }
 }
 
 const GOAL_STATUS_TEXT: Record<string, string> = {
@@ -868,6 +887,7 @@ async function onSessionSwitch(sid: string) {
       .map(restoreChatMessage)
     if (!messages.value.length) pushGreeting()
     scrollDown()
+    await restoreChatStatus(data.sessionId)
   } catch { messageApi.warning('切换失败（网络）') }
 }
 
