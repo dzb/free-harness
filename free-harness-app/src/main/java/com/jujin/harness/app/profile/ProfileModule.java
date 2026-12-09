@@ -16,6 +16,9 @@ public final class ProfileModule implements ModuleEx {
         binder.bind(ProfileGuidanceAgent.class).to(ProfileGuidanceAgent.class);
         binder.bind(StyleMatcher.class).to(StyleMatcher.class);
         binder.bind(StyleBasedStockPicker.class).to(StyleBasedStockPicker.class);
+        // get_profile / update_profile 进能力池；此前 ProfileAbility 未注册，chat 只能把画像写进长期记忆。
+        binder.contribute(com.jujin.harness.agent.ability.Ability.class)
+            .addDeferred(ProfileAbility.class);
 
         var routes = binder.contribute(Route.class);
         routes.add(Route.get("/api/profile", ProfileHandlers.GetProfile.class));

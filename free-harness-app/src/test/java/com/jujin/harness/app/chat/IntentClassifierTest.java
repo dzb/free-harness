@@ -87,6 +87,18 @@ class IntentClassifierTest {
     }
 
     @Test
+    void adviceWithJianyiDoesNotHijackRecommendationPath() {
+        // 真机回归（2026-12-09）：画像问答的回答里含“建议”，被荐股路径截胡；
+        // 该路径发现没有结构化画像就回“您还没有设置投资画像”，用户被迫重设画像。
+        for (String msg : new String[]{
+            "1 可以占到1/3仓位 2 还可以投入30万资金 3 周期可以是半年-2年 "
+                + "4 对宁德这种公司我不会止损，所以到达现在的价位后我才需要你的建议，看是否可以继续补",
+            "宁德时代我是在347建仓100股，目前被套，你是否建议继续补仓呢？"}) {
+            assertEquals(IntentClassifier.Intent.CHAT, classifier.classify(msg).intent(), msg);
+        }
+    }
+
+    @Test
     void recommendationRequestsStayOnRecommendationPath() {
         // 旧推荐路径保留：单只推荐/选股仍走画像流程
         assertEquals(IntentClassifier.Intent.STOCK_RECOMMENDATION,

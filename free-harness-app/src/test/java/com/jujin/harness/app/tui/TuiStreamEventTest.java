@@ -209,6 +209,46 @@ class TuiStreamEventTest {
     }
 
     @Test
+    void approvalResumeMergesToolSummaryIntoOneLine() throws Exception {
+        // 真机回归（2026-12-09）：审批挂起前后的两段 SSE 各自打摘要，同一条
+        // “本轮工具调用 1 次: memory_write x1”在终端出现两遍。续跑流必须接着
+        // 挂起前的计数，并在最终 result 只打一次合并摘要。
+        var out = new java.io.ByteArrayOutputStream();
+        var term = new org.jline.terminal.impl.DumbTerminal("test", "dumb",
+            new java.io.ByteArrayInputStream(new byte[0]), out,
+            java.nio.charset.StandardCharsets.UTF_8);
+        try {
+            var tui = new TuiMain("http://localhost");
+            String first = "data: {\"status\":\"start\"}\n"
+                + "data: {\"status\":\"block_start\",\"index\":0,\"blockType\":\"tool_use\","
+                + "\"tool\":\"memory_search\",\"argsSummary\":\"profile\"}\n"
+                + "data: {\"status\":\"result\",\"data\":{\"type\":\"APPROVAL_REQUEST\","
+                + "\"cards\":[]}}\n";
+            tui.readChatStream(new java.io.BufferedReader(new java.io.StringReader(first)),
+                term, new TuiMain.SpinWaiter(term));
+
+            String resumed = "data: {\"status\":\"start\"}\n"
+                + "data: {\"status\":\"block_start\",\"index\":0,\"blockType\":\"tool_use\","
+                + "\"tool\":\"memory_write\",\"argsSummary\":\"profile\"}\n"
+                + "data: {\"status\":\"block_start\",\"index\":1,\"blockType\":\"text\"}\n"
+                + "data: {\"status\":\"block_delta\",\"index\":1,\"text\":\"已保存\"}\n"
+                + "data: {\"status\":\"result\",\"data\":{\"type\":\"TEXT\","
+                + "\"text\":\"已保存\"}}\n";
+            tui.readChatStream(new java.io.BufferedReader(new java.io.StringReader(resumed)),
+                term, new TuiMain.SpinWaiter(term), true);
+        } finally {
+            term.close();
+        }
+        String text = out.toString(java.nio.charset.StandardCharsets.UTF_8)
+            .replaceAll("\u001b\\[[0-9;]*m", "");
+        assertEquals(1, count(text, "本轮工具调用"), "续跑前后只能有一条摘要: " + text);
+        assertTrue(text.contains("本轮工具调用 2 次"), "摘要应合并两段调用: " + text);
+        assertTrue(text.contains("memory_search ×1") && text.contains("memory_write ×1"),
+            "两段工具都应计入: " + text);
+        assertEquals(1, count(text, "已保存"));
+    }
+
+    @Test
     void elapsedFormatting() {
         assertEquals("0.0s", formatElapsed(0));
         assertEquals("1.5s", formatElapsed(1_500));
