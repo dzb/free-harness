@@ -273,7 +273,7 @@ public final class ChatAgent {
         String displayMessage = userMessage
             + (attachments.isEmpty() ? "" : "\n\n📎 " + attachments.stream()
                 .map(ChatAttachments.Attachment::name).reduce((a, b) -> a + ", " + b).orElse(""));
-        chatMemory.addMessage(sessionId, ChatMessage.user(displayMessage));
+        appendMessage(sessionId, ChatMessage.user(displayMessage));
 
         try {
             // 1. 意图识别
@@ -338,7 +338,7 @@ public final class ChatAgent {
             }
             LOG.error("Error processing chat message: {}", e.getMessage(), e);
             String errorMsg = "抱歉，处理您的消息时出现错误：" + e.getMessage();
-            chatMemory.addMessage(sessionId, ChatMessage.assistant(errorMsg));
+            appendMessage(sessionId, ChatMessage.assistant(errorMsg));
             return ChatResponse.error(errorMsg,
                 com.jujin.harness.diagnosis.LlmErrors.code(
                     com.jujin.harness.diagnosis.LlmErrors.classify(e)));
@@ -774,19 +774,51 @@ public final class ChatAgent {
      */
     static final int CHAT_MAX_TURNS = 8;
 
+    /** chat 单次 run（含审批续跑）的墙钟预算。 */
+    static final long CHAT_DEADLINE_MS = 15 * 60_000L;
+    /** chat 历史体量预算（首跑与续跑共用）。 */
+    static final int CHAT_MAX_CHARS = 300_000;
+    /** 超时后续跑给最终收尾的最小窗口（不再用 1ms 的假窗口）。 */
+    static final long CHAT_RESUME_MIN_DEADLINE_MS = 30_000L;
+
     /** chat 的自由循环执行器 — 预算 {@link #CHAT_MAX_TURNS} 轮、复核关（快进快出）、可挂起。
      *  墙钟 deadline 15 分钟（2026-11-22 随轮数一起放宽）：审计 2026-11-18 P1-4 引入 wall-clock
      *  兜底的初衷不变——防流式 LLM 挂死时请求无限悬置并占住并发闸门；15 分钟要装得下
      *  "诊断异步跑 2–5 分钟 + 两次查结果"这种真实链路。
      *  最后一轮由 runner 注入收尾指令并给空工具面，强制提前收敛。 */
     private com.jujin.harness.agent.runner.AgentRunner chatRunner() {
+        return chatRunner(new com.jujin.harness.agent.runner.AgentRunner.RunBudget(
+            CHAT_MAX_TURNS, CHAT_MAX_CHARS, CHAT_DEADLINE_MS));
+    }
+
+    private com.jujin.harness.agent.runner.AgentRunner chatRunner(
+            com.jujin.harness.agent.runner.AgentRunner.RunBudget budget) {
         return new com.jujin.harness.agent.runner.AgentRunner(
             new com.jujin.harness.diagnosis.runner.LlmTurnChat(chatLlm),
             toolRuntime, abilities,
             new com.jujin.harness.agent.runner.ReviewGate(
                 (v, ev, sp) -> com.jujin.harness.agent.runner.ReviewPolicy.Review.fp()),
-            new com.jujin.harness.agent.runner.AgentRunner.RunBudget(
-                CHAT_MAX_TURNS, 300_000, 15 * 60_000L));
+            budget, true);
+    }
+
+    /** 链式挂起：把本段消耗累加到上一段，保住单次 run 的预算不变量。 */
+    static com.jujin.harness.agent.runner.AgentRunner.Suspended accumulateSuspension(
+            com.jujin.harness.agent.runner.AgentRunner.Suspended previous,
+            com.jujin.harness.agent.runner.AgentRunner.Suspended next) {
+        return com.jujin.harness.agent.runner.AgentRunner.Suspended.restore(
+            next.messages, next.batch, next.pendingApprovals, next.scratchpad,
+            next.toolsUsed, next.toolTrace, next.gaveUp,
+            previous.turn + next.turn, previous.elapsedMs + next.elapsedMs);
+    }
+
+    /** 挂起后续跑预算：已用轮次/墙钟不重置；旧快照 0 值按全预算处理。 */
+    static com.jujin.harness.agent.runner.AgentRunner.RunBudget resumeBudget(
+            com.jujin.harness.agent.runner.AgentRunner.Suspended suspended) {
+        int remainingTurns = Math.max(1, CHAT_MAX_TURNS - Math.max(0, suspended.turn));
+        long remainingDeadline = Math.max(CHAT_RESUME_MIN_DEADLINE_MS,
+            CHAT_DEADLINE_MS - Math.max(0L, suspended.elapsedMs));
+        return new com.jujin.harness.agent.runner.AgentRunner.RunBudget(
+            remainingTurns, CHAT_MAX_CHARS, remainingDeadline);
     }
 
     /** 只有 web 工具**实际成功**过才允许写“已联网核验”；失败/空结果不算。 */
@@ -855,9 +887,26 @@ public final class ChatAgent {
             || response instanceof ChatResponse.ApprovalResponse) return;
         var blocks = blocksOf(response);
         if (!blocks.isEmpty()) {
-            chatMemory.addMessage(sessionId, ChatMessage.assistantOf(blocks));
+            appendMessage(sessionId, ChatMessage.assistantOf(blocks));
         } else if (response.text() != null) {
-            chatMemory.addMessage(sessionId, ChatMessage.assistant(response.text()));
+            appendMessage(sessionId, ChatMessage.assistant(response.text()));
+        }
+    }
+
+    /** 追加消息；滚动窗口淘汰旧消息时同步清理其工具结果 sidecar。 */
+    private void appendMessage(String sessionId, ChatMessage message) {
+        var evicted = chatMemory.addMessage(sessionId, message);
+        cleanupSidecars(blockStore, sessionId, evicted);
+    }
+
+    /** 删除一条消息里所有工具结果全文 sidecar（截断/滚动淘汰）。 */
+    static void cleanupSidecars(ChatBlockStore blockStore, String sessionId, ChatMessage message) {
+        if (blockStore == null || message == null) return;
+        for (var block : message.blocks()) {
+            if (block instanceof MessageBlock.ToolResult result
+                && result.detailRef() != null) {
+                blockStore.delete(sessionId, result.detailRef());
+            }
         }
     }
 
@@ -927,7 +976,7 @@ public final class ChatAgent {
                 + "。以下为已生成的部分内容：\n\n";
             String tools = r.tools().isEmpty() ? ""
                 : "\n\n工具轨迹：\n- " + String.join("\n- ", r.tools());
-            chatMemory.addMessage(sessionId, ChatMessage.assistant(head + r.text() + tools));
+            appendMessage(sessionId, ChatMessage.assistant(head + r.text() + tools));
         }
     }
 
@@ -973,7 +1022,8 @@ public final class ChatAgent {
             if (!hitlStore.list(sessionId).isEmpty()) {
                 throw new SessionBusyException(status(sessionId));
             }
-            chatMemory.truncateFrom(sessionId, index);
+            var removed = chatMemory.truncateFrom(sessionId, index);
+            for (var message : removed) cleanupSidecars(blockStore, sessionId, message);
         } finally {
             run.close();
         }
@@ -1365,7 +1415,10 @@ public final class ChatAgent {
                 .withSteerSource(this::drainSteers);
             var activeRun = currentRun.get();
             if (activeRun != null) activeRun.markSteerable();
-            var report = chatRunner().resume(SPEC, Ability.Bindings.of(liveRun), opts,
+            // 审批续跑沿用同一 run 的剩余预算：轮次从挂起点继续计，
+            // 墙钟扣掉挂起前已经消耗的部分，避免每次审批都重置 8 轮 / 15 分钟。
+            var report = chatRunner(resumeBudget(suspension))
+                .resume(SPEC, Ability.Bindings.of(liveRun), opts,
                 suspension, pend.decisions());
             if (listener != null && report.usage() != null) {
                 try { listener.onUsage(report.usage()); } catch (Exception ignored) { }
@@ -1379,8 +1432,10 @@ public final class ChatAgent {
             rememberAssistant(pend.sessionId(), resumed);
             return resumed;
         } catch (com.jujin.harness.agent.runner.AgentRunner.Suspended e2) {
-            // 续跑中再次挂起 — 登记新批次
-            var next = storePending(pend.sessionId(), e2, pend.run());
+            // 续跑中再次挂起 — 累加前一段预算后再登记新批次；
+            // 否则链式审批会把每一段都当成新 run，轮次/墙钟被逐段重置。
+            var accumulated = accumulateSuspension(pend.suspension(), e2);
+            var next = storePending(pend.sessionId(), accumulated, pend.run());
             return approvalResponse(next);
         } catch (com.jujin.harness.agent.tool.ToolRuntime.CancelledException ex) {
             LOG.info("Chat resume cancelled: {}", ex.getMessage());

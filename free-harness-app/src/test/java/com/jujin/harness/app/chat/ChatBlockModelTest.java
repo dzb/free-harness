@@ -164,6 +164,13 @@ class ChatBlockModelTest {
             assertNull(bs.load("sess_a", "../../../etc/passwd"));
             assertNull(bs.load("sess_a", "notauuid.txt"));
 
+            // 单条 sidecar 清理（消息截断/编辑重发）
+            String ref2 = bs.save("sess_a", "get_quote", "y".repeat(5000));
+            assertNotNull(ref2);
+            ChatAgent.cleanupSidecars(bs, "sess_a", ChatMessage.assistantOf(List.of(
+                new MessageBlock.ToolResult("c2", "get_quote", "summary", ref2))));
+            assertNull(bs.load("sess_a", ref2), "淘汰/截断消息应删除对应 sidecar");
+
             // 会话清理
             bs.deleteSession("sess_a");
             assertNull(bs.load("sess_a", ref));

@@ -662,10 +662,27 @@ class AgentRunnerTest {
             new AgentRunner.Options("preamble", null, true)));
         assertEquals("w1", ex.toolName);
         assertEquals("c1", ex.toolCallId);
+        assertEquals(1, ex.turn, "挂起轮次必须随 Suspended 传给续跑");
+        assertTrue(ex.elapsedMs >= 0, "挂起前墙钟必须可度量");
         // messages 最后一条 = 含本 tool_calls 的 assistant 消息
         var last = ex.messages.get(ex.messages.size() - 1);
         assertEquals("assistant", last.get("role"));
         assertNotNull(last.get("tool_calls"));
+    }
+
+    @Test
+    void notesToolSurvivesSmallResumeBudget() throws Exception {
+        var chat = new ScriptedChat();
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()),
+            new AgentRunner.RunBudget(3, 300_000, 0), true);
+        chat.turns.add(reply("done"));
+        runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+        assertTrue(chat.turnCalls.get(0).tools().stream()
+                .anyMatch(t -> "update_notes".equals(t.name())),
+            "续跑剩余轮次 <8 时 notes 工具不能消失（提示词仍承诺它）");
     }
 
     @Test

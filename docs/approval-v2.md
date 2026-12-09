@@ -195,7 +195,7 @@ AgentRunner.resume(spec, bindings, opts, suspension, decisions)
 - **完整挂起态**原子落盘 `sessions/hitl-pending.json`（文件权限 600）：
   - `suspension`：到挂起点为止的完整 messages（system + history + assistant
     tool_calls）、本批 `batch`/`pendingApprovals`、`toolTrace`（含 fullResult）、
-    scratchpad、toolsUsed、gaveUp；
+    scratchpad、toolsUsed、gaveUp、已用轮次 `turn` 与挂起前墙钟 `elapsedMs`；
   - `run`：运行绑定的可持久化投影（market/code/account/userId 等简单值）；
     `DataFetchSnapshot` 不序列化，重启时按 code **重建新快照**（旧快照本来也不可
     跨进程复用，丢缓存只会多取一次数据）。
@@ -206,6 +206,12 @@ AgentRunner.resume(spec, bindings, opts, suspension, decisions)
 - 两种降级态（仍返回明确提示，不 404/NPE）：
   - 单个挂起态超过 8,000,000 字符（例如超大图片 data URL）→ 只落元数据；
   - 旧版 `hitl-pending.json`（没有 `suspension` 字段）。
+- 续跑沿用同一 run 的剩余预算：轮次从挂起点继续计，墙钟扣掉挂起前已消耗部分；
+  链式挂起把各段 `turn`/`elapsedMs` 累加，不会每次审批重置 8 轮 / 15 分钟；
+  旧挂起态缺字段时按 0 处理。`update_notes` 是否挂载按会话首跑决定，剩余轮次
+  小于 8 也不中途摘掉，避免与挂起时的 system prompt 不一致。
+  为防审批后无法收尾，超时续跑仍给至少 30s/1 轮；链式审批每段都有这个最小窗口，
+  因此墙钟不是严格硬上界，但不会因审批重置整段预算。
 - 同一会话同时只允许一批在途审批；新挂起会作废旧批（一次对话只有一个活动循环）。
 - 审批卡本身不写会话主消息流：刷新后由 `/api/chat/hitl/pending` 重建；
   续跑后的最终回答才作为 assistant 消息落盘。

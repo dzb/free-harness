@@ -174,7 +174,8 @@ public final class ChatSessionStore {
     /**
      * 添加消息到会话
      */
-    public void addMessage(String sessionId, ChatMessage message) {
+    /** @return 因滚动窗口被淘汰的旧消息（null = 未淘汰），供调用方清理 sidecar */
+    public ChatMessage addMessage(String sessionId, ChatMessage message) {
         loadIfPersisted(sessionId);
         List<ChatMessage> messages = sessionMessages.get(sessionId);
         if (messages == null) {
@@ -185,9 +186,10 @@ public final class ChatSessionStore {
 
         messages.add(message);
 
-        // 限制消息数量
+        // 限制消息数量；返回被淘汰的消息，避免 ChatBlockStore 全文成为孤儿。
+        ChatMessage evicted = null;
         if (messages.size() > MAX_MESSAGES_PER_SESSION) {
-            messages.remove(0);
+            evicted = messages.remove(0);
         }
 
         // 更新最后活跃时间
@@ -202,6 +204,7 @@ public final class ChatSessionStore {
         if (persistDir != null && md != null) {
             writeIndex(md.userId, md.accountId, sessionId);
         }
+        return evicted;
     }
 
     /** 账户级索引：sessions/{userId}.{account}.session；默认账户同时写旧索引。 */
@@ -266,6 +269,11 @@ public final class ChatSessionStore {
         } catch (Exception e) {
             LOG.warn("会话 {} 落盘失败（不影响对话）: {}", sessionId, e.getMessage());
         }
+    }
+
+    /** 块序列 → API/落盘共用的 JSON 行（type 判别字段 + 各块字段）。 */
+    public static java.util.List<Map<String, Object>> blocksToJson(List<MessageBlock> blocks) {
+        return serializeBlocks(blocks);
     }
 
     /** 块序列 → JSON 行（type 判别字段 + 各块字段）。 */
@@ -448,12 +456,15 @@ public final class ChatSessionStore {
      * 从 index 起截断（消息编辑重发：index=被编辑的 user 消息位置，其后全部丢弃）。
      * 本地视图与服务端真源必须同断——否则刷新复活被删消息。
      */
-    public void truncateFrom(String sessionId, int index) {
+    /** @return 被移除的消息（供调用方清理工具结果 sidecar）；无效索引返回空表 */
+    public List<ChatMessage> truncateFrom(String sessionId, int index) {
         loadIfPersisted(sessionId);
         List<ChatMessage> messages = sessionMessages.get(sessionId);
-        if (messages == null) return;
+        if (messages == null) return List.of();
+        List<ChatMessage> removed;
         synchronized (messages) {
-            if (index < 0 || index >= messages.size()) return;
+            if (index < 0 || index >= messages.size()) return List.of();
+            removed = List.copyOf(messages.subList(index, messages.size()));
             messages.subList(index, messages.size()).clear();
             persistSession(sessionId, messages);
             // 分支已改写：旧的附件窗口/记忆快照属于被丢弃的后半段，必须清掉，
@@ -468,6 +479,7 @@ public final class ChatSessionStore {
         }
         LOG.info("Session {} truncated from index {} ({} messages left)",
             sessionId, index, messages.size());
+        return removed;
     }
 
     /**

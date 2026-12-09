@@ -261,6 +261,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - collect/plan/trader/pm 失败或 stop → run 抛错不落缓存；pm-loop 兜底失败仍落账（`status=failed`），但 `findCached`/`existsToday`/`loadToday` 一律排除，不冒充当日完成；诊断入口 `DiagnosisInFlight` 同 (market,code,style,mode) 409；组合回测 `BacktestGuard` single-flight + 开跑 `resetRunCaches()`。
 - 维护窗口 `MaintenanceGuard`（DataPack 导入）：进入时拒绝新工作单元、排空在途（30s 上限，`maintenance.drain.timeout.ms` 可覆盖）；导入走「临时目录解压 → `integrity_check`（file: URI 只读）→ 两级关池 → ATOMIC_MOVE 替换 → 失败自动回滚」。lease 覆盖：诊断 / 组合成交 / 批量评分 / 回测 job+同步端点 / 调度任务（定时+手动）+ 启动自愈；维护中 503 或 skipped-maintenance。**两级关池**：可恢复池（AppDatabases/账号库，失败中止可恢复）→ 主 market.db 池（freeway Database close **不可逆**，最后关；关成功即承诺换库，导入响应带 `restartRequired`——重启生效，此后 market.db 访问 fail-fast）。
 - 诊断读取契约：`DiagnosisScope{FORMAL, ALL}`——`loadLatest`/`loadRecent` **默认 FORMAL**（排除 `orchestration=pm-loop`）；只有 `/history?scope=all` 显式请求才返回 quick，且响应保留 orchestration 供 UI 标记。
+- HITL 续跑沿用初始 chat run 的剩余轮次/墙钟；链式挂起把各段已用预算累加，不因每次审批重置 8 轮 / 15 分钟。
 - CN 日线唯一写入方 = DataCollector（read-through 亦委托之），口径切换单事务；评分/回测价格口径一致性由 `KlineAdjustConsistencyTest` 钉死（QFQ ≤ raw）。
 - 调度：per-task 互斥（定时与手动 trigger 共用，撞车 409/skipped）；**30s 墙钟 tick** 判定（`过点 && 今天没跑过`；休眠/挂起后醒来首拍即补跑）；状态文件原子写；心跳 tick 5 分钟（独立线程，节拍判定在 `HeartbeatClock`）。
 - 复权不变量：HFQ=raw×factor(t)/factor(t₀)；周/月线仅由日线派生（回补周一/月首 + 范围删旧自愈）。
