@@ -1082,8 +1082,12 @@ public final class ChatAgent {
      * 重新生成：服务端从最后一条 user 消息起截断（连同旧 assistant 回复）。
      * 前端只按自己的渲染索引传 index 会受欢迎语/空消息影响，这里由服务端自己定位。
      */
-    public void truncateForRegenerate(String sessionId) {
-        if (sessionId == null || sessionId.isBlank()) return;
+    /** 重新生成前被移除的最后一条 user 内容（附件 id 供客户端原样重发）。 */
+    public record Regenerated(String message, java.util.List<String> attachmentIds) {}
+
+    public Regenerated truncateForRegenerate(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) return null;
+        if (chatMemory.userIdOf(sessionId) == null) return null;
         var run = sessionRuns.tryAcquire(sessionId);
         if (run == null) throw new SessionBusyException(status(sessionId));
         try {
@@ -1098,9 +1102,17 @@ public final class ChatAgent {
                     break;
                 }
             }
-            if (userIdx < 0) return;
+            if (userIdx < 0) return null;
+            String prompt = messages.get(userIdx).content();
+            if (prompt == null || prompt.isBlank()) return null;
+            // 历史里的 user 消息带 📎 名称行；重发时附件内容由 attachmentIds 注入，
+            // 不能把名称行当正文再发一次。
+            int attachLine = prompt.lastIndexOf("\n\n📎 ");
+            if (attachLine >= 0) prompt = prompt.substring(0, attachLine);
+            var attachments = chatMemory.recentAttachments(sessionId);
             var removed = chatMemory.truncateFrom(sessionId, userIdx);
             for (var message : removed) cleanupSidecars(blockStore, sessionId, message);
+            return new Regenerated(prompt, attachments);
         } finally {
             run.close();
         }

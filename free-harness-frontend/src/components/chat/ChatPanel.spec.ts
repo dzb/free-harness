@@ -436,7 +436,7 @@ describe('ChatPanel', () => {
 
   it('重新生成前先截断服务端最后 user/assistant', async () => {
     const stream = new ControlledSse()
-    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       if (url.startsWith('/api/chat/history')) {
         return ok({
@@ -449,7 +449,10 @@ describe('ChatPanel', () => {
         })
       }
       if (url.startsWith('/api/chat/session/regenerate')) return ok({ regenerated: true })
-      if (url === '/api/chat/stream') return stream.response
+      if (url === '/api/chat/stream') {
+        expect(init?.method).toBe('POST')
+        return stream.response
+      }
       return ok({})
     })
     const wrapper = mountChat(pinia)
@@ -460,8 +463,12 @@ describe('ChatPanel', () => {
     await btn!.trigger('click')
     await flushPromises()
 
-    expect(vi.mocked(fetch).mock.calls.some(([url]) =>
-      String(url).includes('/api/chat/session/regenerate'))).toBe(true)
+    const calls = vi.mocked(fetch).mock.calls
+    const regenIdx = calls.findIndex(([url]) => String(url).includes('/api/chat/session/regenerate'))
+    const streamIdx = calls.findIndex(([url]) => String(url) === '/api/chat/stream')
+    expect(regenIdx).toBeGreaterThanOrEqual(0)
+    expect(streamIdx).toBeGreaterThan(regenIdx)
+    expect(JSON.parse(String(calls[streamIdx][1]?.body)).message).toBe('旧问题')
     stream.close()
     wrapper.unmount()
   })
