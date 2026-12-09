@@ -241,7 +241,13 @@ public final class ChatSessionStore {
         try {
             java.nio.file.Files.createDirectories(persistDir);
             var rows = new java.util.ArrayList<Map<String, Object>>();
-            for (ChatMessage m : messages) {
+            // 快照迭代：addMessage 与 truncate/clear 可能并发，synchronizedList 的
+            // 迭代器本身不持锁，直接 for-each 会 CME 或写出半截历史。
+            java.util.List<ChatMessage> snapshot;
+            synchronized (messages) {
+                snapshot = java.util.List.copyOf(messages);
+            }
+            for (ChatMessage m : snapshot) {
                 var row = new java.util.LinkedHashMap<String, Object>();
                 row.put("role", m.role().name());
                 row.put("content", m.content());
@@ -332,6 +338,7 @@ public final class ChatSessionStore {
      * 归属关系，sidecar 是最低侵入的载体（索引文件只指向"当前"会话）。
      */
     private void writeMeta(String sessionId) {
+        if (persistDir == null) return;
         var md = sessionMetadata.get(sessionId);
         if (md == null) return;
         try {
@@ -449,6 +456,15 @@ public final class ChatSessionStore {
             if (index < 0 || index >= messages.size()) return;
             messages.subList(index, messages.size()).clear();
             persistSession(sessionId, messages);
+            // 分支已改写：旧的附件窗口/记忆快照属于被丢弃的后半段，必须清掉，
+            // 否则下一轮会继续注入已删除分支的附件和记忆。
+            var md = sessionMetadata.get(sessionId);
+            if (md != null) {
+                md.recentAttachments = java.util.List.of();
+                md.attachmentsTurn = -1;
+                md.memorySnapshot = null;
+                writeMeta(sessionId);
+            }
         }
         LOG.info("Session {} truncated from index {} ({} messages left)",
             sessionId, index, messages.size());
@@ -459,7 +475,12 @@ public final class ChatSessionStore {
      */
     public List<ChatMessage> getMessages(String sessionId) {
         loadIfPersisted(sessionId);
-        return sessionMessages.getOrDefault(sessionId, List.of());
+        List<ChatMessage> live = sessionMessages.get(sessionId);
+        if (live == null) return List.of();
+        // 返回不可变快照：/history 与历史回放可能在 run 追加消息时并发读取。
+        synchronized (live) {
+            return List.copyOf(live);
+        }
     }
 
 
@@ -591,7 +612,9 @@ public final class ChatSessionStore {
         if (persistDir != null) {
             for (var f : listDirSafe()) {
                 String name = f.getFileName().toString();
-                if (name.startsWith("sess_") && name.endsWith(".json"))
+                // meta sidecar 也是 sess_*.json；不能把它当成一个会话 id。
+                if (name.startsWith("sess_") && name.endsWith(".json")
+                    && !name.endsWith(".meta.json"))
                     ids.add(name.substring("sess_".length(), name.length() - ".json".length()));
             }
         }
@@ -663,6 +686,7 @@ public final class ChatSessionStore {
         memoryWatermarks.remove(sessionId);
         if (persistDir != null) {
             deleteQuietly(persistDir.resolve(safeName(sessionId) + ".json"));
+            deleteQuietly(persistDir.resolve(safeName(sessionId) + ".meta.json"));
             deleteQuietly(persistDir.resolve(safeName(sessionId) + ".digested"));
         }
 

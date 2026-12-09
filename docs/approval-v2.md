@@ -124,7 +124,7 @@ LLM 返回 tool_calls
 ### 4.3 逐卡决策
 
 ```
-POST /api/chat/hitl/respond {sessionId, toolCallId, decision, comment?, remember?, modifiedArgs?}
+POST /api/chat/hitl/respond {sessionId, userId?, accountId?, toolCallId, decision, comment?, remember?, modifiedArgs?}
   → ChatHitlStore.decide 记录一张卡
   → 本批未齐备：返回 APPROVAL_REQUEST（剩余 cards）
   → 本批齐备：原子移出批次，进入 4.4
@@ -158,14 +158,14 @@ AgentRunner.resume(spec, bindings, opts, suspension, decisions)
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/chat/hitl/respond` | 单卡决策；`decision` 接受 `approve/allow`、`reject/deny`、`skip`；可选 `comment`/`remember`/`modifiedArgs` |
+| POST | `/api/chat/hitl/respond` | 单卡决策；`decision` 接受 `approve/allow`、`reject/deny`、`skip`；可选 `comment`/`remember`/`modifiedArgs`；`userId`/`accountId` 做会话归属校验（缺省 local/default） |
 | POST | `/api/chat/hitl/respond?stream=1` | 同上，但最后一张卡齐备后的恢复轮返回 SSE（reset/start→block→result/error→done）；未齐备时只返回剩余卡 |
 
 > 跨版本兼容：Web/TUI 先看 `Content-Type`；旧后端仍返回 `application/json` 时走
 > 非流式 JSON 分支。Web 读到 result 后会 `reader.cancel()`，不留未读完的响应体。
-| GET | `/api/chat/hitl/pending?sessionId=` | 当前会话未决批次（TUI `/approvals`、刷新页面恢复） |
-| GET | `/api/chat/approval/mode?sessionId=` | 当前模式 + 记忆条数 |
-| POST | `/api/chat/approval/mode` | `{sessionId, mode: ask|auto|readonly}` |
+| GET | `/api/chat/hitl/pending?sessionId=&userId=&accountId=` | 当前会话未决批次（TUI `/approvals`、刷新页面恢复）；校验会话归属 |
+| GET | `/api/chat/approval/mode?sessionId=&userId=&accountId=` | 当前模式 + 记忆条数；校验会话归属 |
+| POST | `/api/chat/approval/mode` | `{sessionId, userId?, accountId?, mode: ask|auto|readonly}`；校验会话归属 |
 
 响应 `APPROVAL_REQUEST` 同时带新旧字段：
 
@@ -207,6 +207,8 @@ AgentRunner.resume(spec, bindings, opts, suspension, decisions)
   - 单个挂起态超过 8,000,000 字符（例如超大图片 data URL）→ 只落元数据；
   - 旧版 `hitl-pending.json`（没有 `suspension` 字段）。
 - 同一会话同时只允许一批在途审批；新挂起会作废旧批（一次对话只有一个活动循环）。
+- 审批卡本身不写会话主消息流：刷新后由 `/api/chat/hitl/pending` 重建；
+  续跑后的最终回答才作为 assistant 消息落盘。
 
 ## 7. TUI（JLine）
 

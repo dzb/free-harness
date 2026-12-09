@@ -140,6 +140,54 @@ class ChatSessionStoreTest {
     }
 
     @Test
+    void clearSessionRemovesMessageAndMetaSidecars(@TempDir Path dir) {
+        Path persistDir = sandbox(dir);
+        var m = new ChatSessionStore(true);
+        String sid = m.getOrCreateSession("clearUser");
+        m.addMessage(sid, ChatMessage.user("要删的会话"));
+        assertTrue(Files.exists(persistDir.resolve(sid + ".json")));
+        assertTrue(Files.exists(persistDir.resolve(sid + ".meta.json")),
+            "addMessage 应写 meta sidecar");
+        assertFalse(m.allSessionIds().stream().anyMatch(id -> id.endsWith(".meta")),
+            "meta sidecar 不能被当成另一个会话 id");
+
+        m.clearSession(sid);
+        assertFalse(Files.exists(persistDir.resolve(sid + ".json")));
+        assertFalse(Files.exists(persistDir.resolve(sid + ".meta.json")),
+            "清空会话应一并删 meta，避免孤儿文件");
+    }
+
+    @Test
+    void truncateClearsAttachmentWindowAndMemorySnapshot(@TempDir Path dir) {
+        sandbox(dir);
+        var m = new ChatSessionStore(true);
+        String sid = m.getOrCreateSession("truncateUser");
+        m.bumpTurn(sid);
+        m.noteAttachments(sid, List.of("att-old"));
+        m.noteMemorySnapshot(sid, "旧分支记忆");
+        m.addMessage(sid, ChatMessage.user("旧问题"));
+        m.addMessage(sid, ChatMessage.assistant("旧回答"));
+        m.addMessage(sid, ChatMessage.user("要保留的问题"));
+
+        m.truncateFrom(sid, 1);
+        assertTrue(m.recentAttachments(sid).isEmpty(), "截断后不能继续注入旧附件");
+        assertNull(m.memorySnapshot(sid), "截断后记忆快照应重建");
+        assertEquals(1, m.getMessages(sid).size());
+    }
+
+    @Test
+    void getMessagesReturnsAStableSnapshot(@TempDir Path dir) {
+        sandbox(dir);
+        var m = new ChatSessionStore(false);
+        String sid = m.getOrCreateSession("snapshotUser");
+        m.addMessage(sid, ChatMessage.user("第一条"));
+        var view = m.getMessages(sid);
+        m.addMessage(sid, ChatMessage.assistant("第二条"));
+        assertEquals(1, view.size(), "读取方拿到的是快照，不被并发追加影响");
+        assertEquals(2, m.getMessages(sid).size());
+    }
+
+    @Test
     void rollingWindowStillApplies(@TempDir Path dir) {
         sandbox(dir);
         var m = new ChatSessionStore(true);

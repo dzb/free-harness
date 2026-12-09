@@ -24,6 +24,9 @@ export interface ApprovalCard {
 
 const props = defineProps<{
   sessionId: string
+  /** 可选：服务端审批/模式端点的归属校验；旧调用方缺省时服务端按 local/default 处理。 */
+  userId?: string
+  accountId?: string
   batchId?: string
   cards?: ApprovalCard[]
   /** 兼容 v1 单卡协议 */
@@ -159,6 +162,8 @@ async function respond(decision: 'approve' | 'reject' | 'skip', remember = false
       toolCallId: callId.value,
       decision,
     }
+    if (props.userId) body.userId = props.userId
+    if (props.accountId) body.accountId = props.accountId
     if (remember && decision === 'approve') body.remember = true
     if (decision === 'approve' && modifiedArgs.value
         && Object.keys(modifiedArgs.value).length) {
