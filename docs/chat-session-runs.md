@@ -107,7 +107,7 @@ Web 停止按钮先 `POST /api/chat/stop`，再关闭 SSE；TUI 提供 `/stop`�
 | POST | `/api/chat` | 忙/待审批时 409，body `type=BUSY` |
 | POST | `/api/chat/stream` | 忙/待审批时发 `error {condition:"busy"}`；message 走 JSON body，兼容 GET query |
 | DELETE | `/api/chat/session` | 占用时 409，带 `status` |
-| POST | `/api/chat/session/truncate` | 编辑重发：优先按 `content` 定位最后一条 user（消息无稳定 id；`index` 仅旧客户端兼容）；run/待审批时 409 |
+| POST | `/api/chat/session/truncate` | 编辑重发：按 `content` 定位（同内容时用 `index` 作为 hint）；无匹配 404；`index` 单独传仍兼容旧客户端；run/待审批时 409 |
 | POST | `/api/chat/session/regenerate` | 从最后一条 user 起截断（重新生成），返回 `message`/`attachmentIds` 供客户端重发；LLM 未就绪 503、无 user/未知会话 404、run/待审批 409 |
 
 ## 5. 测试

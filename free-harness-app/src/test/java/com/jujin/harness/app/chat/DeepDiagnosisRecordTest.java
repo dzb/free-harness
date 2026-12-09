@@ -70,6 +70,23 @@ class DeepDiagnosisRecordTest {
     }
 
     @Test
+    void editUsesIndexOnlyAsHintForDuplicateContent(@TempDir Path dir) {
+        System.setProperty("harness.data.dir", dir.toString());
+        var sessions = new ChatSessionStore(false);
+        String sid = sessions.getOrCreateSession("local");
+        sessions.addMessage(sid, ChatMessage.user("重复问题"));
+        sessions.addMessage(sid, ChatMessage.assistant("第一答"));
+        sessions.addMessage(sid, ChatMessage.user("另一问题"));
+        sessions.addMessage(sid, ChatMessage.assistant("第二答"));
+        sessions.addMessage(sid, ChatMessage.user("重复问题"));
+        sessions.addMessage(sid, ChatMessage.assistant("第三答"));
+
+        assertTrue(agent(sessions, null).truncateForEdit(sid, "重复问题", 0));
+        assertEquals(0, sessions.getMessages(sid).size(),
+            "hint 指向第一条重复内容时应从第一条截断，而不是最后一条");
+    }
+
+    @Test
     void writesTodayResultOnceAndIgnoresStaleFallback(@TempDir Path dir) {
         System.setProperty("harness.data.dir", dir.toString());
         var sessions = new ChatSessionStore(false);

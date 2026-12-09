@@ -492,7 +492,7 @@ public final class ChatHandlers {
         }
     }
 
-    /** POST /api/chat/session/truncate?sessionId=&index= — 从 index 起截断（消息编辑重发）。 */
+    /** POST /api/chat/session/truncate?sessionId=&content=&index= — 编辑重发（content 优先，index 兼容）。 */
     public static final class TruncateSession implements RouteHandler {
         private final ChatAgent chatAgent;
         public TruncateSession(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
@@ -514,21 +514,25 @@ public final class ChatHandlers {
                 ctx.sendJson(404, Map.of("error", "会话不属于当前账户")); return;
             }
             String content = ctx.queryParam("content").orElse("");
+            String indexRaw = ctx.queryParam("index").orElse("");
             try {
                 boolean truncated;
                 if (!content.isBlank()) {
-                    truncated = chatAgent.truncateForEdit(sessionId, content);
+                    Integer hint = null;
+                    try {
+                        if (!indexRaw.isBlank()) hint = Integer.parseInt(indexRaw);
+                    } catch (NumberFormatException ignored) { /* content 仍可定位 */ }
+                    truncated = chatAgent.truncateForEdit(sessionId, content, hint);
                 } else {
                     int index;
-                    try { index = Integer.parseInt(ctx.queryParam("index").orElse("")); }
+                    try { index = Integer.parseInt(indexRaw); }
                     catch (NumberFormatException e) {
                         ctx.sendJson(400, Map.of("error", "index must be int")); return;
                     }
                     if (index < 0) {
                         ctx.sendJson(400, Map.of("error", "index must be >= 0")); return;
                     }
-                    chatAgent.truncateMessages(sessionId, index);
-                    truncated = true;
+                    truncated = chatAgent.truncateMessages(sessionId, index) > 0;
                 }
                 if (!truncated) {
                     ctx.sendJson(404, Map.of("error", "未找到要编辑的 user 消息"));

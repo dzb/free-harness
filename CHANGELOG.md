@@ -16,8 +16,10 @@
 - `POST /api/chat/session/truncate` 新增 `content` 定位：服务端按最后一条匹配的
   user 消息截断，不再依赖前端渲染索引（问候/空消息/排队占位会让 index 偏移）；
   旧 `index` 参数保留兼容。
-- Web 编辑重发同时发送 content + index；新后端优先 content，旧后端仍可用 index。
-- 回归：按内容定位截断；docs/chat-session-runs 同步。
+- Web 编辑重发同时发送 content + index；新后端 content 为主、index 作为重复内容的
+  定位 hint（指向同内容 USER 才采用），旧后端仍可用 index。
+- 编辑重发现在有 busy 态；重发失败把编辑文本放回输入框；截断失败显示 JSON error。
+- 回归：按内容定位、重复内容 hint、前端先截断后发送；docs/chat-session-runs 同步。
 
 ## Unreleased — 重新生成截断
 
