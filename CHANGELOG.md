@@ -6,7 +6,8 @@
 ## Unreleased — TUI 状态行
 
 - TUI 每条命令/每轮对话后打印一行状态：在线/账号/会话/运行中/待审批/排队/插话/`/help`。
-- 状态来自 `/api/chat/status` + `/api/chat/queue`，2s 超时；在线每条刷新，离线 5s 内复用失败快照。
+- 状态来自 `/api/chat/status` + `/api/chat/queue`，2s 超时；启动同步一次，之后后台虚拟线程
+  每 1.5s 刷新，命令/对话路径只读快照，不增加每轮对话延迟；离线 5s 内复用失败快照。
 - 新增 `TuiStatusLine` 纯函数与单测；不做固定底栏，保留原生 scrollback。
 
 ## Unreleased — HITL 流式恢复兼容与清理

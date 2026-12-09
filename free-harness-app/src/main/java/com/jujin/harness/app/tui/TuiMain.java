@@ -96,11 +96,13 @@ public final class TuiMain {
     private final LinkedHashMap<String, Integer> turnToolCounts = new LinkedHashMap<>();
     /** 多会话：当前活动会话（/api/chat/session 生命周期；空 = 未建，首条消息服务端自建）。 */
     private String activeSessionId = "";
-    /** 状态行快照缓存：命令后刷新，1.5s 内复用，避免每条行都打两个 HTTP。 */
-    private TuiStatusLine.Snapshot statusSnapshot;
-    private long statusFetchedAt;
-    private String statusSession;
-    private String statusAccount;
+    /** 状态行快照：后台 poller 更新，printStatusBar 只读缓存，不阻塞命令/对话。 */
+    private volatile TuiStatusLine.Snapshot statusSnapshot;
+    private volatile long statusFetchedAt;
+    private volatile String statusSession;
+    private volatile String statusAccount;
+    private volatile boolean statusPollerRunning;
+    private Thread statusPoller;
 
     /** 诊断完成事件游标（/api/diagnosis/events?after=）。 */
     private long diagnosisEventCursor = 0;
@@ -209,6 +211,7 @@ public final class TuiMain {
         tui.loadStatus(terminal);
         tui.loadPrefs();
         tui.restoreSession(terminal);
+        tui.startStatusPoller();
         tui.printStatusBar(terminal);
 
         while (true) {
@@ -225,8 +228,10 @@ public final class TuiMain {
                 } else if (tui.pendingCallId != null
                         && approvalActionOf(line) != null) {
                     tui.respondPending(line, terminal);
+                    tui.markChatFinished();
                 } else {
                     tui.chat(line, terminal);
+                    tui.markChatFinished();
                 }
                 tui.printStatusBar(terminal);   // 每条命令/每轮对话后刷新状态行
             } catch (UserInterruptException ignored) {
@@ -238,6 +243,7 @@ public final class TuiMain {
         }
         println(terminal, DIM + "  再见" + R);
         } finally {
+            tui.stopStatusPoller();
             // JLine 自己管 raw mode；提前 enterRawMode 会让后续输入失灵（pty 实测）
         }
     }
@@ -375,13 +381,51 @@ public final class TuiMain {
     /**
      * 命令后的状态行：● 在线 · 账号 · 会话 · 运行中 · 待审批/排队/插话 · /help。
      *
-     * <p>在线时每条命令后都重新取（状态必须新鲜）；离线时 5s 内复用失败结果，
-     * 避免后端不可达时每条命令都等两个 2s 超时。
+     * <p>只读后台 poller 的快照，绝不在这里发 HTTP——否则每轮对话结束都要多等
+     * 两次状态请求，正好破坏状态栏“锦上添花”的定位。启动时先同步取一次。
      */
     void printStatusBar(Terminal terminal) {
-        var snap = fetchStatusSnapshot();
+        var snap = statusSnapshot;
+        if (snap == null) snap = fetchStatusSnapshot();   // 仅启动/未 startPoller 的兜底
         if (snap == null) return;
         println(terminal, DIM + "  " + TuiStatusLine.render(snap) + R);
+    }
+
+    /** 启动后台状态刷新；初始同步取一次，进入 prompt 后每 1.5s 异步更新。 */
+    void startStatusPoller() {
+        if (statusPollerRunning) return;
+        fetchStatusSnapshot();   // 启动首屏需要确定在线/审批，不放在每条命令路径
+        statusPollerRunning = true;
+        statusPoller = Thread.ofVirtual().name("tui-status-poller").start(() -> {
+            while (statusPollerRunning) {
+                try {
+                    Thread.sleep(1_500L);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+                if (!statusPollerRunning) break;
+                fetchStatusSnapshot();
+            }
+        });
+    }
+
+    void stopStatusPoller() {
+        statusPollerRunning = false;
+        var t = statusPoller;
+        if (t != null) t.interrupt();
+        statusPoller = null;
+    }
+
+    /** 对话刚结束：先本地清掉 busy，避免状态行在 poller 下一次刷新前误报“运行中”。 */
+    void markChatFinished() {
+        var s = statusSnapshot;
+        if (s == null) return;
+        int pending = s.pendingHitl();
+        if (pendingCallId != null && pending == 0) pending = 1;
+        if (pendingCallId == null) pending = 0;
+        statusSnapshot = new TuiStatusLine.Snapshot(s.online(), s.account(), activeSessionId,
+            false, pending, s.queuedChat(), s.queuedSteers(), s.queueState());
     }
 
     private TuiStatusLine.Snapshot fetchStatusSnapshot() {
