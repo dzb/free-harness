@@ -12,15 +12,16 @@
 
 默认只绑 loopback（`127.0.0.1`），本机直接调不用 token。
 
-一旦把 `freeway.http.server.host` 设成非 loopback，`/api/admin/**` 与 MCP 管理面就暴露到
-局域网。此时若配置了 `HARNESS_ADMIN_TOKEN`（env / `-D` / `config.json`），**非 loopback**
-客户端必须带：
+一旦把 `freeway.http.server.host` 设成非 loopback，`/api/admin/**`、MCP 管理面以及
+整组 `/api/chat/**`（对话/审批/会话写入）就暴露到局域网。此时若配置了
+`HARNESS_ADMIN_TOKEN`（env / `-D` / `config.json`），**非 loopback** 客户端必须带：
 
 ```bash
 curl -H "Authorization: Bearer $HARNESS_ADMIN_TOKEN" ...
 ```
 
-loopback 客户端始终免 token（否则本机 WebUI 的管理按钮全废）。
+loopback 客户端始终免 token（否则本机 WebUI 的管理按钮全废）。直接远程 Web 不会自动带
+Bearer，建议用带鉴权的 loopback 反代；TUI 会读取 `HARNESS_ADMIN_TOKEN` 并自动加 header。
 
 ## 数据采集
 

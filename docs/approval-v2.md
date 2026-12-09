@@ -158,14 +158,14 @@ AgentRunner.resume(spec, bindings, opts, suspension, decisions)
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/chat/hitl/respond` | 单卡决策；`decision` 接受 `approve/allow`、`reject/deny`、`skip`；可选 `comment`/`remember`/`modifiedArgs`；`userId`/`accountId` 做会话归属校验（缺省 local/default） |
+| POST | `/api/chat/hitl/respond` | 单卡决策；`decision` 接受 `approve/allow`、`reject/deny`、`skip`；可选 `comment`/`remember`/`modifiedArgs`；`userId`/`accountId` 做会话归属校验（缺省 local/default）；仅 loopback 或 admin token |
 | POST | `/api/chat/hitl/respond?stream=1` | 同上，但最后一张卡齐备后的恢复轮返回 SSE（reset/start→block→result/error→done）；未齐备时只返回剩余卡 |
 
 > 跨版本兼容：Web/TUI 先看 `Content-Type`；旧后端仍返回 `application/json` 时走
 > 非流式 JSON 分支。Web 读到 result 后会 `reader.cancel()`，不留未读完的响应体。
-| GET | `/api/chat/hitl/pending?sessionId=&userId=&accountId=` | 当前会话未决批次（TUI `/approvals`、刷新页面恢复）；校验会话归属 |
-| GET | `/api/chat/approval/mode?sessionId=&userId=&accountId=` | 当前模式 + 记忆条数；校验会话归属 |
-| POST | `/api/chat/approval/mode` | `{sessionId, userId?, accountId?, mode: ask|auto|readonly}`；校验会话归属 |
+| GET | `/api/chat/hitl/pending?sessionId=&userId=&accountId=` | 当前会话未决批次（TUI `/approvals`、刷新页面恢复）；校验会话归属；仅 loopback 或 admin token |
+| GET | `/api/chat/approval/mode?sessionId=&userId=&accountId=` | 当前模式 + 记忆条数；校验会话归属；仅 loopback 或 admin token |
+| POST | `/api/chat/approval/mode` | `{sessionId, userId?, accountId?, mode: ask|auto|readonly}`；校验会话归属；仅 loopback 或 admin token |
 
 响应 `APPROVAL_REQUEST` 同时带新旧字段：
 

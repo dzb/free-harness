@@ -3,6 +3,14 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 审批端点鉴权
+
+- 整组 `/api/chat/**`（对话/审批/会话写入）接入 `ChatAuthFilter` +
+  `AdminAuth.requireStrict`：仅 loopback 或已配置 `HARNESS_ADMIN_TOKEN` 的非本机来源；
+  `userId/accountId` 只做会话归属，不再被当作身份凭证。审批端点逐端点保留同一检查。
+- 文档注明单用户本地模型：如需真正的多用户登录，另做认证层；反代信任 loopback 的部署仍需反代鉴权。
+- AGENTS / docs/approval-v2 同步。
+
 ## Unreleased — 重新生成截断
 
 - 新增 `POST /api/chat/session/regenerate`：服务端从最后一条 user 起截断
