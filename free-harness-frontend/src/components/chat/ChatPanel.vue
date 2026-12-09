@@ -297,6 +297,8 @@ interface ChatMsg {
   tools?: ToolUseItem[]
   approval?: {
     sessionId: string
+    userId?: string
+    accountId?: string
     batchId?: string
     cards?: Array<{
       callId?: string
@@ -633,7 +635,8 @@ async function restoreHistory() {
 async function restorePendingApproval(sid?: string) {
   if (!sid) return
   try {
-    const res = await fetch(`/api/chat/hitl/pending?sessionId=${encodeURIComponent(sid)}`)
+    const res = await fetch(`/api/chat/hitl/pending?sessionId=${encodeURIComponent(sid)}`
+      + `&userId=${encodeURIComponent(sessionId.value)}&${accountQuery()}`)
     if (!res.ok) return
     const data = await res.json()
     const pending = (data.pending || []) as any[]
@@ -661,7 +664,13 @@ async function restorePendingApproval(sid?: string) {
         : `⏸ 有 ${cards.length} 个工具调用待你批准（服务重启后已恢复）。`,
       timestamp: Date.now(),
       type: 'approval',
-      approval: { sessionId: sid, batchId: batch.batchId, cards },
+      approval: {
+        sessionId: sid,
+        userId: sessionId.value,
+        accountId: accountStore.activeId,
+        batchId: batch.batchId,
+        cards,
+      },
     })
     scrollDown()
   } catch { /* 后端不可达时忽略 */ }
@@ -1246,6 +1255,8 @@ function applyChatResponse(data: any, assistantMsg: ChatMsg) {
       assistantMsg.content = data.text
       assistantMsg.approval = {
         sessionId: data.sessionId,
+        userId: sessionId.value,
+        accountId: accountStore.activeId,
         batchId: data.batchId,
         cards: data.cards,
         toolCallId: data.toolCallId,

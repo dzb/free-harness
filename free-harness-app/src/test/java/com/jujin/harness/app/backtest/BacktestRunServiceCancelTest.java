@@ -32,34 +32,40 @@ class BacktestRunServiceCancelTest {
     void cancelledJobIsNotRevived(@TempDir Path dir) throws Exception {
         var db = TestDbs.tempSqlite(dir);
         var runStore = new BacktestRunRepository(db);
-        // engine/marketData/serializer/eventBus/registry 传 null——cancelled 路径
-        // 在入口短路，不触碰任何依赖；未取消的 job 会快速 failed（NPE 捕获路径）
         var svc = new BacktestRunService(null, null, null, null,
-            new com.jujin.harness.backtest.plugin.StrategyPluginRegistry(() -> java.util.List.of()), runStore, null, null, 5);
+            new com.jujin.harness.backtest.plugin.StrategyPluginRegistry(() -> java.util.List.of()),
+            runStore, null, null, 5);
         try {
-            // 竞态窗口（submit 与 cancel 之间虚拟线程可能已改 running）——重试至多 3 次
-            for (int attempt = 0; attempt < 3; attempt++) {
-                awaitGuardFree();
-                var queued = svc.submit(Map.of("strategy", "momentum"));
-                String id = queued.id();
-                if (svc.cancel(id)) {
-                    // 取消锁定——等可能已在跑的 runJob 线程结束（最多 5s），状态必须恒为 cancelled
-                    Thread.sleep(300);
-                    for (int i = 0; i < 10; i++) {
-                        var j = svc.get(id).orElseThrow();
-                        assertEquals("cancelled", j.status(),
-                            "cancelled 终态被复活（H3 回归）");
-                        Thread.sleep(200);
-                    }
-                    return;   // 成功锁定
-                }
-                // cancel 返回 false = 窗口错过（已 running）——重试
-            }
-            fail("3 次都错过 queued 窗口——虚拟线程过快，测试设计需调整");
+            // 不在 submit 的虚拟线程起跑窗口里碰运气：直接放一个 queued job，
+            // 取消后再调用 runJob，钉住“cancelled 终态不被 running 回写”的 H3 契约。
+            @SuppressWarnings("unchecked")
+            var jobs = (java.util.Map<String, BacktestRunService.Job>)
+                field(svc, "jobs");
+            String id = "bt-cancel-test";
+            jobs.put(id, new BacktestRunService.Job(id, "momentum", "2025-01-01",
+                "2025-06-01", 1_000_000, "queued",
+                java.time.Instant.now().toString(), null, null, null));
+
+            assertTrue(svc.cancel(id), "queued job 必须可取消");
+            assertEquals("cancelled", svc.get(id).orElseThrow().status());
+
+            // runJob 的入口检查必须在拿 BacktestGuard / 调用引擎前短路。
+            var runJob = BacktestRunService.class.getDeclaredMethod(
+                "runJob", String.class, Map.class);
+            runJob.setAccessible(true);
+            runJob.invoke(svc, id, Map.of("strategy", "momentum"));
+
+            assertEquals("cancelled", svc.get(id).orElseThrow().status(),
+                "cancelled 终态被 runJob 复活（H3 回归）");
         } finally {
-            // Windows：@TempDir 删除前必须释放 SQLite 句柄
             db.close();
         }
+    }
+
+    private static Object field(Object target, String name) throws Exception {
+        var f = target.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(target);
     }
 
     /**

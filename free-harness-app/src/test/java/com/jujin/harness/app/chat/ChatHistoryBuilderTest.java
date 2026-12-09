@@ -83,6 +83,43 @@ class ChatHistoryBuilderTest {
     }
 
     @Test
+    void approvalCardBeforeFinalAnswerDoesNotHideTheAnswer() {
+        // 真机回归（2026-12-09）：审批挂起会先写一条 assistant 审批卡，续跑后再写
+        // 最终回答；旧算法从当前 user 往前紧邻配对，会选中审批卡并丢掉最终回答。
+        var all = new ArrayList<ChatMessage>();
+        all.add(ChatMessage.user("帮我看看 600519"));
+        all.add(ChatMessage.assistant("⏸ 需要你的批准才能执行 1 个工具调用：memory_write"));
+        all.add(ChatMessage.assistant("这是最终回答：当前估值中性。"));
+        all.add(ChatMessage.user("当前问题"));
+
+        var history = ChatHistoryBuilder.build(all, ChatHistoryPolicy.defaults(),
+            ChatReplayPolicy.defaults(), null);
+        var assistants = assistantTexts(history);
+        assertEquals(1, assistants.size(), "审批卡不是最终回答，只应回放一轮: " + history);
+        assertTrue(assistants.get(0).contains("最终回答"), "必须选中审批后的最终回答: " + assistants);
+        assertFalse(assistants.get(0).contains("memory_write"), "审批卡不应冒充回答: " + assistants);
+    }
+
+    @Test
+    void multipleAssistantMessagesPerRoundUseTheLastAnswer() {
+        var all = new ArrayList<ChatMessage>();
+        all.add(ChatMessage.user("u0"));
+        all.add(ChatMessage.assistant("审批卡 u0"));
+        all.add(ChatMessage.assistant("最终 a0"));
+        all.add(ChatMessage.user("u1"));
+        all.add(ChatMessage.assistant("审批卡 u1"));
+        all.add(ChatMessage.assistant("最终 a1"));
+        all.add(ChatMessage.user("current"));
+
+        var history = ChatHistoryBuilder.build(all, ChatHistoryPolicy.defaults(),
+            ChatReplayPolicy.defaults(), null);
+        var assistants = assistantTexts(history);
+        assertEquals(2, assistants.size(), history.toString());
+        assertTrue(assistants.get(0).contains("最终 a0"), assistants.get(0));
+        assertTrue(assistants.get(1).contains("最终 a1"), assistants.get(1));
+    }
+
+    @Test
     void emptyOrUnaansweredHistoryIsSkipped() {
         assertTrue(ChatHistoryBuilder.build(List.of(), ChatHistoryPolicy.defaults(),
             ChatReplayPolicy.defaults(), null).isEmpty());

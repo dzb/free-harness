@@ -50,6 +50,8 @@ public final class ChatHandlers {
             if (!HandlerSupport.requireSafeId(ctx, userId, "userId")) return;
             String message = (String) body.get("message");
             String sessionId = (String) body.get("sessionId");
+            if (sessionId != null && !sessionId.isBlank()
+                    && !HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
 
             if (message == null || message.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "message is required"));
@@ -132,6 +134,12 @@ public final class ChatHandlers {
             if (sessionId == null) sessionId = "";   // 该用户从未建会话（TUI 新用户等）
             if (!sessionId.isBlank()) {
                 if (!HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
+                // 归属校验：不能凭 sessionId 读取其他用户的会话（与 clear/status/stop 同口径）。
+                String owner = chatAgent.sessionOwner(sessionId);
+                if (owner != null && !owner.equals(userId)) {
+                    ctx.sendJson(404, Map.of("error", "会话不存在或不属于当前用户: " + sessionId));
+                    return;
+                }
                 if (!accountId.equals(accountOf(chatAgent, sessionId))) {
                     ctx.sendJson(404, Map.of("error", "会话不属于当前账户")); return;
                 }
@@ -196,6 +204,8 @@ public final class ChatHandlers {
                 return;
             }
             String sessionId = ctx.queryParam("sessionId").orElse("");
+            if (!sessionId.isBlank()
+                    && !HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
             String accountId = ctx.queryParam("accountId").orElse("");
             if (!accountId.isBlank()
                     && !HandlerSupport.requireSafeId(ctx, accountId, "accountId")) return;
@@ -409,17 +419,27 @@ public final class ChatHandlers {
             if (!HandlerSupport.requireSafeId(ctx, userId, "userId")) return;
             String accountId = accountId(ctx);
             if (!HandlerSupport.requireSafeId(ctx, accountId, "accountId")) return;
-            // 归属校验（与 switch 同口径）
-            String owner = chatAgent.currentSession(userId, accountId);
-            if (!sessionId.equals(owner)) {
+            // 归属校验（与 clear/status 同口径）：允许编辑非当前会话，但不能跨用户/账户。
+            String owner = chatAgent.sessionOwner(sessionId);
+            if (owner != null && !owner.equals(userId)) {
                 ctx.sendJson(404, Map.of("error", "会话不存在或不属于当前用户: " + sessionId));
                 return;
+            }
+            if (!accountId.equals(accountOf(chatAgent, sessionId))) {
+                ctx.sendJson(404, Map.of("error", "会话不属于当前账户")); return;
             }
             int index;
             try { index = Integer.parseInt(ctx.queryParam("index").orElse("")); }
             catch (NumberFormatException e) { ctx.sendJson(400, Map.of("error", "index must be int")); return; }
             if (index < 0) { ctx.sendJson(400, Map.of("error", "index must be >= 0")); return; }
-            chatAgent.truncateMessages(sessionId, index);
+            try {
+                chatAgent.truncateMessages(sessionId, index);
+            } catch (ChatAgent.SessionBusyException busy) {
+                ctx.sendJson(409, Map.of(
+                    "error", busy.getMessage(),
+                    "status", statusMap(busy.status)));
+                return;
+            }
             ctx.sendJson(200, Map.of("sessionId", sessionId, "truncatedFrom", index));
         }
     }
@@ -442,6 +462,8 @@ public final class ChatHandlers {
             String sessionId = ctx.queryParam("sessionId").orElse("");
             String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
             if (!HandlerSupport.requireSafeId(ctx, userId, "userId")) return;
+            if (!sessionId.isBlank()
+                    && !HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
             String accountId = accountId(ctx);
             if (!HandlerSupport.requireSafeId(ctx, accountId, "accountId")) return;
             // 未指定 sessionId → 清当前用户/账户的活动会话
@@ -715,6 +737,24 @@ public final class ChatHandlers {
             : com.jujin.harness.app.chat.ChatSessionStore.DEFAULT_ACCOUNT;
     }
 
+    /** 审批/模式端点共用归属校验：会话必须属于请求用户与账户（旧会话无 owner 时放行）。 */
+    private static boolean requireSessionAccess(HttpExchange ctx, ChatAgent agent,
+                                                String sessionId, String userId,
+                                                String accountId) throws Exception {
+        if (!HandlerSupport.requireSafeId(ctx, userId, "userId")) return false;
+        if (!HandlerSupport.requireSafeId(ctx, accountId, "accountId")) return false;
+        String owner = agent.sessionOwner(sessionId);
+        if (owner != null && !owner.equals(userId)) {
+            ctx.sendJson(404, Map.of("error", "会话不存在或不属于当前用户: " + sessionId));
+            return false;
+        }
+        if (!accountId.equals(accountOf(agent, sessionId))) {
+            ctx.sendJson(404, Map.of("error", "会话不属于当前账户"));
+            return false;
+        }
+        return true;
+    }
+
     public static final class RespondHitl implements RouteHandler {
         private final ChatAgent chatAgent;
         public RespondHitl(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
@@ -735,6 +775,11 @@ public final class ChatHandlers {
                 return;
             }
             if (!HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
+            String userId = body.get("userId") instanceof String s && !s.isBlank()
+                ? s : ChatAgent.DEFAULT_USER_ID;
+            String accountId = body.get("accountId") instanceof String s && !s.isBlank()
+                ? s : ChatSessionStore.DEFAULT_ACCOUNT;
+            if (!requireSessionAccess(ctx, chatAgent, sessionId, userId, accountId)) return;
 
             com.jujin.harness.agent.approval.ApprovalDecision d;
             try {
@@ -809,6 +854,9 @@ public final class ChatHandlers {
                 return;
             }
             if (!HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
+            String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
+            String accountId = accountId(ctx);
+            if (!requireSessionAccess(ctx, chatAgent, sessionId, userId, accountId)) return;
             var pending = chatAgent.pendingApprovals(sessionId);
             var arr = new java.util.ArrayList<Map<String, Object>>();
             for (var p : pending) {
@@ -848,6 +896,9 @@ public final class ChatHandlers {
                 return;
             }
             if (!HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
+            String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
+            String accountId = accountId(ctx);
+            if (!requireSessionAccess(ctx, chatAgent, sessionId, userId, accountId)) return;
             var scope = chatAgent.approvalScope(sessionId);
             ctx.sendJson(200, Map.of("sessionId", sessionId, "mode", scope.mode().wire(),
                 "remembered", scope.rememberedCount()));
@@ -868,6 +919,11 @@ public final class ChatHandlers {
                 return;
             }
             if (!HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
+            String userId = body.get("userId") instanceof String s && !s.isBlank()
+                ? s : ChatAgent.DEFAULT_USER_ID;
+            String accountId = body.get("accountId") instanceof String s && !s.isBlank()
+                ? s : ChatSessionStore.DEFAULT_ACCOUNT;
+            if (!requireSessionAccess(ctx, chatAgent, sessionId, userId, accountId)) return;
             try {
                 var parsed = com.jujin.harness.agent.approval.ApprovalMode.parse(mode);
                 chatAgent.setApprovalMode(sessionId, parsed);
