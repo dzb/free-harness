@@ -61,22 +61,35 @@ public final class MemoryStore {
               style_tag  TEXT,
               created_at TEXT NOT NULL,
               updated_at TEXT NOT NULL,
-              expires_at TEXT
+              expires_at TEXT,
+              principal  TEXT NOT NULL DEFAULT 'harness',
+              hits       INTEGER NOT NULL DEFAULT 0
             )""");
-        // M1 迁移（memory-design §2.1/2.2）：principal 身份域 + hits 访问强化
-        try { db.execute("ALTER TABLE memories ADD COLUMN principal TEXT NOT NULL DEFAULT 'harness'"); }
-        catch (Exception ignored) { }   // 已存在
-        try { db.execute("ALTER TABLE memories ADD COLUMN hits INTEGER NOT NULL DEFAULT 0"); }
-        catch (Exception ignored) { }   // 已存在
-        // 迁移校验——ALTER 真失败（locked 等）时后续 INSERT 会静默丢写，必须告警（审计 P2-4）
+        // M1 迁移（memory-design §2.1/2.2）：principal 身份域 + hits 访问强化。
+        // 先查 PRAGMA 再 ALTER：旧实现每次 searchRanked 都盲 ALTER 一次，
+        // 已存在列时 SQLite 抛 duplicate column，日志被堆栈刷屏（2026-12-09 实测）。
         try {
-            var cols = db.query("PRAGMA table_info(memories)").list(Row.class).stream()
-                .map(r -> r.asString("name")).toList();
-            if (!cols.contains("principal") || !cols.contains("hits"))
+            var cols = columns();
+            if (!cols.contains("principal")) {
+                try { db.execute("ALTER TABLE memories ADD COLUMN principal TEXT NOT NULL DEFAULT 'harness'"); }
+                catch (Exception e) { LOG.warn("memories.principal 迁移失败: {}", e.getMessage()); }
+            }
+            if (!cols.contains("hits")) {
+                try { db.execute("ALTER TABLE memories ADD COLUMN hits INTEGER NOT NULL DEFAULT 0"); }
+                catch (Exception e) { LOG.warn("memories.hits 迁移失败: {}", e.getMessage()); }
+            }
+            // 迁移校验——ALTER 真失败（locked 等）时后续 INSERT 会静默丢写，必须告警（审计 P2-4）
+            var after = columns();
+            if (!after.contains("principal") || !after.contains("hits"))
                 LOG.error("memories 表迁移未完成（缺 principal/hits 列）——记忆写入将失败！");
         } catch (Exception e) { LOG.warn("memories 迁移校验失败: {}", e.getMessage()); }
         db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5("
             + "key UNINDEXED, title, content, tokenize='unicode61')");
+    }
+
+    private java.util.List<String> columns() {
+        return db.query("PRAGMA table_info(memories)").list(Row.class).stream()
+            .map(r -> r.asString("name")).toList();
     }
 
     // ── 记录 ────────────────────────────────────────────────
@@ -224,7 +237,6 @@ public final class MemoryStore {
 
     public List<Scored> searchRanked(String query, String account, int limit) {
         if (query == null || query.isBlank() || limit <= 0) return List.of();
-        ensureTable();
         String now = Instant.now().toString();
         var merged = new LinkedHashMap<String, MemoryRecord>();
         var textScores = new java.util.HashMap<String, Double>();

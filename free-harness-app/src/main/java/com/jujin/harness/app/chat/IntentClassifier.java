@@ -81,7 +81,7 @@ public final class IntentClassifier {
             return new Classification(Intent.CHAT, 0.85, entities);
         }
 
-        // 2. 股票推荐意图
+        // 2. 股票推荐意图（只认明确的“推荐股票/选股”，不接住普通“建议”）
         if (isRecommendationIntent(normalized)) {
             return new Classification(Intent.STOCK_RECOMMENDATION, 0.85, entities);
         }
@@ -155,11 +155,18 @@ public final class IntentClassifier {
     }
 
     /**
-     * 是否为推荐意图
+     * 是否为推荐意图 — 只认“推荐股票”语义，裸“建议”不得劫持。
+     *
+     * <p>真机回归（2026-12-09）：用户回答画像问题时说“我才需要你的建议，看是否可以继续补”，
+     * 被裸“建议”截胡进荐股路径；该路径只检查结构化画像，于是回“您还没有设置投资画像”，
+     * 用户被迫重复“帮我设置投资画像”。投资观点/补仓问题应交给 chat 工具循环。
      */
     private boolean isRecommendationIntent(String message) {
-        return message.contains("推荐") || message.contains("选股")
-            || message.contains("买什么") || message.contains("建议");
+        if (message.contains("选股") || message.contains("买什么")) return true;
+        return message.contains("推荐")
+            && (message.contains("股票") || message.contains("标的")
+                || message.contains("几只") || message.contains("哪些")
+                || message.contains("什么"));
     }
 
     /**
