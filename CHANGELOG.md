@@ -11,6 +11,15 @@
 - 文档注明单用户本地模型：如需真正的多用户登录，另做认证层；反代信任 loopback 的部署仍需反代鉴权。
 - AGENTS / docs/approval-v2 同步。
 
+## Unreleased — 批准工具执行时间计入墙钟
+
+- `AgentRunner.resume` 测量批准批次执行耗时，并把 `driveOnce` 的墙钟起点回拨，
+  使审批通过后的慢工具（回填/回测等）计入同一 run 的 15 分钟 deadline；
+  不会在批次结束后重新获得完整预算。回拨上限保留 30s 最终收尾窗口
+  （budget 本身不足 30s 时全额保留），避免长工具执行完第一轮就因超时拿不到回答。
+  首轮 LLM 超时也改走空工具面强制收尾，而不是直接返回 null。
+- 新增慢工具续跑预算回归；docs/approval-v2 同步。
+
 ## Unreleased — 旧 sidecar 对账
 
 - `ChatBlockStore.reconcile` 按当前会话消息的 `ToolResult.detailRef` 对账，删除历史遗留/
