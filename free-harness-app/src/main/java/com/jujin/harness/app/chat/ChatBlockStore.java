@@ -41,7 +41,7 @@ public final class ChatBlockStore {
      *
      * @return detailRef（相对文件名，如 {@code 3f2a...txt}）；null = 未启用或内容过短无需存
      */
-    public String save(String sessionId, String toolName, String detail) {
+    public synchronized String save(String sessionId, String toolName, String detail) {
         if (root == null || detail == null || detail.isBlank()) return null;
         // 短结果不存——摘要已足够
         if (detail.length() <= 2_000) return null;
@@ -92,8 +92,11 @@ public final class ChatBlockStore {
      *
      * @return 删除的孤儿文件数
      */
-    public int reconcile(String sessionId, List<ChatMessage> messages) {
-        if (root == null || sessionId == null) return 0;
+    public synchronized int reconcile(String sessionId, List<ChatMessage> messages) {
+        if (root == null || sessionId == null || messages == null || messages.isEmpty()) {
+            // 空表可能来自加载失败而非“真的没有消息”：不拿它当权威删光目录。
+            return 0;
+        }
         var refs = new java.util.HashSet<String>();
         if (messages != null) {
             for (var message : messages) {
@@ -107,17 +110,23 @@ public final class ChatBlockStore {
                 }
             }
         }
-        Path dir = root.resolve(ChatSessionStore.safeName(sessionId));
-        if (!Files.isDirectory(dir)) return 0;
         int removed = 0;
-        try (var files = Files.list(dir)) {
-            for (Path f : files.toList()) {
-                String name = f.getFileName().toString();
-                if (!name.endsWith(".txt") || refs.contains(name)) continue;
-                try {
-                    if (Files.deleteIfExists(f)) removed++;
-                } catch (IOException ignored) { }
+        try {
+            Path dir = root.resolve(ChatSessionStore.safeName(sessionId));
+            if (!Files.isDirectory(dir)) return 0;
+            try (var files = Files.list(dir)) {
+                for (Path f : files.toList()) {
+                    String name = f.getFileName().toString();
+                    // .txt.tmp 是 AtomicWrite 崩溃残留；非 .txt 文件不动。
+                    boolean orphanTxt = name.endsWith(".txt") && !refs.contains(name);
+                    boolean temp = name.endsWith(".txt.tmp");
+                    if (!orphanTxt && !temp) continue;
+                    try {
+                        if (Files.deleteIfExists(f)) removed++;
+                    } catch (IOException ignored) { }
+                }
             }
+            try { Files.deleteIfExists(dir); } catch (IOException ignored) { }
         } catch (Exception e) {
             LOG.debug("Block sidecar reconcile failed for {}: {}", sessionId, e.getMessage());
         }

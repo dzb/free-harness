@@ -3,6 +3,7 @@ package com.jujin.harness.app.chat;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -148,7 +149,7 @@ class ChatBlockModelTest {
     }
 
     @Test
-    void blockStoreRoundTripAndGuard(@TempDir Path dir) {
+    void blockStoreRoundTripAndGuard(@TempDir Path dir) throws Exception {
         System.setProperty("harness.data.dir", dir.toString());
         try {
             var bs = new ChatBlockStore(dir.resolve("sessions"));
@@ -182,6 +183,18 @@ class ChatBlockModelTest {
                 "初始 ref 与本轮 orphanRef 都未被当前消息引用");
             assertEquals("k".repeat(5000), bs.load("sess_a", keepRef));
             assertNull(bs.load("sess_a", orphanRef));
+
+            // 空快照不得被当成“没有引用”而删光目录；临时文件可回收；非 txt 不动。
+            String tmp = bs.save("sess_a", "get_quote", "z".repeat(5000));
+            assertNotNull(tmp);
+            var blocksDir = dir.resolve("sessions").resolve("blocks").resolve("sess_a");
+            Files.writeString(blocksDir.resolve("notes.md"), "keep");
+            Files.writeString(blocksDir.resolve("crashed.txt.tmp"), "tmp");
+            assertEquals(0, bs.reconcile("sess_a", List.of()), "空快照不删 sidecar");
+            assertNotNull(bs.load("sess_a", keepRef));
+            assertTrue(Files.exists(blocksDir.resolve("notes.md")));
+            assertTrue(bs.reconcile("sess_a", List.of(keepMessage)) >= 1);
+            assertFalse(Files.exists(blocksDir.resolve("crashed.txt.tmp")));
 
             // 会话清理
             bs.deleteSession("sess_a");
