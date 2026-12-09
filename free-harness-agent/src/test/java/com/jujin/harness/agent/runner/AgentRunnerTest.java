@@ -709,6 +709,28 @@ class AgentRunnerTest {
     }
 
     @Test
+    void resumeCountsApprovedToolTimeAgainstDeadline() throws Exception {
+        var chat = new ScriptedChat();
+        var slowWrite = ToolDef.builder("w1").description("d")
+            .executor(args -> { Thread.sleep(120); return "ok"; }).build();
+        var registry = new AbilityRegistry(List.of(ability(slowWrite)));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()),
+            new AgentRunner.RunBudget(3, 300_000, 50));
+        chat.turns.add(toolTurn("c1", "w1", "data"));
+        var ex = assertThrows(AgentRunner.Suspended.class, () -> runner.run(SPEC,
+            Ability.Bindings.of(Map.of()), "任务",
+            new AgentRunner.Options("preamble", null, true)));
+
+        var r = runner.resume(SPEC, Ability.Bindings.of(Map.of()),
+            new AgentRunner.Options("preamble", null, true), ex,
+            Map.of("c1", ApprovalDecision.approve()));
+        assertEquals(AgentRunner.StopReason.BUDGET_EXHAUSTED, r.reason(),
+            "批准的慢工具时间必须计入续跑墙钟，不能从 0 重新计时");
+    }
+
+    @Test
     void resumeSkipDoesNotExecuteButStillClosesTheBatch() throws Exception {
         var chat = new ScriptedChat();
         var registry = new AbilityRegistry(List.of(ability(tool("t1"), writeTool("w1"))));

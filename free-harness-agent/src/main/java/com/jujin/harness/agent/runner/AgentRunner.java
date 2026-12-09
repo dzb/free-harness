@@ -383,7 +383,7 @@ public final class AgentRunner {
         }
         messages.add(Map.of("role", "user", "content", userMessage));
         return drive(spec, face, directoryFace, tools, messages, "",
-            new ArrayList<>(), new ArrayList<>(), false, opts);
+            new ArrayList<>(), new ArrayList<>(), false, opts, 0L);
     }
 
     /**
@@ -408,6 +408,7 @@ public final class AgentRunner {
         var toolsUsed = new ArrayList<>(suspension.toolsUsed);
         var toolTrace = new ArrayList<>(suspension.toolTrace);
         BatchRun batchRun;
+        long batchStarted = System.currentTimeMillis();
         try {
             batchRun = executeBatch(suspension.batch, face, directoryFace, messages,
                 suspension.scratchpad, toolsUsed, toolTrace, suspension.gaveUp,
@@ -415,13 +416,14 @@ public final class AgentRunner {
         } catch (ToolRuntime.CancelledException e) {
             return cancelledReport(0, suspension.scratchpad, toolsUsed, toolTrace, null);
         }
+        long batchElapsed = Math.max(0L, System.currentTimeMillis() - batchStarted);
         if (batchRun.giveUpInstruction() != null) {
             messages.add(Map.of("role", "user", "content",
                 "复核层裁定放弃当前子目标。请基于已获得的信息直接产出最终结论，"
                     + "不要再尝试该方向；结论中注明哪些部分因放弃而存疑。"));
         }
         return drive(spec, face, directoryFace, tools, messages, batchRun.scratchpad(),
-            toolsUsed, toolTrace, batchRun.gaveUp(), opts);
+            toolsUsed, toolTrace, batchRun.gaveUp(), opts, batchElapsed);
     }
 
     // ── 循环本体 ────────────────────────────────────────────
@@ -576,13 +578,13 @@ public final class AgentRunner {
                             AbilityRegistry.ToolFace directoryFace, List<ToolDef> tools,
                             List<Map<String, Object>> messages, String scratchpad0,
                             List<String> toolsUsed, List<ToolUse> toolTrace0, boolean gaveUp0,
-                            Options opts)
+                            Options opts, long priorElapsedMs)
         throws IOException, InterruptedException {
         boolean suspended = false;
         RunReport report = null;
         try {
             report = driveOnce(spec, face, directoryFace, tools, messages, scratchpad0, toolsUsed,
-                toolTrace0, gaveUp0, opts);
+                toolTrace0, gaveUp0, opts, priorElapsedMs);
             return report;
         } catch (Suspended e) {
             suspended = true;
@@ -646,9 +648,10 @@ public final class AgentRunner {
                                 AbilityRegistry.ToolFace directoryFace, List<ToolDef> tools,
                                 List<Map<String, Object>> messages, String scratchpad0,
                                 List<String> toolsUsed, List<ToolUse> toolTrace0, boolean gaveUp0,
-                                Options opts)
+                                Options opts, long priorElapsedMs)
         throws IOException, InterruptedException {
-        long t0 = System.currentTimeMillis();
+        // 续跑前批准工具的执行时间必须计入同一 run 墙钟，而不是从 0 重新计时。
+        long t0 = System.currentTimeMillis() - Math.max(0L, priorElapsedMs);
         var toolTrace = new ArrayList<>(toolTrace0);
         boolean suspendOnAsk = opts != null && opts.suspendOnAsk();
         String scratchpad = scratchpad0;
