@@ -528,6 +528,29 @@ public final class ChatHandlers {
         }
     }
 
+    /** POST /api/chat/session/regenerate — 从最后一条 user 起截断，供“重新生成”。 */
+    public static final class RegenerateSession implements RouteHandler {
+        private final ChatAgent chatAgent;
+        public RegenerateSession(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            String sessionId = ctx.queryParam("sessionId").orElse("");
+            if (sessionId.isBlank()
+                || !HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
+            String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
+            String accountId = accountId(ctx);
+            if (!requireSessionAccess(ctx, chatAgent, sessionId, userId, accountId)) return;
+            try {
+                chatAgent.truncateForRegenerate(sessionId);
+            } catch (ChatAgent.SessionBusyException busy) {
+                ctx.sendJson(409, Map.of(
+                    "error", busy.getMessage(),
+                    "status", statusMap(busy.status)));
+                return;
+            }
+            ctx.sendJson(200, Map.of("sessionId", sessionId, "regenerated", true));
+        }
+    }
+
     /**
      * DELETE /api/chat/session - 清空会话
      */

@@ -108,6 +108,7 @@ Web 停止按钮先 `POST /api/chat/stop`，再关闭 SSE；TUI 提供 `/stop`�
 | POST | `/api/chat/stream` | 忙/待审批时发 `error {condition:"busy"}`；message 走 JSON body，兼容 GET query |
 | DELETE | `/api/chat/session` | 占用时 409，带 `status` |
 | POST | `/api/chat/session/truncate` | run/待审批时 409，带 `status`（编辑重发） |
+| POST | `/api/chat/session/regenerate` | 从最后一条 user 起截断（重新生成）；run/待审批时 409 |
 
 ## 5. 测试
 

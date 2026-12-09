@@ -3,6 +3,12 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 重新生成截断
+
+- 新增 `POST /api/chat/session/regenerate`：服务端从最后一条 user 起截断
+  （含旧 assistant），不再依赖前端渲染索引；前端先调用成功后再本地重发。
+- 回归：服务端最后 user/assistant 被截断、前端重新生成前先调用端点；docs/chat-session-runs 同步。
+
 ## Unreleased — 深度诊断结果写入会话
 
 - 新增 `POST /api/chat/diagnosis`：深度诊断 SSE 出最终报告后，Web 回调服务端把
@@ -13,7 +19,6 @@
 - 回调捕获发起时的 sessionId，切会话后仍写回原会话；补写先占会话运行，避免
   与流式 chat 的整文件历史写并发覆盖。
 - 边界：页面在最终 result 前关闭则不会触发回调；诊断账本仍有记录，可重新查看/诊断。
-- docs/history-persistence 同步。
 
 ## Unreleased — 对话续跑预算与历史恢复
 
