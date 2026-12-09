@@ -1166,7 +1166,8 @@ public final class ChatHandlers {
                 "text", diagStream.text(),
                 "code", diagStream.code(),
                 "market", diagStream.market().name(),
-                "streamUrl", diagStream.streamUrl()
+                "streamUrl", diagStream.streamUrl(),
+                "sessionId", diagStream.sessionId() == null ? "" : diagStream.sessionId()
             );
             case ChatAgent.ChatResponse.ProfileGuidanceResponse guidance -> Map.of(
                 "type", "PROFILE_GUIDANCE",

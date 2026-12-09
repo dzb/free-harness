@@ -314,7 +314,7 @@ public final class ChatAgent {
                     && classification.intent() == IntentClassifier.Intent.DIAGNOSIS) {
                 String code = (String) classification.entities().get("code");
                 if (code != null && !code.isBlank()) {
-                    ChatResponse deep = handleDeepDiagnosis(code, determineMarket(code), attachments);
+                    ChatResponse deep = handleDeepDiagnosis(code, determineMarket(code), sessionId, attachments);
                     rememberAssistant(sessionId, deep);
                     return deep;
                 }
@@ -506,9 +506,10 @@ public final class ChatAgent {
     }
 
     /** 显式「深度诊断」意图 → 正式 DAG 诊断（落账本、有投资计划与仓位）。 */
-    private ChatResponse handleDeepDiagnosis(String code, Market market,
+    private ChatResponse handleDeepDiagnosis(String code, Market market, String sessionId,
                                             java.util.List<ChatAttachments.Attachment> attachments) {
-        String streamUrl = "/api/analysis/%s/stream?mode=full&investStyle=momentum".formatted(code);
+        String streamUrl = "/api/analysis/%s/stream?mode=full&investStyle=%s"
+            .formatted(code, DEEP_DIAGNOSIS_STYLE);
         // 附件随深度诊断进 DAG：文本暂存 + streamUrl 带 key（SSE 端点取回注入管线）。
         // 图片在 DAG 路径暂不支持（23 节点多为文本节点，无多模态消费面）——显式告知。
         if (attachments != null && !attachments.isEmpty()) {
@@ -530,7 +531,7 @@ public final class ChatAgent {
         }
         return ChatResponse.diagnosisStreaming(
             "正在做完整诊断 " + code + "（含投资计划/仓位/复盘跟踪），请稍候...",
-            code, market, streamUrl);
+            code, market, streamUrl, sessionId);
     }
 
     /**
@@ -547,24 +548,36 @@ public final class ChatAgent {
         String normalized = TickerNormalizer.normalize(code, Market.CN);
         if (normalized.isBlank()) return false;
         var existing = chatMemory.getMessages(sessionId);
-        if (existing.isEmpty() && chatMemory.userIdOf(sessionId) == null) return false;
-
-        var diag = diagnosisStore.loadToday(normalized, Market.CN, "momentum")
-            .or(() -> diagnosisStore.loadLatest(normalized, Market.CN, "momentum"));
-        if (diag.isEmpty()) return false;
-        var d = diag.get();
-        String date = String.valueOf(d.getOrDefault("date", ""));
-        String marker = "完整诊断 · " + normalized + " · " + date;
-        for (var message : existing) {
-            if (message.role() == ChatMessage.Role.ASSISTANT
-                && message.content() != null && message.content().contains(marker)) {
-                return true;   // 客户端重试幂等
-            }
+        if (existing.isEmpty() && chatMemory.userIdOf(sessionId) == null) {
+            LOG.warn("深度诊断补写跳过：会话不存在或为空 session={} code={}", sessionId, normalized);
+            return false;
         }
-        String body = com.jujin.harness.diagnosis.store.DiagnosisSummaryFormatter.format(d, 0, 0);
-        appendMessage(sessionId, ChatMessage.assistant(
-            "📊 " + normalized + " 完整诊断（" + date + "）\n\n" + body));
-        return true;
+        var run = sessionRuns.tryAcquire(sessionId);
+        if (run == null) {
+            LOG.warn("深度诊断补写跳过：会话运行中 session={} code={}", sessionId, normalized);
+            return false;
+        }
+        try {
+            var diag = diagnosisStore.loadToday(normalized, Market.CN, DEEP_DIAGNOSIS_STYLE);
+            if (diag.isEmpty()) {
+                LOG.warn("深度诊断补写跳过：当日账本尚无记录 session={} code={}", sessionId, normalized);
+                return false;
+            }
+            var d = diag.get();
+            String date = String.valueOf(d.getOrDefault("date", ""));
+            String prefix = "📊 " + normalized + " 完整诊断（" + date + "）";
+            for (var message : existing) {
+                if (message.role() == ChatMessage.Role.ASSISTANT
+                    && message.content() != null && message.content().contains(prefix)) {
+                    return true;   // 客户端重试/同日重复诊断幂等
+                }
+            }
+            String body = com.jujin.harness.diagnosis.store.DiagnosisSummaryFormatter.format(d, 0, 0);
+            appendMessage(sessionId, ChatMessage.assistant(prefix + "\n\n" + body));
+            return true;
+        } finally {
+            run.close();
+        }
     }
 
     /**
@@ -812,6 +825,8 @@ public final class ChatAgent {
     static final long CHAT_DEADLINE_MS = 15 * 60_000L;
     /** chat 历史体量预算（首跑与续跑共用）。 */
     static final int CHAT_MAX_CHARS = 300_000;
+    /** 对话升级到正式 DAG 时使用的投资风格（与 streamUrl 共用，避免两处漂移）。 */
+    static final String DEEP_DIAGNOSIS_STYLE = "momentum";
     /** 超时后续跑给最终收尾的最小窗口（不再用 1ms 的假窗口）。 */
     static final long CHAT_RESUME_MIN_DEADLINE_MS = 30_000L;
 
@@ -1767,7 +1782,8 @@ public final class ChatAgent {
             String text,
             String code,
             Market market,
-            String streamUrl
+            String streamUrl,
+            String sessionId
         ) implements ChatResponse {}
 
         record ProfileGuidanceResponse(
@@ -1869,8 +1885,9 @@ public final class ChatAgent {
             return new DiagnosisResponse(text, result);
         }
 
-        static ChatResponse diagnosisStreaming(String text, String code, Market market, String streamUrl) {
-            return new DiagnosisStreamingResponse(text, code, market, streamUrl);
+        static ChatResponse diagnosisStreaming(String text, String code, Market market,
+                                               String streamUrl, String sessionId) {
+            return new DiagnosisStreamingResponse(text, code, market, streamUrl, sessionId);
         }
 
         static ChatResponse profileGuidance(ProfileGuidanceAgent.GuidanceResponse guidance) {
