@@ -36,7 +36,7 @@ class SuspensionCodecTest {
             new AgentRunner.ToolUse("w1", "{}", "skipped", 0,
                 AgentRunner.ToolUse.Status.SKIPPED, "skip-result"));
         return AgentRunner.Suspended.restore(messages, batch, pending, "notes here",
-            List.of("get_quote", "update_notes"), trace, true);
+            List.of("get_quote", "update_notes"), trace, true, 3, 12345L);
     }
 
     @Test
@@ -51,6 +51,8 @@ class SuspensionCodecTest {
         assertEquals("notes here", restored.scratchpad);
         assertEquals(List.of("get_quote", "update_notes"), restored.toolsUsed);
         assertTrue(restored.gaveUp);
+        assertEquals(3, restored.turn, "续跑预算必须知道挂起发生在第几轮");
+        assertEquals(12345L, restored.elapsedMs, "续跑预算必须扣除挂起前的墙钟");
 
         assertEquals(2, restored.toolTrace.size());
         assertEquals(AgentRunner.ToolUse.Status.OK, restored.toolTrace.get(0).status());

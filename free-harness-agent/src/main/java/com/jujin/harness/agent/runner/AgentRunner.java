@@ -223,6 +223,10 @@ public final class AgentRunner {
         public final List<String> toolsUsed;
         public final List<ToolUse> toolTrace;
         public final boolean gaveUp;
+        /** 挂起发生在第几轮（从 1 开始）；0 = 旧快照/未知。 */
+        public final int turn;
+        /** 首段 run 已消耗的墙钟毫秒；0 = 旧快照/未知。 */
+        public final long elapsedMs;
         /** 本批全部调用（原顺序）。 */
         public final List<SuspendedCall> batch;
         /** 本批需要人工决策的卡片（原顺序，非空）。 */
@@ -231,6 +235,14 @@ public final class AgentRunner {
         Suspended(List<Map<String, Object>> messages, List<SuspendedCall> batch,
                   List<ApprovalRequest> pendingApprovals, String scratchpad,
                   List<String> toolsUsed, List<ToolUse> toolTrace, boolean gaveUp) {
+            this(messages, batch, pendingApprovals, scratchpad, toolsUsed, toolTrace,
+                gaveUp, 0, 0L);
+        }
+
+        Suspended(List<Map<String, Object>> messages, List<SuspendedCall> batch,
+                  List<ApprovalRequest> pendingApprovals, String scratchpad,
+                  List<String> toolsUsed, List<ToolUse> toolTrace, boolean gaveUp,
+                  int turn, long elapsedMs) {
             super("工具调用待人工审批: "
                 + (pendingApprovals.isEmpty() ? "?" : pendingApprovals.get(0).toolName()));
             this.messages = messages == null ? List.of() : List.copyOf(messages);
@@ -245,6 +257,8 @@ public final class AgentRunner {
             this.toolsUsed = toolsUsed == null ? List.of() : List.copyOf(toolsUsed);
             this.toolTrace = toolTrace == null ? List.of() : List.copyOf(toolTrace);
             this.gaveUp = gaveUp;
+            this.turn = Math.max(0, turn);
+            this.elapsedMs = Math.max(0L, elapsedMs);
         }
 
         /**
@@ -257,8 +271,19 @@ public final class AgentRunner {
                                         List<ApprovalRequest> pendingApprovals,
                                         String scratchpad, List<String> toolsUsed,
                                         List<ToolUse> toolTrace, boolean gaveUp) {
+            return restore(messages, batch, pendingApprovals, scratchpad, toolsUsed,
+                toolTrace, gaveUp, 0, 0L);
+        }
+
+        /** 带预算快照的恢复（旧快照 turn/elapsed 传 0）。 */
+        public static Suspended restore(List<Map<String, Object>> messages,
+                                        List<SuspendedCall> batch,
+                                        List<ApprovalRequest> pendingApprovals,
+                                        String scratchpad, List<String> toolsUsed,
+                                        List<ToolUse> toolTrace, boolean gaveUp,
+                                        int turn, long elapsedMs) {
             return new Suspended(messages, batch, pendingApprovals, scratchpad,
-                toolsUsed, toolTrace, gaveUp);
+                toolsUsed, toolTrace, gaveUp, turn, elapsedMs);
         }
 
         private static JsonObject parseArgs(String json) {
@@ -707,7 +732,8 @@ public final class AgentRunner {
                 if (suspendOnAsk && !pending.isEmpty()) {
                     var requests = pending.stream().map(c -> approvalRequest(c, face)).toList();
                     throw new Suspended(new ArrayList<>(messages), batch, requests, scratchpad,
-                        List.copyOf(toolsUsed), List.copyOf(toolTrace), gaveUp);
+                        List.copyOf(toolsUsed), List.copyOf(toolTrace), gaveUp, turn,
+                        System.currentTimeMillis() - t0);
                 }
                 var batchRun = executeBatch(batch, face, directoryFace, messages, scratchpad,
                     toolsUsed, toolTrace, gaveUp, Map.of(), scope, spec, opts);

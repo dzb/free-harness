@@ -13,7 +13,11 @@
 - 消息最多保留 100 条/会话（既有上限）；块序列、工具结果 sidecar、HITL 挂起态语义不变；
 - 正常返回的 assistant 最终回答在返回前已落盘；
 - 审批卡（`APPROVAL_REQUEST`）不写主消息流——它是可重建的运行态，刷新后由
-  `/api/chat/hitl/pending` 重建交互卡，避免历史里的审批文本与恢复卡重复。
+  `/api/chat/hitl/pending` 重建交互卡，避免历史里的审批文本与恢复卡重复；
+- `/api/chat/history` 同时返回 assistant 的 `blocks`，Web 刷新后按块恢复工具轨迹卡
+  （工具结果摘要可见，详情仍按需从 sidecar 读取）；
+- 消息截断（编辑重发）返回被移除的消息，调用方同步删除对应 `ChatBlockStore`
+  sidecar，避免孤儿文件。
 
 ## 运行旁路日志
 

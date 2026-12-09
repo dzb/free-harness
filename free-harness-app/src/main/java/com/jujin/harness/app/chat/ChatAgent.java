@@ -774,19 +774,37 @@ public final class ChatAgent {
      */
     static final int CHAT_MAX_TURNS = 8;
 
+    /** chat 单次 run（含审批续跑）的墙钟预算。 */
+    static final long CHAT_DEADLINE_MS = 15 * 60_000L;
+
     /** chat 的自由循环执行器 — 预算 {@link #CHAT_MAX_TURNS} 轮、复核关（快进快出）、可挂起。
      *  墙钟 deadline 15 分钟（2026-11-22 随轮数一起放宽）：审计 2026-11-18 P1-4 引入 wall-clock
      *  兜底的初衷不变——防流式 LLM 挂死时请求无限悬置并占住并发闸门；15 分钟要装得下
      *  "诊断异步跑 2–5 分钟 + 两次查结果"这种真实链路。
      *  最后一轮由 runner 注入收尾指令并给空工具面，强制提前收敛。 */
     private com.jujin.harness.agent.runner.AgentRunner chatRunner() {
+        return chatRunner(new com.jujin.harness.agent.runner.AgentRunner.RunBudget(
+            CHAT_MAX_TURNS, 300_000, CHAT_DEADLINE_MS));
+    }
+
+    private com.jujin.harness.agent.runner.AgentRunner chatRunner(
+            com.jujin.harness.agent.runner.AgentRunner.RunBudget budget) {
         return new com.jujin.harness.agent.runner.AgentRunner(
             new com.jujin.harness.diagnosis.runner.LlmTurnChat(chatLlm),
             toolRuntime, abilities,
             new com.jujin.harness.agent.runner.ReviewGate(
                 (v, ev, sp) -> com.jujin.harness.agent.runner.ReviewPolicy.Review.fp()),
-            new com.jujin.harness.agent.runner.AgentRunner.RunBudget(
-                CHAT_MAX_TURNS, 300_000, 15 * 60_000L));
+            budget);
+    }
+
+    /** 挂起后续跑预算：已用轮次/墙钟不重置；旧快照 0 值按全预算处理。 */
+    static com.jujin.harness.agent.runner.AgentRunner.RunBudget resumeBudget(
+            com.jujin.harness.agent.runner.AgentRunner.Suspended suspended) {
+        int remainingTurns = Math.max(1, CHAT_MAX_TURNS - Math.max(0, suspended.turn));
+        long remainingDeadline = Math.max(1L,
+            CHAT_DEADLINE_MS - Math.max(0L, suspended.elapsedMs));
+        return new com.jujin.harness.agent.runner.AgentRunner.RunBudget(
+            remainingTurns, 300_000, remainingDeadline);
     }
 
     /** 只有 web 工具**实际成功**过才允许写“已联网核验”；失败/空结果不算。 */
@@ -973,7 +991,17 @@ public final class ChatAgent {
             if (!hitlStore.list(sessionId).isEmpty()) {
                 throw new SessionBusyException(status(sessionId));
             }
-            chatMemory.truncateFrom(sessionId, index);
+            var removed = chatMemory.truncateFrom(sessionId, index);
+            if (blockStore != null) {
+                for (var message : removed) {
+                    for (var block : message.blocks()) {
+                        if (block instanceof MessageBlock.ToolResult result
+                            && result.detailRef() != null) {
+                            blockStore.delete(sessionId, result.detailRef());
+                        }
+                    }
+                }
+            }
         } finally {
             run.close();
         }
@@ -1365,7 +1393,10 @@ public final class ChatAgent {
                 .withSteerSource(this::drainSteers);
             var activeRun = currentRun.get();
             if (activeRun != null) activeRun.markSteerable();
-            var report = chatRunner().resume(SPEC, Ability.Bindings.of(liveRun), opts,
+            // 审批续跑沿用同一 run 的剩余预算：轮次从挂起点继续计，
+            // 墙钟扣掉挂起前已经消耗的部分，避免每次审批都重置 8 轮 / 15 分钟。
+            var report = chatRunner(resumeBudget(suspension))
+                .resume(SPEC, Ability.Bindings.of(liveRun), opts,
                 suspension, pend.decisions());
             if (listener != null && report.usage() != null) {
                 try { listener.onUsage(report.usage()); } catch (Exception ignored) { }

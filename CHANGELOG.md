@@ -3,6 +3,16 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 对话续跑预算与历史恢复
+
+- `Suspended` 记录挂起轮次 `turn` 与已消耗墙钟 `elapsedMs`，随 `SuspensionCodec`
+  落盘；`ChatAgent` 续跑时用剩余轮次/剩余 deadline 构造 `RunBudget`，多次审批
+  不再重置 8 轮 / 15 分钟。旧快照缺字段按 0 处理（向后兼容）。
+- 新增 `Suspended`/codec 回归断言；docs/approval-v2 同步。
+- `/api/chat/history` 返回 assistant `blocks`，Web 刷新后恢复工具轨迹卡；
+  消息截断同步清理被删除块的 `ChatBlockStore` sidecar，避免孤儿全文文件。
+- docs/history-persistence 同步。
+
 ## Unreleased — 对话管线审计
 
 - 历史回放不再假设 user 与 assistant 紧邻：同一 user 后有多条 assistant（审批卡 +

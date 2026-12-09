@@ -169,7 +169,8 @@ class ChatSessionStoreTest {
         m.addMessage(sid, ChatMessage.assistant("旧回答"));
         m.addMessage(sid, ChatMessage.user("要保留的问题"));
 
-        m.truncateFrom(sid, 1);
+        var removed = m.truncateFrom(sid, 1);
+        assertEquals(2, removed.size(), "返回被移除的消息供 sidecar 清理");
         assertTrue(m.recentAttachments(sid).isEmpty(), "截断后不能继续注入旧附件");
         assertNull(m.memorySnapshot(sid), "截断后记忆快照应重建");
         assertEquals(1, m.getMessages(sid).size());
