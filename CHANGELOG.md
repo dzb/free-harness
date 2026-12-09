@@ -14,9 +14,10 @@
 ## Unreleased — 旧 sidecar 对账
 
 - `ChatBlockStore.reconcile` 按当前会话消息的 `ToolResult.detailRef` 对账，删除历史遗留/
-  截断后未回收的孤儿全文文件；`ChatAgent.messages` 在无活跃 run 时懒执行（请求历史/
-  切换会话即可回收），有 run/待审批时跳过。
-- 新增 sidecar 对账单测；docs/history-persistence 同步。
+  截断后未回收的孤儿全文与 AtomicWrite 的 `.txt.tmp` 残留；空消息快照不当作权威，
+  避免文件解析失败时误删全部 sidecar。
+- `ChatAgent.messages` 用独立对账标记懒执行（不占 chat run 槽位），有活跃 run/待审批时
+  跳过；请求历史/切换会话即可回收。新增 sidecar 对账单测；docs/history-persistence 同步。
 
 ## Unreleased — 编辑重发索引一致
 
