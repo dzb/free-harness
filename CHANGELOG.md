@@ -3,6 +3,14 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 深度诊断结果写入会话
+
+- 新增 `POST /api/chat/diagnosis`：深度诊断 SSE 出最终报告后，Web 回调服务端把
+  结构化摘要补写进发起会话（`ChatAgent.recordDeepDiagnosis` 从诊断账本读取，
+  按 code/date 幂等）；刷新会话不再只剩“正在诊断…”。
+- 边界：页面在最终 result 前关闭则不会触发回调；诊断账本仍有记录，可重新查看/诊断。
+- docs/history-persistence 同步。
+
 ## Unreleased — 对话续跑预算与历史恢复
 
 - `Suspended` 记录挂起轮次 `turn` 与已消耗墙钟 `elapsedMs`，随 `SuspensionCodec`

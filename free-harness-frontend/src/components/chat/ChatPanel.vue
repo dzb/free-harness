@@ -1449,6 +1449,24 @@ function marketStreamUrl(_market: string | undefined, url: string): string {
   return url
 }
 
+/** 深度诊断 SSE 已出最终结果 → 让服务端补写到发起会话历史（刷新后仍可见）。 */
+async function persistDiagnosisResult(code: string) {
+  const sid = activeSessionId.value
+  if (!sid) return
+  try {
+    await fetch('/api/chat/diagnosis', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: sid,
+        userId: sessionId.value,
+        accountId: accountStore.activeId,
+        code,
+      }),
+    })
+  } catch { /* 结果已在诊断账本；补写失败不阻断页面展示 */ }
+}
+
 /** 启动诊断进度条（独立于对话消息） */
 function startDiagnosisProgress(code: string, streamUrl: string) {
   // 关闭旧连接
@@ -1482,6 +1500,7 @@ function startDiagnosisProgress(code: string, streamUrl: string) {
           timestamp: Date.now(),
         })
         scrollDown()
+        void persistDiagnosisResult(code)
         return
       }
 

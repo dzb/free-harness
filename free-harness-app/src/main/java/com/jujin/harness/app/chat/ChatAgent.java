@@ -534,6 +534,40 @@ public final class ChatAgent {
     }
 
     /**
+     * 深度诊断完成后把最终结果补写进发起会话（客户端在 SSE result 后调用）。
+     *
+     * <p>深度诊断本身走独立 `/api/analysis/{code}/stream`，ChatAgent 先把
+     * “正在诊断…”写进历史后本轮就结束了；若不在结果落账后补一条，刷新会话
+     * 只会看到“正在诊断…”，最终报告只存在于诊断账本/当前页面。
+     *
+     * @return true = 已写入或同一 code/date 已存在；false = 诊断未落账/会话不存在
+     */
+    public boolean recordDeepDiagnosis(String sessionId, String code) {
+        if (sessionId == null || sessionId.isBlank()) return false;
+        String normalized = TickerNormalizer.normalize(code, Market.CN);
+        if (normalized.isBlank()) return false;
+        var existing = chatMemory.getMessages(sessionId);
+        if (existing.isEmpty() && chatMemory.userIdOf(sessionId) == null) return false;
+
+        var diag = diagnosisStore.loadToday(normalized, Market.CN, "momentum")
+            .or(() -> diagnosisStore.loadLatest(normalized, Market.CN, "momentum"));
+        if (diag.isEmpty()) return false;
+        var d = diag.get();
+        String date = String.valueOf(d.getOrDefault("date", ""));
+        String marker = "完整诊断 · " + normalized + " · " + date;
+        for (var message : existing) {
+            if (message.role() == ChatMessage.Role.ASSISTANT
+                && message.content() != null && message.content().contains(marker)) {
+                return true;   // 客户端重试幂等
+            }
+        }
+        String body = com.jujin.harness.diagnosis.store.DiagnosisSummaryFormatter.format(d, 0, 0);
+        appendMessage(sessionId, ChatMessage.assistant(
+            "📊 " + normalized + " 完整诊断（" + date + "）\n\n" + body));
+        return true;
+    }
+
+    /**
      * 从已有诊断记录格式化显示文本
      */
     private String formatDiagnosisResultFromMap(String code, Map<String, Object> diag) {
