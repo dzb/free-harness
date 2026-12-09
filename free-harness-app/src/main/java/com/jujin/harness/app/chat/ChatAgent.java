@@ -1078,6 +1078,34 @@ public final class ChatAgent {
         }
     }
 
+    /**
+     * 重新生成：服务端从最后一条 user 消息起截断（连同旧 assistant 回复）。
+     * 前端只按自己的渲染索引传 index 会受欢迎语/空消息影响，这里由服务端自己定位。
+     */
+    public void truncateForRegenerate(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) return;
+        var run = sessionRuns.tryAcquire(sessionId);
+        if (run == null) throw new SessionBusyException(status(sessionId));
+        try {
+            if (!hitlStore.list(sessionId).isEmpty()) {
+                throw new SessionBusyException(status(sessionId));
+            }
+            var messages = chatMemory.getMessages(sessionId);
+            int userIdx = -1;
+            for (int i = messages.size() - 1; i >= 0; i--) {
+                if (messages.get(i).role() == ChatMessage.Role.USER) {
+                    userIdx = i;
+                    break;
+                }
+            }
+            if (userIdx < 0) return;
+            var removed = chatMemory.truncateFrom(sessionId, userIdx);
+            for (var message : removed) cleanupSidecars(blockStore, sessionId, message);
+        } finally {
+            run.close();
+        }
+    }
+
     /** chat 附件面（存储 + 抽取；sessions/attachments/ 与会话落盘同根）。 */
     public ChatAttachments attachments() {
         return attachments;

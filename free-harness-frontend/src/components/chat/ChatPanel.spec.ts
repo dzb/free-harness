@@ -434,6 +434,38 @@ describe('ChatPanel', () => {
     wrapper.unmount()
   })
 
+  it('重新生成前先截断服务端最后 user/assistant', async () => {
+    const stream = new ControlledSse()
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('/api/chat/history')) {
+        return ok({
+          current: 'sess_1',
+          sessions: [{ sessionId: 'sess_1', messageCount: 2, preview: '旧问题' }],
+          messages: [
+            { role: 'user', content: '旧问题', timestamp: 1 },
+            { role: 'assistant', content: '旧回答', timestamp: 2 },
+          ],
+        })
+      }
+      if (url.startsWith('/api/chat/session/regenerate')) return ok({ regenerated: true })
+      if (url === '/api/chat/stream') return stream.response
+      return ok({})
+    })
+    const wrapper = mountChat(pinia)
+    await flushPromises()
+
+    const btn = wrapper.findAll('button').find((b) => b.text().includes('重新生成'))
+    expect(btn).toBeTruthy()
+    await btn!.trigger('click')
+    await flushPromises()
+
+    expect(vi.mocked(fetch).mock.calls.some(([url]) =>
+      String(url).includes('/api/chat/session/regenerate'))).toBe(true)
+    stream.close()
+    wrapper.unmount()
+  })
+
   it('停止等待：请求服务端停止并中止流', async () => {
     const stream = new ControlledSse()
     let signal: AbortSignal | undefined

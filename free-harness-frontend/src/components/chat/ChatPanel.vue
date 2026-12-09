@@ -1313,12 +1313,20 @@ const canRegenerate = computed(() => {
     && messages.value[n - 2].role === 'user'
 })
 
-/** 重新生成：丢弃末尾 assistant 回复，按原 user 消息重发（同一 SSE 流式通道）。 */
-function regenerate() {
+/** 重新生成：先让服务端截掉最后 user/assistant，再按原问题重发。 */
+async function regenerate() {
   if (!canRegenerate.value) return
   const lastUser = messages.value[messages.value.length - 2]
-  messages.value.splice(messages.value.length - 1, 1)   // 丢弃旧回复
   const text = lastUser.content
+  try {
+    const res = await fetch(`/api/chat/session/regenerate?sessionId=${encodeURIComponent(activeSessionId.value)}`
+      + `&userId=${encodeURIComponent(sessionId.value)}&${accountQuery()}`, { method: 'POST' })
+    if (!res.ok) {
+      messageApi.warning('重新生成失败：' + (await res.text()))
+      return
+    }
+  } catch { messageApi.warning('重新生成失败（网络）'); return }
+  messages.value.splice(messages.value.length - 1, 1)   // 丢弃旧回复
   thinking.value = true
   // reactive：SSE 回调在 push 之后还会持续改这个对象——必须走响应式代理，
   // 否则流式增量/工具轨迹不会实时渲染（组件测试抓到的真实 bug）
