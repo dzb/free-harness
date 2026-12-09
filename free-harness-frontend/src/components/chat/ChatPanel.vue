@@ -57,7 +57,9 @@
           <NApprovalCard
             v-if="m.type === 'approval' && m.approval && !m.resolved"
             v-bind="m.approval"
-            @responded="(payload: Record<string, any>) => { m.resolved = true; onApprovalResponded(payload) }"
+            @stream-start="onApprovalStreamStart(m)"
+            @stream-event="(ev: Record<string, any>) => onApprovalStreamEvent(m, ev)"
+            @responded="(payload: Record<string, any>) => onApprovalResponded(m, payload)"
           />
 
           <!-- 消息操作（assistant：复制/重新生成；user：编辑重发） -->
@@ -244,7 +246,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
-import { formatDiagText, normalizeDiagView, parseChatEvent, parseDiagEvent } from '../../utils/diagnosisFormat'
+import { formatDiagText, normalizeDiagView, parseChatEvent, parseDiagEvent, type ChatStreamEvent } from '../../utils/diagnosisFormat'
 import { NInput, NButton, NTag, NSelect, NDropdown, NModal, useMessage } from 'naive-ui'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
@@ -1054,13 +1056,76 @@ async function sendMessage() {
   chatViaStream(msgText, assistantMsg, atts.map(a => a.id))
 }
 
+let lastStreamScroll = 0
+function scrollStreamThrottled() {
+  if (Date.now() - lastStreamScroll > 300) {
+    lastStreamScroll = Date.now()
+    scrollDown()
+  }
+}
+
+/** 把一条 chat SSE 事件应用到消息对象；普通对话与 HITL 恢复共用。 */
+function applyChatStreamEvent(assistantMsg: ChatMsg, ev: ChatStreamEvent): 'result' | 'error' | null {
+  if (ev.status === 'block_start') {
+    if (!assistantMsg.blocks) assistantMsg.blocks = []
+    assistantMsg.blocks.push({
+      index: ev.index ?? 0,
+      blockType: (ev.blockType ?? 'text') as 'text' | 'thinking' | 'tool_use' | 'tool_result',
+      tool: ev.tool || '', argsSummary: ev.argsSummary || '', summary: ev.summary || '',
+      elapsedMs: ev.elapsedMs || 0, text: ev.blockType === 'text' ? '' : undefined,
+    })
+    if (ev.blockType !== 'text' && assistantMsg.type !== 'tool_trace') {
+      assistantMsg.type = 'tool_trace'
+      assistantMsg.tools = []
+    }
+    if (ev.blockType === 'tool_result') {
+      assistantMsg.tools?.push({
+        tool: ev.tool || '', argsSummary: '', resultSummary: ev.summary || '',
+        elapsedMs: ev.elapsedMs || 0,
+      })
+    }
+  } else if (ev.status === 'block_delta') {
+    const blk = assistantMsg.blocks?.find(b => b.index === ev.index)
+    if (blk) blk.text = (blk.text || '') + (ev.text || '')
+    assistantMsg.type = undefined
+    assistantMsg.content = (assistantMsg.content || '') + (ev.text || '')
+    scrollStreamThrottled()
+  } else if (ev.status === 'delta') {
+    assistantMsg.type = undefined
+    assistantMsg.content = (assistantMsg.content || '') + (ev.text || '')
+    scrollStreamThrottled()
+  } else if (ev.status === 'usage') {
+    assistantMsg.usage = {
+      prompt: ev.prompt ?? 0, cacheHit: ev.cacheHit ?? 0, completion: ev.completion ?? 0,
+    }
+  } else if (ev.status === 'tool') {
+    if (assistantMsg.type !== 'tool_trace') {
+      assistantMsg.type = 'tool_trace'
+      assistantMsg.tools = []
+    }
+    assistantMsg.tools!.push({
+      tool: ev.tool || '', argsSummary: ev.argsSummary || '',
+      resultSummary: '', elapsedMs: ev.elapsedMs || 0,
+    })
+    scrollDown()
+  } else if (ev.status === 'result') {
+    applyChatResponse(ev.data, assistantMsg)
+    return 'result'
+  } else if (ev.status === 'error') {
+    const hint = (ev.condition && ERROR_CONDITION_TEXT[ev.condition]) || ERROR_CONDITION_TEXT.other
+    assistantMsg.content = '❌ ' + hint + (ev.message ? '\n\n' + ev.message : '')
+    return 'error'
+  }
+  return null
+}
+
 /**
  * 对话 SSE 流式通道（对标 chat-demo 流式回复；chat-demo 第一批遗留项 1）。
  * 工具调用事件渐进填进轨迹卡，result 事件形状与 POST /api/chat 一致——
  * applyChatResponse 一套逻辑通吃，HITL 审批卡 / 诊断升级流不受影响。
  */
 function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: string[]) {
-  let lastDeltaScroll = 0
+  lastStreamScroll = 0
   const es = new EventSource(
     `/api/chat/stream?userId=${encodeURIComponent(sessionId.value || 'default')}&message=${encodeURIComponent(text)}`
     + `&accountId=${encodeURIComponent(accountStore.activeId)}`
@@ -1072,65 +1137,15 @@ function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: stri
     try {
       const ev = parseChatEvent(JSON.parse(e.data))
       if (!ev) return
-      if (ev.status === 'block_start') {
-        // 新块开始：text / tool_use / tool_result（前端按 index 建块）
-        if (!assistantMsg.blocks) assistantMsg.blocks = []
-        assistantMsg.blocks.push({
-          index: ev.index ?? 0,
-          blockType: (ev.blockType ?? 'text') as 'text' | 'thinking' | 'tool_use' | 'tool_result',
-          tool: ev.tool || '', argsSummary: ev.argsSummary || '', summary: ev.summary || '',
-          elapsedMs: ev.elapsedMs || 0, text: ev.blockType === 'text' ? '' : undefined,
-        })
-        // 工具块到达即切轨迹类型（纯文本回复不出空卡）
-        if (ev.blockType !== 'text' && assistantMsg.type !== 'tool_trace') {
-          assistantMsg.type = 'tool_trace'
-          assistantMsg.tools = []
-        }
-        if (ev.blockType === 'tool_result') {
-          assistantMsg.tools?.push({
-            tool: ev.tool || '', argsSummary: '', resultSummary: ev.summary || '',
-            elapsedMs: ev.elapsedMs || 0,
-          })
-        }
-      } else if (ev.status === 'block_delta') {
-        // 正文增量累加（按 index 定位块；同时维护 content 供 markdown 渲染）
-        const blk = assistantMsg.blocks?.find(b => b.index === ev.index)
-        if (blk) blk.text = (blk.text || '') + ev.text
-        assistantMsg.type = undefined
-        assistantMsg.content = (assistantMsg.content || '') + ev.text
-        if (Date.now() - lastDeltaScroll > 300) { lastDeltaScroll = Date.now(); scrollDown() }
-      } else if (ev.status === 'delta') {
-        // 旧事件兼容（未升级的客户端/回滚场景）
-        assistantMsg.type = undefined
-        assistantMsg.content = (assistantMsg.content || '') + ev.text
-        if (Date.now() - lastDeltaScroll > 300) { lastDeltaScroll = Date.now(); scrollDown() }
-      } else if (ev.status === 'usage') {
-        assistantMsg.usage = { prompt: ev.prompt ?? 0, cacheHit: ev.cacheHit ?? 0, completion: ev.completion ?? 0 }
-      } else if (ev.status === 'tool') {
-        // 渐进轨迹卡：首个工具事件到达才切类型（纯文本回复不出现空卡）
-        if (assistantMsg.type !== 'tool_trace') {
-          assistantMsg.type = 'tool_trace'
-          assistantMsg.tools = []
-        }
-        assistantMsg.tools!.push({
-          tool: ev.tool || '', argsSummary: ev.argsSummary || '',
-          resultSummary: '', elapsedMs: ev.elapsedMs || 0,
-        })
-        scrollDown()
-      } else if (ev.status === 'result') {
-        es.close(); chatEventSource.value = null
-        applyChatResponse(ev.data, assistantMsg)
-        thinking.value = false
-        scrollDown()
+      const outcome = applyChatStreamEvent(assistantMsg, ev)
+      if (!outcome) return
+      es.close(); chatEventSource.value = null
+      thinking.value = false
+      if (outcome === 'result') {
         refreshSessions()   // 首条消息后服务端才建会话——同步会话列表与当前 id
         void loadGoal()
-      } else if (ev.status === 'error') {
-        es.close(); chatEventSource.value = null
-        const hint = (ev.condition && ERROR_CONDITION_TEXT[ev.condition]) || ERROR_CONDITION_TEXT.other
-        assistantMsg.content = '❌ ' + hint + (ev.message ? '\n\n' + ev.message : '')
-        thinking.value = false
-        scrollDown()
       }
+      scrollDown()
     } catch { /* skip parse errors */ }
   }
   es.onerror = () => {
@@ -1266,12 +1281,40 @@ function applyChatResponse(data: any, assistantMsg: ChatMsg) {
   }
 }
 
-/** HITL 审批响应 → 追加恢复消息（respond 端点返回的就是恢复后的续跑结果） */
-function onApprovalResponded(payload: Record<string, any>) {
-  const msg: ChatMsg = { role: 'assistant', content: '', timestamp: Date.now() }
-  messages.value.push(msg)
-  applyChatResponse(payload, msg)
+/** 审批流的渲染目标：一张审批卡对应一条 assistant 消息。 */
+const approvalStreamTargets = new WeakMap<ChatMsg, ChatMsg>()
+
+function ensureApprovalTarget(owner: ChatMsg): ChatMsg {
+  let target = approvalStreamTargets.get(owner)
+  if (!target) {
+    target = reactive({ role: 'assistant', content: '', timestamp: Date.now() }) as ChatMsg
+    messages.value.push(target)
+    approvalStreamTargets.set(owner, target)
+  }
+  return target
+}
+
+/** 审批决定最终触发续跑：先建消息壳，后续 delta/tool 都写进这一条。 */
+function onApprovalStreamStart(owner: ChatMsg) {
+  ensureApprovalTarget(owner)
+  thinking.value = true
   scrollDown()
+}
+
+function onApprovalStreamEvent(owner: ChatMsg, ev: Record<string, any>) {
+  const target = ensureApprovalTarget(owner)
+  applyChatStreamEvent(target, ev as ChatStreamEvent)
+}
+
+/** HITL 审批最终响应 → 写回审批对应的同一条 assistant 消息。 */
+function onApprovalResponded(owner: ChatMsg, payload: Record<string, any>) {
+  const target = ensureApprovalTarget(owner)
+  owner.resolved = true
+  applyChatResponse(payload, target)
+  approvalStreamTargets.delete(owner)
+  thinking.value = false
+  scrollDown()
+  refreshSessions()
   void loadGoal()
 }
 

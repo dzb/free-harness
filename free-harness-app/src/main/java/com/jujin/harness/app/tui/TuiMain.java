@@ -85,6 +85,8 @@ public final class TuiMain {
     private LineReader reader;
     private String pendingCallId;
     private String pendingSessionId;
+    /** 本次 submitDecision 的最终 result 是否已由 SSE 渲染。 */
+    private boolean decisionStreamRendered;
     private int toolCount;
     /** 工具调用是否实时展开（默认折叠；/trace on|off 切换）。 */
     private boolean traceExpanded;
@@ -925,8 +927,14 @@ public final class TuiMain {
     /** 读取并渲染对话 SSE 事件（块协议 + 旧 delta/tool 协议）。 */
     private void readChatStream(HttpResponse<java.io.InputStream> resp, Terminal terminal,
                                 SpinWaiter waiter) throws Exception {
+        readChatStream(resp, terminal, waiter, false);
+    }
+
+    private Map<String, Object> readChatStream(HttpResponse<java.io.InputStream> resp,
+                                               Terminal terminal, SpinWaiter waiter,
+                                               boolean deferApprovalResult) throws Exception {
         try (var rdr = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
-            readChatStream(rdr, terminal, waiter);
+            return readChatStream(rdr, terminal, waiter, deferApprovalResult);
         }
     }
 
@@ -938,15 +946,21 @@ public final class TuiMain {
      * 让整个 TUI 测试套件变成薛定谔的失败）。
      */
     void readChatStream(BufferedReader rdr, Terminal terminal, SpinWaiter waiter) throws Exception {
+        readChatStream(rdr, terminal, waiter, false);
+    }
+
+    Map<String, Object> readChatStream(BufferedReader rdr, Terminal terminal, SpinWaiter waiter,
+                                       boolean deferApprovalResult) throws Exception {
         try {
-            readChatStreamEvents(rdr, terminal, waiter);
+            return readChatStreamEvents(rdr, terminal, waiter, deferApprovalResult);
         } finally {
             waiter.stop();
         }
     }
 
-    private void readChatStreamEvents(BufferedReader rdr, Terminal terminal, SpinWaiter waiter)
-            throws Exception {
+    private Map<String, Object> readChatStreamEvents(BufferedReader rdr, Terminal terminal,
+                                                     SpinWaiter waiter,
+                                                     boolean deferApprovalResult) throws Exception {
         lastToolTrace.clear();
         turnToolCount = 0;
         turnToolCounts.clear();
@@ -958,6 +972,7 @@ public final class TuiMain {
         // 与 deltaPrinted 分开——工具调用会结束当前段落，但"已流式过"仍然为真。
         boolean textStreamed = false;
         var streamedAll = new StringBuilder();
+        Map<String, Object> finalData = null;
         String line;
         while ((line = rdr.readLine()) != null) {
             if (!line.startsWith("data:")) continue;
@@ -1038,15 +1053,22 @@ public final class TuiMain {
                     boolean hasTools = turnToolCount > 0;
                     @SuppressWarnings("unchecked")
                     var data = (Map<String, Object>) ev.get("data");
+                    finalData = data;
                     if (data != null) {
-                        // 只有 result 正文与已流式输出完全一致才跳过重渲：
-                        // 不一致（例如正文只在 result 里给）宁可重复一次，也不能把答案吞掉
-                        String finalText = str(data, "text").strip();
-                        boolean alreadyShown = textStreamed && !finalText.isEmpty()
-                            && finalText.equals(streamedAll.toString().strip());
-                        renderChat(data, terminal, alreadyShown);
+                        boolean deferred = deferApprovalResult
+                            && "APPROVAL_REQUEST".equals(str(data, "type"));
+                        if (!deferred) {
+                            // 只有 result 正文与已流式输出完全一致才跳过重渲：
+                            // 不一致（例如正文只在 result 里给）宁可重复一次，也不能把答案吞掉
+                            String finalText = str(data, "text").strip();
+                            boolean alreadyShown = textStreamed && !finalText.isEmpty()
+                                && finalText.equals(streamedAll.toString().strip());
+                            renderChat(data, terminal, alreadyShown);
+                            if (deferApprovalResult) decisionStreamRendered = true;
+                        }
                     }
-                    if (hasTools) {
+                    if (hasTools && !(deferApprovalResult && data != null
+                            && "APPROVAL_REQUEST".equals(str(data, "type")))) {
                         if (!traceExpanded) printToolSummary(terminal);
                         else divider(terminal);
                     }
@@ -1064,6 +1086,7 @@ public final class TuiMain {
             }
         }
         if (deltaPrinted) println(terminal, R);   // 流未以 result 结束也要收口
+        return finalData;
     }
 
 
@@ -1785,13 +1808,14 @@ public final class TuiMain {
         String sessionId = pendingSessionId == null ? "" : pendingSessionId;
         boolean remember = "approve-remember".equals(action);
         String wire = "approve".equals(action) || remember ? "approve" : action;
-        var resp = submitDecision(sessionId, callId, wire, remember, commentOf(action), null);
+        var resp = submitDecision(sessionId, callId, wire, remember, commentOf(action), null,
+            terminal);
         if ("APPROVAL_REQUEST".equals(str(resp, "type"))) {
             renderApproval(resp, terminal);
         } else {
             pendingCallId = null;
             pendingSessionId = null;
-            renderChat(resp, terminal, false);
+            if (!decisionStreamRendered) renderChat(resp, terminal, false);
         }
     }
 
@@ -1896,8 +1920,9 @@ public final class TuiMain {
                 dim(terminal, "  ⚠ " + toolOf(card) + " 是高风险操作，不支持总是允许（本次按批准执行）");
             }
             String wire = "approve".equals(act) || "approve-remember".equals(act) ? "approve" : act;
-            last = submitDecision(sessionId, callOf(card), wire, remember, commentOf(act), null);
             ack(act, toolOf(card), terminal);
+            last = submitDecision(sessionId, callOf(card), wire, remember, commentOf(act), null,
+                terminal);
             if (!"APPROVAL_REQUEST".equals(str(last, "type"))) return last;
         }
         return last;
@@ -1936,9 +1961,9 @@ public final class TuiMain {
                     remember = false;
                 }
                 String wire = "approve".equals(act) || "approve-remember".equals(act) ? "approve" : act;
-                last = submitDecision(sessionId, callOf(card), wire, remember, commentOf(act),
-                    modified.get(callOf(card)));
                 ack(act, toolOf(card), terminal);
+                last = submitDecision(sessionId, callOf(card), wire, remember, commentOf(act),
+                    modified.get(callOf(card)), terminal);
                 break;
             }
             if (!"APPROVAL_REQUEST".equals(str(last, "type"))) return last;
@@ -1997,12 +2022,17 @@ public final class TuiMain {
         }
         pendingCallId = null;
         pendingSessionId = null;
-        renderChat(last, terminal, false);
+        if (!decisionStreamRendered) renderChat(last, terminal, false);
     }
 
+    /**
+     * 提交单卡决策并消费恢复 SSE。
+     * 未齐备的批次只返回剩余卡；最后一张卡才进入流式续跑。
+     */
     private Map<String, Object> submitDecision(String sessionId, String callId, String action,
                                                boolean remember, String comment,
-                                               Map<String, Object> modifiedArgs) throws Exception {
+                                               Map<String, Object> modifiedArgs,
+                                               Terminal terminal) throws Exception {
         var body = new LinkedHashMap<String, Object>();
         body.put("sessionId", sessionId == null ? "" : sessionId);
         body.put("toolCallId", callId);
@@ -2012,7 +2042,24 @@ public final class TuiMain {
         if (modifiedArgs != null && !modifiedArgs.isEmpty()) {
             body.put("modifiedArgs", modifiedArgs);
         }
-        return postJson("/api/chat/hitl/respond", body);
+        decisionStreamRendered = false;
+        var req = HttpRequest.newBuilder(URI.create(baseUrl + "/api/chat/hitl/respond?stream=1"))
+            .timeout(Duration.ofMinutes(30))
+            .header("Content-Type", "application/json")
+            .header("Accept", "text/event-stream")
+            .POST(HttpRequest.BodyPublishers.ofString(Json.write(body))).build();
+        var resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
+        if (resp.statusCode() != 200) {
+            return Map.of("type", "TEXT", "text", "审批失败：HTTP " + resp.statusCode());
+        }
+        var waiter = new SpinWaiter(terminal);
+        try {
+            waiter.start("等待审批恢复");
+            Map<String, Object> result = readChatStream(resp, terminal, waiter, true);
+            return result != null ? result : Map.of("type", "");
+        } finally {
+            waiter.stop();
+        }
     }
 
     private void ack(String act, String tool, Terminal terminal) {

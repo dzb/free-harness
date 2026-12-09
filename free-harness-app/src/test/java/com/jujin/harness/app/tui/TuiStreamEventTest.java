@@ -119,6 +119,31 @@ class TuiStreamEventTest {
     }
 
     @Test
+    void deferredApprovalResultIsReturnedWithoutRenderingNextCard() throws Exception {
+        var out = new java.io.ByteArrayOutputStream();
+        var term = new org.jline.terminal.impl.DumbTerminal("test", "dumb",
+            new java.io.ByteArrayInputStream(new byte[0]), out,
+            java.nio.charset.StandardCharsets.UTF_8);
+        java.util.Map<String, Object> result;
+        try {
+            var tui = new TuiMain("http://localhost");
+            var body = "data: {\"status\":\"reset\",\"runId\":\"r1\"}\n"
+                + "data: {\"status\":\"start\",\"runId\":\"r1\"}\n"
+                + "data: {\"status\":\"result\",\"runId\":\"r1\","
+                + "\"data\":{\"type\":\"APPROVAL_REQUEST\",\"cards\":[]}}\n"
+                + "data: {\"status\":\"done\",\"runId\":\"r1\"}\n";
+            result = tui.readChatStream(new java.io.BufferedReader(new java.io.StringReader(body)),
+                term, new TuiMain.SpinWaiter(term), true);
+        } finally {
+            term.close();
+        }
+        assertNotNull(result);
+        assertEquals("APPROVAL_REQUEST", result.get("type"));
+        assertFalse(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("需要批准"),
+            "HITL 流遇到下一批卡时应交给 approvalFlow，而不是在流读取器里递归渲染");
+    }
+
+    @Test
     void toolBlocksCollapsedByDefaultWithSummary() throws Exception {
         String text = runFakeStream(
             "{\"status\":\"start\"}",

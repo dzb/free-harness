@@ -8,6 +8,7 @@
  */
 import { computed, ref } from 'vue'
 import { NButton, NInput, NSpace, NTag, useMessage } from 'naive-ui'
+import { parseChatEvent } from '../../utils/diagnosisFormat'
 
 export interface ApprovalCard {
   callId?: string
@@ -33,6 +34,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'responded', payload: Record<string, any>): void
+  (e: 'stream-start'): void
+  (e: 'stream-event', ev: Record<string, any>): void
 }>()
 
 const message = useMessage()
@@ -119,6 +122,13 @@ async function respond(decision: 'approve' | 'reject' | 'skip', remember = false
   if (deciding.value || !current.value) return
   deciding.value = true
   decided.value = decision
+  let streamStarted = false
+  const startStream = () => {
+    if (!streamStarted) {
+      streamStarted = true
+      emit('stream-start')
+    }
+  }
   try {
     const body: Record<string, any> = {
       sessionId: props.sessionId,
@@ -130,40 +140,103 @@ async function respond(decision: 'approve' | 'reject' | 'skip', remember = false
         && Object.keys(modifiedArgs.value).length) {
       body.modifiedArgs = modifiedArgs.value
     }
-    const r = await fetch('/api/chat/hitl/respond', {
+    const r = await fetch('/api/chat/hitl/respond?stream=1', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
       body: JSON.stringify(body),
     })
     if (!r.ok) {
       const detail = await r.json().catch(() => ({}))
       throw new Error(detail.error || `HTTP ${r.status}`)
     }
-    const data = await r.json()
-    if (data?.type === 'APPROVAL_REQUEST') {
-      const next = normalize({
-        ...props,
-        cards: data.cards,
-        toolCallId: data.toolCallId,
-        toolName: data.toolName,
-        toolArgsJson: data.toolArgsJson,
-      })
-      if (next.length) {
-        // 本批还有未决卡：原地切换，不打扰父组件的消息列表
-        localCards.value = next
-        deciding.value = false
-        decided.value = null
-        resetEdit()
-        message.info(`还剩 ${next.length} 张待批准`)
+    if (!r.body) throw new Error('审批恢复没有可读流')
+
+    const reader = r.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    let finalData: Record<string, any> | null = null
+    let errorData: Record<string, any> | null = null
+    let partial = false
+
+    const handleLine = (line: string) => {
+      if (!line.startsWith('data:')) return
+      const raw = line.slice(5).trim()
+      if (!raw) return
+      let ev: Record<string, any> | null = null
+      try { ev = parseChatEvent(JSON.parse(raw)) } catch { return }
+      if (!ev) return
+      if (ev.status === 'reset' || ev.status === 'start' || ev.status === 'done') return
+      if (ev.status === 'result') {
+        const data = ev.data as Record<string, any>
+        if (data?.type === 'APPROVAL_REQUEST') {
+          partial = true
+          const next = normalize({
+            ...props,
+            cards: data.cards,
+            toolCallId: data.toolCallId,
+            toolName: data.toolName,
+            toolArgsJson: data.toolArgsJson,
+          })
+          if (next.length) {
+            localCards.value = next
+            deciding.value = false
+            decided.value = null
+            resetEdit()
+            message.info(`还剩 ${next.length} 张待批准`)
+          }
+          return
+        }
+        finalData = data || {}
         return
       }
+      if (ev.status === 'error') {
+        errorData = {
+          type: 'ERROR',
+          condition: ev.condition || 'other',
+          text: ev.message || '审批恢复失败',
+        }
+        startStream()
+        emit('stream-event', ev)
+        return
+      }
+      // block / usage / 旧协议增量：先建父消息，再转发给统一渲染器
+      startStream()
+      emit('stream-event', ev)
     }
+
+    while (!partial && !finalData && !errorData) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let nl: number
+      while ((nl = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, nl).replace(/\r$/, '')
+        buffer = buffer.slice(nl + 1)
+        handleLine(line)
+        if (partial || finalData || errorData) break
+      }
+    }
+    if (!partial && !finalData && !errorData && buffer) handleLine(buffer.replace(/\r$/, ''))
+
+    if (partial) return
+    if (errorData) {
+      const err = errorData as unknown as Record<string, any>
+      message.error(err.text || '审批恢复失败')
+      emit('responded', err)
+      return
+    }
+    if (!finalData) throw new Error('审批恢复流未返回结果')
     message.success(decision === 'approve'
       ? (remember ? '已批准并记住同类操作' : '已批准，agent 继续执行')
       : decision === 'skip' ? '已跳过' : '已拒绝')
-    emit('responded', data)
+    emit('responded', finalData)
   } catch (e) {
-    message.error(e instanceof Error ? e.message : String(e))
+    const text = e instanceof Error ? e.message : String(e)
+    message.error(text)
+    // 已经开始向父组件推流时，必须给一个终态，否则 ChatPanel 会一直处于 thinking。
+    if (streamStarted) {
+      emit('responded', { type: 'ERROR', condition: 'other', text })
+    }
     deciding.value = false
     decided.value = null
   }

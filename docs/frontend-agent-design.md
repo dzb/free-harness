@@ -16,7 +16,8 @@
 - `ChatResponse` = sealed 接口八形态（Text / Diagnosis(含结果) /
   **DiagnosisStreaming(含 SSE url)** / **Approval(含 toolCallId/toolName/参数)** /
   ProfileGuidance / Error）——类型判别渲染的地基
-- HITL 回传：`POST /api/chat/hitl/respond`
+- HITL 回传：`POST /api/chat/hitl/respond`；`?stream=1` 返回 SSE（审批 v2 的逐卡决策不变，
+  Web/TUI 复用普通 chat 的增量渲染）
 - 观测面四件：`/api/tools`（能力池分组）、`/api/heartbeat/status`、
   `/api/scheduler/{status,trigger}`、`/api/memory/stats`
 - 事件流：`/api/events/stream`（SSE）
@@ -50,7 +51,8 @@ record ToolUse(String tool, String argsSummary, String resultSummary, long elaps
 ### 1.2 前端：审批卡 + 工具轨迹卡 + 诊断流通用化
 
 - **审批卡**：ApprovalResponse → naive-ui 卡片（工具名/参数/批准·拒绝按钮）
-  → `POST /api/chat/hitl/respond` → 恢复轮渲染为后续消息。**打通 web 端 HITL**
+  → `POST /api/chat/hitl/respond?stream=1` → 恢复轮增量渲染；审批 v2 的卡片/队列
+  逻辑仍在服务端，前端只消费流。**打通 web 端 HITL**
 - **工具轨迹卡**：ToolTraceResponse → 折叠时间线组件（NToolTrace）
 - **诊断流**：现有 EventSource 逻辑抽成通用"agent 卡片"渲染（N DIAGNOSIS 卡），
   从特例升级为通道
