@@ -3,6 +3,12 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — TUI 状态行
+
+- TUI 每条命令/每轮对话后打印一行状态：在线/账号/会话/运行中/待审批/排队/插话/`/help`。
+- 状态来自 `/api/chat/status` + `/api/chat/queue`，2s 超时；在线每条刷新，离线 5s 内复用失败快照。
+- 新增 `TuiStatusLine` 纯函数与单测；不做固定底栏，保留原生 scrollback。
+
 ## Unreleased — HITL 流式恢复兼容与清理
 
 - `NApprovalCard` 读取 SSE 到 result 后主动 `reader.cancel()`，避免遗留未读完响应体。
