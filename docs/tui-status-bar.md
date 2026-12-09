@@ -22,9 +22,11 @@
 
 ## 刷新策略
 
-- 启动后、每条命令/每轮对话后调用 `printStatusBar`；
-- 在线时每条命令重新取（审批/排队会变化）；
-- 离线时 5s 内复用失败快照，避免每条命令等两个 2s 超时；
+- 启动时同步取一次，确定首屏在线/审批状态；
+- 启动后后台虚拟线程每 **1.5s** 刷新快照；`printStatusBar` 只读缓存，
+  **不在命令/对话路径里发 HTTP**；
+- 对话结束本地先把 busy 清掉，避免 poller 下一次刷新前误报“运行中”；
+- 离线时 5s 内复用失败快照，避免后台线程频繁等两个 2s 超时；
 - 状态请求超时 2s，失败不打印错误，不阻塞命令；
 - `/quit` 不打印。
 
@@ -32,7 +34,9 @@
 
 - `TuiStatusLine`：纯函数 `Snapshot → 一行文本`，单测覆盖在线/离线/计数/会话缩写；
 - `TuiMain.fetchStatusSnapshot`：两个轻量 GET（status + queue）+ 本地账户/会话；
-- `TuiMain.printStatusBar`：`DIM` 输出，保持与正文的视觉层级。
+- `TuiMain.startStatusPoller`：启动时同步一次，之后虚拟线程每 1.5s 更新；
+- `TuiMain.printStatusBar`：只读快照 + `DIM` 输出，不在对话结束路径发请求；
+- `TuiMain.markChatFinished`：对话结束本地清 busy。
 
 ## 边界
 
