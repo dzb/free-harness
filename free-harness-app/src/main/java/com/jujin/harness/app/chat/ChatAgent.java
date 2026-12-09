@@ -1118,6 +1118,40 @@ public final class ChatAgent {
         }
     }
 
+    /**
+     * 编辑重发：按 user 消息原文定位（最后一条匹配），不再依赖客户端渲染索引。
+     * 历史 API 可能过滤问候/空消息，客户端 index 与服务端消息流并无稳定对应关系。
+     *
+     * @return false = 没有匹配的 user 消息
+     */
+    public boolean truncateForEdit(String sessionId, String content) {
+        if (sessionId == null || sessionId.isBlank() || content == null || content.isBlank()) {
+            return false;
+        }
+        var run = sessionRuns.tryAcquire(sessionId);
+        if (run == null) throw new SessionBusyException(status(sessionId));
+        try {
+            if (!hitlStore.list(sessionId).isEmpty()) {
+                throw new SessionBusyException(status(sessionId));
+            }
+            var messages = chatMemory.getMessages(sessionId);
+            int userIdx = -1;
+            for (int i = messages.size() - 1; i >= 0; i--) {
+                var m = messages.get(i);
+                if (m.role() == ChatMessage.Role.USER && content.equals(m.content())) {
+                    userIdx = i;
+                    break;
+                }
+            }
+            if (userIdx < 0) return false;
+            var removed = chatMemory.truncateFrom(sessionId, userIdx);
+            for (var message : removed) cleanupSidecars(blockStore, sessionId, message);
+            return true;
+        } finally {
+            run.close();
+        }
+    }
+
     /** chat 附件面（存储 + 抽取；sessions/attachments/ 与会话落盘同根）。 */
     public ChatAttachments attachments() {
         return attachments;

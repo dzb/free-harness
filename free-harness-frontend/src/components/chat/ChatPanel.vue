@@ -915,9 +915,15 @@ async function submitEdit(i: number) {
   const text = editText.value.trim()
   if (!text || thinking.value || editingIndex.value === null) return
   try {
-    const res = await fetch(
-      `/api/chat/session/truncate?sessionId=${encodeURIComponent(activeSessionId.value)}&userId=${encodeURIComponent(sessionId.value)}&${accountQuery()}&index=${i}`,
-      { method: 'POST' })
+    const target = messages.value[i]
+    const params = new URLSearchParams({
+      sessionId: activeSessionId.value,
+      userId: sessionId.value,
+      accountId: accountStore.activeId,
+      index: String(i),
+      content: target?.content || '',
+    })
+    const res = await fetch(`/api/chat/session/truncate?${params.toString()}`, { method: 'POST' })
     if (!res.ok) { messageApi.warning('截断失败：' + (await res.text())); return }
   } catch { messageApi.warning('截断失败（网络）'); return }
   editingIndex.value = null

@@ -11,6 +11,14 @@
 - 文档注明单用户本地模型：如需真正的多用户登录，另做认证层；反代信任 loopback 的部署仍需反代鉴权。
 - AGENTS / docs/approval-v2 同步。
 
+## Unreleased — 编辑重发索引一致
+
+- `POST /api/chat/session/truncate` 新增 `content` 定位：服务端按最后一条匹配的
+  user 消息截断，不再依赖前端渲染索引（问候/空消息/排队占位会让 index 偏移）；
+  旧 `index` 参数保留兼容。
+- Web 编辑重发同时发送 content + index；新后端优先 content，旧后端仍可用 index。
+- 回归：按内容定位截断；docs/chat-session-runs 同步。
+
 ## Unreleased — 重新生成截断
 
 - 新增 `POST /api/chat/session/regenerate`：服务端从最后一条 user 起截断
