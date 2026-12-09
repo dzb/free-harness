@@ -528,6 +528,44 @@ public final class ChatHandlers {
         }
     }
 
+    /** POST /api/chat/session/regenerate — 从最后一条 user 起截断，供“重新生成”。 */
+    public static final class RegenerateSession implements RouteHandler {
+        private final ChatAgent chatAgent;
+        private final LlmReadiness llm;
+        public RegenerateSession(@Inject ChatAgent chatAgent, @Inject LlmReadiness llm) {
+            this.chatAgent = chatAgent;
+            this.llm = llm;
+        }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!HandlerSupport.requireLlm(ctx, llm)) return;
+            String sessionId = ctx.queryParam("sessionId").orElse("");
+            if (sessionId.isBlank()
+                || !HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
+            String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
+            String accountId = accountId(ctx);
+            if (!requireSessionAccess(ctx, chatAgent, sessionId, userId, accountId)) return;
+            ChatAgent.Regenerated regenerated;
+            try {
+                regenerated = chatAgent.truncateForRegenerate(sessionId);
+            } catch (ChatAgent.SessionBusyException busy) {
+                ctx.sendJson(409, Map.of(
+                    "error", busy.getMessage(),
+                    "status", statusMap(busy.status)));
+                return;
+            }
+            if (regenerated == null) {
+                ctx.sendJson(404, Map.of("error", "会话没有可重新生成的 user 消息"));
+                return;
+            }
+            var out = new java.util.LinkedHashMap<String, Object>();
+            out.put("sessionId", sessionId);
+            out.put("regenerated", true);
+            out.put("message", regenerated.message());
+            out.put("attachmentIds", regenerated.attachmentIds());
+            ctx.sendJson(200, out);
+        }
+    }
+
     /**
      * DELETE /api/chat/session - 清空会话
      */

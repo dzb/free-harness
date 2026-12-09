@@ -34,6 +34,26 @@ class DeepDiagnosisRecordTest {
     }
 
     @Test
+    void regenerateTruncatesFromLastUserWithoutClientIndex(@TempDir Path dir) {
+        System.setProperty("harness.data.dir", dir.toString());
+        var sessions = new ChatSessionStore(false);
+        String sid = sessions.getOrCreateSession("local");
+        sessions.addMessage(sid, ChatMessage.user("旧问题"));
+        sessions.addMessage(sid, ChatMessage.assistant("旧回答"));
+        sessions.addMessage(sid, ChatMessage.user("要重发的问题"));
+        sessions.addMessage(sid, ChatMessage.assistant("要丢弃的回答"));
+
+        var regenerated = agent(sessions, null).truncateForRegenerate(sid);
+        assertNotNull(regenerated);
+        assertEquals("要重发的问题", regenerated.message());
+
+        var left = sessions.getMessages(sid);
+        assertEquals(2, left.size(), "应从最后一条 user 起连同旧回答一起截断");
+        assertEquals("旧问题", left.get(0).content());
+        assertEquals("旧回答", left.get(1).content());
+    }
+
+    @Test
     void writesTodayResultOnceAndIgnoresStaleFallback(@TempDir Path dir) {
         System.setProperty("harness.data.dir", dir.toString());
         var sessions = new ChatSessionStore(false);

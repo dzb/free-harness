@@ -1197,7 +1197,7 @@ function applyChatStreamEvent(assistantMsg: ChatMsg, ev: ChatStreamEvent): 'resu
  * 工具调用事件渐进填进轨迹卡，result 事件形状与 POST /api/chat 一致——
  * applyChatResponse 一套逻辑通吃，HITL 审批卡 / 诊断升级流不受影响。
  */
-async function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: string[]) {
+async function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: string[]): Promise<boolean> {
   lastStreamScroll = 0
   const abort = new AbortController()
   chatAbortController.value = abort
@@ -1220,7 +1220,7 @@ async function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?
       assistantMsg.content = '❌ ' + (detail.error || `HTTP ${res.status}`)
       thinking.value = false
       scrollDown()
-      return
+      return false
     }
     if (!res.headers.get('content-type')?.toLowerCase().includes('text/event-stream')) {
       throw new Error('服务端没有返回 SSE 流')
@@ -1270,12 +1270,14 @@ async function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?
       thinking.value = false
       scrollDown()
     }
+    return sawResult
   } catch (e) {
-    if (abort.signal.aborted) return
-    if (!thinking.value) return
+    if (abort.signal.aborted) return false
+    if (!thinking.value) return false
     assistantMsg.content = '⚠️ 连接中断——回复可能已在后台完成，刷新会话可见'
     thinking.value = false
     scrollDown()
+    return false
   } finally {
     if (chatAbortController.value === abort) chatAbortController.value = null
   }
@@ -1313,19 +1315,38 @@ const canRegenerate = computed(() => {
     && messages.value[n - 2].role === 'user'
 })
 
-/** 重新生成：丢弃末尾 assistant 回复，按原 user 消息重发（同一 SSE 流式通道）。 */
-function regenerate() {
+/** 重新生成：先让服务端截掉最后 user/assistant，再按原问题重发。 */
+async function regenerate() {
   if (!canRegenerate.value) return
   const lastUser = messages.value[messages.value.length - 2]
-  messages.value.splice(messages.value.length - 1, 1)   // 丢弃旧回复
   const text = lastUser.content
+  let serverText = text
+  let attachmentIds: string[] = []
+  try {
+    const res = await fetch(`/api/chat/session/regenerate?sessionId=${encodeURIComponent(activeSessionId.value)}`
+      + `&userId=${encodeURIComponent(sessionId.value)}&${accountQuery()}`, { method: 'POST' })
+    if (!res.ok) {
+      const detail = await res.json().catch(() => ({}))
+      messageApi.warning('重新生成失败：' + (detail.error || `HTTP ${res.status}`))
+      return
+    }
+    const data = await res.json()
+    serverText = data.message || text
+    attachmentIds = Array.isArray(data.attachmentIds) ? data.attachmentIds : []
+  } catch { messageApi.warning('重新生成失败（网络）'); return }
+  messages.value.splice(messages.value.length - 1, 1)   // 丢弃旧回复
   thinking.value = true
   // reactive：SSE 回调在 push 之后还会持续改这个对象——必须走响应式代理，
   // 否则流式增量/工具轨迹不会实时渲染（组件测试抓到的真实 bug）
   const assistantMsg: ChatMsg = reactive({ role: 'assistant', content: '', timestamp: Date.now() })
   messages.value.push(assistantMsg)
   scrollDown()
-  chatViaStream(text, assistantMsg)
+  const ok = await chatViaStream(serverText, assistantMsg, attachmentIds)
+  if (!ok) {
+    // 服务端已截断旧轮；至少把问题放回输入框，用户可重新发送。
+    inputText.value = serverText
+    messageApi.warning('重新生成未完成，问题已放回输入框')
+  }
 }
 
 /** 消息的思考块文本（无则空串 —— 空则不渲染折叠区）。 */

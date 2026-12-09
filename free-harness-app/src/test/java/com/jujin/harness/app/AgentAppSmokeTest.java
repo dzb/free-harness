@@ -238,6 +238,14 @@ class AgentAppSmokeTest {
             assertEquals(200, diagnosisRecord.statusCode(), diagnosisRecord.body());
             assertTrue(diagnosisRecord.body().contains("\"recorded\":false"), diagnosisRecord.body());
 
+            HttpResponse<String> regenerate = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/chat/session/regenerate"
+                        + "?sessionId=" + goalSession + "&userId=local&accountId=default"))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(503, regenerate.statusCode(),
+                "无 LLM key 时重新生成预检必须 503（路由存在且不会先截断）: " + regenerate.body());
+
             HttpResponse<String> goalCreate = client.send(HttpRequest.newBuilder(
                     URI.create("http://127.0.0.1:" + port + "/api/goals"))
                 .header("Content-Type", "application/json")
