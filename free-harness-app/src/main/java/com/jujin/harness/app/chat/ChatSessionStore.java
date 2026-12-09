@@ -268,6 +268,11 @@ public final class ChatSessionStore {
         }
     }
 
+    /** 块序列 → API/落盘共用的 JSON 行（type 判别字段 + 各块字段）。 */
+    public static java.util.List<Map<String, Object>> blocksToJson(List<MessageBlock> blocks) {
+        return serializeBlocks(blocks);
+    }
+
     /** 块序列 → JSON 行（type 判别字段 + 各块字段）。 */
     private static java.util.List<Map<String, Object>> serializeBlocks(List<MessageBlock> blocks) {
         var out = new java.util.ArrayList<Map<String, Object>>(blocks.size());
@@ -448,12 +453,15 @@ public final class ChatSessionStore {
      * 从 index 起截断（消息编辑重发：index=被编辑的 user 消息位置，其后全部丢弃）。
      * 本地视图与服务端真源必须同断——否则刷新复活被删消息。
      */
-    public void truncateFrom(String sessionId, int index) {
+    /** @return 被移除的消息（供调用方清理工具结果 sidecar）；无效索引返回空表 */
+    public List<ChatMessage> truncateFrom(String sessionId, int index) {
         loadIfPersisted(sessionId);
         List<ChatMessage> messages = sessionMessages.get(sessionId);
-        if (messages == null) return;
+        if (messages == null) return List.of();
+        List<ChatMessage> removed;
         synchronized (messages) {
-            if (index < 0 || index >= messages.size()) return;
+            if (index < 0 || index >= messages.size()) return List.of();
+            removed = List.copyOf(messages.subList(index, messages.size()));
             messages.subList(index, messages.size()).clear();
             persistSession(sessionId, messages);
             // 分支已改写：旧的附件窗口/记忆快照属于被丢弃的后半段，必须清掉，
@@ -468,6 +476,7 @@ public final class ChatSessionStore {
         }
         LOG.info("Session {} truncated from index {} ({} messages left)",
             sessionId, index, messages.size());
+        return removed;
     }
 
     /**

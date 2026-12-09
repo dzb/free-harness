@@ -274,6 +274,52 @@ interface BlockItem {
   elapsedMs?: number
 }
 
+interface HistoryMessage {
+  role: string
+  content: string
+  timestamp: number
+  blocks?: Array<{
+    type?: string
+    text?: string
+    name?: string
+    argsSummary?: string
+    summary?: string
+  }>
+}
+
+/** 历史 API → 聊天消息：把持久化的 blocks 还原为工具轨迹卡（刷新后不丢工具过程）。 */
+function restoreChatMessage(m: HistoryMessage): ChatMsg {
+  const blocks: BlockItem[] = (m.blocks || []).flatMap((b, index) => {
+    const blockType = b.type as BlockItem['blockType']
+    if (!['text', 'thinking', 'tool_use', 'tool_result'].includes(blockType)) return []
+    return [{
+      index,
+      blockType,
+      text: b.text,
+      tool: b.name,
+      argsSummary: b.argsSummary,
+      summary: b.summary,
+      elapsedMs: 0,
+    }]
+  })
+  const tools = blocks
+    .filter((b) => b.blockType === 'tool_result')
+    .map((b) => ({
+      tool: b.tool || '',
+      argsSummary: '',
+      resultSummary: b.summary || '',
+      elapsedMs: 0,
+    }))
+  return {
+    role: m.role === 'user' ? 'user' : 'assistant',
+    content: m.content || '',
+    timestamp: m.timestamp || Date.now(),
+    blocks: blocks.length ? blocks : undefined,
+    type: tools.length ? 'tool_trace' : undefined,
+    tools: tools.length ? tools : undefined,
+  }
+}
+
 interface GoalView {
   id: string
   objective: string
@@ -617,14 +663,10 @@ async function restoreHistory() {
       activeSessionId.value = ''
       localStorage.removeItem('chat_session_id')
     }
-    const history = (data.messages || []) as { role: string; content: string; timestamp: number }[]
+    const history = (data.messages || []) as HistoryMessage[]
     for (const m of history) {
-      if (!m.content) continue
-      messages.value.push({
-        role: m.role === 'user' ? 'user' : 'assistant',
-        content: m.content,
-        timestamp: m.timestamp || Date.now(),
-      })
+      if (!m.content && !m.blocks?.length) continue
+      messages.value.push(restoreChatMessage(m))
     }
     if (history.length) scrollDown()
     await restorePendingApproval(data.current)
@@ -819,9 +861,9 @@ async function onSessionSwitch(sid: string) {
     resetQueueLocal()
     activeSessionId.value = data.sessionId
     localStorage.setItem('chat_session_id', data.sessionId)
-    messages.value = (data.messages || [])
-      .filter((m: any) => m.content)
-      .map((m: any) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content, timestamp: m.timestamp || Date.now() }))
+    messages.value = ((data.messages || []) as HistoryMessage[])
+      .filter((m) => m.content || m.blocks?.length)
+      .map(restoreChatMessage)
     if (!messages.value.length) pushGreeting()
     scrollDown()
   } catch { messageApi.warning('切换失败（网络）') }

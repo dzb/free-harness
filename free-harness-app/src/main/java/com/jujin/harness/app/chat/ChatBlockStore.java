@@ -75,6 +75,16 @@ public final class ChatBlockStore {
         }
     }
 
+    /** 删除单条工具结果 sidecar（消息截断/编辑重发时调用）。 */
+    public void delete(String sessionId, String detailRef) {
+        if (root == null || detailRef == null || !detailRef.matches("[a-f0-9]{32}\\.txt")) return;
+        try {
+            Files.deleteIfExists(root.resolve(ChatSessionStore.safeName(sessionId)).resolve(detailRef));
+        } catch (Exception e) {
+            LOG.debug("Block detail delete failed for {}: {}", sessionId, e.getMessage());
+        }
+    }
+
     /** 删除一个会话的全部 sidecar（会话清空/删除时调用）。 */
     public void deleteSession(String sessionId) {
         if (root == null) return;

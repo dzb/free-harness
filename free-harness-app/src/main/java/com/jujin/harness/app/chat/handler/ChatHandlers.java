@@ -144,11 +144,7 @@ public final class ChatHandlers {
                     ctx.sendJson(404, Map.of("error", "会话不属于当前账户")); return;
                 }
                 var messages = chatAgent.messages(sessionId).stream()
-                    .map(m -> Map.of("role", m.role().name().toLowerCase(),
-                        "content", m.content() != null ? m.content() : "",
-                        "timestamp", m.timestamp() != null
-                            ? m.timestamp().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-                            : 0L))
+                    .map(ChatHandlers::messageJson)
                     .toList();
                 ctx.sendJson(200, Map.of(
                     "userId", userId,
@@ -330,11 +326,7 @@ public final class ChatHandlers {
                 return;
             }
             var messages = chatAgent.messages(sessionId).stream()
-                .map(m -> Map.of("role", m.role().name().toLowerCase(),
-                    "content", m.content() != null ? m.content() : "",
-                    "timestamp", m.timestamp() != null
-                        ? m.timestamp().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-                        : 0L))
+                .map(ChatHandlers::messageJson)
                 .toList();
             ctx.sendJson(200, Map.of("userId", userId, "sessionId", switched, "messages", messages));
         }
@@ -360,6 +352,20 @@ public final class ChatHandlers {
                 ctx.sendJson(400, Map.of("error", e.getMessage()));
             }
         }
+    }
+
+    /** 会话消息 → 历史 API JSON（文本 + 可选结构化 blocks，刷新可恢复工具轨迹）。 */
+    private static Map<String, Object> messageJson(com.jujin.harness.app.chat.ChatMessage m) {
+        var out = new java.util.LinkedHashMap<String, Object>();
+        out.put("role", m.role().name().toLowerCase());
+        out.put("content", m.content() != null ? m.content() : "");
+        out.put("timestamp", m.timestamp() != null
+            ? m.timestamp().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            : 0L);
+        if (m.hasBlocks()) {
+            out.put("blocks", com.jujin.harness.app.chat.ChatSessionStore.blocksToJson(m.blocks()));
+        }
+        return out;
     }
 
     /** 逗号分隔的 query 参数 → List（attachmentIds=a,b）。 */
