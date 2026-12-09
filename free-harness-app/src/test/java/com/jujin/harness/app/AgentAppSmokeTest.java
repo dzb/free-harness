@@ -129,6 +129,18 @@ class AgentAppSmokeTest {
                 .build(), HttpResponse.BodyHandlers.ofString());
             assertEquals(403, encoded.statusCode(), "编码路径必须被 CSRF 拦截: " + encoded.body());
 
+            // POST chat stream 路由必须存在：空 message 在 LLM 未配置时 503、已配置时 400，
+            // 但绝不能是 404（否则 Web 唯一对话通道装配失败而前端 mock 测试仍全绿）。
+            HttpResponse<String> postStream = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/chat/stream"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                    "{\"userId\":\"local\",\"message\":\"\"}"))
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertTrue(postStream.statusCode() == 400 || postStream.statusCode() == 503,
+                "POST /api/chat/stream 必须已注册: " + postStream.statusCode() + " " + postStream.body());
+            assertNotEquals(404, postStream.statusCode(), postStream.body());
+
             // CSRF：有副作用的 GET（chat stream）带跨站 Referer 必须拒绝
             HttpResponse<String> crossGet = client.send(HttpRequest.newBuilder(
                     URI.create("http://127.0.0.1:" + port + "/api/chat/stream?message=x"))

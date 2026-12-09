@@ -29,23 +29,27 @@ function sseResponse(chunks: string[]): Response {
   } as unknown as Response
 }
 
-/** 可控 EventSource 桩：记录 URL，手动 emit 事件驱动流式渲染。 */
-class FakeEventSource {
-  static instances: FakeEventSource[] = []
-  url: string
-  onmessage: ((e: MessageEvent) => void) | null = null
-  onerror: (() => void) | null = null
-  closed = false
-
-  constructor(url: string) {
-    this.url = url
-    FakeEventSource.instances.push(this)
+/** 可控 SSE 响应：chat 现在走 POST 流，测试手动 emit 事件驱动渲染。 */
+class ControlledSse {
+  readonly response: Response
+  private controller!: ReadableStreamDefaultController<Uint8Array>
+  private readonly encoder = new TextEncoder()
+  constructor() {
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => { this.controller = controller },
+    })
+    this.response = {
+      ok: true,
+      status: 200,
+      body,
+      headers: { get: (name: string) => name.toLowerCase() === 'content-type' ? 'text/event-stream' : null },
+    } as unknown as Response
   }
-
-  close() { this.closed = true }
-
   emit(payload: unknown) {
-    this.onmessage?.({ data: JSON.stringify(payload) } as MessageEvent)
+    this.controller.enqueue(this.encoder.encode(`data: ${JSON.stringify(payload)}\n\n`))
+  }
+  close() {
+    try { this.controller.close() } catch { /* already closed */ }
   }
 }
 
@@ -69,8 +73,6 @@ describe('ChatPanel', () => {
     localStorage.clear()
     pinia = createPinia()
     setActivePinia(pinia)
-    FakeEventSource.instances = []
-    vi.stubGlobal('EventSource', FakeEventSource)
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.startsWith('/api/chat/history')) return historyResponse([])
@@ -237,6 +239,28 @@ describe('ChatPanel', () => {
     wrapper.unmount()
   })
 
+  it('刷新时服务端仍在跑 → 恢复停止入口', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('/api/chat/history')) {
+        return ok({
+          current: 'sess_1',
+          sessions: [{ sessionId: 'sess_1', messageCount: 1, preview: '长分析' }],
+          messages: [{ role: 'user', content: '写一段长分析', timestamp: 1 }],
+        })
+      }
+      if (url.startsWith('/api/chat/status')) return ok({ busy: true, pendingHitl: 0 })
+      return ok({})
+    })
+
+    const wrapper = mountChat(pinia)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('写一段长分析')
+    expect(wrapper.findAll('button').some((b) => b.text().includes('停止'))).toBe(true)
+    wrapper.unmount()
+  })
+
   it('空历史显示欢迎语', async () => {
     const wrapper = mountChat(pinia)
     await flushPromises()
@@ -244,7 +268,19 @@ describe('ChatPanel', () => {
     expect(wrapper.text()).toContain('智能选股助手')
   })
 
-  it('发送消息 → 打开 SSE 流 → 增量与最终结果渲染', async () => {
+  it('发送消息 → POST SSE 流 → 增量与最终结果渲染', async () => {
+    const stream = new ControlledSse()
+    let requestBody = ''
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.startsWith('/api/chat/history')) return historyResponse([])
+      if (url === '/api/chat/stream') {
+        expect(init?.method).toBe('POST')
+        requestBody = String(init?.body)
+        return stream.response
+      }
+      return ok({})
+    })
     const wrapper = mountChat(pinia)
     await flushPromises()
 
@@ -254,29 +290,31 @@ describe('ChatPanel', () => {
     await send!.trigger('click')
     await flushPromises()
 
-    // 用户消息立即上屏
+    // 用户消息立即上屏；消息走 JSON body，不再塞 URL
     expect(wrapper.text()).toContain('茅台怎么样')
-    // SSE 打开且消息编码进 URL
-    expect(FakeEventSource.instances).toHaveLength(1)
-    const es = FakeEventSource.instances[0]
-    const decoded = decodeURIComponent(es.url)
-    expect(decoded).toContain('/api/chat/stream?userId=')
-    expect(decoded).toContain('message=茅台怎么样')
+    expect(JSON.parse(requestBody).message).toBe('茅台怎么样')
 
     // 流式增量
-    es.emit({ status: 'delta', text: '分批' })
-    es.emit({ status: 'delta', text: '向上' })
+    stream.emit({ status: 'delta', text: '分批' })
+    stream.emit({ status: 'delta', text: '向上' })
     await flushPromises()
     expect(wrapper.text()).toContain('分批向上')
 
     // 最终结果替换内容
-    es.emit({ status: 'result', data: { type: 'TEXT', text: '最终结论：持有' } })
+    stream.emit({ status: 'result', data: { type: 'TEXT', text: '最终结论：持有' } })
     await flushPromises()
     expect(wrapper.text()).toContain('最终结论：持有')
-    expect(es.closed).toBe(true)
+    stream.close()
   })
 
   it('工具事件生成轨迹卡', async () => {
+    const stream = new ControlledSse()
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('/api/chat/history')) return historyResponse([])
+      if (url === '/api/chat/stream') return stream.response
+      return ok({})
+    })
     const wrapper = mountChat(pinia)
     await flushPromises()
 
@@ -284,17 +322,18 @@ describe('ChatPanel', () => {
     await wrapper.findAll('button').find((b) => b.text().includes('发送'))!.trigger('click')
     await flushPromises()
 
-    const es = FakeEventSource.instances[0]
-    es.emit({ status: 'tool', tool: 'get_kline', argsSummary: '{"code":"600519"}', elapsedMs: 12 })
+    stream.emit({ status: 'tool', tool: 'get_kline', argsSummary: '{"code":"600519"}', elapsedMs: 12 })
     await flushPromises()
-
     expect(wrapper.text()).toContain('工具轨迹（1 次调用）')
+    stream.close()
   })
 
   it('运行中插话：输入保持可用，POST 到 /api/chat/steer 并本地标记', async () => {
+    const stream = new ControlledSse()
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.startsWith('/api/chat/history')) return historyResponse([])
+      if (url === '/api/chat/stream') return stream.response
       if (url.startsWith('/api/chat/steer')) return ok({ steered: true, queuedSteers: 1 })
       return ok({})
     })
@@ -319,12 +358,15 @@ describe('ChatPanel', () => {
     const call = vi.mocked(fetch).mock.calls.find(([url]) => String(url).includes('/api/chat/steer'))
     expect(String(call?.[1]?.body)).toContain('重点看风险')
     expect(wrapper.text()).toContain('[插话] 重点看风险')
+    stream.close()
   })
 
   it('运行中排队：POST /api/chat/queue 并显示排队占位', async () => {
+    const stream = new ControlledSse()
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       if (url.startsWith('/api/chat/history')) return historyResponse([])
+      if (url === '/api/chat/stream') return stream.response
       if (url.startsWith('/api/chat/queue')) {
         if (init?.method === 'POST') return ok({ queued: true, queueId: 'q-1', sessionId: 'sess_1' })
         if (init?.method === 'DELETE') return ok({ cleared: true })
@@ -350,6 +392,7 @@ describe('ChatPanel', () => {
       .toBe(true)
     const call = vi.mocked(fetch).mock.calls.find(([url]) => String(url).includes('/api/chat/queue'))
     expect(String(call?.[1]?.body)).toContain('再查一下')
+    stream.close()
     wrapper.unmount()
   })
 
@@ -391,7 +434,18 @@ describe('ChatPanel', () => {
     wrapper.unmount()
   })
 
-  it('停止等待：请求服务端停止并关闭 SSE', async () => {
+  it('停止等待：请求服务端停止并中止流', async () => {
+    const stream = new ControlledSse()
+    let signal: AbortSignal | undefined
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.startsWith('/api/chat/history')) return historyResponse([])
+      if (url === '/api/chat/stream') {
+        signal = init?.signal ?? undefined
+        return stream.response
+      }
+      return ok({})
+    })
     const wrapper = mountChat(pinia)
     await flushPromises()
 
@@ -399,15 +453,15 @@ describe('ChatPanel', () => {
     await wrapper.findAll('button').find((b) => b.text().includes('发送'))!.trigger('click')
     await flushPromises()
 
-    const es = FakeEventSource.instances[0]
     const stop = wrapper.findAll('button').find((b) => b.text().includes('停止'))
     expect(stop).toBeTruthy()
     await stop!.trigger('click')
     await flushPromises()
 
-    expect(es.closed).toBe(true)
+    expect(signal?.aborted).toBe(true)
     expect(wrapper.text()).toContain('已停止当前回答')
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/api/chat/stop')))
       .toBe(true)
+    stream.close()
   })
 })
