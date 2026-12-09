@@ -1,0 +1,64 @@
+package com.jujin.harness.app.chat;
+
+import com.jujin.harness.diagnosis.DiagnosisResult;
+import com.jujin.harness.diagnosis.store.JsonlDiagnosisStore;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.TimeUtils;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.math.BigDecimal;
+import java.nio.file.Path;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** 深度诊断结果补写：当日账本、幂等、无陈旧回落。 */
+class DeepDiagnosisRecordTest {
+
+    @AfterEach
+    void clearSandbox() {
+        System.clearProperty("harness.data.dir");
+    }
+
+    private static DiagnosisResult diag(String date) {
+        return new DiagnosisResult("600519", "贵州茅台", date, DiagnosisResult.Decision.HOLD,
+            BigDecimal.valueOf(52), "估值中性，等待催化", null, "", "", "", "",
+            BigDecimal.valueOf(5), null, "估值", "", "跌破 1400", "历史分位",
+            null, java.util.List.of(), false);
+    }
+
+    private static ChatAgent agent(ChatSessionStore sessions, JsonlDiagnosisStore store) {
+        return new ChatAgent(null, null, null, null, sessions, null, null, store,
+            null, null, null, null, null, null, null, false);
+    }
+
+    @Test
+    void writesTodayResultOnceAndIgnoresStaleFallback(@TempDir Path dir) {
+        System.setProperty("harness.data.dir", dir.toString());
+        var sessions = new ChatSessionStore(false);
+        String sid = sessions.getOrCreateSession("local");
+        sessions.addMessage(sid, ChatMessage.user("深度诊断 600519"));
+
+        var store = new JsonlDiagnosisStore(dir.resolve("diagnosis"));
+        String today = TimeUtils.nowCn().toString();
+        store.save(diag(today), Market.CN, ChatAgent.DEEP_DIAGNOSIS_STYLE, null);
+        var agent = agent(sessions, store);
+
+        assertTrue(agent.recordDeepDiagnosis(sid, "600519"));
+        int afterFirst = sessions.getMessages(sid).size();
+        assertTrue(sessions.getMessages(sid).get(afterFirst - 1).content()
+            .contains("完整诊断（" + today + "）"));
+        assertTrue(agent.recordDeepDiagnosis(sid, "600519"), "重复回调应幂等");
+        assertEquals(afterFirst, sessions.getMessages(sid).size(), "同日不能重复补写");
+
+        // 只有旧日期记录时不能把旧结论冒充刚跑完的深度诊断。
+        var staleSessions = new ChatSessionStore(false);
+        String staleSid = staleSessions.getOrCreateSession("local");
+        staleSessions.addMessage(staleSid, ChatMessage.user("深度诊断 600519"));
+        var staleStore = new JsonlDiagnosisStore(dir.resolve("stale"));
+        staleStore.save(diag("2020-01-01"), Market.CN, ChatAgent.DEEP_DIAGNOSIS_STYLE, null);
+        assertFalse(agent(staleSessions, staleStore).recordDeepDiagnosis(staleSid, "600519"));
+        assertEquals(1, staleSessions.getMessages(staleSid).size());
+    }
+}

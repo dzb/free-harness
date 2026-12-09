@@ -19,8 +19,11 @@
 - 消息截断（编辑重发）与 100 条滚动窗口淘汰都会返回被移除的消息，调用方同步
   删除对应 `ChatBlockStore` sidecar，避免孤儿文件；
 - 深度诊断走独立 `/api/analysis/{code}/stream`，ChatAgent 先落“正在诊断…”；
-  Web 在 result 事件后回调 `POST /api/chat/diagnosis`，服务端从诊断账本读取最终
-  报告并补写 assistant 摘要（按 code/date 幂等）。页面在 result 前关闭不会触发回调。
+  `DiagnosisRunService` 在账本 `save` 之后才发 result，Web 回调
+  `POST /api/chat/diagnosis`，服务端只读当日账本并补写 assistant 摘要
+  （按 code/date 幂等，避免旧日期结论冒充新诊断）。回调捕获发起会话，
+  切会话后仍写回原会话；补写先占 `ChatSessionRuns`，与流式 chat 串行。
+  页面在 result 前关闭不会触发回调。
 
 ## 运行旁路日志
 
