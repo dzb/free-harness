@@ -978,7 +978,8 @@ public final class DiagnosisGraph {
                 throw new IllegalStateException("diagnosis aborted: " + fatal);
             }
             var result = buildResult(code, ctx, mode);
-            if (listener != null) listener.onEvent(DiagnosisEvent.result(result));
+            // result 事件由 DiagnosisRunService 在账本落盘后发出——否则浏览器
+            // 收到 result 立刻回调 /api/chat/diagnosis 时，store.save 可能尚未执行。
             if (memory != null && result != null) memory.markPending(code, activeStyle.id(), market, result);
             // 路线 B 阶段 3：结论接验证闭环（失效条件→验证单 + 价格型自动预警）
             if (result != null && diagnosisCloser != null) {

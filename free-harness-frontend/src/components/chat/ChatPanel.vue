@@ -1381,7 +1381,12 @@ function applyChatResponse(data: any, assistantMsg: ChatMsg) {
       break
     case 'DIAGNOSIS_STREAMING':
       assistantMsg.content = '正在诊断 ' + data.code + '，请稍候...'
-      startDiagnosisProgress(data.code, marketStreamUrl(data.market, data.streamUrl))
+      if (data.sessionId) {
+        activeSessionId.value = data.sessionId
+        localStorage.setItem('chat_session_id', data.sessionId)
+      }
+      startDiagnosisProgress(data.code, marketStreamUrl(data.market, data.streamUrl),
+        data.sessionId || activeSessionId.value)
       break
     case 'DIAGNOSIS':
       assistantMsg.content = formatDiagText(normalizeDiagView(data.result, 'live'))
@@ -1449,8 +1454,27 @@ function marketStreamUrl(_market: string | undefined, url: string): string {
   return url
 }
 
+/** 深度诊断 SSE 已出最终结果 → 让服务端补写到发起会话历史（刷新后仍可见）。 */
+async function persistDiagnosisResult(code: string, ownerSessionId?: string) {
+  const sid = ownerSessionId || activeSessionId.value
+  if (!sid) return
+  try {
+    await fetch('/api/chat/diagnosis', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: sid,
+        userId: sessionId.value,
+        accountId: accountStore.activeId,
+        code,
+      }),
+    })
+    refreshSessions()
+  } catch { /* 结果已在诊断账本；补写失败不阻断页面展示 */ }
+}
+
 /** 启动诊断进度条（独立于对话消息） */
-function startDiagnosisProgress(code: string, streamUrl: string) {
+function startDiagnosisProgress(code: string, streamUrl: string, ownerSessionId?: string) {
   // 关闭旧连接
   if (diagEventSource) { diagEventSource.close(); diagEventSource = null }
 
@@ -1474,14 +1498,18 @@ function startDiagnosisProgress(code: string, streamUrl: string) {
         diagProgress.status = '✅ 诊断完成'
         es.close()
         diagEventSource = null
-        // 结果追加为聊天消息
+        // 结果追加为当前聊天；切走过会话时只补写发起会话，不污染当前会话。
         const result = event.extra || event
-        messages.value.push({
-          role: 'assistant',
-          content: formatDiagText(normalizeDiagView(result, 'live')),
-          timestamp: Date.now(),
-        })
-        scrollDown()
+        const owner = ownerSessionId || activeSessionId.value
+        if (!owner || owner === activeSessionId.value) {
+          messages.value.push({
+            role: 'assistant',
+            content: formatDiagText(normalizeDiagView(result, 'live')),
+            timestamp: Date.now(),
+          })
+          scrollDown()
+        }
+        void persistDiagnosisResult(code, owner)
         return
       }
 

@@ -227,6 +227,17 @@ class AgentAppSmokeTest {
                 .parseObject(newSession.body()).getString("sessionId");
             assertNotNull(goalSession);
 
+            // 深度诊断结果补写：无诊断账本记录时安全返回 recorded=false（路由/归属链路可用）
+            HttpResponse<String> diagnosisRecord = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/chat/diagnosis"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                    "{\"sessionId\":\"" + goalSession + "\",\"code\":\"600519\","
+                        + "\"userId\":\"local\",\"accountId\":\"default\"}"))
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, diagnosisRecord.statusCode(), diagnosisRecord.body());
+            assertTrue(diagnosisRecord.body().contains("\"recorded\":false"), diagnosisRecord.body());
+
             HttpResponse<String> goalCreate = client.send(HttpRequest.newBuilder(
                     URI.create("http://127.0.0.1:" + port + "/api/goals"))
                 .header("Content-Type", "application/json")
