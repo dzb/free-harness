@@ -11,6 +11,13 @@
 - 文档注明单用户本地模型：如需真正的多用户登录，另做认证层；反代信任 loopback 的部署仍需反代鉴权。
 - AGENTS / docs/approval-v2 同步。
 
+## Unreleased — 旧 sidecar 对账
+
+- `ChatBlockStore.reconcile` 按当前会话消息的 `ToolResult.detailRef` 对账，删除历史遗留/
+  截断后未回收的孤儿全文文件；`ChatAgent.messages` 在无活跃 run 时懒执行（请求历史/
+  切换会话即可回收），有 run/待审批时跳过。
+- 新增 sidecar 对账单测；docs/history-persistence 同步。
+
 ## Unreleased — 编辑重发索引一致
 
 - `POST /api/chat/session/truncate` 新增 `content` 定位：服务端按最后一条匹配的

@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -83,6 +84,44 @@ public final class ChatBlockStore {
         } catch (Exception e) {
             LOG.debug("Block detail delete failed for {}: {}", sessionId, e.getMessage());
         }
+    }
+
+    /**
+     * 对账一个会话的工具结果 sidecar：删除当前消息不再引用的旧文件。
+     * 只处理本会话目录；调用方需确保该会话没有活跃 run。
+     *
+     * @return 删除的孤儿文件数
+     */
+    public int reconcile(String sessionId, List<ChatMessage> messages) {
+        if (root == null || sessionId == null) return 0;
+        var refs = new java.util.HashSet<String>();
+        if (messages != null) {
+            for (var message : messages) {
+                if (message == null) continue;
+                for (var block : message.blocks()) {
+                    if (block instanceof MessageBlock.ToolResult result
+                        && result.detailRef() != null
+                        && result.detailRef().matches("[a-f0-9]{32}\\.txt")) {
+                        refs.add(result.detailRef());
+                    }
+                }
+            }
+        }
+        Path dir = root.resolve(ChatSessionStore.safeName(sessionId));
+        if (!Files.isDirectory(dir)) return 0;
+        int removed = 0;
+        try (var files = Files.list(dir)) {
+            for (Path f : files.toList()) {
+                String name = f.getFileName().toString();
+                if (!name.endsWith(".txt") || refs.contains(name)) continue;
+                try {
+                    if (Files.deleteIfExists(f)) removed++;
+                } catch (IOException ignored) { }
+            }
+        } catch (Exception e) {
+            LOG.debug("Block sidecar reconcile failed for {}: {}", sessionId, e.getMessage());
+        }
+        return removed;
     }
 
     /** 删除一个会话的全部 sidecar（会话清空/删除时调用）。 */

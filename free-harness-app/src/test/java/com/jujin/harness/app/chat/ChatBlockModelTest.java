@@ -171,6 +171,18 @@ class ChatBlockModelTest {
                 new MessageBlock.ToolResult("c2", "get_quote", "summary", ref2))));
             assertNull(bs.load("sess_a", ref2), "淘汰/截断消息应删除对应 sidecar");
 
+            // 旧 sidecar 对账：保留当前消息引用，删除孤儿
+            String keepRef = bs.save("sess_a", "get_quote", "k".repeat(5000));
+            String orphanRef = bs.save("sess_a", "get_quote", "o".repeat(5000));
+            assertNotNull(keepRef);
+            assertNotNull(orphanRef);
+            var keepMessage = ChatMessage.assistantOf(List.of(
+                new MessageBlock.ToolResult("c3", "get_quote", "summary", keepRef)));
+            assertEquals(2, bs.reconcile("sess_a", List.of(keepMessage)),
+                "初始 ref 与本轮 orphanRef 都未被当前消息引用");
+            assertEquals("k".repeat(5000), bs.load("sess_a", keepRef));
+            assertNull(bs.load("sess_a", orphanRef));
+
             // 会话清理
             bs.deleteSession("sess_a");
             assertNull(bs.load("sess_a", ref));
