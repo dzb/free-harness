@@ -76,6 +76,9 @@ public final class ChatAgent {
     /** 会话级审批上下文：模式 + 「总是允许」记忆。重启丢失（宁可多问一次）。 */
     private final java.util.concurrent.ConcurrentHashMap<String, ApprovalScope> approvalScopes =
         new java.util.concurrent.ConcurrentHashMap<>();
+    /** 读路径 sidecar 对账的独立标记；不得占用 chat 的 sessionRuns 槽位。 */
+    private final java.util.Set<String> sidecarReconciling =
+        java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /** 缺省 chat 用户——没显式 userId 的请求都归到 local（对应 account_store 同名账户）。 */
     public static final String DEFAULT_USER_ID = "local";
@@ -1009,7 +1012,20 @@ public final class ChatAgent {
     /** 一个会话的原始消息流（内存 + 磁盘双源；/api/chat/history?sessionId= 恢复面）。 */
     public java.util.List<ChatMessage> messages(String sessionId) {
         recoverIncompleteRuns(sessionId);
-        return chatMemory.getMessages(sessionId);
+        var messages = chatMemory.getMessages(sessionId);
+        // 懒对账：独立标记，不占 chat run 槽位（否则 status/queue 会看到幽灵 run）。
+        if (blockStore != null && sessionRuns.active(sessionId) == null
+            && sidecarReconciling.add(sessionId)) {
+            try {
+                if (sessionRuns.active(sessionId) == null && hitlStore.list(sessionId).isEmpty()) {
+                    // 快照必须在标记内重取：不要用进入前的旧视图删新 sidecar。
+                    blockStore.reconcile(sessionId, chatMemory.getMessages(sessionId));
+                }
+            } finally {
+                sidecarReconciling.remove(sessionId);
+            }
+        }
+        return messages;
     }
 
     /**
