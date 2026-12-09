@@ -3,6 +3,21 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — HITL 流式恢复兼容与清理
+
+- `NApprovalCard` 读取 SSE 到 result 后主动 `reader.cancel()`，避免遗留未读完响应体。
+- Web/TUI 审批恢复增加跨版本 fallback：响应不是 `text/event-stream` 时按旧 JSON 处理；
+  旧后端忽略 `?stream=1` 时不再卡在「流未返回结果」。
+- TUI 非 200 响应读取错误体并返回 ERROR；JSON fallback 关闭 InputStream。
+
+## Unreleased — 股息率口径修正
+
+- `ValuationService` 股息率由「只查东财分红接口」改为**本地 `corporate_events`
+  + 东财明细按 ex_date 合并**：同日去重、本地字段优先、缺失字段补全；
+  12 个月窗口只计已到除权日的现金分红，未来除权日不计入。
+- 修复中期分红（如 2026-09-24）在远端接口缺失导致股息率偏低；新增合并/窗口单测。
+- 文档：`docs/data-layer-v2.md` §4.6 明确口径与边界。
+
 ## Unreleased — 消息搜索
 
 - 新增 `GET /api/chat/search`：当前账户跨会话消息搜索（正文 + 工具摘要/附件名），
