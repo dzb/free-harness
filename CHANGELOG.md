@@ -14,7 +14,9 @@
 - 超时后续跑给 30s 最小收尾窗口（不再用 1ms 假窗口）；`CHAT_MAX_CHARS` 单源。
 - `update_notes` 的挂载改为会话级标志：续跑剩余轮次 <8 也不中途摘工具，
   避免 system prompt 已承诺却不在工具面（前缀/提示一致性）。
-- docs/history-persistence 同步。
+- 新增 `POST /api/chat/stream`：message/附件走 JSON body，避免长文本撞 URL 上限；
+  Web 改用 POST 流，TUI/旧客户端继续走 GET query。
+- docs/history-persistence、chat-session-runs 同步。
 
 ## Unreleased — 对话管线审计
 

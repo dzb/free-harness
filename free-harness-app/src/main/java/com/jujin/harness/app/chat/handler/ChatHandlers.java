@@ -168,7 +168,7 @@ public final class ChatHandlers {
     }
 
     /**
-     * GET /api/chat/stream?userId=&message= - 对话 SSE 流（工具调用渐进可见）。
+     * GET /api/chat/stream?userId=&message= - 对话 SSE 流（工具调用渐进可见；旧客户/ TUI 兼容）。
      *
      * <p>事件序列（block delta 模型，2026-11-16）：
      * <pre>
@@ -205,90 +205,131 @@ public final class ChatHandlers {
             String accountId = ctx.queryParam("accountId").orElse("");
             if (!accountId.isBlank()
                     && !HandlerSupport.requireSafeId(ctx, accountId, "accountId")) return;
-            var attachmentIds = queryList(ctx, "attachmentIds");
-            try (SseEmitter emitter = ctx.sse()) {
-                var heartbeat = HandlerSupport.startHeartbeat(emitter, HandlerSupport.HEARTBEAT_SECONDS);
-                try {
-                    synchronized (emitter) { emitter.send(JsonUtils.toJson(Map.of("status", "start"))); }
-                    // 块索引（block delta）：前端按 (index,type) 累积渲染。
-                    // 工具块一对占两个 index（tool_use + tool_result）；正文块单向累加。
-                    var blockIndex = new java.util.concurrent.atomic.AtomicInteger(-1);
-                    var textBlockIndex = new java.util.concurrent.atomic.AtomicInteger(-1);
-                    ChatAgent.ChatResponse response = chatAgent.chat(userId, message, new ChatAgent.ChatListener() {
-                        @Override public void onToolUse(com.jujin.harness.agent.runner.AgentRunner.ToolUse use) {
-                            int useIdx = blockIndex.incrementAndGet();
-                            int resultIdx = blockIndex.incrementAndGet();
-                            synchronized (emitter) {
-                                try {
-                                    // 块开始：工具调用（args 摘要）+ 工具结果（结果摘要）成对下发
-                                    emitter.send(JsonUtils.toJson(Map.of(
-                                        "status", "block_start", "index", useIdx,
-                                        "blockType", "tool_use", "tool", use.tool(),
-                                        "argsSummary", use.argsSummary() != null ? use.argsSummary() : "")));
-                                    emitter.send(JsonUtils.toJson(Map.of(
-                                        "status", "block_start", "index", resultIdx,
-                                        "blockType", "tool_result", "tool", use.tool(),
-                                        "summary", use.resultSummary() != null ? use.resultSummary() : "",
-                                        "elapsedMs", use.elapsedMs())));
-                                } catch (Exception ignored) { }
-                            }
-                        }
-                        @Override public void onDelta(String delta) {
-                            int idx = textBlockIndex.get();
-                            synchronized (emitter) {
-                                try {
-                                    if (idx < 0) {
-                                        // 首个增量：开一个 text 块
-                                        int newIdx = blockIndex.incrementAndGet();
-                                        textBlockIndex.set(newIdx);
-                                        emitter.send(JsonUtils.toJson(Map.of(
-                                            "status", "block_start", "index", newIdx,
-                                            "blockType", "text")));
-                                    }
-                                    emitter.send(JsonUtils.toJson(Map.of(
-                                        "status", "block_delta",
-                                        "index", textBlockIndex.get(), "text", delta)));
-                                } catch (Exception ignored) { }
-                            }
-                        }
-                        @Override public void onUsage(com.jujin.harness.agent.runner.LlmUsage u) {
-                            synchronized (emitter) {
-                                try {
-                                    emitter.send(JsonUtils.toJson(Map.of(
-                                        "status", "usage",
-                                        "prompt", u.promptTokens(),
-                                        "cacheHit", u.cacheHitTokens(),
-                                        "completion", u.completionTokens())));
-                                } catch (Exception ignored) { }
-                            }
-                        }
-                    }, sessionId, attachmentIds, accountId);
-                    if (response instanceof ChatAgent.ChatResponse.BusyResponse busy) {
+            streamChat(ctx, chatAgent, userId, message, sessionId, accountId,
+                queryList(ctx, "attachmentIds"));
+        }
+    }
+
+    /**
+     * POST /api/chat/stream — 与 GET 同一 SSE 协议，message 走 JSON body，
+     * 避免长消息/附件列表撞 URL 长度上限。旧 GET 保留给 TUI/旧客户端。
+     */
+    public static final class ChatStreamPost implements RouteHandler {
+        private final ChatAgent chatAgent;
+        private final LlmReadiness llm;
+        public ChatStreamPost(@Inject ChatAgent chatAgent, @Inject LlmReadiness llm) {
+            this.llm = llm;
+            this.chatAgent = chatAgent;
+        }
+        @Override @SuppressWarnings("unchecked")
+        public void handle(HttpExchange ctx) throws Exception {
+            if (!HandlerSupport.requireLlm(ctx, llm)) return;
+            Map<String, Object> body = ctx.bodyAsJson(Map.class);
+            String userId = body.get("userId") instanceof String s && !s.isBlank()
+                ? s : ChatAgent.DEFAULT_USER_ID;
+            if (!HandlerSupport.requireSafeId(ctx, userId, "userId")) return;
+            String message = body.get("message") instanceof String s ? s : "";
+            if (message.isBlank()) {
+                ctx.sendJson(400, Map.of("error", "message is required"));
+                return;
+            }
+            String sessionId = body.get("sessionId") instanceof String s ? s : "";
+            if (!sessionId.isBlank()
+                    && !HandlerSupport.requireSafeId(ctx, sessionId, "sessionId")) return;
+            String accountId = body.get("accountId") instanceof String s ? s : "";
+            if (!accountId.isBlank()
+                    && !HandlerSupport.requireSafeId(ctx, accountId, "accountId")) return;
+            streamChat(ctx, chatAgent, userId, message, sessionId, accountId,
+                bodyList(body, "attachmentIds"));
+        }
+    }
+
+    /** GET/POST 共用的 SSE 执行体（调用方已完成参数校验）。 */
+    private static void streamChat(HttpExchange ctx, ChatAgent chatAgent, String userId,
+                                   String message, String sessionId, String accountId,
+                                   List<String> attachmentIds) throws Exception {
+        try (SseEmitter emitter = ctx.sse()) {
+            var heartbeat = HandlerSupport.startHeartbeat(emitter, HandlerSupport.HEARTBEAT_SECONDS);
+            try {
+                synchronized (emitter) { emitter.send(JsonUtils.toJson(Map.of("status", "start"))); }
+                // 块索引（block delta）：前端按 (index,type) 累积渲染。
+                // 工具块一对占两个 index（tool_use + tool_result）；正文块单向累加。
+                var blockIndex = new java.util.concurrent.atomic.AtomicInteger(-1);
+                var textBlockIndex = new java.util.concurrent.atomic.AtomicInteger(-1);
+                ChatAgent.ChatResponse response = chatAgent.chat(userId, message, new ChatAgent.ChatListener() {
+                    @Override public void onToolUse(com.jujin.harness.agent.runner.AgentRunner.ToolUse use) {
+                        int useIdx = blockIndex.incrementAndGet();
+                        int resultIdx = blockIndex.incrementAndGet();
                         synchronized (emitter) {
-                            emitter.send(JsonUtils.toJson(Map.of(
-                                "status", "error",
-                                "condition", "busy",
-                                "message", busy.text())));
+                            try {
+                                // 块开始：工具调用（args 摘要）+ 工具结果（结果摘要）成对下发
+                                emitter.send(JsonUtils.toJson(Map.of(
+                                    "status", "block_start", "index", useIdx,
+                                    "blockType", "tool_use", "tool", use.tool(),
+                                    "argsSummary", use.argsSummary() != null ? use.argsSummary() : "")));
+                                emitter.send(JsonUtils.toJson(Map.of(
+                                    "status", "block_start", "index", resultIdx,
+                                    "blockType", "tool_result", "tool", use.tool(),
+                                    "summary", use.resultSummary() != null ? use.resultSummary() : "",
+                                    "elapsedMs", use.elapsedMs())));
+                            } catch (Exception ignored) { }
                         }
-                        return;
                     }
+                    @Override public void onDelta(String delta) {
+                        int idx = textBlockIndex.get();
+                        synchronized (emitter) {
+                            try {
+                                if (idx < 0) {
+                                    // 首个增量：开一个 text 块
+                                    int newIdx = blockIndex.incrementAndGet();
+                                    textBlockIndex.set(newIdx);
+                                    emitter.send(JsonUtils.toJson(Map.of(
+                                        "status", "block_start", "index", newIdx,
+                                        "blockType", "text")));
+                                }
+                                emitter.send(JsonUtils.toJson(Map.of(
+                                    "status", "block_delta",
+                                    "index", textBlockIndex.get(), "text", delta)));
+                            } catch (Exception ignored) { }
+                        }
+                    }
+                    @Override public void onUsage(com.jujin.harness.agent.runner.LlmUsage u) {
+                        synchronized (emitter) {
+                            try {
+                                emitter.send(JsonUtils.toJson(Map.of(
+                                    "status", "usage",
+                                    "prompt", u.promptTokens(),
+                                    "cacheHit", u.cacheHitTokens(),
+                                    "completion", u.completionTokens())));
+                            } catch (Exception ignored) { }
+                        }
+                    }
+                }, sessionId, attachmentIds, accountId);
+                if (response instanceof ChatAgent.ChatResponse.BusyResponse busy) {
                     synchronized (emitter) {
                         emitter.send(JsonUtils.toJson(Map.of(
-                            "status", "result", "data", serializeResponse(response))));
+                            "status", "error",
+                            "condition", "busy",
+                            "message", busy.text())));
                     }
-                } catch (Exception e) {
-                    try {
-                        synchronized (emitter) {
-                            emitter.send(JsonUtils.toJson(Map.of(
-                                "status", "error",
-                                "message", DataUtils.errorMessage(e),
-                                "condition", com.jujin.harness.diagnosis.LlmErrors.code(
-                                    com.jujin.harness.diagnosis.LlmErrors.classify(e)))));
-                        }
-                    } catch (Exception ignored) { }
-                } finally {
-                    heartbeat.shutdown();
+                    return;
                 }
+                synchronized (emitter) {
+                    emitter.send(JsonUtils.toJson(Map.of(
+                        "status", "result", "data", serializeResponse(response))));
+                }
+            } catch (Exception e) {
+                try {
+                    synchronized (emitter) {
+                        emitter.send(JsonUtils.toJson(Map.of(
+                            "status", "error",
+                            "message", DataUtils.errorMessage(e),
+                            "condition", com.jujin.harness.diagnosis.LlmErrors.code(
+                                com.jujin.harness.diagnosis.LlmErrors.classify(e)))));
+                    }
+                } catch (Exception ignored) { }
+            } finally {
+                heartbeat.shutdown();
             }
         }
     }

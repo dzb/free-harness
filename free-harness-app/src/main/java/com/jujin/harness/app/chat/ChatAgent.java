@@ -179,7 +179,7 @@ public final class ChatAgent {
     }
 
     /**
-     * 对话过程实时事件（GET /api/chat/stream SSE 面）——工具调用的渐进可见。
+     * 对话过程实时事件（POST /api/chat/stream SSE 面；GET 兼容）——工具调用的渐进可见。
      * 实现 TC：回调必须容错（SSE 断连等异常不得打断对话主流程）。
      */
     public interface ChatListener {
