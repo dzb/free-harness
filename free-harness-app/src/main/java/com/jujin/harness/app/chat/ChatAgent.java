@@ -798,7 +798,7 @@ public final class ChatAgent {
             toolRuntime, abilities,
             new com.jujin.harness.agent.runner.ReviewGate(
                 (v, ev, sp) -> com.jujin.harness.agent.runner.ReviewPolicy.Review.fp()),
-            budget);
+            budget, true);
     }
 
     /** 链式挂起：把本段消耗累加到上一段，保住单次 run 的预算不变量。 */

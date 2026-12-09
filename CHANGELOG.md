@@ -12,6 +12,8 @@
 - `/api/chat/history` 返回 assistant `blocks`，Web 刷新后恢复工具轨迹卡；
   消息截断与 100 条滚动窗口淘汰都会清理对应 `ChatBlockStore` sidecar，避免孤儿全文文件。
 - 超时后续跑给 30s 最小收尾窗口（不再用 1ms 假窗口）；`CHAT_MAX_CHARS` 单源。
+- `update_notes` 的挂载改为会话级标志：续跑剩余轮次 <8 也不中途摘工具，
+  避免 system prompt 已承诺却不在工具面（前缀/提示一致性）。
 - docs/history-persistence 同步。
 
 ## Unreleased — 对话管线审计
