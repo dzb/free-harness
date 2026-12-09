@@ -1009,7 +1009,19 @@ public final class ChatAgent {
     /** 一个会话的原始消息流（内存 + 磁盘双源；/api/chat/history?sessionId= 恢复面）。 */
     public java.util.List<ChatMessage> messages(String sessionId) {
         recoverIncompleteRuns(sessionId);
-        return chatMemory.getMessages(sessionId);
+        var messages = chatMemory.getMessages(sessionId);
+        // 懒对账：先占住会话，清理旧 sidecar 孤儿；有活跃 run/待审批则跳过。
+        if (blockStore != null) {
+            var run = sessionRuns.tryAcquire(sessionId);
+            if (run != null) {
+                try {
+                    blockStore.reconcile(sessionId, messages);
+                } finally {
+                    run.close();
+                }
+            }
+        }
+        return messages;
     }
 
     /**
