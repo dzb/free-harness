@@ -42,6 +42,14 @@ class ToolGuidanceTest {
     }
 
     @Test
+    void promptRoutesProfileSetupToUpdateProfile() throws Exception {
+        String p = prompt();
+        assertTrue(p.contains("update_profile"), "画像设置必须点名 update_profile");
+        assertTrue(p.contains("不要用 memory_write 代替画像"),
+            "必须明确禁止把画像只写进长期记忆（2026-12-09 真机回归）");
+    }
+
+    @Test
     void promptRequiresExplainingSourceAndDegradation() throws Exception {
         String p = prompt();
         assertTrue(p.contains("## 数据口径"), "必须常驻数据口径段");

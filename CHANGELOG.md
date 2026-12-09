@@ -3,6 +3,22 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 对话管线审计
+
+- 历史回放不再假设 user 与 assistant 紧邻：同一 user 后有多条 assistant（审批卡 +
+  续跑最终回答）时取最后一条有效回答，避免审批卡冒充回答、丢掉最终结论。
+- 审批卡不写会话主消息流；刷新后由 `/api/chat/hitl/pending` 重建，避免历史文本与
+  交互卡重复。
+- HITL 续跑也开 `ChatRunJournal`；续跑后的回答按块序列落历史，保留工具轨迹。
+- 审批完成后触发排队执行；有未决审批时不提前 claim 队列，避免后台线程空等。
+- 消息截断（编辑重发）先占会话运行；run 中/待审批时 409，避免截断正在写入的历史。
+- 会话读取返回稳定快照；清空会话同步删除 `.meta.json`；修复 no-persist 模式写 meta
+  的 NPE 警告；`allSessionIds` 排除 meta sidecar。
+- 记忆快照读取失败时本轮降级且不缓存，避免数据采集事务竞争让整条对话失败。
+- `GET /api/chat/history?sessionId=`、审批卡/模式端点补会话归属校验（userId/accountId）；
+  对话 SSE/POST/Clear 补 sessionId 白名单。
+- docs/chat-history、history-persistence、chat-session-runs、chat-queue、approval-v2 同步。
+
 ## Unreleased — 画像路由与审批摘要修复
 
 - 意图分类不再用裸「建议」触发荐股路径：补仓/投资观点类问题交给 chat 工具循环，
