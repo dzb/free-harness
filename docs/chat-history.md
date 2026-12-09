@@ -32,6 +32,8 @@ new ChatHistoryPolicy(6, 2, 2, 1500, 3000, 2000, 1500, 8000)
 - 轮次从最近向更早遍历，**近期优先**占预算；
 - 总预算是硬上限：渲染器追加省略号后，`ChatHistoryBuilder` 会按剩余预算再裁一次；
 - 只回放「user + 有回答的 assistant」成对轮次；失败/空回答轮不进上下文；
+- 同一 user 后可能有多条 assistant（审批卡 + 续跑后的最终回答）：从后往前取
+  **最后一条有内容的 assistant**，审批卡不会冒充回答；
 - 当前 user 及其后的消息不进历史（本轮由调用方单独传）。
 
 ## 3. FULL 的全文
@@ -67,7 +69,7 @@ new ChatHistoryPolicy(6, 2, 2, 1500, 3000, 2000, 1500, 8000)
 - `ChatBlockModelTest`：FINAL 只回放正文/附件；FULL 使用 detail loader 并回落摘要；
   分层边界与单轮预算。
 - `ChatHistoryBuilderTest`：最近 FULL、之后 DIGEST、更早 FINAL；sidecar 缺失回落；
-  总预算严格不超且近期优先；空/无回答轮跳过。
+  总预算严格不超且近期优先；空/无回答轮跳过；审批卡后仍选中最终回答。
 
 ## 运行中插话
 

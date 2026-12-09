@@ -26,7 +26,7 @@
 - `ActiveRun` 是占位凭据：`bind(Thread)` 绑定执行线程，`cancel()` 置位并 interrupt，
   `close()` 只移除自己的登记（迟到的旧 run 不会误清新 run）。
 - 占位有 30 分钟陈旧上限；异常退出留下的孤儿不会永久堵住会话。
-- 占位在 `chatInternal` / `resume` 的 `finally` 释放。
+- 占位在 `chatInternal` / `resume` / 消息截断（编辑重发）的 `finally` 释放。
 
 ### 2.2 未决审批也算占用
 
@@ -84,7 +84,10 @@ Web 停止按钮先 `POST /api/chat/stop`，再关闭 SSE；TUI 提供 `/stop`�
 - 占到了但有未决审批 → 409，不删；
 - 都没有 → 清 `hitlStore`、记忆、block sidecar，finally 释放占位。
 
-这样“status 看到空闲 → 另一个 chat 抢进来 → 删除”的竞态被消除。
+消息截断（编辑重发）同样先占位：run 中或有未决审批时返回 409，避免截断正在
+写入的历史；归属校验按 `sessionOwner` + 账户，不要求该会话是“当前会话”。
+
+这样“status 看到空闲 → 另一个 chat 抢进来 → 删除/截断”的竞态被消除。
 
 ## 3. 边界
 
@@ -104,6 +107,7 @@ Web 停止按钮先 `POST /api/chat/stop`，再关闭 SSE；TUI 提供 `/stop`�
 | POST | `/api/chat` | 忙/待审批时 409，body `type=BUSY` |
 | GET | `/api/chat/stream` | 忙/待审批时发 `error {condition:"busy"}` |
 | DELETE | `/api/chat/session` | 占用时 409，带 `status` |
+| POST | `/api/chat/session/truncate` | run/待审批时 409，带 `status`（编辑重发） |
 
 ## 5. 测试
 

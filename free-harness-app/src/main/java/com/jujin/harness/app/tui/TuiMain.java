@@ -791,7 +791,9 @@ public final class TuiMain {
             return;
         }
         var data = Json.parse(getRaw("/api/chat/hitl/pending?sessionId="
-            + java.net.URLEncoder.encode(activeSessionId, StandardCharsets.UTF_8)));
+            + java.net.URLEncoder.encode(activeSessionId, StandardCharsets.UTF_8)
+            + "&userId=" + java.net.URLEncoder.encode(ChatAgent.DEFAULT_USER_ID, StandardCharsets.UTF_8)
+            + "&accountId=" + java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8)));
         @SuppressWarnings("unchecked")
         var pending = (List<Map<String, Object>>) data.get("pending");
         if (pending == null || pending.isEmpty()) {
@@ -843,7 +845,9 @@ public final class TuiMain {
         }
         if (parts.length < 2) {
             var data = Json.parse(getRaw("/api/chat/approval/mode?sessionId="
-                + java.net.URLEncoder.encode(activeSessionId, StandardCharsets.UTF_8)));
+                + java.net.URLEncoder.encode(activeSessionId, StandardCharsets.UTF_8)
+                + "&userId=" + java.net.URLEncoder.encode(ChatAgent.DEFAULT_USER_ID, StandardCharsets.UTF_8)
+                + "&accountId=" + java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8)));
             header(terminal, "会话审批");
             metric(terminal, "模式", str(data, "mode"));
             metric(terminal, "已记住的批准", str(data, "remembered"));
@@ -852,7 +856,8 @@ public final class TuiMain {
             return;
         }
         var data = postJson("/api/chat/approval/mode",
-            Map.of("sessionId", activeSessionId, "mode", parts[1]));
+            Map.of("sessionId", activeSessionId, "mode", parts[1],
+                "userId", ChatAgent.DEFAULT_USER_ID, "accountId", activeAccountId));
         println(terminal, GREEN + "  ✓ 会话审批模式: " + str(data, "mode")
             + "（已记住 " + str(data, "remembered") + " 条）" + R);
     }
@@ -2190,6 +2195,8 @@ public final class TuiMain {
         body.put("sessionId", sessionId == null ? "" : sessionId);
         body.put("toolCallId", callId);
         body.put("decision", action);
+        body.put("userId", ChatAgent.DEFAULT_USER_ID);
+        body.put("accountId", activeAccountId);
         if (remember) body.put("remember", true);
         if (comment != null && !comment.isBlank()) body.put("comment", comment);
         if (modifiedArgs != null && !modifiedArgs.isEmpty()) {

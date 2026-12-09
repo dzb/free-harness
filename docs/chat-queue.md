@@ -79,8 +79,8 @@ DELETE /api/chat/queue?sessionId=sess_xxx&userId=local&accountId=default
   「执行中」占位，完成后刷新。需要流式排队要另做 job/stream 协议。
 - **等待上限 15 分钟**：执行线程每 500ms 重试 `BusyResponse`（例如审批挂起），
   超时落 `failed: queue_wait_timeout`。
-- **审批挂起期间**：当前 run 挂起后队列会 claim，但 `chat` 因 pending HITL 返回忙，
-  会持续重试；审批完成后续跑。长时间不审批会超时。
+- **审批挂起期间**：有未决审批时不 claim 队列；最后一张审批卡续跑结束后由
+  `ChatAgent.resume` 的 finally 触发，避免后台队列线程空等 15 分钟。
 - **不是跨客户端队列**：单会话单条；多客户端同时排队时只有一个成功。
 - **不清空输入**：失败时 Web 把原文放回输入框；成功由历史恢复。
 - **与 Steer 独立**：Steer 改当前 run；Queue 是当前 run 结束后的一条新消息。

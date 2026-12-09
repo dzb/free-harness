@@ -287,9 +287,7 @@ public final class ChatAgent {
             if (classification.needsClarification()) {
                 ChatResponse response = handleGeneralChat(
                     sessionId, userMessage(sessionId), listener, attachments, docBudget);
-                if (response.text() != null) {
-                    chatMemory.addMessage(sessionId, ChatMessage.assistant(response.text()));
-                }
+                rememberAssistant(sessionId, response);
                 return response;
             }
 
@@ -307,9 +305,7 @@ public final class ChatAgent {
                 LOG.info("Data-maintenance intent detected — routing to agent loop (not diagnosis)");
                 ChatResponse response = handleGeneralChat(
                     sessionId, userMessage, listener, attachments, docBudget);
-                if (response.text() != null) {
-                    chatMemory.addMessage(sessionId, ChatMessage.assistant(response.text()));
-                }
+                rememberAssistant(sessionId, response);
                 return response;
             }
 
@@ -319,8 +315,7 @@ public final class ChatAgent {
                 String code = (String) classification.entities().get("code");
                 if (code != null && !code.isBlank()) {
                     ChatResponse deep = handleDeepDiagnosis(code, determineMarket(code), attachments);
-                    if (deep.text() != null)
-                        chatMemory.addMessage(sessionId, ChatMessage.assistant(deep.text()));
+                    rememberAssistant(sessionId, deep);
                     return deep;
                 }
             }
@@ -328,20 +323,19 @@ public final class ChatAgent {
             // 3. 路由到相应处理器
             ChatResponse response = routeIntent(userId, sessionId, classification, listener, attachments, docBudget);
 
-            // 4. 保存助手回复到历史——有块序列就写块（block delta），否则纯文本
-            if (response != null) {
-                var blocks = blocksOf(response);
-                if (!blocks.isEmpty()) {
-                    chatMemory.addMessage(sessionId, ChatMessage.assistantOf(blocks));
-                } else if (response.text() != null) {
-                    chatMemory.addMessage(sessionId, ChatMessage.assistant(response.text()));
-                }
-            }
+            // 4. 保存助手回复到历史——有块序列就写块（block delta），否则纯文本。
+            // 审批卡是 UI 运行态，不写历史：刷新后由 /hitl/pending 重建交互卡，
+            // 否则历史里的审批文本会和恢复卡重复，也会污染下一轮历史配对。
+            rememberAssistant(sessionId, response);
 
             return response;
 
         } catch (Exception e) {
-            if (isCancelled()) return ChatResponse.text("已停止本次回答。");
+            if (isCancelled()) {
+                var stopped = ChatResponse.text("已停止本次回答。");
+                rememberAssistant(sessionId, stopped);
+                return stopped;
+            }
             LOG.error("Error processing chat message: {}", e.getMessage(), e);
             String errorMsg = "抱歉，处理您的消息时出现错误：" + e.getMessage();
             chatMemory.addMessage(sessionId, ChatMessage.assistant(errorMsg));
@@ -638,6 +632,7 @@ public final class ChatAgent {
         // 账户上下文必须在解析工具面之前绑定：PortfolioAbility/BriefAbility 在
         // tools(run) 时读取 account，晚绑定会让工具仍走 default。
         String userId = chatMemory.userIdOf(sessionId);
+        if (userId == null || userId.isBlank()) userId = DEFAULT_USER_ID;
         String account = effectiveAccount(userId);
         run.put("account", account);
         run.put("userId", userId);
@@ -826,7 +821,7 @@ public final class ChatAgent {
         if (!r.toolTrace().isEmpty()) {
             // 块序列随响应带回（ChatResponse 承载），chat() 落历史时消费
             return new ChatResponse.ToolTraceResponse(prefix + reply, sessionId, r.toolTrace(),
-                buildAssistantBlocks(r, reply, sessionId));
+                buildAssistantBlocks(r, prefix + reply, sessionId));
         }
         if (!reply.isBlank())
             return new ChatResponse.ToolTraceResponse(prefix + reply, sessionId, List.of(),
@@ -850,6 +845,21 @@ public final class ChatAgent {
         return blocks;
     }
 
+
+    /**
+     * 把最终助手回复写入会话历史：有块序列写块，否则纯文本。
+     * 审批卡（APPROVAL_REQUEST）不落历史——它是可重建的运行态，不是对话内容。
+     */
+    private void rememberAssistant(String sessionId, ChatResponse response) {
+        if (sessionId == null || response == null
+            || response instanceof ChatResponse.ApprovalResponse) return;
+        var blocks = blocksOf(response);
+        if (!blocks.isEmpty()) {
+            chatMemory.addMessage(sessionId, ChatMessage.assistantOf(blocks));
+        } else if (response.text() != null) {
+            chatMemory.addMessage(sessionId, ChatMessage.assistant(response.text()));
+        }
+    }
 
     /** 响应里携带的块序列（仅 ToolTraceResponse 有；其余为空）。 */
     private static java.util.List<MessageBlock> blocksOf(ChatResponse r) {
@@ -956,7 +966,17 @@ public final class ChatAgent {
 
     /** 从 index 起截断会话消息流（消息编辑重发的服务端同断）。 */
     public void truncateMessages(String sessionId, int index) {
-        chatMemory.truncateFrom(sessionId, index);
+        if (sessionId == null || sessionId.isBlank()) return;
+        var run = sessionRuns.tryAcquire(sessionId);
+        if (run == null) throw new SessionBusyException(status(sessionId));
+        try {
+            if (!hitlStore.list(sessionId).isEmpty()) {
+                throw new SessionBusyException(status(sessionId));
+            }
+            chatMemory.truncateFrom(sessionId, index);
+        } finally {
+            run.close();
+        }
     }
 
     /** chat 附件面（存储 + 抽取；sessions/attachments/ 与会话落盘同根）。 */
@@ -1150,6 +1170,8 @@ public final class ChatAgent {
 
     /** 当前 run 收尾后启动下一条排队消息（虚拟线程，不占 HTTP 线程）。 */
     private void maybeStartQueued(String sessionId) {
+        // 还有未决审批时先不启动：等最后一张卡续跑完再触发，避免队列线程空转 15 分钟。
+        if (!hitlStore.list(sessionId).isEmpty()) return;
         var item = chatQueue.claim(sessionId);
         if (item == null) return;
         try {
@@ -1244,11 +1266,20 @@ public final class ChatAgent {
         ChatRunJournal journal = null;
         try {
             run.bind(Thread.currentThread());
+            // 续跑也是生成中的一轮：崩溃时靠旁路日志恢复已流出的部分回答。
+            String resumeUser = chatMemory.userIdOf(peek.sessionId());
+            journal = ChatRunJournal.start(sessionsDir, peek.sessionId(),
+                resumeUser == null ? DEFAULT_USER_ID : resumeUser, "[审批恢复]");
+            if (journal != null) listener = journal.wrap(listener);
             return resumeAdmitted(toolCallId, decision, sessionId, listener);
         } finally {
+            if (journal != null) journal.finish("closed");
             Thread.interrupted();
             currentRun.remove();
             run.close();
+            // 挂起期间可能已受理排队消息；最后一张审批卡续跑结束后再启动，
+            // 还有未决批次时 maybeStartQueued 自己会拒绝。
+            maybeStartQueued(peek.sessionId());
         }
     }
 
@@ -1288,9 +1319,11 @@ public final class ChatAgent {
         // 重启恢复的降级态（suspension/run 不可安全序列化）——明确告知而非 NPE
         if (pend.degraded()) {
             var first = pend.calls().isEmpty() ? null : pend.calls().get(0);
-            return ChatResponse.text("⛔ 审批单因服务重启丢失了执行上下文，无法恢复。请重新发起请求"
+            var degraded = ChatResponse.text("⛔ 审批单因服务重启丢失了执行上下文，无法恢复。请重新发起请求"
                 + (first != null ? "（原工具：" + first.toolName()
                     + "，参数：" + first.toolArgsJson() + "）" : ""));
+            rememberAssistant(pend.sessionId(), degraded);
+            return degraded;
         }
 
         LOG.info("HITL batch complete: {} call(s), decisions={} (session {})",
@@ -1303,23 +1336,23 @@ public final class ChatAgent {
             var suspension = pend.suspension();
             // 运行绑定只持久化了简单值；按 code 重建数据快照（旧快照不可跨进程复用）
             var liveRun = ChatRunState.restore(pend.run(), localDataStore);
-            // resume 用同一会话快照（与首注入同前缀——缓存前缀不因审批中断漂移）
-            // 轮次 3：会话在挂起后可能被删除——userIdOf 返回 null 时落 default 账户
+            // 会话在挂起后可能被删除——userIdOf 返回 null 时落 default 账户；
+            // system prompt 复用挂起时的 messages，不重建前缀。
             String resumeUser = chatMemory.userIdOf(pend.sessionId());
+            if (resumeUser == null || resumeUser.isBlank()) resumeUser = DEFAULT_USER_ID;
             Object boundAccount = pend.run() != null ? pend.run().get("account") : null;
             String resumeAccount = boundAccount instanceof String a ? a : null;
             if (resumeAccount == null || resumeAccount.isBlank())
-                resumeAccount = resumeUser != null
-                    ? SessionConsolidator.accountOf(resumeUser)
-                    : SessionConsolidator.accountOf(null);
-            String memCtx2 = memorySnapshotCtx(pend.sessionId(), resumeAccount);
-            var preamble2 = com.jujin.harness.agent.prompt.PromptSections.assemble(chatPrompt(),
-                new com.jujin.harness.agent.prompt.PromptSections.Section("goal", 85,
-                    goalContext(pend.sessionId())),
-                new com.jujin.harness.agent.prompt.PromptSections.Section("memory", 90,
-                    memCtx2.isBlank() ? null
-                        : "## 长期记忆（自动注入，可直接引用）\n" + memCtx2));
-            var opts = new com.jujin.harness.agent.runner.AgentRunner.Options(preamble2, null,
+                resumeAccount = SessionConsolidator.accountOf(resumeUser);
+            // 旧版本挂起态可能没有 userId/account 简单值：补回本次解析的归属，
+            // 否则续跑工具会落到 default 账户。
+            if (!(liveRun.get("userId") instanceof String u) || u.isBlank())
+                liveRun.put("userId", resumeUser);
+            if (!(liveRun.get("account") instanceof String a) || a.isBlank())
+                liveRun.put("account", resumeAccount);
+            // AgentRunner.resume 复用挂起时的 messages（含原 system prompt），
+            // 不再重建 preamble——重建既不会进上下文，也会破坏前缀稳定。
+            var opts = new com.jujin.harness.agent.runner.AgentRunner.Options(null, null,
                 true,
                 listener == null ? null : u -> {
                     try { listener.onToolUse(u); } catch (Exception ignored) { }
@@ -1343,8 +1376,7 @@ public final class ChatAgent {
                 ? "\ud83d\udcdd 已按你的批准执行。\n\n"
                 : "\u23ed 已按你的决定跳过本次工具调用。\n\n";
             var resumed = chatReply(report, prefix, pend.sessionId());
-            if (resumed.text() != null)
-                chatMemory.addMessage(pend.sessionId(), ChatMessage.assistant(resumed.text()));
+            rememberAssistant(pend.sessionId(), resumed);
             return resumed;
         } catch (com.jujin.harness.agent.runner.AgentRunner.Suspended e2) {
             // 续跑中再次挂起 — 登记新批次
@@ -1352,14 +1384,24 @@ public final class ChatAgent {
             return approvalResponse(next);
         } catch (com.jujin.harness.agent.tool.ToolRuntime.CancelledException ex) {
             LOG.info("Chat resume cancelled: {}", ex.getMessage());
-            return ChatResponse.text("已停止本次回答。");
+            var stopped = ChatResponse.text("已停止本次回答。");
+            rememberAssistant(pend.sessionId(), stopped);
+            return stopped;
         } catch (com.jujin.harness.agent.tool.ToolRuntime.AbortedException ex) {
             LOG.warn("Chat resume aborted by guard: {}", ex.getMessage());
-            return ChatResponse.text("检测到工具调用异常循环，已中止本次回答。");
+            var aborted = ChatResponse.text("检测到工具调用异常循环，已中止本次回答。");
+            rememberAssistant(pend.sessionId(), aborted);
+            return aborted;
         } catch (IOException | InterruptedException | RuntimeException ex) {
-            if (isCancelled()) return ChatResponse.text("已停止本次回答。");
+            if (isCancelled()) {
+                var stopped = ChatResponse.text("已停止本次回答。");
+                rememberAssistant(pend.sessionId(), stopped);
+                return stopped;
+            }
             LOG.error("Chat resume failed: {}", ex.getMessage(), ex);
-            return ChatResponse.text("恢复对话时出错（" + ex.getMessage() + "）。");
+            var failed = ChatResponse.text("恢复对话时出错（" + ex.getMessage() + "）。");
+            rememberAssistant(pend.sessionId(), failed);
+            return failed;
         }
     }
 
@@ -1524,6 +1566,8 @@ public final class ChatAgent {
             + "失效条件复核 → `list_invalidations`/`settle_invalidation`。\n");
         sb.append("- 批量分析自选（\"把自选都分析一遍\"）→ `batch_analyze`（异步），进度 `get_batch_status`。\n");
         sb.append("- 过往认知 → `memory_search`；值得长期保留的认知用 `memory_write` 沉淀。\n");
+        sb.append("- 用户明确要设置/修改投资画像 → `update_profile`（风险/期限/风格/总资金/单票上限"
+            + "五项必填；缺项先问，不要用 memory_write 代替画像）。\n");
         sb.append("- 用户上传的文档或此前抓取的网页内容 → `search_documents` 按片段检索；"
             + "引用时标明来源/标题/片段号，不要把片段当全文。\n");
         sb.append("- 长期/多步目标（持续跟踪、先…再…、分阶段完成）→ `goal_create` 建档；"
@@ -1558,8 +1602,16 @@ public final class ChatAgent {
     private String memorySnapshotCtx(String sessionId, String account) {
         String snap = chatMemory.memorySnapshot(sessionId);
         if (snap != null) return snap;
-        String ctx = com.jujin.harness.infra.memory.MemoryContextBuilder.build(
-            memoryStore, account, null, 900);
+        String ctx;
+        try {
+            ctx = com.jujin.harness.infra.memory.MemoryContextBuilder.build(
+                memoryStore, account, null, 900);
+        } catch (Exception e) {
+            // 记忆是可选上下文：数据采集持写事务时 DB 读会被拒，不能因此整条对话失败；
+            // 本次不写快照，下一轮再试（写空快照会让整个会话永久丢记忆）。
+            LOG.warn("长期记忆快照读取失败（本轮跳过，不缓存）: {}", e.getMessage());
+            return "";
+        }
         chatMemory.noteMemorySnapshot(sessionId, ctx);
         return ctx;
     }

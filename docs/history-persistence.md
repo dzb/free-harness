@@ -11,7 +11,9 @@
 - `ChatSessionStore.persistSession` → `AtomicWrite.writeForce`（fsync + 原子替换）；
 - `sess_*.meta.json` 同样 fsync；
 - 消息最多保留 100 条/会话（既有上限）；块序列、工具结果 sidecar、HITL 挂起态语义不变；
-- 正常返回的 assistant 最终回答在返回前已落盘。
+- 正常返回的 assistant 最终回答在返回前已落盘；
+- 审批卡（`APPROVAL_REQUEST`）不写主消息流——它是可重建的运行态，刷新后由
+  `/api/chat/hitl/pending` 重建交互卡，避免历史里的审批文本与恢复卡重复。
 
 ## 运行旁路日志
 
@@ -29,7 +31,9 @@
 - 日志只在 `chatInternal` 拿到会话运行占位后开启；`Busy`（未拿到运行）不产生日志；
 - 完成后保留用于审计；每会话保留最近 50 个 / 7 天，新 run 开启时清理；
 - 内容字段截断（message/args/result 4K，delta 累计恢复上限 20K）；
-- 与主消息流同目录根（`sessions/`），不跨用户共享。
+- 与主消息流同目录根（`sessions/`），不跨用户共享；
+- HITL 审批恢复也是生成中的 run，`ChatAgent.resume` 同样开 journal（start 消息为
+  `[审批恢复]`），续跑中断也能恢复已流出的部分回答。
 
 ## 崩溃恢复
 
