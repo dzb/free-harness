@@ -81,6 +81,8 @@ public final class TuiMain {
     private final HttpClient http = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(10)).build();
     private final String baseUrl;
+    /** 远程 TUI 的 admin token（HARNESS_ADMIN_TOKEN）；loopback 不需要。 */
+    private final String adminToken;
     /** /setup 需要掩码输入 API Key（main 建好 reader 后赋值）。 */
     private LineReader reader;
     private String pendingCallId;
@@ -117,6 +119,15 @@ public final class TuiMain {
 
     public TuiMain(String baseUrl) {
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+        String token = System.getProperty("HARNESS_ADMIN_TOKEN");
+        if (token == null || token.isBlank()) token = System.getenv("HARNESS_ADMIN_TOKEN");
+        this.adminToken = token == null || token.isBlank() ? null : token.strip();
+    }
+
+    /** 非 loopback 直连时带 admin token；loopback 加了也无妨。 */
+    private HttpRequest.Builder auth(HttpRequest.Builder builder) {
+        return adminToken == null ? builder
+            : builder.header("Authorization", "Bearer " + adminToken);
     }
 
     /** 测试/嵌入：切换工具轨迹实时展开（默认折叠）。 */
@@ -326,7 +337,7 @@ public final class TuiMain {
 
     private boolean healthCheck() {
         try {
-            return http.send(HttpRequest.newBuilder(URI.create(baseUrl + "/healthz"))
+            return http.send(auth(HttpRequest.newBuilder(URI.create(baseUrl + "/healthz")))
                 .timeout(Duration.ofSeconds(5)).GET().build(),
                 HttpResponse.BodyHandlers.ofString()).statusCode() == 200;
         } catch (Exception e) { return false; }
@@ -1048,7 +1059,7 @@ public final class TuiMain {
 
     /** 对话 SSE 流读取（块协议 + 旧 delta/tool 协议）。 */
     private void streamChat(String url, Terminal terminal) throws Exception {
-        var req = HttpRequest.newBuilder(URI.create(url))
+        var req = auth(HttpRequest.newBuilder(URI.create(url)))
             .timeout(Duration.ofMinutes(30)).GET().build();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
         if (resp.statusCode() != 200) {
@@ -2203,7 +2214,7 @@ public final class TuiMain {
             body.put("modifiedArgs", modifiedArgs);
         }
         decisionStreamRendered = false;
-        var req = HttpRequest.newBuilder(URI.create(baseUrl + "/api/chat/hitl/respond?stream=1"))
+        var req = auth(HttpRequest.newBuilder(URI.create(baseUrl + "/api/chat/hitl/respond?stream=1")))
             .timeout(Duration.ofMinutes(30))
             .header("Content-Type", "application/json")
             .header("Accept", "text/event-stream")
@@ -2338,7 +2349,7 @@ public final class TuiMain {
     }
 
     private void streamSSE(String pathAndQuery, Terminal terminal) throws Exception {
-        var req = HttpRequest.newBuilder(URI.create(baseUrl + pathAndQuery))
+        var req = auth(HttpRequest.newBuilder(URI.create(baseUrl + pathAndQuery)))
             .timeout(Duration.ofMinutes(40)).GET().build();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
         if (resp.statusCode() != 200) {
@@ -3851,7 +3862,7 @@ public final class TuiMain {
 
     /** 带超时的 GET（秒）——首屏装饰性请求不该把进 prompt 拖住。 */
     private String getRaw(String path, int timeoutSeconds) throws Exception {
-        var resp = http.send(HttpRequest.newBuilder(URI.create(baseUrl + path))
+        var resp = http.send(auth(HttpRequest.newBuilder(URI.create(baseUrl + path)))
                 .timeout(Duration.ofSeconds(timeoutSeconds)).GET().build(),
             HttpResponse.BodyHandlers.ofString());
         if (resp.statusCode() != 200)
@@ -3861,7 +3872,7 @@ public final class TuiMain {
 
     /** POST 但保留原始响应（补数端点会把 400 的地板拒绝文案回给用户，不能吞成异常）。 */
     private HttpResponse<String> postJsonRaw(String path) throws Exception {
-        var req = HttpRequest.newBuilder(URI.create(baseUrl + path))
+        var req = auth(HttpRequest.newBuilder(URI.create(baseUrl + path)))
             .timeout(Duration.ofSeconds(30))
             .header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
@@ -3869,7 +3880,7 @@ public final class TuiMain {
     }
 
     private Map<String, Object> postJson(String path, Object body) throws Exception {
-        var req = HttpRequest.newBuilder(URI.create(baseUrl + path))
+        var req = auth(HttpRequest.newBuilder(URI.create(baseUrl + path)))
             .timeout(Duration.ofMinutes(10))
             .header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString(Json.write(body))).build();

@@ -177,12 +177,15 @@ TUI 里 `/trace on|off` 会写回当前配置文件（`config.toml` 优先），
 |---|---|---|
 | `freeway.http.server.port` | 监听端口 | `0`（随机；实际端口写入 `runtime/http.port`） |
 | `freeway.http.server.host` | 监听地址 | `127.0.0.1` |
-| `HARNESS_ADMIN_TOKEN` | 管理端点 token：配置后**非 loopback** 来源访问 `/api/admin/**`、MCP server 管理端点、以及 **boot 写入口**（`POST /api/boot/{start,defer,skip-stock}`）必须带 `Authorization: Bearer <token>`；loopback 来源免 token（保证本机 Web UI 可用）。`GET /api/boot/status` 只读，不校验 | 空（不校验） |
+| `HARNESS_ADMIN_TOKEN` | 管理端点 token：配置后**非 loopback** 来源访问 `/api/admin/**`、MCP server 管理端点、boot 写入口（`POST /api/boot/{start,defer,skip-stock}`）以及整组 `/api/chat/**`（对话/审批/会话写入）必须带 `Authorization: Bearer <token>`；loopback 来源免 token（保证本机 Web UI 可用）。`GET /api/boot/status` 只读，不校验 | 空（不校验） |
 
 > **绑定安全（A16）**：默认只绑 loopback。改 `freeway.http.server.host` 到非 loopback
 > 时启动会打 WARN；未配置 `HARNESS_ADMIN_TOKEN` 时该告警会明确提示管理端点已对局域网开放。
 > **管理写入口清单**：`/api/admin/**`、MCP server 管理端点、`POST /api/boot/{start,defer,skip-stock}`
-> （触发全市场采集 / 改自选 / 跳过股票）。`GET /api/boot/status` 只读，不在其列。
+> （触发全市场采集 / 改自选 / 跳过股票），以及 `/api/chat/**`（对话、审批、会话删除/截断；
+> 未认证 chat 可驱动 auto 会话执行写工具）。`GET /api/boot/status` 只读，不在其列。
+> 直接暴露到局域网时 Web/TUI 不会自动携带 Bearer；请用带鉴权的 loopback 反向代理，
+> 或使用带 `Authorization` 的 API/TUI（TUI 会读取 `HARNESS_ADMIN_TOKEN`）。
 > 反代在 loopback 上转发远程流量时会被当作本机（trust-loopback-proxy）——这种部署需在反代层鉴权。
 
 ### 4.1 数据层 HTTP 传输(统一门面,可选)

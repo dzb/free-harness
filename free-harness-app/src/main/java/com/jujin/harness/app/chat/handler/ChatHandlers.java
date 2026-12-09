@@ -3,6 +3,7 @@ package com.jujin.harness.app.chat.handler;
 import com.jujin.harness.app.web.HandlerSupport;
 
 import com.jujin.harness.app.chat.ChatAgent;
+import com.jujin.harness.app.ops.AdminAuth;
 import com.jujin.harness.app.chat.ChatSessionStore;
 import com.jujin.harness.diagnosis.LlmReadiness;
 import com.jujin.harness.market.DataUtils;
@@ -879,10 +880,15 @@ public final class ChatHandlers {
 
     public static final class RespondHitl implements RouteHandler {
         private final ChatAgent chatAgent;
-        public RespondHitl(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
+        private final AdminAuth auth;
+        public RespondHitl(@Inject ChatAgent chatAgent, @Inject AdminAuth auth) {
+            this.chatAgent = chatAgent;
+            this.auth = auth;
+        }
         @Override
         @SuppressWarnings("unchecked")
         public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.requireStrict(ctx)) return;   // 审批是安全操作：仅 loopback 或 admin token
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             String toolCallId = (String) body.get("toolCallId");
             String decision = (String) body.get("decision");
@@ -967,9 +973,14 @@ public final class ChatHandlers {
     /** GET /api/chat/hitl/pending?sessionId= — 当前会话未决批次（刷新/重启 TUI 后恢复）。 */
     public static final class PendingHitl implements RouteHandler {
         private final ChatAgent chatAgent;
-        public PendingHitl(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
+        private final AdminAuth auth;
+        public PendingHitl(@Inject ChatAgent chatAgent, @Inject AdminAuth auth) {
+            this.chatAgent = chatAgent;
+            this.auth = auth;
+        }
         @Override
         public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.requireStrict(ctx)) return;
             String sessionId = ctx.queryParam("sessionId").orElse("");
             if (sessionId == null || sessionId.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "sessionId 必填"));
@@ -1009,9 +1020,14 @@ public final class ChatHandlers {
     /** GET /api/chat/approval/mode?sessionId= — 会话审批模式与记忆条数。 */
     public static final class GetApprovalMode implements RouteHandler {
         private final ChatAgent chatAgent;
-        public GetApprovalMode(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
+        private final AdminAuth auth;
+        public GetApprovalMode(@Inject ChatAgent chatAgent, @Inject AdminAuth auth) {
+            this.chatAgent = chatAgent;
+            this.auth = auth;
+        }
         @Override
         public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.requireStrict(ctx)) return;
             String sessionId = ctx.queryParam("sessionId").orElse("");
             if (sessionId == null || sessionId.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "sessionId 必填"));
@@ -1030,9 +1046,14 @@ public final class ChatHandlers {
     /** POST /api/chat/approval/mode — {sessionId, mode: ask|auto|readonly}。 */
     public static final class SetApprovalMode implements RouteHandler {
         private final ChatAgent chatAgent;
-        public SetApprovalMode(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
+        private final AdminAuth auth;
+        public SetApprovalMode(@Inject ChatAgent chatAgent, @Inject AdminAuth auth) {
+            this.chatAgent = chatAgent;
+            this.auth = auth;
+        }
         @Override
         public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.requireStrict(ctx)) return;
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             String sessionId = (String) body.get("sessionId");
             String mode = (String) body.get("mode");
