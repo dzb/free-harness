@@ -130,23 +130,24 @@ final class ChatRunJournal {
             "completion", usage.completionTokens())), false);
     }
 
-    /** 正常收尾/异常收尾；幂等。 */
+    /** 正常收尾/异常收尾；幂等。end 写失败时保留重试机会。 */
     void finish(String status) {
         synchronized (writeLock) {
             if (finished) return;
-            finished = true;
-            append(line(Map.of("t", "end", "status",
+            boolean written = append(line(Map.of("t", "end", "status",
                 status == null || status.isBlank() ? "closed" : status,
                 "ts", Instant.now().toString())), true);
             try { channel.close(); } catch (IOException ignored) { }
+            if (written) finished = true;
         }
     }
 
-    private void append(String line, boolean force) {
+    /** @return true = 本行成功落盘；false = 写失败（调用方保留重试机会） */
+    private boolean append(String line, boolean force) {
         synchronized (writeLock) {
             // finished 必须在锁内判断：否则 delta 可能在 finish 关闭 channel 后才拿到锁，
             // 把 channel 重新打开并在 end 之后追加内容。
-            if (finished && !line.contains("\"end\"")) return;
+            if (finished && !line.contains("\"end\"")) return false;
             // 停止请求可能正在收尾：中断位会让 FileChannel 立即失败并关闭 channel，
             // 导致 end 写不进去、下次加载重复恢复。写日志期间暂时清位，写完恢复。
             boolean interrupted = Thread.interrupted();
@@ -163,12 +164,15 @@ final class ChatRunJournal {
                         reopen();
                         if (before >= 0) channel.truncate(before);
                         write(line, force);
+                        return true;
                     } finally {
                         if (interruptedDuringWrite) Thread.currentThread().interrupt();
                     }
                 }
+                return true;
             } catch (Exception e) {
                 LOG.debug("运行日志写入失败 {}: {}", file, e.getMessage());
+                return false;
             } finally {
                 if (interrupted || Thread.interrupted()) Thread.currentThread().interrupt();
             }
