@@ -43,7 +43,8 @@ class AgentAppSmokeTest {
         for (String k : new String[]{"harness.app.dir", "harness.data.dir", "freeway.db.url",
                 "freeway.db.username", "freeway.db.password", "freeway.data.firstboot.skip",
                 "freeway.data.warmup.skip", "freeway.data.catchup.skip",
-                "freeway.data.universe.autoseed", "freeway.scheduler.daily.skip"}) {
+                "freeway.data.universe.autoseed", "freeway.scheduler.daily.skip",
+                "LLM_API_KEY"}) {
             System.clearProperty(k);
         }
     }
@@ -62,6 +63,8 @@ class AgentAppSmokeTest {
         // 否则会在 smoke 容器里真跑全市场采集/自动诊断
         System.setProperty("freeway.scheduler.daily.skip", "true");
         System.setProperty("freeway.data.universe.autoseed", "false");
+        // 让 regenerate 的成功路径可达；测试不会真正发起 LLM 请求。
+        System.setProperty("LLM_API_KEY", "sk-test");
 
         // 镜像 AgentApp.initDataDirs 的最小前置：app 级数据目录先建出来
         // （AppDefaultsProvider 的 db.url 指向 harness.app.dir/data/market.db）
@@ -243,17 +246,95 @@ class AgentAppSmokeTest {
                         + "?sessionId=" + goalSession + "&userId=local&accountId=default"))
                 .POST(HttpRequest.BodyPublishers.noBody())
                 .build(), HttpResponse.BodyHandlers.ofString());
-            assertEquals(503, regenerate.statusCode(),
-                "无 LLM key 时重新生成预检必须 503（路由存在且不会先截断）: " + regenerate.body());
+            assertEquals(404, regenerate.statusCode(),
+                "LLM 已就绪但无 user 时重新生成必须 404: " + regenerate.body());
 
-            // 编辑重发：content 路径存在；空会话无匹配必须 404（不能假成功）
-            HttpResponse<String> truncate = client.send(HttpRequest.newBuilder(
+            // 未知会话必须 404（不能把无归属 session 当成可截断）。
+            HttpResponse<String> truncateUnknown = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/chat/session/truncate"
+                        + "?sessionId=sess_missing_persisted&userId=local&accountId=default"
+                        + "&content=not-found"))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(404, truncateUnknown.statusCode(), truncateUnknown.body());
+
+            // 编辑重发：先放一条可匹配的 user 消息，200 响应必须暴露 persisted:true。
+            var sessions = app.get(com.jujin.harness.app.chat.ChatSessionStore.class);
+            sessions.addMessage(goalSession,
+                com.jujin.harness.app.chat.ChatMessage.user("edit-me"));
+            // 已有消息但 content 不匹配：仍必须 404（不能假成功）。
+            HttpResponse<String> truncateNoMatch = client.send(HttpRequest.newBuilder(
                     URI.create("http://127.0.0.1:" + port + "/api/chat/session/truncate"
                         + "?sessionId=" + goalSession + "&userId=local&accountId=default"
                         + "&content=not-found"))
                 .POST(HttpRequest.BodyPublishers.noBody())
                 .build(), HttpResponse.BodyHandlers.ofString());
-            assertEquals(404, truncate.statusCode(), truncate.body());
+            assertEquals(404, truncateNoMatch.statusCode(), truncateNoMatch.body());
+
+            HttpResponse<String> truncateOk = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/chat/session/truncate"
+                        + "?sessionId=" + goalSession + "&userId=local&accountId=default"
+                        + "&content=edit-me"))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, truncateOk.statusCode(), truncateOk.body());
+            assertTrue(truncateOk.body().contains("\"persisted\":true"), truncateOk.body());
+            assertTrue(truncateOk.body().contains("\"truncatedFrom\":\"content\""),
+                truncateOk.body());
+            assertTrue(sessions.getMessages(goalSession).isEmpty(),
+                "200 响应必须真的截掉匹配消息，不能只改标志位");
+
+            // regenerate 成功态：persisted 字段必须暴露。
+            sessions.addMessage(goalSession,
+                com.jujin.harness.app.chat.ChatMessage.user("regen-me"));
+            HttpResponse<String> regenerateOk = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/chat/session/regenerate"
+                        + "?sessionId=" + goalSession + "&userId=local&accountId=default"))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, regenerateOk.statusCode(), regenerateOk.body());
+            assertTrue(regenerateOk.body().contains("\"persisted\":true"), regenerateOk.body());
+            assertTrue(regenerateOk.body().contains("\"message\":\"regen-me\""),
+                regenerateOk.body());
+            assertTrue(regenerateOk.body().contains("\"regenerated\":true"), regenerateOk.body());
+            assertTrue(sessions.getMessages(goalSession).isEmpty(),
+                "regenerate 200 必须真的截掉最后一条 user");
+
+            // persisted=false 的 HTTP 面：用同名 .tmp 目录让原子写确定性失败。
+            sessions.addMessage(goalSession,
+                com.jujin.harness.app.chat.ChatMessage.user("fail-me"));
+            Path sessionsDir = com.jujin.harness.kernel.DataLayout.sessionsDir();
+            Path blocker = sessionsDir.resolve(goalSession + ".json.tmp");
+            Files.createDirectories(blocker);
+            try {
+                HttpResponse<String> truncateFail = client.send(HttpRequest.newBuilder(
+                        URI.create("http://127.0.0.1:" + port + "/api/chat/session/truncate"
+                            + "?sessionId=" + goalSession + "&userId=local&accountId=default"
+                            + "&content=fail-me"))
+                    .POST(HttpRequest.BodyPublishers.noBody())
+                    .build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, truncateFail.statusCode(), truncateFail.body());
+                assertTrue(truncateFail.body().contains("\"persisted\":false"),
+                    truncateFail.body());
+                assertTrue(Files.readString(sessionsDir.resolve(goalSession + ".json"))
+                    .contains("fail-me"), "persisted=false 时磁盘仍是旧快照");
+            } finally {
+                Files.deleteIfExists(blocker);
+            }
+
+            // 旧 index 路径：仍兼容并返回 truncatedFrom=index。
+            sessions.addMessage(goalSession,
+                com.jujin.harness.app.chat.ChatMessage.user("index-me"));
+            HttpResponse<String> truncateIndex = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/chat/session/truncate"
+                        + "?sessionId=" + goalSession + "&userId=local&accountId=default&index=0"))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, truncateIndex.statusCode(), truncateIndex.body());
+            assertTrue(truncateIndex.body().contains("\"truncatedFrom\":\"index\""),
+                truncateIndex.body());
+            assertTrue(truncateIndex.body().contains("\"persisted\":true"),
+                truncateIndex.body());
 
             HttpResponse<String> goalCreate = client.send(HttpRequest.newBuilder(
                     URI.create("http://127.0.0.1:" + port + "/api/goals"))

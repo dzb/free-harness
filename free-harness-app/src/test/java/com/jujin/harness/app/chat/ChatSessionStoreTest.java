@@ -5,7 +5,6 @@ import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -81,21 +80,18 @@ class ChatSessionStoreTest {
         m.addMessage(sid, ChatMessage.user("一"));
         m.addMessage(sid, ChatMessage.assistant("二"));
         m.addMessage(sid, ChatMessage.user("三"));
-        Assumptions.assumeTrue(sessions.getFileSystem().supportedFileAttributeViews()
-            .contains("posix"));
-        var original = java.nio.file.Files.getPosixFilePermissions(sessions);
+        var blocker = sessions.resolve(sid + ".json.tmp");
+        java.nio.file.Files.createDirectories(blocker);   // 原子写的 tmp 路径被目录占用
         try {
-            java.nio.file.Files.setPosixFilePermissions(sessions,
-                java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
             var result = m.truncateFromWithResult(sid, 1);
             assertEquals(2, result.removed().size());
-            assertFalse(result.persisted(), "目录不可写时必须返回落盘失败");
+            assertFalse(result.persisted(), "写失败时必须返回落盘失败");
             assertEquals(List.of("att-old"), m.recentAttachments(sid),
                 "落盘失败时不能先清掉旧附件窗口");
             assertEquals("旧分支记忆", m.memorySnapshot(sid),
                 "落盘失败时不能先清掉旧记忆快照");
         } finally {
-            java.nio.file.Files.setPosixFilePermissions(sessions, original);
+            java.nio.file.Files.deleteIfExists(blocker);
         }
     }
 
