@@ -11,6 +11,13 @@
 - 文档注明单用户本地模型：如需真正的多用户登录，另做认证层；反代信任 loopback 的部署仍需反代鉴权。
 - AGENTS / docs/approval-v2 同步。
 
+## Unreleased — 恢复日志尾部半行
+
+- `ChatRunJournal.recoverOne` 改为按字节跟踪最后一条完整行；遇到半行/坏 UTF-8
+  先截断到完整边界，再补写 `end:recovered`，避免下次加载重复追加「上次运行中断」。
+- 恢复标记写失败不再把已生成的部分回答返回给调用方，避免每次加载重复落一条。
+- 新增「尾部半行只恢复一次」回归；docs/history-persistence 同步。
+
 ## Unreleased — journal end 写失败可重试
 
 - `ChatRunJournal.finish` 不再提前置 `finished`：只有 `end` 真正写成功才标记完成；
