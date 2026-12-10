@@ -859,10 +859,18 @@ public final class AgentRunner {
             var wrapupBudget = new RunBudget(1, budget.maxChars(), wrapupMs);
             var finalReply = callTurn(messages, List.of(), opts,
                 System.currentTimeMillis(), wrapupBudget);
+            if (isCancelled(opts)) {
+                LOG.info("AgentRunner cancelled after final answer");
+                return cancelledReport(turn, scratchpad, toolsUsed, toolTrace, lastUsage);
+            }
             if (finalReply.usage() != null) lastUsage = finalReply.usage();
             return new RunReport(finalReply.content(), scratchpad, StopReason.BUDGET_EXHAUSTED, turn,
                 List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
         } catch (DeadlineExceeded e) {
+            if (isCancelled(opts)) {
+                LOG.info("AgentRunner cancelled during final-answer timeout");
+                return cancelledReport(turn, scratchpad, toolsUsed, toolTrace, lastUsage);
+            }
             LOG.warn("AgentRunner final-answer turn exceeded {}ms", wrapupMs);
             return new RunReport(null, scratchpad, StopReason.WRAPUP_TIMEOUT, turn,
                 List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);

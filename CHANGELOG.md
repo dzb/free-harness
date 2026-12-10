@@ -11,6 +11,12 @@
 - 文档注明单用户本地模型：如需真正的多用户登录，另做认证层；反代信任 loopback 的部署仍需反代鉴权。
 - AGENTS / docs/approval-v2 同步。
 
+## Unreleased — 收尾超时取消竞态
+
+- `AgentRunner` 强制收尾轮在超时返回、或收尾回答返回后复查取消信号：用户停止优先
+  返回 `CANCELLED`，不再把「刚好点停止」误报为 `WRAPUP_TIMEOUT`/正常收尾。
+- 新增收尾超时与取消撞车回归；docs/approval-v2、AGENTS 同步。
+
 ## Unreleased — 收尾超时单独文案
 
 - `AgentRunner` 新增 `StopReason.WRAPUP_TIMEOUT`，与普通预算耗尽区分；预算耗尽
