@@ -76,6 +76,7 @@ public final class AgentRunner {
         CRITERIA_MET,      // 进度自检判定达成后收尾
         GAVE_UP_SUBGOAL,   // 复核裁定放弃子目标后收尾
         BUDGET_EXHAUSTED,  // 预算耗尽，强制收尾
+        WRAPUP_TIMEOUT,    // 强制收尾轮自身超时（无最终答案）
         HARD_ABORT,        // 守卫 HARD（红线，答案为 null）
         CANCELLED,         // 用户/程序停止（会话受理 ActiveRun；答案为 null）
         ERROR              // 未预期运行时异常（答案为 null）
@@ -449,7 +450,7 @@ public final class AgentRunner {
     /** source → 完成的 run 次数。 */
     private static final java.util.Map<String, java.util.concurrent.atomic.LongAdder> STAT_RUNS =
         new java.util.concurrent.ConcurrentHashMap<>();
-    /** source → 以 {@link StopReason#BUDGET_EXHAUSTED} 结束的次数。 */
+    /** source → 以预算耗尽/收尾超时结束的次数。 */
     private static final java.util.Map<String, java.util.concurrent.atomic.LongAdder> STAT_EXHAUSTED =
         new java.util.concurrent.ConcurrentHashMap<>();
     /**
@@ -607,8 +608,9 @@ public final class AgentRunner {
             throw e;
         } finally {
             if (!suspended) {
-                recordRun(sourceOf(opts),
-                    report != null && report.reason() == StopReason.BUDGET_EXHAUSTED);
+                recordRun(sourceOf(opts), report != null
+                    && (report.reason() == StopReason.BUDGET_EXHAUSTED
+                        || report.reason() == StopReason.WRAPUP_TIMEOUT));
                 if (report != null) {
                     // 每个终止出口各记一次（ANSWERED/BUDGET_EXHAUSTED/GAVE_UP_SUBGOAL/CRITERIA_MET/ERROR…）
                     recordTurnHistogram(sourceOf(opts), report.reason(), report.turns());
@@ -862,7 +864,7 @@ public final class AgentRunner {
                 List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
         } catch (DeadlineExceeded e) {
             LOG.warn("AgentRunner final-answer turn exceeded {}ms", wrapupMs);
-            return new RunReport(null, scratchpad, StopReason.BUDGET_EXHAUSTED, turn,
+            return new RunReport(null, scratchpad, StopReason.WRAPUP_TIMEOUT, turn,
                 List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
         } catch (InterruptedException e) {
             if (isCancelled(opts)) {
