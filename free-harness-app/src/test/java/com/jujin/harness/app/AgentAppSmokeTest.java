@@ -53,17 +53,20 @@ class AgentAppSmokeTest {
 
     @AfterEach
     void clearProps() {
-        // 两次 boot 都检查默认键没有泄漏到 JVM（放这里避免首个断言失败后跳过）。
-        for (String key : java.util.List.of("freeway.db.url", "freeway.db.username",
-                "freeway.db.password", "freeway.http.server.port")) {
-            assertEquals(savedProps.get(key), System.getProperty(key),
-                "AppConfigLoader/AgentApp 不得向 JVM 泄漏配置 sysprop: " + key);
+        try {
+            // 两次 boot 都检查默认键没有泄漏到 JVM（放这里避免首个断言失败后跳过）。
+            for (String key : java.util.List.of("freeway.db.url", "freeway.db.username",
+                    "freeway.db.password", "freeway.http.server.port")) {
+                assertEquals(savedProps.get(key), System.getProperty(key),
+                    "AppConfigLoader/AgentApp 不得向 JVM 泄漏配置 sysprop: " + key);
+            }
+        } finally {
+            for (var e : savedProps.entrySet()) {
+                if (e.getValue() == null) System.clearProperty(e.getKey());
+                else System.setProperty(e.getKey(), e.getValue());
+            }
+            savedProps.clear();
         }
-        for (var e : savedProps.entrySet()) {
-            if (e.getValue() == null) System.clearProperty(e.getKey());
-            else System.setProperty(e.getKey(), e.getValue());
-        }
-        savedProps.clear();
     }
 
     @Test
@@ -430,6 +433,9 @@ class AgentAppSmokeTest {
     }
 
     private AppRuntime startApp(Path dir) throws Exception {
+        for (String key : MANAGED_PROPS) {
+            if (!savedProps.containsKey(key)) savedProps.put(key, System.getProperty(key));
+        }
         String envApp = System.getenv("HARNESS_APP_DIR");
         if (envApp != null && !envApp.isBlank()) {
             fail("HARNESS_APP_DIR 环境变量优先于 sysprop，无法保证 smoke 沙箱；"
@@ -440,8 +446,10 @@ class AgentAppSmokeTest {
             fail("HARNESS_RUNTIME_DIR 环境变量优先于 sysprop，无法保证 smoke 沙箱；"
                 + "请用 `env -u HARNESS_RUNTIME_DIR jeno test` 运行");
         }
-        for (String key : MANAGED_PROPS) {
-            if (!savedProps.containsKey(key)) savedProps.put(key, System.getProperty(key));
+        String envHithink = System.getenv("HITHINK_FINANCE_API_KEY");
+        if (envHithink != null && !envHithink.isBlank()) {
+            fail("HITHINK_FINANCE_API_KEY 会让启动期日历同步触网；"
+                + "请用 `env -u HITHINK_FINANCE_API_KEY jeno test` 运行");
         }
         System.setProperty("harness.app.dir", dir.resolve("app").toString());
         System.setProperty("harness.data.dir", dir.resolve("data").toString());
