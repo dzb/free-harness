@@ -62,7 +62,6 @@ final class ChatRunJournal {
     }
 
     String runId() { return runId; }
-    Path file() { return file; }
 
     /** 恢复出的运行摘要。 */
     record Recovered(String runId, String startedAt, String text, List<String> tools) {}
