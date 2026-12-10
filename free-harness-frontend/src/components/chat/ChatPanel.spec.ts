@@ -562,7 +562,7 @@ describe('ChatPanel', () => {
         })
       }
       if (url.startsWith('/api/chat/session/truncate')) {
-        return ok({ truncated: true, persisted: true })
+        return ok({ truncatedFrom: 'content', persisted: true })
       }
       if (url === '/api/chat/stream') return stream.response
       return ok({})
@@ -601,7 +601,7 @@ describe('ChatPanel', () => {
         })
       }
       if (url.startsWith('/api/chat/session/truncate')) {
-        return ok({ truncated: true, persisted: false })
+        return ok({ truncatedFrom: 'content', persisted: false })
       }
       if (url === '/api/chat/stream') return stream.response
       return ok({})

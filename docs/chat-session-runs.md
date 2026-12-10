@@ -121,7 +121,7 @@ Web 停止按钮先 `POST /api/chat/stop`，再关闭 SSE；TUI 提供 `/stop`�
 - `AgentRunnerTest.wrapupTimeoutChecksCancellationBeforeReportingTimeout`：收尾超时与停止撞车时返回 CANCELLED。
 - `AgentRunnerTest.completedWrapupAnswerIsKeptEvenIfCancelledLate`：迟到取消不丢已产出的非空收尾正文。
 - `AgentRunnerTest.cancelledEmptyWrapupAnswerReturnsCancelled`：收尾只有空白正文且已取消时返回 CANCELLED。
-- `ChatPanel.spec.ts`：truncate/regenerate `persisted=false` 显示落盘警告；`persisted=true` 与缺字段不误报，且断言对应 API 真被调用。
+- `ChatPanel.spec.ts`：truncate/regenerate `persisted=false` 显示落盘警告；`persisted=true` 不误报并断言对应 API 真被调用；regenerate 另覆盖缺字段按成功处理。
 - `AgentAppSmokeTest`：`/api/chat/status` 与 `/api/chat/stop` 路由可用，空闲 stop 返回 `stopped=false`。
 - 前端 `ChatPanel.spec.ts`：停止按钮会调用 `/api/chat/stop` 并关闭 SSE。
 
