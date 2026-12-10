@@ -2,6 +2,7 @@ package com.jujin.harness.app.chat;
 
 import com.jujin.harness.agent.runner.AgentRunner;
 import com.jujin.harness.agent.runner.LlmUsage;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -9,6 +10,9 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -132,14 +136,71 @@ class ChatRunJournalTest {
         try (var ch = (FileChannel) channelField.get(journal)) {
             ch.close();
         }
+        java.nio.file.Files.writeString(file,
+            "{\"t\":\"delta\",\"text\":\"保留内容\"}\n"
+                + "{\"t\":\"tool\",\"tool\":\"get_quote\",\"result\":\"ok\"}\n",
+            StandardCharsets.UTF_8, StandardOpenOption.APPEND);
         // 模拟崩溃留下的半行：没有换行，也不是合法 JSON。
         java.nio.file.Files.writeString(file, "{\"t\":\"delta\",\"text\":\"unfinished",
             StandardCharsets.UTF_8, StandardOpenOption.APPEND);
 
         var first = ChatRunJournal.recover(dir, "sess_6");
         assertEquals(1, first.size(), "半行之前的内容仍应恢复");
+        assertTrue(first.get(0).text().contains("保留内容"), first.get(0).text());
+        assertTrue(first.get(0).tools().get(0).contains("get_quote"), first.get(0).tools().toString());
         assertTrue(ChatRunJournal.recover(dir, "sess_6").isEmpty(),
             "半行尾部必须先截断再补 end:recovered，不能每次加载都重复恢复");
+    }
+
+    @Test
+    void validTailWithoutNewlineKeepsContent() throws Exception {
+        var journal = ChatRunJournal.start(dir, "sess_7", "local", "分析");
+        assertNotNull(journal);
+        Path file;
+        try (var files = java.nio.file.Files.list(dir.resolve("runs").resolve("sess_7"))) {
+            file = files.filter(p -> p.toString().endsWith(".jsonl")).findFirst().orElseThrow();
+        }
+        var channelField = ChatRunJournal.class.getDeclaredField("channel");
+        channelField.setAccessible(true);
+        try (var ch = (FileChannel) channelField.get(journal)) {
+            ch.close();
+        }
+        java.nio.file.Files.writeString(file, "{\"t\":\"delta\",\"text\":\"tail-kept\"}",
+            StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+
+        var recovered = ChatRunJournal.recover(dir, "sess_7");
+        assertEquals(1, recovered.size());
+        assertTrue(recovered.get(0).text().contains("tail-kept"));
+        String raw = java.nio.file.Files.readString(file, StandardCharsets.UTF_8);
+        assertTrue(raw.contains("tail-kept\"}\n{"),
+            "无换行的完整行追加标记前应补一个换行: " + raw);
+    }
+
+    @Test
+    void markerWriteFailureDoesNotReturnRecovered() throws Exception {
+        var journal = ChatRunJournal.start(dir, "sess_8", "local", "分析");
+        assertNotNull(journal);
+        Path file;
+        try (var files = java.nio.file.Files.list(dir.resolve("runs").resolve("sess_8"))) {
+            file = files.filter(p -> p.toString().endsWith(".jsonl")).findFirst().orElseThrow();
+        }
+        var channelField = ChatRunJournal.class.getDeclaredField("channel");
+        channelField.setAccessible(true);
+        try (var ch = (FileChannel) channelField.get(journal)) {
+            ch.close();
+        }
+        Assumptions.assumeTrue(file.getFileSystem().supportedFileAttributeViews().contains("posix"));
+        Set<PosixFilePermission> original = java.nio.file.Files.getPosixFilePermissions(file);
+        try {
+            java.nio.file.Files.setPosixFilePermissions(file,
+                PosixFilePermissions.fromString("r--------"));
+            assertTrue(ChatRunJournal.recover(dir, "sess_8").isEmpty(),
+                "恢复标记写失败时不能返回恢复内容");
+            assertTrue(ChatRunJournal.recover(dir, "sess_8").isEmpty(),
+                "标记写失败不得导致下一次加载再次恢复");
+        } finally {
+            java.nio.file.Files.setPosixFilePermissions(file, original);
+        }
     }
 
     @Test

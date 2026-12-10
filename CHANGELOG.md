@@ -16,7 +16,8 @@
 - `ChatRunJournal.recoverOne` 改为按字节跟踪最后一条完整行；遇到半行/坏 UTF-8
   先截断到完整边界，再补写 `end:recovered`，避免下次加载重复追加「上次运行中断」。
 - 恢复标记写失败不再把已生成的部分回答返回给调用方，避免每次加载重复落一条。
-- 新增「尾部半行只恢复一次」回归；docs/history-persistence 同步。
+- 新增「尾部半行只恢复一次」「无换行完整行保留」「标记写失败不重复恢复」回归；
+  docs/history-persistence 同步。
 
 ## Unreleased — journal end 写失败可重试
 

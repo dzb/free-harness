@@ -13,7 +13,8 @@
 - 消息最多保留 100 条/会话（既有上限）；块序列、工具结果 sidecar、HITL 挂起态语义不变；
 - 正常返回的 assistant 最终回答在返回前已落盘；
 - 恢复前按字节定位最后一条完整行：尾部半行/坏 UTF-8 先截断，再补
-  `end:recovered`，避免“恢复标记永远排在坏行后、每次加载重复追加”；
+  `end:recovered`，避免“恢复标记永远排在坏行后、每次加载重复追加”；最后一条
+  完整行没有换行时补换行再写标记。恢复标记写失败则不返回恢复内容（宁缺不重）。
 - 停止请求与已完成回答的竞态：`persistSession` / `ChatRunJournal.append` 在 IO
   期间临时清掉线程中断位、写完恢复——中断只表示“停止后续工作”，不能让已经生成的
   回答或 journal `end` 因 `FileChannel` 中断而丢失；若中断恰好落在 write 中途，
@@ -95,6 +96,7 @@ sequenceDiagram
 - `ChatRunJournalTest`：完成 run 不恢复、listener 委托、中断 run 恢复一次并补 end、
   `interruptBitDoesNotLoseJournalEnd`、`closedChannelIsReopenedForJournalEnd`、
   `failedEndKeepsFinishRetryable`、`partialTailIsTruncatedAndRecoveredOnce`、
+  `validTailWithoutNewlineKeepsContent`、`markerWriteFailureDoesNotReturnRecovered`、
   空 persistence 安全。
 - 既有 `ChatSessionStoreTest` / `RestartResumeTest` 覆盖主消息流与 HITL 重启；
   `check-structure` 校验文件布局。
