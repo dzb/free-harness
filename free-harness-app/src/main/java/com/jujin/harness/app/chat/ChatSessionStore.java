@@ -204,6 +204,17 @@ public final class ChatSessionStore {
         }
 
         boolean persisted = persistSession(sessionId, messages);
+        if (!persisted) {
+            // 落盘失败时回滚内存，避免恢复流程重试把同一条消息叠加在内存里。
+            synchronized (messages) {
+                if (!messages.isEmpty() && messages.get(messages.size() - 1) == message) {
+                    messages.remove(messages.size() - 1);
+                } else {
+                    messages.remove(message);
+                }
+                if (evicted != null) messages.add(0, evicted);
+            }
+        }
         // userId → sessionId 索引落盘（重启续聊）
         var md = sessionMetadata.get(sessionId);
         if (persistDir != null && md != null) {
