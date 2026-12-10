@@ -306,9 +306,9 @@ public final class AgentRunner {
     public static final int COMPACTION_KEEP_RECENT = 8;
     /** 续跑批次耗时最多前置多少，必须给最终收尾留一个最小窗口。 */
     static final long MIN_RESUME_WRAPUP_MS = 30_000L;
-    /** 强制收尾轮独立超时：deadline 已耗尽后最多再等这么久，避免完整 LLM 重试链拖住会话。
-     *  对齐传输层单次上限（120s），不能比一次健康请求更短。 */
-    static final long WRAPUP_TIMEOUT_MS = 120_000L;
+    /** 强制收尾轮最小超时：deadline 已耗尽后最多再等这么久，避免完整 LLM 重试链拖住会话。
+     *  传输层单次上限 120s，这里留 30s 余量，避免健康请求在边界被掐掉。 */
+    static final long WRAPUP_TIMEOUT_MS = 150_000L;
     private static final String NOTES_TOOL = "update_notes";
 
     /**
@@ -848,7 +848,8 @@ public final class AgentRunner {
         }
         long remaining = budget.deadlineMs() > 0
             ? budget.deadlineMs() - (System.currentTimeMillis() - t0) : 0L;
-        long wrapupMs = Math.max(1L, remaining > 0 ? remaining : wrapupTimeoutMs);
+        // 剩余墙钟不足一个收尾窗口时补足，避免「刚好还剩 5s」比「已耗尽」拿到更少时间。
+        long wrapupMs = Math.max(wrapupTimeoutMs, remaining);
         try {
             messages.add(Map.of("role", "user", "content",
                 "预算即将耗尽。请基于已获得的信息直接给出最终结论（不要再调用工具），"
