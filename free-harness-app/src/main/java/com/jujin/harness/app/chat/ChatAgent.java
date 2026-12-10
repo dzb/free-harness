@@ -1124,10 +1124,12 @@ public final class ChatAgent {
             if (!hitlStore.list(sessionId).isEmpty()) {
                 throw new SessionBusyException(status(sessionId));
             }
-            var removed = chatMemory.truncateFrom(sessionId, index);
-            for (var message : removed) cleanupSidecars(blockStore, sessionId, message);
-            if (!removed.isEmpty()) abandonedJournals.seal(sessionId);
-            return removed.size();
+            var truncated = chatMemory.truncateFromWithResult(sessionId, index);
+            if (truncated.persisted()) {
+                for (var message : truncated.removed()) cleanupSidecars(blockStore, sessionId, message);
+                if (!truncated.removed().isEmpty()) abandonedJournals.seal(sessionId);
+            }
+            return truncated.removed().size();
         } finally {
             run.close();
         }
@@ -1161,9 +1163,11 @@ public final class ChatAgent {
             int attachLine = prompt.lastIndexOf("\n\n📎 ");
             if (attachLine >= 0) prompt = prompt.substring(0, attachLine);
             var attachments = chatMemory.recentAttachments(sessionId);
-            var removed = chatMemory.truncateFrom(sessionId, userIdx);
-            for (var message : removed) cleanupSidecars(blockStore, sessionId, message);
-            if (!removed.isEmpty()) abandonedJournals.seal(sessionId);
+            var truncated = chatMemory.truncateFromWithResult(sessionId, userIdx);
+            if (truncated.persisted()) {
+                for (var message : truncated.removed()) cleanupSidecars(blockStore, sessionId, message);
+                if (!truncated.removed().isEmpty()) abandonedJournals.seal(sessionId);
+            }
             return new Regenerated(prompt, attachments);
         } finally {
             run.close();
@@ -1211,9 +1215,11 @@ public final class ChatAgent {
                 }
             }
             if (userIdx < 0) return false;
-            var removed = chatMemory.truncateFrom(sessionId, userIdx);
-            for (var message : removed) cleanupSidecars(blockStore, sessionId, message);
-            if (!removed.isEmpty()) abandonedJournals.seal(sessionId);
+            var truncated = chatMemory.truncateFromWithResult(sessionId, userIdx);
+            if (truncated.persisted()) {
+                for (var message : truncated.removed()) cleanupSidecars(blockStore, sessionId, message);
+                if (!truncated.removed().isEmpty()) abandonedJournals.seal(sessionId);
+            }
             return true;
         } finally {
             run.close();

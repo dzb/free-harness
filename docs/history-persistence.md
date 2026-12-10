@@ -16,10 +16,10 @@
   落盘失败则 `abandon()` 不写 end，保留 journal 供下次恢复，避免回答丢失后无法重建。
   本进程内该 journal 会被标记跳过恢复，进程重启后再恢复，避免内存中的失败消息与
   恢复消息叠加；若后续同会话追加落盘成功（失败回答已随整份快照写入），会删除该
-  遗留 journal，避免重启后重复恢复。用户截断/重发时也会清理 journal，但这个清理
-  不检查 `truncateFrom` 自身的落盘结果：落盘失败时内存已截断、磁盘仍是旧快照，
-  journal 清理不能阻止重启后旧快照复活被删内容（既有 truncate 语义，非 journal
-  层能修复）。HITL 挂起 run 视为收尾，审批态由
+  遗留 journal，避免重启后重复恢复。用户截断/重发时，只有 `truncateFrom` 的主消息
+  文件真正落盘成功才清理 journal；落盘失败时内存已截断、磁盘仍是旧快照，journal
+  保留供恢复（此时重启仍可能重复恢复，和既有 truncate 失败语义一致）。HITL 挂起
+  run 视为收尾，审批态由
   `hitl-pending` 重建，不靠 journal。
 - 恢复前按字节定位最后一条完整行：尾部半行/坏 UTF-8 先截断，再补
   `end:recovered`，避免“恢复标记永远排在坏行后、每次加载重复追加”；最后一条
@@ -110,6 +110,7 @@ sequenceDiagram
   `validTailWithoutNewlineKeepsContent`、`markerWriteFailureDoesNotReturnRecovered`、
   `recoverySinkRunsBeforeJournalMark`、`recoverySinkSuccessMarksJournal`、
   `abandonedJournalRemainsRecoverable`、`AbandonedJournalSealTest`、
+  `ChatTruncateSealTest`、`truncateReportsPersistFailure`、
   空 persistence 安全。
 - 既有 `ChatSessionStoreTest` / `RestartResumeTest` 覆盖主消息流与 HITL 重启；
   `check-structure` 校验文件布局。
