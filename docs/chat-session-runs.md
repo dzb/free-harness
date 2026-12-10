@@ -67,8 +67,10 @@ record ChatSessionStatus(
 3. 阻塞中的 LLM turn 由 `FutureTask.cancel(true)` 打断；
 4. 阻塞中的工具预算等待由 `ToolRuntime.executeWithBudget` 捕获 interrupt，
    interrupt worker 后抛 `ToolRuntime.CancelledException`；
-5. `AgentRunner` 统一返回 `StopReason.CANCELLED`，`ChatAgent.chatReply` 落
-   “已停止本次回答”，`ChatAgent` finally 清掉线程中断位并释放占位。
+5. `AgentRunner` 的失败/超时出口优先返回 `StopReason.CANCELLED`，`ChatAgent.chatReply`
+   落“已停止本次回答”；若收尾回答已完整产出，迟到的停止保留正文并返回
+   `StopReason.BUDGET_EXHAUSTED`，不把整段回答替换成停止提示。`ChatAgent` finally
+   清掉线程中断位并释放占位。
 
 停止只结束当前 chat run：不清 history、不删会话、不消费未决审批。审批卡仍需
 用户批准/拒绝/跳过。
