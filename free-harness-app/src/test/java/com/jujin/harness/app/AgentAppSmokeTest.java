@@ -246,10 +246,28 @@ class AgentAppSmokeTest {
             assertEquals(503, regenerate.statusCode(),
                 "无 LLM key 时重新生成预检必须 503（路由存在且不会先截断）: " + regenerate.body());
 
-            // 编辑重发：先放一条可匹配的 user 消息，200 响应必须暴露 persisted。
+            // 未知会话必须 404（不能把无归属 session 当成可截断）。
+            HttpResponse<String> truncateUnknown = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/chat/session/truncate"
+                        + "?sessionId=sess_missing_persisted&userId=local&accountId=default"
+                        + "&content=not-found"))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(404, truncateUnknown.statusCode(), truncateUnknown.body());
+
+            // 编辑重发：先放一条可匹配的 user 消息，200 响应必须暴露 persisted:true。
             var sessions = app.get(com.jujin.harness.app.chat.ChatSessionStore.class);
             sessions.addMessage(goalSession,
                 com.jujin.harness.app.chat.ChatMessage.user("edit-me"));
+            // 已有消息但 content 不匹配：仍必须 404（不能假成功）。
+            HttpResponse<String> truncateNoMatch = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/chat/session/truncate"
+                        + "?sessionId=" + goalSession + "&userId=local&accountId=default"
+                        + "&content=not-found"))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(404, truncateNoMatch.statusCode(), truncateNoMatch.body());
+
             HttpResponse<String> truncateOk = client.send(HttpRequest.newBuilder(
                     URI.create("http://127.0.0.1:" + port + "/api/chat/session/truncate"
                         + "?sessionId=" + goalSession + "&userId=local&accountId=default"
@@ -258,15 +276,8 @@ class AgentAppSmokeTest {
                 .build(), HttpResponse.BodyHandlers.ofString());
             assertEquals(200, truncateOk.statusCode(), truncateOk.body());
             assertTrue(truncateOk.body().contains("\"persisted\":true"), truncateOk.body());
-
-            // 空匹配仍必须 404（不能假成功）
-            HttpResponse<String> truncate = client.send(HttpRequest.newBuilder(
-                    URI.create("http://127.0.0.1:" + port + "/api/chat/session/truncate"
-                        + "?sessionId=" + goalSession + "&userId=local&accountId=default"
-                        + "&content=not-found"))
-                .POST(HttpRequest.BodyPublishers.noBody())
-                .build(), HttpResponse.BodyHandlers.ofString());
-            assertEquals(404, truncate.statusCode(), truncate.body());
+            assertTrue(truncateOk.body().contains("\"truncatedFrom\":\"content\""),
+                truncateOk.body());
 
             HttpResponse<String> goalCreate = client.send(HttpRequest.newBuilder(
                     URI.create("http://127.0.0.1:" + port + "/api/goals"))
