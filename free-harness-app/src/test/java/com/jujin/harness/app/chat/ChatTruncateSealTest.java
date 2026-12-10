@@ -52,7 +52,9 @@ class ChatTruncateSealTest {
         try {
             Files.setPosixFilePermissions(sessionsDir,
                 PosixFilePermissions.fromString("r-x------"));
-            assertTrue(chat.truncateForEdit(sid, "旧问题"));
+            var failed = chat.truncateForEditWithResult(sid, "旧问题", null);
+            assertTrue(failed.truncated());
+            assertFalse(failed.persisted());
             assertTrue(Files.exists(journal), "truncate 落盘失败时不能清理 journal");
             assertTrue(seal.skipped(sid, "r1"));
         } finally {
@@ -61,7 +63,9 @@ class ChatTruncateSealTest {
 
         sessions.addMessage(sid, ChatMessage.user("新问题"));
         sessions.addMessage(sid, ChatMessage.assistant("新回答"));
-        assertTrue(chat.truncateForEdit(sid, "新问题"));
+        var succeeded = chat.truncateForEditWithResult(sid, "新问题", null);
+        assertTrue(succeeded.truncated());
+        assertTrue(succeeded.persisted());
         assertFalse(Files.exists(journal), "截断成功落盘后应清理 journal");
         assertFalse(seal.skipped(sid, "r1"));
     }
