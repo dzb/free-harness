@@ -71,6 +71,9 @@ public final class ChatAgent {
     private final java.nio.file.Path sessionsDir;
     /** 当前线程占住的会话运行（供 handleGeneralChat/底层检查取消）。 */
     private final ThreadLocal<ChatSessionRuns.ActiveRun> currentRun = new ThreadLocal<>();
+    /** 本进程内已 abandon 的 journal run：消息未落盘时先不恢复，等下次进程启动再恢复。 */
+    private final java.util.Set<String> abandonedJournalRuns =
+        java.util.concurrent.ConcurrentHashMap.newKeySet();
     /** 审批决策审计（append-only JSONL；不参与权限判定，写失败不阻断审批）。 */
     private final ApprovalAudit approvalAudit = new ApprovalAudit();
     /** 会话级审批上下文：模式 + 「总是允许」记忆。重启丢失（宁可多问一次）。 */
@@ -347,7 +350,13 @@ public final class ChatAgent {
                     com.jujin.harness.diagnosis.LlmErrors.classify(e)));
         }
         } finally {
-            if (journal != null) journal.finish("closed");
+            if (journal != null) {
+                if (run.lastAppendPersisted()) journal.finish("closed");
+                else {
+                    abandonedJournalRuns.add(journal.runId());
+                    journal.abandon("final message not persisted");
+                }
+            }
             Thread.interrupted();   // 清掉 stop() 留下的中断位，避免污染复用的服务线程
             currentRun.remove();
             run.close();
@@ -963,13 +972,17 @@ public final class ChatAgent {
 
     /** 追加消息；滚动窗口淘汰旧消息时同步清理其工具结果 sidecar。 */
     private void appendMessage(String sessionId, ChatMessage message) {
-        var evicted = chatMemory.addMessage(sessionId, message);
-        cleanupSidecars(blockStore, sessionId, evicted);
+        var result = chatMemory.addMessageWithResult(sessionId, message, false);
+        var active = currentRun.get();
+        if (active != null) active.setLastAppendPersisted(result.persisted());
+        cleanupSidecars(blockStore, sessionId, result.evicted());
     }
 
     /** 恢复消息专用：先确认落盘，失败时由 store 回滚内存，成功后才清理被淘汰 sidecar。 */
     private boolean appendRecoveredMessage(String sessionId, ChatMessage message) {
         var result = chatMemory.addMessageWithResult(sessionId, message);
+        var active = currentRun.get();
+        if (active != null) active.setLastAppendPersisted(result.persisted());
         if (result.persisted()) cleanupSidecars(blockStore, sessionId, result.evicted());
         return result.persisted();
     }
@@ -1059,6 +1072,7 @@ public final class ChatAgent {
         if (sessionsDir == null || sessionId == null || sessionId.isBlank()) return;
         if (sessionRuns.active(sessionId) != null) return;
         ChatRunJournal.recover(sessionsDir, sessionId, r -> {
+            if (abandonedJournalRuns.contains(r.runId())) return false;
             String head = "⚠️ 上次运行在生成中中断"
                 + (r.startedAt().isBlank() ? "" : "（开始于 " + r.startedAt() + "）")
                 + "。以下为已生成的部分内容：\n\n";
@@ -1497,7 +1511,13 @@ public final class ChatAgent {
             if (journal != null) listener = journal.wrap(listener);
             return resumeAdmitted(toolCallId, decision, sessionId, listener);
         } finally {
-            if (journal != null) journal.finish("closed");
+            if (journal != null) {
+                if (run.lastAppendPersisted()) journal.finish("closed");
+                else {
+                    abandonedJournalRuns.add(journal.runId());
+                    journal.abandon("final message not persisted");
+                }
+            }
             Thread.interrupted();
             currentRun.remove();
             run.close();
