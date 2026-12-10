@@ -35,7 +35,8 @@ import static org.junit.jupiter.api.Assertions.*;
  *   <li>close() 走完整停机路径（scheduler/executor/缓存关闭 hook 全部触发）。</li>
  * </ul>
  * 不触网、不写真实数据目录——hermetic，进 CI gate。前置：`HARNESS_APP_DIR` /
- * `HARNESS_RUNTIME_DIR` 环境变量必须未设置（env 优先于 sysprop，无法从测试内覆盖）。
+ * `HARNESS_RUNTIME_DIR` / `HITHINK_FINANCE_API_KEY` / `FREEWAY_DB_*` /
+ * `FREEWAY_HTTP_SERVER_PORT` 环境变量必须未设置（env 优先于 sysprop，无法从测试内覆盖）。
  */
 @ResourceLock(Resources.SYSTEM_PROPERTIES)
 class AgentAppSmokeTest {
@@ -450,6 +451,13 @@ class AgentAppSmokeTest {
         if (envHithink != null && !envHithink.isBlank()) {
             fail("HITHINK_FINANCE_API_KEY 会让启动期日历同步触网；"
                 + "请用 `env -u HITHINK_FINANCE_API_KEY jeno test` 运行");
+        }
+        for (String key : java.util.List.of("FREEWAY_DB_URL", "FREEWAY_DB_USERNAME",
+                "FREEWAY_DB_PASSWORD", "FREEWAY_HTTP_SERVER_PORT")) {
+            String env = System.getenv(key);
+            if (env != null && !env.isBlank()) {
+                fail(key + " 环境变量会击穿 smoke 沙箱；请用 `env -u " + key + " jeno test` 运行");
+            }
         }
         System.setProperty("harness.app.dir", dir.resolve("app").toString());
         System.setProperty("harness.data.dir", dir.resolve("data").toString());
