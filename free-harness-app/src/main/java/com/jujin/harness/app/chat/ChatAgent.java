@@ -961,11 +961,16 @@ public final class ChatAgent {
         }
     }
 
-    /** 追加消息；滚动窗口淘汰旧消息时同步清理其工具结果 sidecar。
-     *  @return 是否真正落盘（恢复流程用它决定何时补 journal 标记） */
-    private boolean appendMessage(String sessionId, ChatMessage message) {
+    /** 追加消息；滚动窗口淘汰旧消息时同步清理其工具结果 sidecar。 */
+    private void appendMessage(String sessionId, ChatMessage message) {
+        var evicted = chatMemory.addMessage(sessionId, message);
+        cleanupSidecars(blockStore, sessionId, evicted);
+    }
+
+    /** 恢复消息专用：先确认落盘，失败时由 store 回滚内存，成功后才清理被淘汰 sidecar。 */
+    private boolean appendRecoveredMessage(String sessionId, ChatMessage message) {
         var result = chatMemory.addMessageWithResult(sessionId, message);
-        cleanupSidecars(blockStore, sessionId, result.evicted());
+        if (result.persisted()) cleanupSidecars(blockStore, sessionId, result.evicted());
         return result.persisted();
     }
 
@@ -1059,7 +1064,7 @@ public final class ChatAgent {
                 + "。以下为已生成的部分内容：\n\n";
             String tools = r.tools().isEmpty() ? ""
                 : "\n\n工具轨迹：\n- " + String.join("\n- ", r.tools());
-            return appendMessage(sessionId, ChatMessage.assistant(head + r.text() + tools));
+            return appendRecoveredMessage(sessionId, ChatMessage.assistant(head + r.text() + tools));
         });
     }
 
