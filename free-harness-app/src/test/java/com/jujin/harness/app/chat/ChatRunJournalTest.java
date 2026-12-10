@@ -199,8 +199,20 @@ class ChatRunJournalTest {
             assertTrue(ChatRunJournal.recover(dir, "sess_8").isEmpty(),
                 "标记写失败不得导致下一次加载再次恢复");
         } finally {
-            java.nio.file.Files.setPosixFilePermissions(file, original);
+            if (java.nio.file.Files.exists(file)) {
+                java.nio.file.Files.setPosixFilePermissions(file, original);
+            }
         }
+    }
+
+    @Test
+    void recoverySinkSuccessMarksJournal() {
+        var journal = ChatRunJournal.start(dir, "sess_10", "local", "分析");
+        assertNotNull(journal);
+        var recovered = ChatRunJournal.recover(dir, "sess_10", r -> true);
+        assertEquals(1, recovered.size());
+        assertTrue(ChatRunJournal.recover(dir, "sess_10").isEmpty(),
+            "sink 确认落盘后必须写标记并停止重复恢复");
     }
 
     @Test

@@ -345,8 +345,13 @@ final class ChatRunJournal {
             Files.writeString(file, marker, StandardCharsets.UTF_8,
                 StandardOpenOption.APPEND);
         } catch (Exception e) {
-            // 标记失败时不要把恢复内容返回给调用方，否则每次加载都会重复追加。
+            // sink 已把消息落盘；标记失败时删掉 journal，避免下次加载重复恢复。
+            // 删除也失败时只能退化为重复恢复（至少不丢消息）。
             LOG.warn("运行日志恢复标记失败 {}: {}", file, e.getMessage());
+            try { Files.deleteIfExists(file); }
+            catch (Exception deleteFailed) {
+                LOG.warn("运行日志恢复标记失败后删除失败 {}: {}", file, deleteFailed.getMessage());
+            }
             return null;
         }
         return recovered;

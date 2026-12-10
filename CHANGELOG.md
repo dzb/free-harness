@@ -17,8 +17,9 @@
   sink 确认落盘后才截断半行并补 `end:recovered`；sink 失败则不改 journal，
   下次继续尝试，避免「标记已写、消息没落盘」丢部分回答。
 - `ChatSessionStore.addMessageWithResult` 暴露落盘结果；`ChatAgent.appendMessage`
-  把结果传给恢复 sink，普通追加路径行为不变。
-- 新增「sink 先于 journal 标记」回归；docs/history-persistence、CHANGELOG 同步。
+  把结果传给恢复 sink，普通追加路径行为不变；落盘失败回滚内存，避免重试叠加。
+- 标记写失败时删除 journal 文件，避免已落盘的恢复消息在下次加载重复追加。
+- 新增「sink 先于 journal 标记」「sink 成功写标记」回归；docs/history-persistence 同步。
 
 ## Unreleased — 恢复日志尾部半行
 
