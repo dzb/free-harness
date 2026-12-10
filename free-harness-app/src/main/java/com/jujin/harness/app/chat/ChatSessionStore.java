@@ -211,18 +211,25 @@ public final class ChatSessionStore {
         }
 
         boolean persisted = persistSession(sessionId, messages);
+        ChatMessage resultEvicted = evicted;
         if (!persisted && rollbackOnFailure) {
             // 落盘失败时回滚内存，避免恢复流程重试把同一条消息叠加在内存里。
             synchronized (messages) {
                 int idx = addedIndex >= 0 && addedIndex < messages.size()
                     && messages.get(addedIndex) == message ? addedIndex : -1;
                 if (idx < 0) {
-                    for (int i = 0; i < messages.size(); i++) {
+                    // 从尾部找：同一实例被追加多次时回滚本次最后一次追加。
+                    for (int i = messages.size() - 1; i >= 0; i--) {
                         if (messages.get(i) == message) { idx = i; break; }
                     }
                 }
-                if (idx >= 0) messages.remove(idx);
-                if (evicted != null) messages.add(0, evicted);
+                if (idx >= 0) {
+                    messages.remove(idx);
+                    if (evicted != null) {
+                        messages.add(0, evicted);
+                        resultEvicted = null;   // 已放回内存，调用方不能再清理它的 sidecar
+                    }
+                }
             }
         }
         // userId → sessionId 索引落盘（重启续聊）
@@ -230,7 +237,7 @@ public final class ChatSessionStore {
         if (persistDir != null && md != null) {
             writeIndex(md.userId, md.accountId, sessionId);
         }
-        return new AddResult(evicted, persisted);
+        return new AddResult(resultEvicted, persisted);
     }
 
     /** addMessage 的完整结果。 */
