@@ -47,6 +47,7 @@ final class ChatRunJournal {
     private static final Object RECOVER_LOCK = new Object();
 
     private final Path file;
+    private final String runId;
     private FileChannel channel;
     private final Object writeLock = new Object();
     private int events;
@@ -54,10 +55,13 @@ final class ChatRunJournal {
     /** 最后一条完整行的文件末尾；跨 append 重试时用作截断边界。 */
     private long goodLength = -1L;
 
-    private ChatRunJournal(Path file, FileChannel channel) {
+    private ChatRunJournal(Path file, String runId, FileChannel channel) {
         this.file = file;
+        this.runId = runId;
         this.channel = channel;
     }
+
+    String runId() { return runId; }
 
     /** 恢复出的运行摘要。 */
     record Recovered(String runId, String startedAt, String text, List<String> tools) {}
@@ -83,7 +87,7 @@ final class ChatRunJournal {
             Path file = dir.resolve(runId + ".jsonl");
             FileChannel ch = FileChannel.open(file, StandardOpenOption.CREATE,
                 StandardOpenOption.WRITE, StandardOpenOption.APPEND);
-            var journal = new ChatRunJournal(file, ch);
+            var journal = new ChatRunJournal(file, runId, ch);
             journal.append(line(Map.of(
                 "t", "start",
                 "runId", runId,

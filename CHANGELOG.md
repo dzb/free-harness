@@ -16,6 +16,8 @@
 - `ChatAgent` 的 `finally` 不再无条件 `journal.finish("closed")`：`ActiveRun` 记录
   最近一次历史追加是否落盘；失败则 `journal.abandon()`（不写 end），保留 journal
   供下次恢复，避免「回答没进 sess_*.json，journal 却已封口」。
+- 本进程内 abandon 的 journal 记录在内存集合中，恢复扫描先跳过；进程重启后再恢复，
+  避免同一回答在内存里重复叠加。
 - 新增 abandon 后仍可恢复回归；docs/history-persistence 同步。
 
 ## Unreleased — 恢复先落消息再写标记
