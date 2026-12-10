@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.*;
  *
  * <p>此前 CI 只有部分模块的容器测试与 hook ordering 测试——AgentApp 的启动偏移
  * （缺失 binding / 端口 / 数据目录错误）只能靠人工 smoke 发现。本测试在 CI 里
- * 拉起与 {@code AgentApp.main} 相同的模块组合：
+ * 拉起与 {@code AgentApp.main} 相同的 14 个模块组合（不含 BootModule）：
  * <ul>
  *   <li>沙箱数据目录（harness.data.dir / harness.app.dir → @TempDir）；</li>
  *   <li>禁网：firstboot.skip / warmup.skip / catchup.skip / universe.autoseed=false，
@@ -440,12 +440,12 @@ class AgentAppSmokeTest {
         System.setProperty("LLM_API_KEY", "sk-test");
 
         // 镜像 AgentApp.initDataDirs 的最小前置：app 级数据目录先建出来
-        // （AppDefaultsProvider 的 db.url 指向 harness.app.dir/data/market.db）
-        Files.createDirectories(dir.resolve("app").resolve("data"));
+        // （DataLayout.applyDataDir 把 harness.app.dir 原样作为 appDataDir）
+        Files.createDirectories(dir.resolve("app"));
         Files.createDirectories(dir.resolve("data"));
 
-        // 预置股票索引缓存 → StockInfoIndex.ensureLoaded 读缓存，不拉远程
-        Path cacheDir = dir.resolve("app").resolve("data").resolve("cache");
+        // 预置股票索引缓存 → DataLayout.cacheDir() = <app>/cache，必须与读取侧同源
+        Path cacheDir = dir.resolve("app").resolve("cache");
         Files.createDirectories(cacheDir);
         Files.writeString(cacheDir.resolve("stocks.jsonl"),
             "{\"code\":\"600519\",\"name\":\"贵州茅台\",\"market\":\"CN\","
