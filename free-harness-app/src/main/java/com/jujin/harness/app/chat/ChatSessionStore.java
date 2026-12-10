@@ -510,14 +510,17 @@ public final class ChatSessionStore {
             removed = List.copyOf(messages.subList(index, messages.size()));
             messages.subList(index, messages.size()).clear();
             persisted = persistSession(sessionId, messages);
-            // 分支已改写：旧的附件窗口/记忆快照属于被丢弃的后半段，必须清掉，
-            // 否则下一轮会继续注入已删除分支的附件和记忆。
-            var md = sessionMetadata.get(sessionId);
-            if (md != null) {
-                md.recentAttachments = java.util.List.of();
-                md.attachmentsTurn = -1;
-                md.memorySnapshot = null;
-                writeMeta(sessionId);
+            if (persisted) {
+                // 分支已改写：旧的附件窗口/记忆快照属于被丢弃的后半段，必须清掉，
+                // 否则下一轮会继续注入已删除分支的附件和记忆。落盘失败时不改 meta，
+                // 避免重启后旧消息还在而附件/记忆上下文先丢。
+                var md = sessionMetadata.get(sessionId);
+                if (md != null) {
+                    md.recentAttachments = java.util.List.of();
+                    md.attachmentsTurn = -1;
+                    md.memorySnapshot = null;
+                    writeMeta(sessionId);
+                }
             }
         }
         LOG.info("Session {} truncated from index {} ({} messages left, persisted={})",
