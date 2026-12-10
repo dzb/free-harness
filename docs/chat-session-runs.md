@@ -68,7 +68,7 @@ record ChatSessionStatus(
 4. 阻塞中的工具预算等待由 `ToolRuntime.executeWithBudget` 捕获 interrupt，
    interrupt worker 后抛 `ToolRuntime.CancelledException`；
 5. `AgentRunner` 的失败/超时出口优先返回 `StopReason.CANCELLED`，`ChatAgent.chatReply`
-   落“已停止本次回答”；若收尾回答已完整产出，迟到的停止保留正文并返回
+   落“已停止本次回答”；若收尾已产出非空正文，迟到的停止保留正文并返回
    `StopReason.BUDGET_EXHAUSTED`，不把整段回答替换成停止提示。`ChatAgent` finally
    清掉线程中断位并释放占位。
 
@@ -117,6 +117,9 @@ Web 停止按钮先 `POST /api/chat/stop`，再关闭 SSE；TUI 提供 `/stop`�
 - `ChatSessionRunsTest`：同会话单飞、取消幂等、释放后可重新占位、未知会话 idle。
 - `AgentRunnerTest.cancellationBeforeFirstTurnReturnsCancelled`：取消信号在首轮前生效，不调用 LLM。
 - `AgentRunnerTest.cancellationInterruptsBlockedTurn`：阻塞中的 LLM 轮被 interrupt 后返回 CANCELLED。
+- `AgentRunnerTest.wrapupTimeoutChecksCancellationBeforeReportingTimeout`：收尾超时与停止撞车时返回 CANCELLED。
+- `AgentRunnerTest.completedWrapupAnswerIsKeptEvenIfCancelledLate`：迟到取消不丢已产出的非空收尾正文。
+- `AgentRunnerTest.cancelledEmptyWrapupAnswerReturnsCancelled`：收尾只有空白正文且已取消时返回 CANCELLED。
 - `AgentAppSmokeTest`：`/api/chat/status` 与 `/api/chat/stop` 路由可用，空闲 stop 返回 `stopped=false`。
 - 前端 `ChatPanel.spec.ts`：停止按钮会调用 `/api/chat/stop` 并关闭 SSE。
 

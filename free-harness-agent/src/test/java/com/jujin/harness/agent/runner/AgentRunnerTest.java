@@ -393,6 +393,33 @@ class AgentRunnerTest {
     }
 
     @Test
+    void cancelledEmptyWrapupAnswerReturnsCancelled() throws Exception {
+        var turns = new java.util.concurrent.atomic.AtomicInteger();
+        var cancelled = new AtomicBoolean();
+        var chat = new TurnChat() {
+            @Override public TurnReply turn(List<Map<String, Object>> messages, List<ToolDef> tools) {
+                if (turns.getAndIncrement() == 0) return reply("");
+                cancelled.set(true);
+                return reply("   ");
+            }
+            @Override public JsonObject structured(String systemPrompt, String userMessage) {
+                return JsonUtils.parseObject("{}");
+            }
+        };
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()),
+            new AgentRunner.RunBudget(3, 300_000, 10_000), true, 30);
+        var opts = new AgentRunner.Options("preamble", null, false, null, null,
+            "unknown", false, ApprovalScope.ask(), cancelled::get, List::of);
+        var r = runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", opts);
+        assertEquals(AgentRunner.StopReason.CANCELLED, r.reason(),
+            "收尾只拿到空白正文且已取消时，应按停止处理");
+        assertNull(r.answer());
+    }
+
+    @Test
     void finalWrapupGetsFloorWhenRemainingIsSmall() throws Exception {
         var turns = new java.util.concurrent.atomic.AtomicInteger();
         var chat = new TurnChat() {

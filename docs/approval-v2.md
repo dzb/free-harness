@@ -217,7 +217,7 @@ AgentRunner.resume(spec, bindings, opts, suspension, decisions)
   改走空工具面强制收尾，保证至少一次收尾调用；收尾轮优先用剩余墙钟，且至少保留
   150s（传输层单次 120s + 30s 余量），不会挂满整条 LLM 重试链。收尾超时返回
   `WRAPUP_TIMEOUT`，对话面显示专门文案；收尾失败/超时/异常期间用户停止，取消优先
-  返回 `CANCELLED`；若收尾回答已完整产出，迟到的取消保留正文（reason 仍为
+  返回 `CANCELLED`；若收尾已产出非空正文，迟到的取消保留正文（reason 仍为
   `BUDGET_EXHAUSTED`）。墙钟仍非严格硬上界。
 - 同一会话同时只允许一批在途审批；新挂起会作废旧批（一次对话只有一个活动循环）。
 - 审批卡本身不写会话主消息流：刷新后由 `/api/chat/hitl/pending` 重建；
