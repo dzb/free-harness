@@ -14,8 +14,8 @@
 ## Unreleased — journal 中断后重开
 
 - `ChatRunJournal.append` 遇到 `ClosedChannelException`（中断落在 write 中途，
-  InterruptibleChannel 已永久关闭）时重开文件再写；保证 `end:closed` 落盘，
-  不会在下次加载重复追加「上次运行中断」。
+  InterruptibleChannel 已永久关闭）时重开文件、截断本次可能写入的字节再重试；
+  重试幂等，不会整行重复。`finish` 与 append 共用写锁，避免收尾后 channel 复活。
 - 新增「channel 被关闭后仍能写 journal end」回归；docs/history-persistence 同步。
 
 ## Unreleased — 中断位不阻断历史落盘
