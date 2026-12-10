@@ -47,6 +47,29 @@ class ChatSessionStoreTest {
     }
 
     @Test
+    void completedAnswerPersistsDespiteInterruptBit(@TempDir Path dir) {
+        sandbox(dir);
+        var m1 = new ChatSessionStore(true);
+        String sessionId = m1.getOrCreateSession("interruptUser");
+        m1.addMessage(sessionId, new ChatMessage(
+            ChatMessage.Role.USER, "查一下", LocalDateTime.now()));
+        Thread.currentThread().interrupt();
+        try {
+            m1.addMessage(sessionId, new ChatMessage(
+                ChatMessage.Role.ASSISTANT, "已完成但停止按钮刚被按下", LocalDateTime.now()));
+            assertTrue(Thread.currentThread().isInterrupted(),
+                "落盘只临时清中断位，写完后必须恢复，不能吞掉停止信号");
+        } finally {
+            Thread.interrupted();
+        }
+
+        var m2 = new ChatSessionStore(true);
+        var restored = m2.getMessages(sessionId);
+        assertEquals(2, restored.size(), "中断位不得让已完成回答的落盘丢失");
+        assertEquals("已完成但停止按钮刚被按下", restored.get(1).content());
+    }
+
+    @Test
     void accountsHaveIndependentCurrentSessions(@TempDir Path dir) {
         sandbox(dir);
         var m = new ChatSessionStore(true);

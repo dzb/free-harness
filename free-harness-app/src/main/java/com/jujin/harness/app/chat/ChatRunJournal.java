@@ -143,12 +143,17 @@ final class ChatRunJournal {
     private void append(String line, boolean force) {
         if (finished && !line.contains("\"end\"")) return;
         synchronized (writeLock) {
+            // 停止请求可能正在收尾：中断位会让 FileChannel 立即失败并关闭 channel，
+            // 导致 end 写不进去、下次加载重复恢复。写日志期间暂时清位，写完恢复。
+            boolean interrupted = Thread.interrupted();
             try {
                 channel.write(ByteBuffer.wrap(line.getBytes(StandardCharsets.UTF_8)));
                 events++;
                 if (force || events % 8 == 0) channel.force(false);
             } catch (Exception e) {
                 LOG.debug("运行日志写入失败 {}: {}", file, e.getMessage());
+            } finally {
+                if (interrupted) Thread.currentThread().interrupt();
             }
         }
     }
