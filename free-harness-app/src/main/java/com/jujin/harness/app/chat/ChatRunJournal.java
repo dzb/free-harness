@@ -51,6 +51,8 @@ final class ChatRunJournal {
     private final Object writeLock = new Object();
     private int events;
     private volatile boolean finished;
+    /** 最后一条完整行的文件末尾；跨 append 重试时用作截断边界。 */
+    private long goodLength = -1L;
 
     private ChatRunJournal(Path file, FileChannel channel) {
         this.file = file;
@@ -130,13 +132,24 @@ final class ChatRunJournal {
             "completion", usage.completionTokens())), false);
     }
 
-    /** 正常收尾/异常收尾；幂等。end 写失败时保留重试机会。 */
+    /** 正常收尾/异常收尾；幂等。end 写失败时自动重试一次。 */
     void finish(String status) {
         synchronized (writeLock) {
             if (finished) return;
-            boolean written = append(line(Map.of("t", "end", "status",
+            String end = line(Map.of("t", "end", "status",
                 status == null || status.isBlank() ? "closed" : status,
-                "ts", Instant.now().toString())), true);
+                "ts", Instant.now().toString()));
+            boolean written = append(end, true);
+            if (!written) {
+                // 第一次写失败（channel 已关/瞬时 IO）时自动重试一次；append 会按
+                // goodLength 截掉半行，避免 end 拼在残行后面。
+                try {
+                    reopen();
+                    written = append(end, true);
+                } catch (Exception e) {
+                    LOG.warn("运行日志 end 重试失败 {}: {}", file, e.getMessage());
+                }
+            }
             try { channel.close(); } catch (IOException ignored) { }
             if (written) finished = true;
         }
@@ -151,27 +164,35 @@ final class ChatRunJournal {
             // 停止请求可能正在收尾：中断位会让 FileChannel 立即失败并关闭 channel，
             // 导致 end 写不进去、下次加载重复恢复。写日志期间暂时清位，写完恢复。
             boolean interrupted = Thread.interrupted();
+            long before = -1L;
             try {
-                long before = -1L;
-                try {
-                    before = channel.size();
-                    write(line, force);
-                } catch (java.nio.channels.ClosedChannelException closed) {
-                    // 中断可能落在 write/force 中途，channel 已永久关闭；重开并截断
-                    // 本次可能已写入的字节，保证重试幂等（不会整行重复）。
-                    boolean interruptedDuringWrite = Thread.interrupted();
-                    try {
-                        reopen();
-                        if (before >= 0) channel.truncate(before);
-                        write(line, force);
-                        return true;
-                    } finally {
-                        if (interruptedDuringWrite) Thread.currentThread().interrupt();
-                    }
-                }
+                before = goodLength >= 0 ? goodLength : channel.size();
+                // 上一次失败可能留下半行：先回到最后一条完整行再写，保证重试幂等。
+                if (channel.size() > before) channel.truncate(before);
+                write(line, force);
+                goodLength = channel.size();
                 return true;
+            } catch (java.nio.channels.ClosedChannelException closed) {
+                // 中断可能落在 write/force 中途，channel 已永久关闭；重开并截断
+                // 本次可能已写入的字节，保证重试幂等（不会整行重复）。
+                boolean interruptedDuringWrite = Thread.interrupted();
+                try {
+                    reopen();
+                    if (before >= 0) channel.truncate(before);
+                    write(line, force);
+                    goodLength = channel.size();
+                    return true;
+                } catch (Exception e) {
+                    LOG.warn("运行日志写入失败 {}: {}", file, e.getMessage());
+                    return false;
+                } finally {
+                    if (interruptedDuringWrite) Thread.currentThread().interrupt();
+                }
             } catch (Exception e) {
-                LOG.debug("运行日志写入失败 {}: {}", file, e.getMessage());
+                try {
+                    if (before >= 0) channel.truncate(before);
+                } catch (Exception ignored) { }
+                LOG.warn("运行日志写入失败 {}: {}", file, e.getMessage());
                 return false;
             } finally {
                 if (interrupted || Thread.interrupted()) Thread.currentThread().interrupt();
