@@ -96,6 +96,69 @@ class ChatSessionStoreTest {
     }
 
     @Test
+    void addMessageRollbackRemovesOnlyTheFailedAppend(@TempDir Path dir) throws Exception {
+        Path sessions = sandbox(dir);
+        var m = new ChatSessionStore(true);
+        String sid = m.getOrCreateSession("rollbackUser");
+        m.addMessage(sid, ChatMessage.user("old"));
+        Path blocker = sessions.resolve(sid + ".json.tmp");
+        java.nio.file.Files.createDirectories(blocker);
+        try {
+            var result = m.addMessageWithResult(sid, ChatMessage.user("failed"));
+            assertFalse(result.persisted());
+            assertEquals(1, m.getMessages(sid).size());
+            assertEquals("old", m.getMessages(sid).get(0).content());
+        } finally {
+            java.nio.file.Files.deleteIfExists(blocker);
+        }
+    }
+
+    @Test
+    void addMessageRollbackRestoresEvictedAndReturnsNoEviction(@TempDir Path dir) throws Exception {
+        Path sessions = sandbox(dir);
+        var m = new ChatSessionStore(true);
+        String sid = m.getOrCreateSession("rollbackFull");
+        for (int i = 0; i < 100; i++) {
+            m.addMessage(sid, ChatMessage.user("m" + i));
+        }
+        Path blocker = sessions.resolve(sid + ".json.tmp");
+        java.nio.file.Files.createDirectories(blocker);
+        try {
+            var result = m.addMessageWithResult(sid, ChatMessage.user("overflow"));
+            assertFalse(result.persisted());
+            assertNull(result.evicted(), "被淘汰消息已回插内存，不能再交给调用方清理 sidecar");
+            assertEquals(100, m.getMessages(sid).size());
+            assertEquals("m0", m.getMessages(sid).get(0).content());
+        } finally {
+            java.nio.file.Files.deleteIfExists(blocker);
+        }
+    }
+
+    @Test
+    void addMessageRollbackRemovesTheExactIdentity(@TempDir Path dir) throws Exception {
+        Path sessions = sandbox(dir);
+        var m = new ChatSessionStore(true);
+        String sid = m.getOrCreateSession("rollbackIdentity");
+        var timestamp = LocalDateTime.of(2026, 12, 10, 12, 0);
+        var first = new ChatMessage(ChatMessage.Role.USER, "same", timestamp);
+        var second = new ChatMessage(ChatMessage.Role.USER, "same", timestamp);
+        var failed = new ChatMessage(ChatMessage.Role.USER, "same", timestamp);
+        m.addMessage(sid, first);
+        m.addMessage(sid, second);
+        Path blocker = sessions.resolve(sid + ".json.tmp");
+        java.nio.file.Files.createDirectories(blocker);
+        try {
+            var result = m.addMessageWithResult(sid, failed);
+            assertFalse(result.persisted());
+            assertEquals(2, m.getMessages(sid).size());
+            assertSame(first, m.getMessages(sid).get(0), "不能按 equals 删掉更早的同内容消息");
+            assertSame(second, m.getMessages(sid).get(1));
+        } finally {
+            java.nio.file.Files.deleteIfExists(blocker);
+        }
+    }
+
+    @Test
     void accountsHaveIndependentCurrentSessions(@TempDir Path dir) {
         sandbox(dir);
         var m = new ChatSessionStore(true);

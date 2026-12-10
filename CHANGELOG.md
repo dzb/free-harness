@@ -17,6 +17,14 @@
   journal 清理不能阻止重启复活旧内容；后续已改为只有落盘成功才清理
   （见「truncate 落盘结果驱动 journal 清理」）。
 
+## Unreleased — smoke 拆分与回滚身份
+
+- `AgentAppSmokeTest` 把 truncate/regenerate HTTP 契约拆成独立
+  `truncatePersistenceContract`，两个容器测试各自启动/关闭，局部失败不再跳过后续断言。
+- `ChatSessionStore.addMessageWithResult` 落盘失败回滚按本次追加索引/对象身份删除；
+  被淘汰消息回插内存时不再作为 `evicted` 返回，避免调用方清理仍在内存的 sidecar。
+- 新增回滚身份/淘汰恢复回归；普通追加落盘失败时不再清理仍在磁盘上的淘汰消息 sidecar。
+
 ## Unreleased — truncate/regenerate 暴露落盘结果
 
 - `POST /api/chat/session/truncate` 与 `/regenerate` 响应新增 `persisted`；

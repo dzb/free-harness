@@ -195,11 +195,13 @@ public final class ChatSessionStore {
         }
 
         messages.add(message);
+        int addedIndex = messages.size() - 1;
 
         // 限制消息数量；返回被淘汰的消息，避免 ChatBlockStore 全文成为孤儿。
         ChatMessage evicted = null;
         if (messages.size() > MAX_MESSAGES_PER_SESSION) {
             evicted = messages.remove(0);
+            addedIndex--;
         }
 
         // 更新最后活跃时间
@@ -209,15 +211,25 @@ public final class ChatSessionStore {
         }
 
         boolean persisted = persistSession(sessionId, messages);
+        ChatMessage resultEvicted = evicted;
         if (!persisted && rollbackOnFailure) {
             // 落盘失败时回滚内存，避免恢复流程重试把同一条消息叠加在内存里。
             synchronized (messages) {
-                if (!messages.isEmpty() && messages.get(messages.size() - 1) == message) {
-                    messages.remove(messages.size() - 1);
-                } else {
-                    messages.remove(message);
+                int idx = addedIndex >= 0 && addedIndex < messages.size()
+                    && messages.get(addedIndex) == message ? addedIndex : -1;
+                if (idx < 0) {
+                    // 从尾部找：同一实例被追加多次时回滚本次最后一次追加。
+                    for (int i = messages.size() - 1; i >= 0; i--) {
+                        if (messages.get(i) == message) { idx = i; break; }
+                    }
                 }
-                if (evicted != null) messages.add(0, evicted);
+                if (idx >= 0) {
+                    messages.remove(idx);
+                    if (evicted != null) {
+                        messages.add(0, evicted);
+                        resultEvicted = null;   // 已放回内存，调用方不能再清理它的 sidecar
+                    }
+                }
             }
         }
         // userId → sessionId 索引落盘（重启续聊）
@@ -225,7 +237,7 @@ public final class ChatSessionStore {
         if (persistDir != null && md != null) {
             writeIndex(md.userId, md.accountId, sessionId);
         }
-        return new AddResult(evicted, persisted);
+        return new AddResult(resultEvicted, persisted);
     }
 
     /** addMessage 的完整结果。 */
@@ -496,7 +508,7 @@ public final class ChatSessionStore {
         return truncateFromWithResult(sessionId, index).removed();
     }
 
-    /** 截断并返回落盘结果；调用方据此决定是否清理依赖旧快照的 journal。 */
+    /** 截断并返回落盘结果；失败时内存已截断、磁盘保留旧快照，调用方不得清理 journal/sidecar。 */
     public TruncateResult truncateFromWithResult(String sessionId, int index) {
         loadIfPersisted(sessionId);
         List<ChatMessage> messages = sessionMessages.get(sessionId);
