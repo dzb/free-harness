@@ -98,6 +98,8 @@ public final class ChatSessionRuns {
         private volatile Thread thread;
         /** 只有 AgentRunner 工具循环路径可插话；诊断/批量路径不消费邮箱。 */
         private volatile boolean steerable;
+        /** 最近一次历史追加是否真正落盘；决定 journal 收尾还是保留可恢复态。 */
+        private volatile boolean lastAppendPersisted = true;
 
         private ActiveRun(String sessionId, String runId) {
             this.sessionId = sessionId;
@@ -109,6 +111,8 @@ public final class ChatSessionRuns {
         public long startedAt() { return startedAt; }
         public boolean cancelled() { return cancelRequested.get(); }
         public boolean steerable() { return steerable; }
+        public boolean lastAppendPersisted() { return lastAppendPersisted; }
+        public void setLastAppendPersisted(boolean persisted) { lastAppendPersisted = persisted; }
         /** 进入可插话路径（AgentRunner 工具循环）时置位；一旦置位在本 run 内保持。 */
         public void markSteerable() { steerable = true; }
 
