@@ -246,9 +246,8 @@ class AgentAppSmokeTest {
                         + "?sessionId=" + goalSession + "&userId=local&accountId=default"))
                 .POST(HttpRequest.BodyPublishers.noBody())
                 .build(), HttpResponse.BodyHandlers.ofString());
-            assertTrue(regenerate.statusCode() == 404 || regenerate.statusCode() == 503,
-                "重新生成在无 user/无 LLM key 时应 404/503，不能假成功: "
-                    + regenerate.statusCode() + " " + regenerate.body());
+            assertEquals(404, regenerate.statusCode(),
+                "LLM 已就绪但无 user 时重新生成必须 404: " + regenerate.body());
 
             // 未知会话必须 404（不能把无归属 session 当成可截断）。
             HttpResponse<String> truncateUnknown = client.send(HttpRequest.newBuilder(
@@ -295,30 +294,32 @@ class AgentAppSmokeTest {
                 .build(), HttpResponse.BodyHandlers.ofString());
             assertEquals(200, regenerateOk.statusCode(), regenerateOk.body());
             assertTrue(regenerateOk.body().contains("\"persisted\":true"), regenerateOk.body());
+            assertTrue(regenerateOk.body().contains("\"message\":\"regen-me\""),
+                regenerateOk.body());
+            assertTrue(regenerateOk.body().contains("\"regenerated\":true"), regenerateOk.body());
             assertTrue(sessions.getMessages(goalSession).isEmpty(),
                 "regenerate 200 必须真的截掉最后一条 user");
 
-            // persisted=false 的 HTTP 面：目录不可写时 200 但字段必须为 false。
+            // persisted=false 的 HTTP 面：用同名 .tmp 目录让原子写确定性失败。
             sessions.addMessage(goalSession,
                 com.jujin.harness.app.chat.ChatMessage.user("fail-me"));
             Path sessionsDir = com.jujin.harness.kernel.DataLayout.sessionsDir();
-            if (sessionsDir.getFileSystem().supportedFileAttributeViews().contains("posix")) {
-                var originalPerms = Files.getPosixFilePermissions(sessionsDir);
-                try {
-                    Files.setPosixFilePermissions(sessionsDir,
-                        java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
-                    HttpResponse<String> truncateFail = client.send(HttpRequest.newBuilder(
-                            URI.create("http://127.0.0.1:" + port + "/api/chat/session/truncate"
-                                + "?sessionId=" + goalSession + "&userId=local&accountId=default"
-                                + "&content=fail-me"))
-                        .POST(HttpRequest.BodyPublishers.noBody())
-                        .build(), HttpResponse.BodyHandlers.ofString());
-                    assertEquals(200, truncateFail.statusCode(), truncateFail.body());
-                    assertTrue(truncateFail.body().contains("\"persisted\":false"),
-                        truncateFail.body());
-                } finally {
-                    Files.setPosixFilePermissions(sessionsDir, originalPerms);
-                }
+            Path blocker = sessionsDir.resolve(goalSession + ".json.tmp");
+            Files.createDirectories(blocker);
+            try {
+                HttpResponse<String> truncateFail = client.send(HttpRequest.newBuilder(
+                        URI.create("http://127.0.0.1:" + port + "/api/chat/session/truncate"
+                            + "?sessionId=" + goalSession + "&userId=local&accountId=default"
+                            + "&content=fail-me"))
+                    .POST(HttpRequest.BodyPublishers.noBody())
+                    .build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, truncateFail.statusCode(), truncateFail.body());
+                assertTrue(truncateFail.body().contains("\"persisted\":false"),
+                    truncateFail.body());
+                assertTrue(Files.readString(sessionsDir.resolve(goalSession + ".json"))
+                    .contains("fail-me"), "persisted=false 时磁盘仍是旧快照");
+            } finally {
+                Files.deleteIfExists(blocker);
             }
 
             // 旧 index 路径：仍兼容并返回 truncatedFrom=index。
