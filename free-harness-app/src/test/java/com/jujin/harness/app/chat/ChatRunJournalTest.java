@@ -204,6 +204,40 @@ class ChatRunJournalTest {
     }
 
     @Test
+    void recoverySinkRunsBeforeJournalMark() throws Exception {
+        var journal = ChatRunJournal.start(dir, "sess_9", "local", "分析");
+        assertNotNull(journal);
+        Path file;
+        try (var files = java.nio.file.Files.list(dir.resolve("runs").resolve("sess_9"))) {
+            file = files.filter(p -> p.toString().endsWith(".jsonl")).findFirst().orElseThrow();
+        }
+        var channelField = ChatRunJournal.class.getDeclaredField("channel");
+        channelField.setAccessible(true);
+        try (var ch = (FileChannel) channelField.get(journal)) {
+            ch.close();
+        }
+
+        var first = ChatRunJournal.recover(dir, "sess_9", r -> {
+            try {
+                assertFalse(java.nio.file.Files.readString(file, StandardCharsets.UTF_8)
+                    .contains("\"status\":\"recovered\""),
+                    "恢复消息落盘前不得先写 journal 标记");
+            } catch (Exception e) {
+                fail(e);
+            }
+            return false;
+        });
+        assertTrue(first.isEmpty(), "sink 未确认落盘时不能返回恢复内容");
+        assertFalse(java.nio.file.Files.readString(file, StandardCharsets.UTF_8)
+            .contains("\"status\":\"recovered\""));
+
+        var second = ChatRunJournal.recover(dir, "sess_9");
+        assertEquals(1, second.size(), "sink 失败后仍应允许下次恢复");
+        assertTrue(ChatRunJournal.recover(dir, "sess_9").isEmpty(),
+            "成功恢复后必须补标记，避免重复恢复");
+    }
+
+    @Test
     void noPersistenceRootIsSafe() {
         assertNull(ChatRunJournal.start(null, "s", "u", "m"));
         assertTrue(ChatRunJournal.recover(null, "s").isEmpty());
