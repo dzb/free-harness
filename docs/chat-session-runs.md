@@ -123,7 +123,7 @@ Web 停止按钮先 `POST /api/chat/stop`，再关闭 SSE；TUI 提供 `/stop`�
 - `AgentRunnerTest.cancelledEmptyWrapupAnswerReturnsCancelled`：收尾只有空白正文且已取消时返回 CANCELLED。
 - `ChatPanel.spec.ts`：truncate/regenerate `persisted=false` 显示落盘警告；`persisted=true` 不误报并断言对应 API 真被调用；regenerate 另覆盖缺字段按成功处理。
 - `AgentAppSmokeTest`：完整容器下未知会话 404、已有消息但不匹配 404；truncate 200
-  响应体包含 `persisted:true` 与 `truncatedFrom:"content"`。
+  响应体包含 `persisted:true` 与 `truncatedFrom:"content"`，并断言内存消息已真的截掉。
 - `AgentAppSmokeTest`：`/api/chat/status` 与 `/api/chat/stop` 路由可用，空闲 stop 返回 `stopped=false`。
 - 前端 `ChatPanel.spec.ts`：停止按钮会调用 `/api/chat/stop` 并关闭 SSE。
 
