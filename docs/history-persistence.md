@@ -16,8 +16,9 @@
   期间临时清掉线程中断位、写完恢复——中断只表示“停止后续工作”，不能让已经生成的
   回答或 journal `end` 因 `FileChannel` 中断而丢失；若中断恰好落在 write 中途，
   journal 检测到 channel 已关闭后会重开、截断本次未完成字节再重试（幂等）；
-  `finish` 只有 `end` 真正写成功才置完成，首次失败自动重开重试一次，仍失败
-  保留后续 `finish` 补写机会；重试前按 `goodLength` 截断半行；
+  `finish` 只有 `end` 真正写成功才置完成，首次失败自动重开重试一次；仍失败时
+  关闭 channel（生产每 run 只调用一次 `finish`，若无人再次调用，日志仍无 `end`，
+  会落入与崩溃相同的恢复窗口）；重试前按 `goodLength` 截断半行；
 - 审批卡（`APPROVAL_REQUEST`）不写主消息流——它是可重建的运行态，刷新后由
   `/api/chat/hitl/pending` 重建交互卡，避免历史里的审批文本与恢复卡重复；
 - `/api/chat/history` 同时返回 assistant 的 `blocks`，Web 刷新后按块恢复工具轨迹卡
@@ -90,6 +91,8 @@ sequenceDiagram
 ## 测试
 
 - `ChatRunJournalTest`：完成 run 不恢复、listener 委托、中断 run 恢复一次并补 end、
+  `interruptBitDoesNotLoseJournalEnd`、`closedChannelIsReopenedForJournalEnd`、
+  `failedEndKeepsFinishRetryable`、
   空 persistence 安全。
 - 既有 `ChatSessionStoreTest` / `RestartResumeTest` 覆盖主消息流与 HITL 重启；
   `check-structure` 校验文件布局。
