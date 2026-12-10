@@ -5,7 +5,9 @@ import com.jujin.harness.agent.runner.LlmUsage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.channels.FileChannel;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -72,6 +74,21 @@ class ChatRunJournalTest {
         }
         assertTrue(ChatRunJournal.recover(dir, "sess_3").isEmpty(),
             "已收尾日志必须能写 end，不能重复恢复");
+    }
+
+    @Test
+    void closedChannelIsReopenedForJournalEnd() throws Exception {
+        var journal = ChatRunJournal.start(dir, "sess_4", "local", "分析");
+        assertNotNull(journal);
+        // 模拟中断恰好落在 write 中途：InterruptibleChannel 被永久关闭。
+        var channelField = ChatRunJournal.class.getDeclaredField("channel");
+        channelField.setAccessible(true);
+        try (var ch = (FileChannel) channelField.get(journal)) {
+            ch.close();
+        }
+        journal.finish("closed");
+        assertTrue(ChatRunJournal.recover(dir, "sess_4").isEmpty(),
+            "channel 被中断关闭后必须重开写 end，不能留下幽灵中断");
     }
 
     @Test

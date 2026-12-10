@@ -47,7 +47,7 @@ final class ChatRunJournal {
     private static final Object RECOVER_LOCK = new Object();
 
     private final Path file;
-    private final FileChannel channel;
+    private FileChannel channel;
     private final Object writeLock = new Object();
     private int events;
     private volatile boolean finished;
@@ -132,30 +132,61 @@ final class ChatRunJournal {
 
     /** 正常收尾/异常收尾；幂等。 */
     void finish(String status) {
-        if (finished) return;
-        finished = true;
-        append(line(Map.of("t", "end", "status",
-            status == null || status.isBlank() ? "closed" : status,
-            "ts", Instant.now().toString())), true);
-        try { channel.close(); } catch (IOException ignored) { }
+        synchronized (writeLock) {
+            if (finished) return;
+            finished = true;
+            append(line(Map.of("t", "end", "status",
+                status == null || status.isBlank() ? "closed" : status,
+                "ts", Instant.now().toString())), true);
+            try { channel.close(); } catch (IOException ignored) { }
+        }
     }
 
     private void append(String line, boolean force) {
-        if (finished && !line.contains("\"end\"")) return;
         synchronized (writeLock) {
+            // finished 必须在锁内判断：否则 delta 可能在 finish 关闭 channel 后才拿到锁，
+            // 把 channel 重新打开并在 end 之后追加内容。
+            if (finished && !line.contains("\"end\"")) return;
             // 停止请求可能正在收尾：中断位会让 FileChannel 立即失败并关闭 channel，
             // 导致 end 写不进去、下次加载重复恢复。写日志期间暂时清位，写完恢复。
             boolean interrupted = Thread.interrupted();
             try {
-                channel.write(ByteBuffer.wrap(line.getBytes(StandardCharsets.UTF_8)));
-                events++;
-                if (force || events % 8 == 0) channel.force(false);
+                long before = -1L;
+                try {
+                    before = channel.size();
+                    write(line, force);
+                } catch (java.nio.channels.ClosedChannelException closed) {
+                    // 中断可能落在 write/force 中途，channel 已永久关闭；重开并截断
+                    // 本次可能已写入的字节，保证重试幂等（不会整行重复）。
+                    boolean interruptedDuringWrite = Thread.interrupted();
+                    try {
+                        reopen();
+                        if (before >= 0) channel.truncate(before);
+                        write(line, force);
+                    } finally {
+                        if (interruptedDuringWrite) Thread.currentThread().interrupt();
+                    }
+                }
             } catch (Exception e) {
                 LOG.debug("运行日志写入失败 {}: {}", file, e.getMessage());
             } finally {
-                if (interrupted) Thread.currentThread().interrupt();
+                if (interrupted || Thread.interrupted()) Thread.currentThread().interrupt();
             }
         }
+    }
+
+    private void write(String line, boolean force) throws IOException {
+        ByteBuffer buf = ByteBuffer.wrap(line.getBytes(StandardCharsets.UTF_8));
+        while (buf.hasRemaining()) channel.write(buf);
+        int next = events + 1;
+        if (force || next % 8 == 0) channel.force(false);
+        events = next;
+    }
+
+    private void reopen() throws IOException {
+        try { channel.close(); } catch (IOException ignored) { }
+        channel = FileChannel.open(file, StandardOpenOption.CREATE,
+            StandardOpenOption.WRITE, StandardOpenOption.APPEND);
     }
 
     private static String line(Map<String, Object> map) {
