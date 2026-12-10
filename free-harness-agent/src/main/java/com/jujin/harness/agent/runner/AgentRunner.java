@@ -734,6 +734,7 @@ public final class AgentRunner {
                 if (reply.usage() != null) lastUsage = reply.usage();
 
                 if (reply.toolCalls().isEmpty()) {
+                    // 主循环的取消按用户意图硬停；只有循环外的强制收尾保留非空正文。
                     if (isCancelled(opts)) {
                         LOG.info("AgentRunner cancelled before final answer at turn {}", turn);
                         return cancelledReport(turn, scratchpad, toolsUsed, toolTrace, lastUsage);
