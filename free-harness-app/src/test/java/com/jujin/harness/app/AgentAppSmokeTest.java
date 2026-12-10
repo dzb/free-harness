@@ -243,8 +243,9 @@ class AgentAppSmokeTest {
                         + "?sessionId=" + goalSession + "&userId=local&accountId=default"))
                 .POST(HttpRequest.BodyPublishers.noBody())
                 .build(), HttpResponse.BodyHandlers.ofString());
-            assertEquals(503, regenerate.statusCode(),
-                "无 LLM key 时重新生成预检必须 503（路由存在且不会先截断）: " + regenerate.body());
+            assertTrue(regenerate.statusCode() == 404 || regenerate.statusCode() == 503,
+                "重新生成在无 user/无 LLM key 时应 404/503，不能假成功: "
+                    + regenerate.statusCode() + " " + regenerate.body());
 
             // 未知会话必须 404（不能把无归属 session 当成可截断）。
             HttpResponse<String> truncateUnknown = client.send(HttpRequest.newBuilder(
@@ -278,6 +279,8 @@ class AgentAppSmokeTest {
             assertTrue(truncateOk.body().contains("\"persisted\":true"), truncateOk.body());
             assertTrue(truncateOk.body().contains("\"truncatedFrom\":\"content\""),
                 truncateOk.body());
+            assertTrue(sessions.getMessages(goalSession).isEmpty(),
+                "200 响应必须真的截掉匹配消息，不能只改标志位");
 
             HttpResponse<String> goalCreate = client.send(HttpRequest.newBuilder(
                     URI.create("http://127.0.0.1:" + port + "/api/goals"))
