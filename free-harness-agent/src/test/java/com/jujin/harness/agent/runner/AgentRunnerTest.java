@@ -337,6 +337,89 @@ class AgentRunnerTest {
     }
 
     @Test
+    void wrapupTimeoutChecksCancellationBeforeReportingTimeout() throws Exception {
+        var turns = new java.util.concurrent.atomic.AtomicInteger();
+        var cancelled = new AtomicBoolean();
+        var chat = new TurnChat() {
+            @Override public TurnReply turn(List<Map<String, Object>> messages, List<ToolDef> tools)
+                    throws java.io.IOException, InterruptedException {
+                if (turns.getAndIncrement() == 0) return reply("");
+                cancelled.set(true);
+                Thread.sleep(120);
+                return reply("late");
+            }
+            @Override public JsonObject structured(String systemPrompt, String userMessage) {
+                return JsonUtils.parseObject("{}");
+            }
+        };
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()),
+            new AgentRunner.RunBudget(3, 300_000, 50), true, 30);
+        var opts = new AgentRunner.Options("preamble", null, false, null, null,
+            "unknown", false, ApprovalScope.ask(), cancelled::get, List::of);
+        var r = runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", opts);
+        assertEquals(AgentRunner.StopReason.CANCELLED, r.reason(),
+            "收尾超时与用户停止撞车时，停止优先，不能报 WRAPUP_TIMEOUT");
+        assertNull(r.answer());
+    }
+
+    @Test
+    void completedWrapupAnswerIsKeptEvenIfCancelledLate() throws Exception {
+        var turns = new java.util.concurrent.atomic.AtomicInteger();
+        var cancelled = new AtomicBoolean();
+        var chat = new TurnChat() {
+            @Override public TurnReply turn(List<Map<String, Object>> messages, List<ToolDef> tools) {
+                if (turns.getAndIncrement() == 0) return reply("");
+                cancelled.set(true);
+                return reply("already complete");
+            }
+            @Override public JsonObject structured(String systemPrompt, String userMessage) {
+                return JsonUtils.parseObject("{}");
+            }
+        };
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()),
+            new AgentRunner.RunBudget(3, 300_000, 10_000), true, 30);
+        var opts = new AgentRunner.Options("preamble", null, false, null, null,
+            "unknown", false, ApprovalScope.ask(), cancelled::get, List::of);
+        var r = runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", opts);
+        assertEquals("already complete", r.answer(),
+            "收尾回答已完整产出时，迟到的取消不能丢弃正文");
+        assertEquals(AgentRunner.StopReason.BUDGET_EXHAUSTED, r.reason());
+    }
+
+    @Test
+    void cancelledEmptyWrapupAnswerReturnsCancelled() throws Exception {
+        var turns = new java.util.concurrent.atomic.AtomicInteger();
+        var cancelled = new AtomicBoolean();
+        var chat = new TurnChat() {
+            @Override public TurnReply turn(List<Map<String, Object>> messages, List<ToolDef> tools) {
+                if (turns.getAndIncrement() == 0) return reply("");
+                cancelled.set(true);
+                return reply("   ");
+            }
+            @Override public JsonObject structured(String systemPrompt, String userMessage) {
+                return JsonUtils.parseObject("{}");
+            }
+        };
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()),
+            new AgentRunner.RunBudget(3, 300_000, 10_000), true, 30);
+        var opts = new AgentRunner.Options("preamble", null, false, null, null,
+            "unknown", false, ApprovalScope.ask(), cancelled::get, List::of);
+        var r = runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", opts);
+        assertEquals(AgentRunner.StopReason.CANCELLED, r.reason(),
+            "收尾只拿到空白正文且已取消时，应按停止处理");
+        assertNull(r.answer());
+    }
+
+    @Test
     void finalWrapupGetsFloorWhenRemainingIsSmall() throws Exception {
         var turns = new java.util.concurrent.atomic.AtomicInteger();
         var chat = new TurnChat() {
