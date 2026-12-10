@@ -195,13 +195,11 @@ public final class ChatSessionStore {
         }
 
         messages.add(message);
-        int addedIndex = messages.size() - 1;
 
         // 限制消息数量；返回被淘汰的消息，避免 ChatBlockStore 全文成为孤儿。
         ChatMessage evicted = null;
         if (messages.size() > MAX_MESSAGES_PER_SESSION) {
             evicted = messages.remove(0);
-            addedIndex--;
         }
 
         // 更新最后活跃时间
@@ -214,14 +212,11 @@ public final class ChatSessionStore {
         if (!persisted && rollbackOnFailure) {
             // 落盘失败时回滚内存，避免恢复流程重试把同一条消息叠加在内存里。
             synchronized (messages) {
-                int idx = addedIndex >= 0 && addedIndex < messages.size()
-                    && messages.get(addedIndex) == message ? addedIndex : -1;
-                if (idx < 0) {
-                    for (int i = 0; i < messages.size(); i++) {
-                        if (messages.get(i) == message) { idx = i; break; }
-                    }
+                if (!messages.isEmpty() && messages.get(messages.size() - 1) == message) {
+                    messages.remove(messages.size() - 1);
+                } else {
+                    messages.remove(message);
                 }
-                if (idx >= 0) messages.remove(idx);
                 if (evicted != null) messages.add(0, evicted);
             }
         }
