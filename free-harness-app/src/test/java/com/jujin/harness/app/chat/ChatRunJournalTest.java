@@ -7,7 +7,6 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -89,6 +88,32 @@ class ChatRunJournalTest {
         journal.finish("closed");
         assertTrue(ChatRunJournal.recover(dir, "sess_4").isEmpty(),
             "channel 被中断关闭后必须重开写 end，不能留下幽灵中断");
+    }
+
+    @Test
+    void failedEndKeepsFinishRetryable() throws Exception {
+        var journal = ChatRunJournal.start(dir, "sess_5", "local", "分析");
+        assertNotNull(journal);
+        Path runDir = dir.resolve("runs").resolve("sess_5");
+        Path file;
+        try (var files = java.nio.file.Files.list(runDir)) {
+            file = files.filter(p -> p.toString().endsWith(".jsonl")).findFirst().orElseThrow();
+        }
+        // 模拟收尾时底层写失败：关闭 channel 并让 reopen 暂时失败。
+        var channelField = ChatRunJournal.class.getDeclaredField("channel");
+        channelField.setAccessible(true);
+        try (var ch = (FileChannel) channelField.get(journal)) {
+            ch.close();
+        }
+        java.nio.file.Files.delete(file);
+        java.nio.file.Files.delete(runDir);
+        journal.finish("closed");   // 第一次 end 写失败，finished 必须保持 false
+        java.nio.file.Files.createDirectories(runDir);
+        java.nio.file.Files.writeString(file, "{\"t\":\"start\"}\n");
+        journal.finish("closed");   // 第二次必须补写 end
+
+        assertTrue(ChatRunJournal.recover(dir, "sess_5").isEmpty(),
+            "end 写失败后再次 finish 必须能补写，不能永久留下未收尾日志");
     }
 
     @Test

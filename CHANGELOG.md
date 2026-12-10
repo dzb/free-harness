@@ -11,6 +11,14 @@
 - 文档注明单用户本地模型：如需真正的多用户登录，另做认证层；反代信任 loopback 的部署仍需反代鉴权。
 - AGENTS / docs/approval-v2 同步。
 
+## Unreleased — journal end 写失败可重试
+
+- `ChatRunJournal.finish` 不再提前置 `finished`：只有 `end` 真正写成功才标记完成；
+  首次写失败会重开并自动重试一次。仍失败则关闭 channel；生产每 run 只调用一次
+  `finish`，此时日志仍无 `end`，会落入与崩溃相同的恢复窗口（不再提前锁死）。
+- `append` 记录最后一条完整行的 `goodLength`，重试前截断半行，避免 end 拼在残行后。
+- 新增「end 写失败后再次 finish 能补写」回归；docs/history-persistence 同步。
+
 ## Unreleased — journal 中断后重开
 
 - `ChatRunJournal.append` 遇到 `ClosedChannelException`（中断落在 write 中途，
