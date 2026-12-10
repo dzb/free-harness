@@ -209,6 +209,7 @@ public final class ChatSessionStore {
 
     /** 账户级索引：sessions/{userId}.{account}.session；默认账户同时写旧索引。 */
     private void writeIndex(String userId, String accountId, String sessionId) {
+        boolean interrupted = Thread.interrupted();
         try {
             java.nio.file.Files.createDirectories(persistDir);
             String account = accountOf(accountId);
@@ -218,7 +219,10 @@ public final class ChatSessionStore {
                 java.nio.file.Files.writeString(legacyIndexPath(userId),
                     safeName(sessionId), java.nio.charset.StandardCharsets.UTF_8);
             }
-        } catch (Exception ignored) { }
+        } catch (Exception ignored) {
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
     }
 
     private Path indexPath(String userId, String accountId) {
@@ -241,6 +245,9 @@ public final class ChatSessionStore {
      */
     private void persistSession(String sessionId, List<ChatMessage> messages) {
         if (persistDir == null) return;
+        // 取消与收尾回答可能同时发生：中断位会让 FileChannel 立即失败，而历史
+        // 已经生成；落盘期间暂时清位，写完恢复，避免既丢回答又把中断状态吞掉。
+        boolean interrupted = Thread.interrupted();
         try {
             java.nio.file.Files.createDirectories(persistDir);
             var rows = new java.util.ArrayList<Map<String, Object>>();
@@ -268,6 +275,8 @@ public final class ChatSessionStore {
             writeMeta(sessionId);
         } catch (Exception e) {
             LOG.warn("会话 {} 落盘失败（不影响对话）: {}", sessionId, e.getMessage());
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
         }
     }
 

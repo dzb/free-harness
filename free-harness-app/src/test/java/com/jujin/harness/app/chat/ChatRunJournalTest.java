@@ -59,6 +59,22 @@ class ChatRunJournalTest {
     }
 
     @Test
+    void interruptBitDoesNotLoseJournalEnd() {
+        var journal = ChatRunJournal.start(dir, "sess_3", "local", "分析");
+        assertNotNull(journal);
+        Thread.currentThread().interrupt();
+        try {
+            journal.finish("closed");
+            assertTrue(Thread.currentThread().isInterrupted(),
+                "写日志只临时清中断位，完成后恢复");
+        } finally {
+            Thread.interrupted();
+        }
+        assertTrue(ChatRunJournal.recover(dir, "sess_3").isEmpty(),
+            "已收尾日志必须能写 end，不能重复恢复");
+    }
+
+    @Test
     void noPersistenceRootIsSafe() {
         assertNull(ChatRunJournal.start(null, "s", "u", "m"));
         assertTrue(ChatRunJournal.recover(null, "s").isEmpty());
