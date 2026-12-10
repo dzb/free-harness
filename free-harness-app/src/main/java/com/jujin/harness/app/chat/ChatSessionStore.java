@@ -176,11 +176,16 @@ public final class ChatSessionStore {
      */
     /** @return 因滚动窗口被淘汰的旧消息（null = 未淘汰），供调用方清理 sidecar */
     public ChatMessage addMessage(String sessionId, ChatMessage message) {
-        return addMessageWithResult(sessionId, message).evicted();
+        return addMessageWithResult(sessionId, message, false).evicted();
     }
 
     /** 添加消息并返回落盘结果（恢复流程需要先确认消息已持久化，再补 journal 标记）。 */
     public AddResult addMessageWithResult(String sessionId, ChatMessage message) {
+        return addMessageWithResult(sessionId, message, true);
+    }
+
+    private AddResult addMessageWithResult(String sessionId, ChatMessage message,
+                                           boolean rollbackOnFailure) {
         loadIfPersisted(sessionId);
         List<ChatMessage> messages = sessionMessages.get(sessionId);
         if (messages == null) {
@@ -204,7 +209,7 @@ public final class ChatSessionStore {
         }
 
         boolean persisted = persistSession(sessionId, messages);
-        if (!persisted) {
+        if (!persisted && rollbackOnFailure) {
             // 落盘失败时回滚内存，避免恢复流程重试把同一条消息叠加在内存里。
             synchronized (messages) {
                 if (!messages.isEmpty() && messages.get(messages.size() - 1) == message) {
