@@ -448,7 +448,9 @@ describe('ChatPanel', () => {
           ],
         })
       }
-      if (url.startsWith('/api/chat/session/regenerate')) return ok({ regenerated: true })
+      if (url.startsWith('/api/chat/session/regenerate')) {
+        return ok({ regenerated: true, persisted: false })
+      }
       if (url === '/api/chat/stream') {
         expect(init?.method).toBe('POST')
         return stream.response
@@ -469,7 +471,75 @@ describe('ChatPanel', () => {
     expect(regenIdx).toBeGreaterThanOrEqual(0)
     expect(streamIdx).toBeGreaterThan(regenIdx)
     expect(JSON.parse(String(calls[streamIdx][1]?.body)).message).toBe('旧问题')
+    expect(document.body.textContent).toContain('重新生成前的截断未落盘')
     stream.close()
+    wrapper.unmount()
+  })
+
+  it('重新生成 persisted=true 不提示落盘失败', async () => {
+    const stream = new ControlledSse()
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('/api/chat/history')) {
+        return ok({
+          current: 'sess_1',
+          sessions: [{ sessionId: 'sess_1', messageCount: 2, preview: '旧问题' }],
+          messages: [
+            { role: 'user', content: '旧问题', timestamp: 1 },
+            { role: 'assistant', content: '旧回答', timestamp: 2 },
+          ],
+        })
+      }
+      if (url.startsWith('/api/chat/session/regenerate')) {
+        return ok({ regenerated: true, persisted: true })
+      }
+      if (url === '/api/chat/stream') return stream.response
+      return ok({})
+    })
+    const wrapper = mountChat(pinia)
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text().includes('重新生成'))!.trigger('click')
+    await flushPromises()
+
+    expect(document.body.textContent).not.toContain('重新生成前的截断未落盘')
+    stream.close()
+    await flushPromises()
+    wrapper.unmount()
+  })
+
+  it('编辑重发 persisted=true 不提示落盘失败', async () => {
+    const stream = new ControlledSse()
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('/api/chat/history')) {
+        return ok({
+          current: 'sess_1',
+          sessions: [{ sessionId: 'sess_1', messageCount: 4, preview: '第一问' }],
+          messages: [
+            { role: 'user', content: '第一问', timestamp: 1 },
+            { role: 'assistant', content: '答一', timestamp: 2 },
+            { role: 'user', content: '要编辑', timestamp: 3 },
+            { role: 'assistant', content: '答二', timestamp: 4 },
+          ],
+        })
+      }
+      if (url.startsWith('/api/chat/session/truncate')) {
+        return ok({ truncated: true, persisted: true })
+      }
+      if (url === '/api/chat/stream') return stream.response
+      return ok({})
+    })
+    const wrapper = mountChat(pinia)
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text().includes('编辑'))!.trigger('click')
+    const editBox = wrapper.find('.edit-box textarea')
+    await editBox.setValue('改后的问题')
+    await wrapper.findAll('button').find((b) => b.text().includes('重发'))!.trigger('click')
+    await flushPromises()
+
+    expect(document.body.textContent).not.toContain('截断未落盘')
+    stream.close()
+    await flushPromises()
     wrapper.unmount()
   })
 
@@ -489,7 +559,9 @@ describe('ChatPanel', () => {
           ],
         })
       }
-      if (url.startsWith('/api/chat/session/truncate')) return ok({ truncated: true })
+      if (url.startsWith('/api/chat/session/truncate')) {
+        return ok({ truncated: true, persisted: false })
+      }
       if (url === '/api/chat/stream') return stream.response
       return ok({})
     })
@@ -515,6 +587,7 @@ describe('ChatPanel', () => {
     const streamIdx = calls.findIndex(([url]) => String(url) === '/api/chat/stream')
     expect(streamIdx).toBeGreaterThan(cutCall)
     expect(JSON.parse(String(calls[streamIdx][1]?.body)).message).toBe('改后的问题')
+    expect(document.body.textContent).toContain('截断未落盘')
     stream.close()
     wrapper.unmount()
   })
