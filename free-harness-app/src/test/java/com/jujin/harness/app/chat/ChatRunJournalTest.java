@@ -6,7 +6,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -114,6 +116,30 @@ class ChatRunJournalTest {
 
         assertTrue(ChatRunJournal.recover(dir, "sess_5").isEmpty(),
             "end 写失败后再次 finish 必须能补写，不能永久留下未收尾日志");
+    }
+
+    @Test
+    void partialTailIsTruncatedAndRecoveredOnce() throws Exception {
+        var journal = ChatRunJournal.start(dir, "sess_6", "local", "分析");
+        assertNotNull(journal);
+        Path runDir = dir.resolve("runs").resolve("sess_6");
+        Path file;
+        try (var files = java.nio.file.Files.list(runDir)) {
+            file = files.filter(p -> p.toString().endsWith(".jsonl")).findFirst().orElseThrow();
+        }
+        var channelField = ChatRunJournal.class.getDeclaredField("channel");
+        channelField.setAccessible(true);
+        try (var ch = (FileChannel) channelField.get(journal)) {
+            ch.close();
+        }
+        // 模拟崩溃留下的半行：没有换行，也不是合法 JSON。
+        java.nio.file.Files.writeString(file, "{\"t\":\"delta\",\"text\":\"unfinished",
+            StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+
+        var first = ChatRunJournal.recover(dir, "sess_6");
+        assertEquals(1, first.size(), "半行之前的内容仍应恢复");
+        assertTrue(ChatRunJournal.recover(dir, "sess_6").isEmpty(),
+            "半行尾部必须先截断再补 end:recovered，不能每次加载都重复恢复");
     }
 
     @Test

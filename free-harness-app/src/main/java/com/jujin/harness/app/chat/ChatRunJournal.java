@@ -261,35 +261,50 @@ final class ChatRunJournal {
         StringBuilder text = new StringBuilder();
         var tools = new ArrayList<String>();
         boolean ended = false;
+        byte[] raw;
         try {
-            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-                if (line.isBlank()) continue;
-                Map<String, Object> m;
-                try {
-                    var o = JsonUtils.parseObject(line);
-                    if (o == null) continue;
-                    m = o.toMap();
-                } catch (Exception brokenTail) {
-                    break;   // 崩溃写到的半行：其后不可信
-                }
-                String t = str(m.get("t"));
-                if ("start".equals(t)) {
-                    startedAt = str(m.get("ts"));
-                } else if ("delta".equals(t)) {
-                    if (text.length() < MAX_TEXT_CHARS) {
-                        text.append(str(m.get("text")));
-                    }
-                } else if ("tool".equals(t)) {
-                    if (tools.size() < 30) {
-                        tools.add(str(m.get("tool")) + " → " + str(m.get("result")));
-                    }
-                } else if ("end".equals(t)) {
-                    ended = true;
-                }
-            }
+            raw = Files.readAllBytes(file);
         } catch (Exception e) {
             LOG.debug("运行日志恢复失败 {}: {}", file, e.getMessage());
             return null;
+        }
+        // 按字节跟踪最后一条完整行：崩溃可能留下半行/坏 UTF-8，直接把
+        // end:recovered 追加在尾部会让下次恢复再次在坏行处 break、反复追加。
+        long goodLength = 0L;
+        int start = 0;
+        for (int i = 0; i <= raw.length; i++) {
+            if (i < raw.length && raw[i] != '\n') continue;
+            int len = i - start;
+            long lineEnd = i < raw.length ? (long) i + 1 : (long) i;
+            if (len > 0) {
+                String line = new String(raw, start, len, StandardCharsets.UTF_8);
+                if (!line.isBlank()) {
+                    Map<String, Object> m;
+                    try {
+                        var o = JsonUtils.parseObject(line);
+                        if (o == null) break;
+                        m = o.toMap();
+                    } catch (Exception brokenTail) {
+                        break;   // 崩溃写到的半行：其后不可信
+                    }
+                    String t = str(m.get("t"));
+                    if ("start".equals(t)) {
+                        startedAt = str(m.get("ts"));
+                    } else if ("delta".equals(t)) {
+                        if (text.length() < MAX_TEXT_CHARS) {
+                            text.append(str(m.get("text")));
+                        }
+                    } else if ("tool".equals(t)) {
+                        if (tools.size() < 30) {
+                            tools.add(str(m.get("tool")) + " → " + str(m.get("result")));
+                        }
+                    } else if ("end".equals(t)) {
+                        ended = true;
+                    }
+                }
+            }
+            goodLength = lineEnd;
+            start = i + 1;
         }
         if (ended) return null;
 
@@ -300,11 +315,21 @@ final class ChatRunJournal {
         }
         if (body.length() > MAX_TEXT_CHARS) body = body.substring(0, MAX_TEXT_CHARS) + "…";
         try {
-            Files.writeString(file, line(Map.of("t", "end", "status", "recovered",
-                "ts", Instant.now().toString())), StandardCharsets.UTF_8,
+            if (goodLength < raw.length) {
+                try (var ch = java.nio.channels.FileChannel.open(
+                        file, StandardOpenOption.WRITE)) {
+                    ch.truncate(goodLength);
+                }
+            }
+            String marker = line(Map.of("t", "end", "status", "recovered",
+                "ts", Instant.now().toString()));
+            if (goodLength > 0 && raw[(int) goodLength - 1] != '\n') marker = "\n" + marker;
+            Files.writeString(file, marker, StandardCharsets.UTF_8,
                 StandardOpenOption.APPEND);
         } catch (Exception e) {
-            LOG.debug("运行日志恢复标记失败 {}: {}", file, e.getMessage());
+            // 标记失败时不要把恢复内容返回给调用方，否则每次加载都会重复追加。
+            LOG.warn("运行日志恢复标记失败 {}: {}", file, e.getMessage());
+            return null;
         }
         return new Recovered(runId, startedAt, body, List.copyOf(tools));
     }
