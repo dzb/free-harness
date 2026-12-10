@@ -14,7 +14,8 @@
 ## Unreleased — truncate 落盘失败边界
 
 - `docs/history-persistence` 收窄口径：截断/重发失败时内存已截断、磁盘仍是旧快照，
-  journal 清理不能阻止重启复活旧内容；后续已改为只有落盘成功才清理（见下条）。
+  journal 清理不能阻止重启复活旧内容；后续已改为只有落盘成功才清理
+  （见「truncate 落盘结果驱动 journal 清理」）。
 
 ## Unreleased — truncate/regenerate 暴露落盘结果
 
