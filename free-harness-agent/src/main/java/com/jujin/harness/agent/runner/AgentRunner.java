@@ -859,10 +859,6 @@ public final class AgentRunner {
             var wrapupBudget = new RunBudget(1, budget.maxChars(), wrapupMs);
             var finalReply = callTurn(messages, List.of(), opts,
                 System.currentTimeMillis(), wrapupBudget);
-            if (isCancelled(opts)) {
-                LOG.info("AgentRunner cancelled after final answer");
-                return cancelledReport(turn, scratchpad, toolsUsed, toolTrace, lastUsage);
-            }
             if (finalReply.usage() != null) lastUsage = finalReply.usage();
             return new RunReport(finalReply.content(), scratchpad, StopReason.BUDGET_EXHAUSTED, turn,
                 List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
@@ -881,6 +877,10 @@ public final class AgentRunner {
             }
             throw e;
         } catch (RuntimeException e) {
+            if (isCancelled(opts)) {
+                LOG.info("AgentRunner cancelled during final-answer failure");
+                return cancelledReport(turn, scratchpad, toolsUsed, toolTrace, lastUsage);
+            }
             LOG.error("AgentRunner final-answer turn failed: {}", e.getMessage(), e);
             return new RunReport(null, scratchpad, StopReason.ERROR, turn,
                 List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
