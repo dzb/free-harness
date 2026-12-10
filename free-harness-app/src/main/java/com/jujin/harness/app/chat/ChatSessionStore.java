@@ -525,7 +525,7 @@ public final class ChatSessionStore {
         return new TruncateResult(removed, persisted);
     }
 
-    /** 截断结果：被移除消息 + 主消息文件是否真正落盘。 */
+    /** 截断结果：被移除消息 + 会话文件（含 meta）是否真正落盘。 */
     public record TruncateResult(List<ChatMessage> removed, boolean persisted) {}
 
     /**
