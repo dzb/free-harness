@@ -974,8 +974,10 @@ public final class ChatAgent {
         var result = chatMemory.addMessageWithResult(sessionId, message, false);
         var active = currentRun.get();
         if (active != null) active.setLastAppendPersisted(result.persisted());
-        cleanupSidecars(blockStore, sessionId, result.evicted());
-        if (result.persisted()) abandonedJournals.seal(sessionId);
+        if (result.persisted()) {
+            cleanupSidecars(blockStore, sessionId, result.evicted());
+            abandonedJournals.seal(sessionId);
+        }
     }
 
     /** 恢复消息专用：先确认落盘，失败时由 store 回滚内存，成功后才清理被淘汰 sidecar。 */
