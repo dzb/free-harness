@@ -96,6 +96,45 @@ class ChatSessionStoreTest {
     }
 
     @Test
+    void addMessageRollbackRemovesOnlyTheFailedAppend(@TempDir Path dir) throws Exception {
+        Path sessions = sandbox(dir);
+        var m = new ChatSessionStore(true);
+        String sid = m.getOrCreateSession("rollbackUser");
+        m.addMessage(sid, ChatMessage.user("old"));
+        Path blocker = sessions.resolve(sid + ".json.tmp");
+        java.nio.file.Files.createDirectories(blocker);
+        try {
+            var result = m.addMessageWithResult(sid, ChatMessage.user("failed"));
+            assertFalse(result.persisted());
+            assertEquals(1, m.getMessages(sid).size());
+            assertEquals("old", m.getMessages(sid).get(0).content());
+        } finally {
+            java.nio.file.Files.deleteIfExists(blocker);
+        }
+    }
+
+    @Test
+    void addMessageRollbackRestoresEvictedAndReturnsNoEviction(@TempDir Path dir) throws Exception {
+        Path sessions = sandbox(dir);
+        var m = new ChatSessionStore(true);
+        String sid = m.getOrCreateSession("rollbackFull");
+        for (int i = 0; i < 100; i++) {
+            m.addMessage(sid, ChatMessage.user("m" + i));
+        }
+        Path blocker = sessions.resolve(sid + ".json.tmp");
+        java.nio.file.Files.createDirectories(blocker);
+        try {
+            var result = m.addMessageWithResult(sid, ChatMessage.user("overflow"));
+            assertFalse(result.persisted());
+            assertNull(result.evicted(), "被淘汰消息已回插内存，不能再交给调用方清理 sidecar");
+            assertEquals(100, m.getMessages(sid).size());
+            assertEquals("m0", m.getMessages(sid).get(0).content());
+        } finally {
+            java.nio.file.Files.deleteIfExists(blocker);
+        }
+    }
+
+    @Test
     void accountsHaveIndependentCurrentSessions(@TempDir Path dir) {
         sandbox(dir);
         var m = new ChatSessionStore(true);
