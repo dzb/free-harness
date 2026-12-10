@@ -14,7 +14,9 @@
 - 正常返回的 assistant 最终回答在返回前已落盘；
 - 恢复前按字节定位最后一条完整行：尾部半行/坏 UTF-8 先截断，再补
   `end:recovered`，避免“恢复标记永远排在坏行后、每次加载重复追加”；最后一条
-  完整行没有换行时补换行再写标记。恢复标记写失败则不返回恢复内容（宁缺不重）。
+  完整行没有换行时补换行再写标记。恢复消息必须先落盘，sink 确认后才截断/写标记；
+  sink 失败则不改 journal，下次继续恢复。恢复标记写失败时删除 journal（消息已落盘），
+  宁缺不重；落盘失败的消息会从内存回滚，避免重试叠加。
 - 停止请求与已完成回答的竞态：`persistSession` / `ChatRunJournal.append` 在 IO
   期间临时清掉线程中断位、写完恢复——中断只表示“停止后续工作”，不能让已经生成的
   回答或 journal `end` 因 `FileChannel` 中断而丢失；若中断恰好落在 write 中途，
@@ -97,6 +99,7 @@ sequenceDiagram
   `interruptBitDoesNotLoseJournalEnd`、`closedChannelIsReopenedForJournalEnd`、
   `failedEndKeepsFinishRetryable`、`partialTailIsTruncatedAndRecoveredOnce`、
   `validTailWithoutNewlineKeepsContent`、`markerWriteFailureDoesNotReturnRecovered`、
+  `recoverySinkRunsBeforeJournalMark`、`recoverySinkSuccessMarksJournal`、
   空 persistence 安全。
 - 既有 `ChatSessionStoreTest` / `RestartResumeTest` 覆盖主消息流与 HITL 重启；
   `check-structure` 校验文件布局。
