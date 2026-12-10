@@ -257,7 +257,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 
 **运行时护栏（不变量）**
 
-- LLM 全局闸门 `LLM_MAX_CONCURRENCY`(4) + 退避；`DIAGNOSIS_TIMEOUT_MINUTES`(25) 整跑预算；SSE 断连 → `ctx.stop()` 中止；AgentRunner 循环外强制收尾轮：优先用剩余墙钟，至少保留 150s（传输层 120s + 余量）；收尾超时记 `WRAPUP_TIMEOUT`（对话面专门文案），收尾期间取消优先记 `CANCELLED`。
+- LLM 全局闸门 `LLM_MAX_CONCURRENCY`(4) + 退避；`DIAGNOSIS_TIMEOUT_MINUTES`(25) 整跑预算；SSE 断连 → `ctx.stop()` 中止；AgentRunner 循环外强制收尾轮：优先用剩余墙钟，至少保留 150s（传输层 120s + 余量）；收尾超时记 `WRAPUP_TIMEOUT`（对话面专门文案），收尾失败/超时/异常期间取消优先记 `CANCELLED`，已完整产出的收尾正文不因迟到取消丢弃。
 - collect/plan/trader/pm 失败或 stop → run 抛错不落缓存；pm-loop 兜底失败仍落账（`status=failed`），但 `findCached`/`existsToday`/`loadToday` 一律排除，不冒充当日完成；诊断入口 `DiagnosisInFlight` 同 (market,code,style,mode) 409；组合回测 `BacktestGuard` single-flight + 开跑 `resetRunCaches()`。
 - 维护窗口 `MaintenanceGuard`（DataPack 导入）：进入时拒绝新工作单元、排空在途（30s 上限，`maintenance.drain.timeout.ms` 可覆盖）；导入走「临时目录解压 → `integrity_check`（file: URI 只读）→ 两级关池 → ATOMIC_MOVE 替换 → 失败自动回滚」。lease 覆盖：诊断 / 组合成交 / 批量评分 / 回测 job+同步端点 / 调度任务（定时+手动）+ 启动自愈；维护中 503 或 skipped-maintenance。**两级关池**：可恢复池（AppDatabases/账号库，失败中止可恢复）→ 主 market.db 池（freeway Database close **不可逆**，最后关；关成功即承诺换库，导入响应带 `restartRequired`——重启生效，此后 market.db 访问 fail-fast）。
 - 诊断读取契约：`DiagnosisScope{FORMAL, ALL}`——`loadLatest`/`loadRecent` **默认 FORMAL**（排除 `orchestration=pm-loop`）；只有 `/history?scope=all` 显式请求才返回 quick，且响应保留 orchestration 供 UI 标记。

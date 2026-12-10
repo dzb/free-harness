@@ -859,6 +859,10 @@ public final class AgentRunner {
             var wrapupBudget = new RunBudget(1, budget.maxChars(), wrapupMs);
             var finalReply = callTurn(messages, List.of(), opts,
                 System.currentTimeMillis(), wrapupBudget);
+            if (isCancelled(opts) && (finalReply.content() == null || finalReply.content().isBlank())) {
+                LOG.info("AgentRunner cancelled with empty final answer");
+                return cancelledReport(turn, scratchpad, toolsUsed, toolTrace, lastUsage);
+            }
             if (finalReply.usage() != null) lastUsage = finalReply.usage();
             return new RunReport(finalReply.content(), scratchpad, StopReason.BUDGET_EXHAUSTED, turn,
                 List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
