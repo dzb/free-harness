@@ -13,9 +13,10 @@
 
 ## Unreleased — 收尾超时取消竞态
 
-- `AgentRunner` 强制收尾轮在超时返回、或收尾回答返回后复查取消信号：用户停止优先
-  返回 `CANCELLED`，不再把「刚好点停止」误报为 `WRAPUP_TIMEOUT`/正常收尾。
-- 新增收尾超时与取消撞车回归；docs/approval-v2、AGENTS 同步。
+- `AgentRunner` 强制收尾轮在超时/异常返回时复查取消信号：用户停止优先返回
+  `CANCELLED`，不再把「刚好点停止」误报为 `WRAPUP_TIMEOUT`/通用失败。
+- 已完整产出的收尾回答不因迟到的取消而丢弃。
+- 新增收尾超时与取消撞车、迟到取消保留回答回归；docs/approval-v2、AGENTS 同步。
 
 ## Unreleased — 收尾超时单独文案
 
