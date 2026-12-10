@@ -72,8 +72,11 @@ public final class ChatAgent {
     /** 当前线程占住的会话运行（供 handleGeneralChat/底层检查取消）。 */
     private final ThreadLocal<ChatSessionRuns.ActiveRun> currentRun = new ThreadLocal<>();
     /** 本进程内已 abandon 的 journal run：消息未落盘时先不恢复，等下次进程启动再恢复。 */
-    private final java.util.Set<String> abandonedJournalRuns =
-        java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.Map<String, java.util.Set<String>> abandonedJournalRuns =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    /** abandon runId → journal 文件；后续会话落盘成功后删除，避免重启再恢复一份。 */
+    private final java.util.Map<String, java.nio.file.Path> abandonedJournalFiles =
+        new java.util.concurrent.ConcurrentHashMap<>();
     /** 审批决策审计（append-only JSONL；不参与权限判定，写失败不阻断审批）。 */
     private final ApprovalAudit approvalAudit = new ApprovalAudit();
     /** 会话级审批上下文：模式 + 「总是允许」记忆。重启丢失（宁可多问一次）。 */
@@ -353,7 +356,10 @@ public final class ChatAgent {
             if (journal != null) {
                 if (run.lastAppendPersisted()) journal.finish("closed");
                 else {
-                    abandonedJournalRuns.add(journal.runId());
+                    abandonedJournalRuns
+                        .computeIfAbsent(sessionId, k -> java.util.concurrent.ConcurrentHashMap.newKeySet())
+                        .add(journal.runId());
+                    abandonedJournalFiles.put(journal.runId(), journal.file());
                     journal.abandon("final message not persisted");
                 }
             }
@@ -976,6 +982,26 @@ public final class ChatAgent {
         var active = currentRun.get();
         if (active != null) active.setLastAppendPersisted(result.persisted());
         cleanupSidecars(blockStore, sessionId, result.evicted());
+        if (result.persisted()) sealAbandonedJournals(sessionId);
+    }
+
+    /** 会话已经成功落盘（包含此前失败的回答）后，删除遗留 journal，避免重启重复恢复。 */
+    private void sealAbandonedJournals(String sessionId) {
+        var ids = abandonedJournalRuns.get(sessionId);
+        if (ids == null) return;
+        for (var it = ids.iterator(); it.hasNext(); ) {
+            String runId = it.next();
+            var file = abandonedJournalFiles.get(runId);
+            if (file == null) { it.remove(); continue; }
+            try {
+                java.nio.file.Files.deleteIfExists(file);
+                abandonedJournalFiles.remove(runId);
+                it.remove();
+            } catch (Exception e) {
+                LOG.warn("删除已封存 journal 失败 {}: {}", file, e.getMessage());
+            }
+        }
+        if (ids.isEmpty()) abandonedJournalRuns.remove(sessionId);
     }
 
     /** 恢复消息专用：先确认落盘，失败时由 store 回滚内存，成功后才清理被淘汰 sidecar。 */
@@ -1072,7 +1098,8 @@ public final class ChatAgent {
         if (sessionsDir == null || sessionId == null || sessionId.isBlank()) return;
         if (sessionRuns.active(sessionId) != null) return;
         ChatRunJournal.recover(sessionsDir, sessionId, r -> {
-            if (abandonedJournalRuns.contains(r.runId())) return false;
+            var abandoned = abandonedJournalRuns.get(sessionId);
+            if (abandoned != null && abandoned.contains(r.runId())) return false;
             String head = "⚠️ 上次运行在生成中中断"
                 + (r.startedAt().isBlank() ? "" : "（开始于 " + r.startedAt() + "）")
                 + "。以下为已生成的部分内容：\n\n";
@@ -1248,6 +1275,8 @@ public final class ChatAgent {
             chatQueue.cancel(sessionId);
             chatQueue.clear(sessionId);
             ChatRunJournal.clear(sessionsDir, sessionId);
+            var abandoned = abandonedJournalRuns.remove(sessionId);
+            if (abandoned != null) abandoned.forEach(abandonedJournalFiles::remove);
             goals.clear(sessionId);
             chatMemory.clearSession(sessionId);
             approvalScopes.remove(sessionId);
@@ -1514,7 +1543,10 @@ public final class ChatAgent {
             if (journal != null) {
                 if (run.lastAppendPersisted()) journal.finish("closed");
                 else {
-                    abandonedJournalRuns.add(journal.runId());
+                    abandonedJournalRuns
+                        .computeIfAbsent(sessionId, k -> java.util.concurrent.ConcurrentHashMap.newKeySet())
+                        .add(journal.runId());
+                    abandonedJournalFiles.put(journal.runId(), journal.file());
                     journal.abandon("final message not persisted");
                 }
             }
