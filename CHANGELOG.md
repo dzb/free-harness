@@ -11,6 +11,13 @@
 - 文档注明单用户本地模型：如需真正的多用户登录，另做认证层；反代信任 loopback 的部署仍需反代鉴权。
 - AGENTS / docs/approval-v2 同步。
 
+## Unreleased — journal 中断后重开
+
+- `ChatRunJournal.append` 遇到 `ClosedChannelException`（中断落在 write 中途，
+  InterruptibleChannel 已永久关闭）时重开文件再写；保证 `end:closed` 落盘，
+  不会在下次加载重复追加「上次运行中断」。
+- 新增「channel 被关闭后仍能写 journal end」回归；docs/history-persistence 同步。
+
 ## Unreleased — 中断位不阻断历史落盘
 
 - 停止请求与收尾回答可能同时发生：`ChatSessionStore.persistSession` 在落盘前清掉

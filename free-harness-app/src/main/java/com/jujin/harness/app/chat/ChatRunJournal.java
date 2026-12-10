@@ -47,7 +47,7 @@ final class ChatRunJournal {
     private static final Object RECOVER_LOCK = new Object();
 
     private final Path file;
-    private final FileChannel channel;
+    private FileChannel channel;
     private final Object writeLock = new Object();
     private int events;
     private volatile boolean finished;
@@ -147,15 +147,36 @@ final class ChatRunJournal {
             // 导致 end 写不进去、下次加载重复恢复。写日志期间暂时清位，写完恢复。
             boolean interrupted = Thread.interrupted();
             try {
-                channel.write(ByteBuffer.wrap(line.getBytes(StandardCharsets.UTF_8)));
-                events++;
-                if (force || events % 8 == 0) channel.force(false);
+                try {
+                    write(line, force);
+                } catch (java.nio.channels.ClosedChannelException closed) {
+                    // 中断可能落在上一次 write 的中途，channel 已永久关闭；重开再写。
+                    boolean interruptedDuringWrite = Thread.interrupted();
+                    try {
+                        reopen();
+                        write(line, force);
+                    } finally {
+                        if (interruptedDuringWrite) Thread.currentThread().interrupt();
+                    }
+                }
             } catch (Exception e) {
                 LOG.debug("运行日志写入失败 {}: {}", file, e.getMessage());
             } finally {
-                if (interrupted) Thread.currentThread().interrupt();
+                if (interrupted || Thread.interrupted()) Thread.currentThread().interrupt();
             }
         }
+    }
+
+    private void write(String line, boolean force) throws IOException {
+        channel.write(ByteBuffer.wrap(line.getBytes(StandardCharsets.UTF_8)));
+        events++;
+        if (force || events % 8 == 0) channel.force(false);
+    }
+
+    private void reopen() throws IOException {
+        try { channel.close(); } catch (IOException ignored) { }
+        channel = FileChannel.open(file, StandardOpenOption.CREATE,
+            StandardOpenOption.WRITE, StandardOpenOption.APPEND);
     }
 
     private static String line(Map<String, Object> map) {
