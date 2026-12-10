@@ -22,7 +22,7 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * F6（审计 2026-11-19）：完整 12 模块 composition 的启动/关闭 smoke 测试。
+ * F6（审计 2026-11-19）：完整 14 模块 composition 的启动/关闭 smoke 测试。
  *
  * <p>此前 CI 只有部分模块的容器测试与 hook ordering 测试——AgentApp 的启动偏移
  * （缺失 binding / 端口 / 数据目录错误）只能靠人工 smoke 发现。本测试在 CI 里
@@ -40,8 +40,10 @@ import static org.junit.jupiter.api.Assertions.*;
 class AgentAppSmokeTest {
 
     private static final java.util.List<String> MANAGED_PROPS = java.util.List.of(
-        "harness.app.dir", "harness.data.dir", "freeway.db.url", "freeway.db.username",
-        "freeway.db.password", "freeway.data.firstboot.skip", "freeway.data.warmup.skip",
+        "harness.app.dir", "harness.data.dir", "harness.config.dir",
+        "freeway.db.url", "freeway.db.username", "freeway.db.password",
+        "freeway.http.server.port",
+        "freeway.data.firstboot.skip", "freeway.data.warmup.skip",
         "freeway.data.catchup.skip", "freeway.data.universe.autoseed",
         "freeway.scheduler.daily.skip", "LLM_API_KEY");
 
@@ -310,8 +312,11 @@ class AgentAppSmokeTest {
             app.close();   // 完整停机路径：scheduler exec / FlowDriver executor / 缓存 hook
         }
         // close 后断言：进程级默认值零泄漏（F2——默认值在 provider tier，不写 sysprop）
-        assertEquals(savedProps.get("freeway.db.url"), System.getProperty("freeway.db.url"),
-            "AppConfigLoader/AgentApp 不得向 JVM 泄漏配置 sysprop");
+        for (String key : java.util.List.of("freeway.db.url", "freeway.db.username",
+                "freeway.db.password", "freeway.http.server.port")) {
+            assertEquals(savedProps.get(key), System.getProperty(key),
+                "AppConfigLoader/AgentApp 不得向 JVM 泄漏配置 sysprop: " + key);
+        }
     }
 
     @Test
@@ -423,9 +428,18 @@ class AgentAppSmokeTest {
     }
 
     private AppRuntime startApp(Path dir) throws Exception {
-        for (String key : MANAGED_PROPS) savedProps.putIfAbsent(key, System.getProperty(key));
+        if (System.getenv("HARNESS_APP_DIR") != null) {
+            fail("HARNESS_APP_DIR 环境变量优先于 sysprop，无法保证 smoke 沙箱；请先取消该变量");
+        }
+        if (System.getenv("HARNESS_CONFIG_DIR") != null) {
+            fail("HARNESS_CONFIG_DIR 环境变量优先于 sysprop，无法保证 smoke 沙箱；请先取消该变量");
+        }
+        for (String key : MANAGED_PROPS) {
+            if (!savedProps.containsKey(key)) savedProps.put(key, System.getProperty(key));
+        }
         System.setProperty("harness.app.dir", dir.resolve("app").toString());
         System.setProperty("harness.data.dir", dir.resolve("data").toString());
+        System.setProperty("harness.config.dir", dir.resolve("config").toString());
         // freeway.db.* 不设 sysprop——由 AppConfigLoader 的 AppDefaultsProvider tier
         // 兜底（F2 端到端验证：完整 composition 下默认值 provider 生效且零 sysprop 泄漏）。
         // 禁网开关（值等于生产语义：跳过自举采集，不改变装配）
@@ -444,8 +458,9 @@ class AgentAppSmokeTest {
         Files.createDirectories(dir.resolve("app"));
         Files.createDirectories(dir.resolve("data"));
 
-        // 预置股票索引缓存 → DataLayout.cacheDir() = <app>/cache，必须与读取侧同源
-        Path cacheDir = dir.resolve("app").resolve("cache");
+        // 预置股票索引缓存 → 直接使用读取侧 DataLayout.cacheDir()，避免路径漂移触网
+        Path cacheDir = com.jujin.harness.kernel.DataLayout.cacheDir();
+        assertTrue(cacheDir.startsWith(dir), "cacheDir 必须落在 @TempDir 沙箱: " + cacheDir);
         Files.createDirectories(cacheDir);
         Files.writeString(cacheDir.resolve("stocks.jsonl"),
             "{\"code\":\"600519\",\"name\":\"贵州茅台\",\"market\":\"CN\","
