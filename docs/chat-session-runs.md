@@ -70,7 +70,8 @@ record ChatSessionStatus(
 5. `AgentRunner` 的失败/超时出口优先返回 `StopReason.CANCELLED`，`ChatAgent.chatReply`
    落“已停止本次回答”；若收尾已产出非空正文，迟到的停止保留正文并返回
    `StopReason.BUDGET_EXHAUSTED`，不把整段回答替换成停止提示。`ChatAgent` finally
-   清掉线程中断位并释放占位。
+   清掉线程中断位并释放占位；`ChatSessionStore.persistSession` 也会在落盘前清一次，
+   保证“停止”与“已完成回答”撞车时历史仍能写入。
 
 停止只结束当前 chat run：不清 history、不删会话、不消费未决审批。审批卡仍需
 用户批准/拒绝/跳过。

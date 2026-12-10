@@ -11,6 +11,13 @@
 - 文档注明单用户本地模型：如需真正的多用户登录，另做认证层；反代信任 loopback 的部署仍需反代鉴权。
 - AGENTS / docs/approval-v2 同步。
 
+## Unreleased — 中断位不阻断历史落盘
+
+- 停止请求与收尾回答可能同时发生：`ChatSessionStore.persistSession` 在落盘前清掉
+  线程中断位，避免 `FileChannel` 立即失败导致已返回的回答刷新后消失。
+- 新增「中断位下已完成回答仍可重启恢复」回归；docs/history-persistence、
+  docs/chat-session-runs 同步。
+
 ## Unreleased — 收尾超时取消竞态
 
 - `AgentRunner` 强制收尾轮在超时/异常返回时复查取消信号：用户停止优先返回
