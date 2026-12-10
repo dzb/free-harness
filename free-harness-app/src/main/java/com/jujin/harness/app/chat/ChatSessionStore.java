@@ -175,7 +175,7 @@ public final class ChatSessionStore {
      * 添加消息到会话
      */
     /** @return 因滚动窗口被淘汰的旧消息（null = 未淘汰），供调用方清理 sidecar */
-    ChatMessage addMessage(String sessionId, ChatMessage message) {
+    public ChatMessage addMessage(String sessionId, ChatMessage message) {
         return addMessageWithResult(sessionId, message, false).evicted();
     }
 

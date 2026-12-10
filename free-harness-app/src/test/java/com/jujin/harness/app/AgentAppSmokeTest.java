@@ -9,8 +9,6 @@ import com.jujin.freeway.db.DbModule;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -36,24 +34,25 @@ import static org.junit.jupiter.api.Assertions.*;
  * </ul>
  * 不触网、不写真实数据目录——hermetic，进 CI gate。
  */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class AgentAppSmokeTest {
 
-    private static final java.util.List<String> MANAGED_PROPS = java.util.List.of(
-        "harness.app.dir", "harness.data.dir", "freeway.db.url", "freeway.db.username",
-        "freeway.db.password", "freeway.data.firstboot.skip", "freeway.data.warmup.skip",
-        "freeway.data.catchup.skip", "freeway.data.universe.autoseed",
-        "freeway.scheduler.daily.skip", "LLM_API_KEY");
-
-    private final java.util.Map<String, String> savedProps = new java.util.LinkedHashMap<>();
+    private String prevAppDir, prevDataDir;
 
     @AfterEach
     void clearProps() {
-        for (var e : savedProps.entrySet()) {
-            if (e.getValue() == null) System.clearProperty(e.getKey());
-            else System.setProperty(e.getKey(), e.getValue());
+        restore("harness.app.dir", prevAppDir);
+        restore("harness.data.dir", prevDataDir);
+        for (String k : new String[]{"freeway.db.url", "freeway.db.username", "freeway.db.password",
+                "freeway.data.firstboot.skip", "freeway.data.warmup.skip",
+                "freeway.data.catchup.skip", "freeway.data.universe.autoseed",
+                "freeway.scheduler.daily.skip", "LLM_API_KEY"}) {
+            System.clearProperty(k);
         }
-        savedProps.clear();
+    }
+
+    private static void restore(String key, String previous) {
+        if (previous == null) System.clearProperty(key);
+        else System.setProperty(key, previous);
     }
 
     @Test
@@ -310,7 +309,7 @@ class AgentAppSmokeTest {
             app.close();   // 完整停机路径：scheduler exec / FlowDriver executor / 缓存 hook
         }
         // close 后断言：进程级默认值零泄漏（F2——默认值在 provider tier，不写 sysprop）
-        assertEquals(savedProps.get("freeway.db.url"), System.getProperty("freeway.db.url"),
+        assertNull(System.getProperty("freeway.db.url"),
             "AppConfigLoader/AgentApp 不得向 JVM 泄漏配置 sysprop");
     }
 
@@ -341,7 +340,7 @@ class AgentAppSmokeTest {
 
             // 编辑重发：先放一条可匹配的 user 消息，200 响应必须暴露 persisted:true。
             var sessions = app.get(com.jujin.harness.app.chat.ChatSessionStore.class);
-            sessions.addMessageWithResult(goalSession,
+            sessions.addMessage(goalSession,
                 com.jujin.harness.app.chat.ChatMessage.user("edit-me"));
             // 已有消息但 content 不匹配：仍必须 404（不能假成功）。
             HttpResponse<String> truncateNoMatch = client.send(HttpRequest.newBuilder(
@@ -366,7 +365,7 @@ class AgentAppSmokeTest {
                 "200 响应必须真的截掉匹配消息，不能只改标志位");
 
             // regenerate 成功态：persisted 字段必须暴露。
-            sessions.addMessageWithResult(goalSession,
+            sessions.addMessage(goalSession,
                 com.jujin.harness.app.chat.ChatMessage.user("regen-me"));
             HttpResponse<String> regenerateOk = client.send(HttpRequest.newBuilder(
                     URI.create("http://127.0.0.1:" + port + "/api/chat/session/regenerate"
@@ -382,7 +381,7 @@ class AgentAppSmokeTest {
                 "regenerate 200 必须真的截掉最后一条 user");
 
             // persisted=false 的 HTTP 面：用同名 .tmp 目录让原子写确定性失败。
-            sessions.addMessageWithResult(goalSession,
+            sessions.addMessage(goalSession,
                 com.jujin.harness.app.chat.ChatMessage.user("fail-me"));
             Path sessionsDir = com.jujin.harness.kernel.DataLayout.sessionsDir();
             Path blocker = sessionsDir.resolve(goalSession + ".json.tmp");
@@ -404,7 +403,7 @@ class AgentAppSmokeTest {
             }
 
             // 旧 index 路径：仍兼容并返回 truncatedFrom=index。
-            sessions.addMessageWithResult(goalSession,
+            sessions.addMessage(goalSession,
                 com.jujin.harness.app.chat.ChatMessage.user("index-me"));
             HttpResponse<String> truncateIndex = client.send(HttpRequest.newBuilder(
                     URI.create("http://127.0.0.1:" + port + "/api/chat/session/truncate"
@@ -423,9 +422,8 @@ class AgentAppSmokeTest {
     }
 
     private AppRuntime startApp(Path dir) throws Exception {
-        for (String key : MANAGED_PROPS) savedProps.putIfAbsent(key, System.getProperty(key));
-        System.setProperty("harness.app.dir", dir.resolve("app").toString());
-        System.setProperty("harness.data.dir", dir.resolve("data").toString());
+        prevAppDir = System.setProperty("harness.app.dir", dir.resolve("app").toString());
+        prevDataDir = System.setProperty("harness.data.dir", dir.resolve("data").toString());
         // freeway.db.* 不设 sysprop——由 AppConfigLoader 的 AppDefaultsProvider tier
         // 兜底（F2 端到端验证：完整 composition 下默认值 provider 生效且零 sysprop 泄漏）。
         // 禁网开关（值等于生产语义：跳过自举采集，不改变装配）
