@@ -43,7 +43,8 @@ class AgentAppSmokeTest {
         for (String k : new String[]{"harness.app.dir", "harness.data.dir", "freeway.db.url",
                 "freeway.db.username", "freeway.db.password", "freeway.data.firstboot.skip",
                 "freeway.data.warmup.skip", "freeway.data.catchup.skip",
-                "freeway.data.universe.autoseed", "freeway.scheduler.daily.skip"}) {
+                "freeway.data.universe.autoseed", "freeway.scheduler.daily.skip",
+                "LLM_API_KEY"}) {
             System.clearProperty(k);
         }
     }
@@ -62,6 +63,8 @@ class AgentAppSmokeTest {
         // 否则会在 smoke 容器里真跑全市场采集/自动诊断
         System.setProperty("freeway.scheduler.daily.skip", "true");
         System.setProperty("freeway.data.universe.autoseed", "false");
+        // 让 regenerate 的成功路径可达；测试不会真正发起 LLM 请求。
+        System.setProperty("LLM_API_KEY", "sk-test");
 
         // 镜像 AgentApp.initDataDirs 的最小前置：app 级数据目录先建出来
         // （AppDefaultsProvider 的 db.url 指向 harness.app.dir/data/market.db）
@@ -281,6 +284,56 @@ class AgentAppSmokeTest {
                 truncateOk.body());
             assertTrue(sessions.getMessages(goalSession).isEmpty(),
                 "200 响应必须真的截掉匹配消息，不能只改标志位");
+
+            // regenerate 成功态：persisted 字段必须暴露。
+            sessions.addMessage(goalSession,
+                com.jujin.harness.app.chat.ChatMessage.user("regen-me"));
+            HttpResponse<String> regenerateOk = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/chat/session/regenerate"
+                        + "?sessionId=" + goalSession + "&userId=local&accountId=default"))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, regenerateOk.statusCode(), regenerateOk.body());
+            assertTrue(regenerateOk.body().contains("\"persisted\":true"), regenerateOk.body());
+            assertTrue(sessions.getMessages(goalSession).isEmpty(),
+                "regenerate 200 必须真的截掉最后一条 user");
+
+            // persisted=false 的 HTTP 面：目录不可写时 200 但字段必须为 false。
+            sessions.addMessage(goalSession,
+                com.jujin.harness.app.chat.ChatMessage.user("fail-me"));
+            Path sessionsDir = com.jujin.harness.kernel.DataLayout.sessionsDir();
+            if (sessionsDir.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+                var originalPerms = Files.getPosixFilePermissions(sessionsDir);
+                try {
+                    Files.setPosixFilePermissions(sessionsDir,
+                        java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
+                    HttpResponse<String> truncateFail = client.send(HttpRequest.newBuilder(
+                            URI.create("http://127.0.0.1:" + port + "/api/chat/session/truncate"
+                                + "?sessionId=" + goalSession + "&userId=local&accountId=default"
+                                + "&content=fail-me"))
+                        .POST(HttpRequest.BodyPublishers.noBody())
+                        .build(), HttpResponse.BodyHandlers.ofString());
+                    assertEquals(200, truncateFail.statusCode(), truncateFail.body());
+                    assertTrue(truncateFail.body().contains("\"persisted\":false"),
+                        truncateFail.body());
+                } finally {
+                    Files.setPosixFilePermissions(sessionsDir, originalPerms);
+                }
+            }
+
+            // 旧 index 路径：仍兼容并返回 truncatedFrom=index。
+            sessions.addMessage(goalSession,
+                com.jujin.harness.app.chat.ChatMessage.user("index-me"));
+            HttpResponse<String> truncateIndex = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/chat/session/truncate"
+                        + "?sessionId=" + goalSession + "&userId=local&accountId=default&index=0"))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, truncateIndex.statusCode(), truncateIndex.body());
+            assertTrue(truncateIndex.body().contains("\"truncatedFrom\":\"index\""),
+                truncateIndex.body());
+            assertTrue(truncateIndex.body().contains("\"persisted\":true"),
+                truncateIndex.body());
 
             HttpResponse<String> goalCreate = client.send(HttpRequest.newBuilder(
                     URI.create("http://127.0.0.1:" + port + "/api/goals"))
