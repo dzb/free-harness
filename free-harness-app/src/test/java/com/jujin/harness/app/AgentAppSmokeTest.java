@@ -40,13 +40,19 @@ class AgentAppSmokeTest {
 
     @AfterEach
     void clearProps() {
-        for (String k : new String[]{"harness.app.dir", "harness.data.dir", "freeway.db.url",
-                "freeway.db.username", "freeway.db.password", "freeway.data.firstboot.skip",
-                "freeway.data.warmup.skip", "freeway.data.catchup.skip",
-                "freeway.data.universe.autoseed", "freeway.scheduler.daily.skip",
-                "LLM_API_KEY"}) {
+        restore("harness.app.dir", prevAppDir);
+        restore("harness.data.dir", prevDataDir);
+        for (String k : new String[]{"freeway.db.url", "freeway.db.username", "freeway.db.password",
+                "freeway.data.firstboot.skip", "freeway.data.warmup.skip",
+                "freeway.data.catchup.skip", "freeway.data.universe.autoseed",
+                "freeway.scheduler.daily.skip", "LLM_API_KEY"}) {
             System.clearProperty(k);
         }
+    }
+
+    private static void restore(String key, String previous) {
+        if (previous == null) System.clearProperty(key);
+        else System.setProperty(key, previous);
     }
 
     @Test

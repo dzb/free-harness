@@ -508,7 +508,7 @@ public final class ChatSessionStore {
         return truncateFromWithResult(sessionId, index).removed();
     }
 
-    /** 截断并返回落盘结果；调用方据此决定是否清理依赖旧快照的 journal。 */
+    /** 截断并返回落盘结果；失败时内存已截断、磁盘保留旧快照，调用方不得清理 journal/sidecar。 */
     public TruncateResult truncateFromWithResult(String sessionId, int index) {
         loadIfPersisted(sessionId);
         List<ChatMessage> messages = sessionMessages.get(sessionId);
