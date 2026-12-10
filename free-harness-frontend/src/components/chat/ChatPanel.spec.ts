@@ -536,6 +536,10 @@ describe('ChatPanel', () => {
     await flushPromises()
 
     expect(document.body.textContent).not.toContain('重新生成前的截断未落盘')
+    const calls = vi.mocked(fetch).mock.calls
+    expect(calls.some(([url]) => String(url).includes('/api/chat/session/regenerate'))).toBe(true)
+    expect(calls.some(([url]) => String(url) === '/api/chat/stream')).toBe(true)
+    expect(document.body.textContent).not.toContain('重新生成失败')
     stream.close()
     await flushPromises()
     wrapper.unmount()

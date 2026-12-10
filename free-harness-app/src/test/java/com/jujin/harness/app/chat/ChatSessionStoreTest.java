@@ -75,6 +75,9 @@ class ChatSessionStoreTest {
         Path sessions = sandbox(dir);
         var m = new ChatSessionStore(true);
         String sid = m.getOrCreateSession("truncateUser");
+        m.bumpTurn(sid);
+        m.noteAttachments(sid, List.of("att-old"));
+        m.noteMemorySnapshot(sid, "旧分支记忆");
         m.addMessage(sid, ChatMessage.user("一"));
         m.addMessage(sid, ChatMessage.assistant("二"));
         m.addMessage(sid, ChatMessage.user("三"));
@@ -87,6 +90,10 @@ class ChatSessionStoreTest {
             var result = m.truncateFromWithResult(sid, 1);
             assertEquals(2, result.removed().size());
             assertFalse(result.persisted(), "目录不可写时必须返回落盘失败");
+            assertEquals(List.of("att-old"), m.recentAttachments(sid),
+                "落盘失败时不能先清掉旧附件窗口");
+            assertEquals("旧分支记忆", m.memorySnapshot(sid),
+                "落盘失败时不能先清掉旧记忆快照");
         } finally {
             java.nio.file.Files.setPosixFilePermissions(sessions, original);
         }
