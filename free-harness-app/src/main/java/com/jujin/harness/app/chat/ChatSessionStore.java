@@ -242,6 +242,9 @@ public final class ChatSessionStore {
     private void persistSession(String sessionId, List<ChatMessage> messages) {
         if (persistDir == null) return;
         try {
+            // 取消与收尾回答可能同时发生：中断位会让 FileChannel 立即失败，而历史
+            // 已经生成；落盘优先于残留中断位，避免「已返回的回答刷新后消失」。
+            Thread.interrupted();
             java.nio.file.Files.createDirectories(persistDir);
             var rows = new java.util.ArrayList<Map<String, Object>>();
             // 快照迭代：addMessage 与 truncate/clear 可能并发，synchronizedList 的
