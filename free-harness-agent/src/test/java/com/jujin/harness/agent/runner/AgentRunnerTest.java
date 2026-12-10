@@ -312,6 +312,81 @@ class AgentRunnerTest {
     }
 
     @Test
+    void finalWrapupUsesRemainingBudgetWhenLarger() throws Exception {
+        var turns = new java.util.concurrent.atomic.AtomicInteger();
+        var chat = new TurnChat() {
+            @Override public TurnReply turn(List<Map<String, Object>> messages, List<ToolDef> tools)
+                    throws java.io.IOException, InterruptedException {
+                if (turns.getAndIncrement() == 0) return reply("");
+                Thread.sleep(120);
+                return reply("late but valid");
+            }
+            @Override public JsonObject structured(String systemPrompt, String userMessage) {
+                return JsonUtils.parseObject("{}");
+            }
+        };
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()),
+            new AgentRunner.RunBudget(3, 300_000, 10_000), true, 30);
+        var r = runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+        assertEquals("late but valid", r.answer(),
+            "还剩较多墙钟时，收尾不能被 30ms 测试超时误杀");
+        assertEquals(AgentRunner.StopReason.BUDGET_EXHAUSTED, r.reason());
+    }
+
+    @Test
+    void finalWrapupGetsFloorWhenRemainingIsSmall() throws Exception {
+        var turns = new java.util.concurrent.atomic.AtomicInteger();
+        var chat = new TurnChat() {
+            @Override public TurnReply turn(List<Map<String, Object>> messages, List<ToolDef> tools)
+                    throws java.io.IOException, InterruptedException {
+                if (turns.getAndIncrement() == 0) return reply("");
+                Thread.sleep(500);
+                return reply("floor saved me");
+            }
+            @Override public JsonObject structured(String systemPrompt, String userMessage) {
+                return JsonUtils.parseObject("{}");
+            }
+        };
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()),
+            new AgentRunner.RunBudget(3, 300_000, 300), true, 1_500);
+        var r = runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+        assertEquals("floor saved me", r.answer(),
+            "剩余墙钟不足收尾窗口时，必须补到 wrapupTimeoutMs");
+        assertEquals(AgentRunner.StopReason.BUDGET_EXHAUSTED, r.reason());
+    }
+
+    @Test
+    void finalWrapupHasIndependentTimeout() throws Exception {
+        var slow = new TurnChat() {
+            @Override public TurnReply turn(List<Map<String, Object>> messages, List<ToolDef> tools)
+                    throws java.io.IOException, InterruptedException {
+                Thread.sleep(120);
+                return reply("late");
+            }
+            @Override public JsonObject structured(String systemPrompt, String userMessage) {
+                return JsonUtils.parseObject("{}");
+            }
+        };
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(slow, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()),
+            new AgentRunner.RunBudget(3, 300_000, 50), true, 30);
+        long started = System.currentTimeMillis();
+        var r = runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+        assertTrue(System.currentTimeMillis() - started < 1_000,
+            "收尾轮超时必须真正取消等待");
+        assertEquals(AgentRunner.StopReason.BUDGET_EXHAUSTED, r.reason());
+        assertNull(r.answer(), "收尾轮也有独立超时，不能无限挂住会话");
+    }
+
+    @Test
     void toolCallExecutesViaRuntimeThenAnswers() throws Exception {
         var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), AgentRunner.RunBudget.of(4));
         c.chat.turns.add(toolTurn("c1", "t1", "茅台"));
