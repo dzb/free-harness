@@ -448,7 +448,9 @@ describe('ChatPanel', () => {
           ],
         })
       }
-      if (url.startsWith('/api/chat/session/regenerate')) return ok({ regenerated: true })
+      if (url.startsWith('/api/chat/session/regenerate')) {
+        return ok({ regenerated: true, persisted: false })
+      }
       if (url === '/api/chat/stream') {
         expect(init?.method).toBe('POST')
         return stream.response
@@ -469,6 +471,7 @@ describe('ChatPanel', () => {
     expect(regenIdx).toBeGreaterThanOrEqual(0)
     expect(streamIdx).toBeGreaterThan(regenIdx)
     expect(JSON.parse(String(calls[streamIdx][1]?.body)).message).toBe('旧问题')
+    expect(document.body.textContent).toContain('重新生成前的截断未落盘')
     stream.close()
     wrapper.unmount()
   })
@@ -489,7 +492,9 @@ describe('ChatPanel', () => {
           ],
         })
       }
-      if (url.startsWith('/api/chat/session/truncate')) return ok({ truncated: true })
+      if (url.startsWith('/api/chat/session/truncate')) {
+        return ok({ truncated: true, persisted: false })
+      }
       if (url === '/api/chat/stream') return stream.response
       return ok({})
     })
@@ -515,6 +520,7 @@ describe('ChatPanel', () => {
     const streamIdx = calls.findIndex(([url]) => String(url) === '/api/chat/stream')
     expect(streamIdx).toBeGreaterThan(cutCall)
     expect(JSON.parse(String(calls[streamIdx][1]?.body)).message).toBe('改后的问题')
+    expect(document.body.textContent).toContain('截断未落盘')
     stream.close()
     wrapper.unmount()
   })
