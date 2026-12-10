@@ -24,8 +24,9 @@
 - `ChatAgent` 新增 `truncateMessagesWithResult` / `truncateForEditWithResult`，
   `Regenerated` 带 `persisted`；旧布尔/计数方法保持兼容。
 - Web 编辑/重新生成消费 `persisted=false` 并提示；regenerate 测试覆盖 true/false/缺字段，
-  truncate 覆盖 true/false；负向用例断言 API 真被调用；容器 smoke 断言 200 body 含
-  `persisted:true` 与 `truncatedFrom:"content"`。
+  truncate 覆盖 true/false；负向用例断言 API 真被调用；容器 smoke 覆盖 200
+  `persisted:true`/`truncatedFrom:"content"`、`persisted:false`、`index` 旧路径与
+  regenerate 成功态。
 - 新增 truncate 失败/成功结果断言；docs/chat-session-runs 同步。
 
 ## Unreleased — truncate 落盘结果驱动 journal 清理
