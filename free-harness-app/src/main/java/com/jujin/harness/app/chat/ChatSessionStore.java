@@ -493,15 +493,23 @@ public final class ChatSessionStore {
      */
     /** @return 被移除的消息（供调用方清理工具结果 sidecar）；无效索引返回空表 */
     public List<ChatMessage> truncateFrom(String sessionId, int index) {
+        return truncateFromWithResult(sessionId, index).removed();
+    }
+
+    /** 截断并返回落盘结果；调用方据此决定是否清理依赖旧快照的 journal。 */
+    public TruncateResult truncateFromWithResult(String sessionId, int index) {
         loadIfPersisted(sessionId);
         List<ChatMessage> messages = sessionMessages.get(sessionId);
-        if (messages == null) return List.of();
+        if (messages == null) return new TruncateResult(List.of(), true);
         List<ChatMessage> removed;
+        boolean persisted;
         synchronized (messages) {
-            if (index < 0 || index >= messages.size()) return List.of();
+            if (index < 0 || index >= messages.size()) {
+                return new TruncateResult(List.of(), true);
+            }
             removed = List.copyOf(messages.subList(index, messages.size()));
             messages.subList(index, messages.size()).clear();
-            persistSession(sessionId, messages);
+            persisted = persistSession(sessionId, messages);
             // 分支已改写：旧的附件窗口/记忆快照属于被丢弃的后半段，必须清掉，
             // 否则下一轮会继续注入已删除分支的附件和记忆。
             var md = sessionMetadata.get(sessionId);
@@ -512,10 +520,13 @@ public final class ChatSessionStore {
                 writeMeta(sessionId);
             }
         }
-        LOG.info("Session {} truncated from index {} ({} messages left)",
-            sessionId, index, messages.size());
-        return removed;
+        LOG.info("Session {} truncated from index {} ({} messages left, persisted={})",
+            sessionId, index, messages.size(), persisted);
+        return new TruncateResult(removed, persisted);
     }
+
+    /** 截断结果：被移除消息 + 主消息文件是否真正落盘。 */
+    public record TruncateResult(List<ChatMessage> removed, boolean persisted) {}
 
     /**
      * 获取会话消息

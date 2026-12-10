@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -67,6 +68,28 @@ class ChatSessionStoreTest {
         var restored = m2.getMessages(sessionId);
         assertEquals(2, restored.size(), "中断位不得让已完成回答的落盘丢失");
         assertEquals("已完成但停止按钮刚被按下", restored.get(1).content());
+    }
+
+    @Test
+    void truncateReportsPersistFailure(@TempDir Path dir) throws Exception {
+        Path sessions = sandbox(dir);
+        var m = new ChatSessionStore(true);
+        String sid = m.getOrCreateSession("truncateUser");
+        m.addMessage(sid, ChatMessage.user("一"));
+        m.addMessage(sid, ChatMessage.assistant("二"));
+        m.addMessage(sid, ChatMessage.user("三"));
+        Assumptions.assumeTrue(sessions.getFileSystem().supportedFileAttributeViews()
+            .contains("posix"));
+        var original = java.nio.file.Files.getPosixFilePermissions(sessions);
+        try {
+            java.nio.file.Files.setPosixFilePermissions(sessions,
+                java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
+            var result = m.truncateFromWithResult(sid, 1);
+            assertEquals(2, result.removed().size());
+            assertFalse(result.persisted(), "目录不可写时必须返回落盘失败");
+        } finally {
+            java.nio.file.Files.setPosixFilePermissions(sessions, original);
+        }
     }
 
     @Test
