@@ -11,6 +11,13 @@
 - 文档注明单用户本地模型：如需真正的多用户登录，另做认证层；反代信任 loopback 的部署仍需反代鉴权。
 - AGENTS / docs/approval-v2 同步。
 
+## Unreleased — abandon journal 后续封存
+
+- 后续同会话追加落盘成功（失败回答已随整份快照写入）或截断/重发丢弃那段回答时，
+  删除该会话遗留的 abandon journal，避免重启后重复恢复或复活已删除内容。
+- 抽 `AbandonedJournalSeal` 登记（按会话隔离、删除失败保留重试）；新增单测。
+- docs/history-persistence 同步。
+
 ## Unreleased — journal 收尾跟随历史落盘
 
 - `ChatAgent` 的 `finally` 不再无条件 `journal.finish("closed")`：`ActiveRun` 记录

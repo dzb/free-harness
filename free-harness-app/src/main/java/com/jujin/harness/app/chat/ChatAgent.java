@@ -71,9 +71,8 @@ public final class ChatAgent {
     private final java.nio.file.Path sessionsDir;
     /** 当前线程占住的会话运行（供 handleGeneralChat/底层检查取消）。 */
     private final ThreadLocal<ChatSessionRuns.ActiveRun> currentRun = new ThreadLocal<>();
-    /** 本进程内已 abandon 的 journal run：消息未落盘时先不恢复，等下次进程启动再恢复。 */
-    private final java.util.Set<String> abandonedJournalRuns =
-        java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** 本进程内已 abandon 的 journal：消息未落盘时先不恢复，等下次进程启动再恢复。 */
+    private final AbandonedJournalSeal abandonedJournals = new AbandonedJournalSeal();
     /** 审批决策审计（append-only JSONL；不参与权限判定，写失败不阻断审批）。 */
     private final ApprovalAudit approvalAudit = new ApprovalAudit();
     /** 会话级审批上下文：模式 + 「总是允许」记忆。重启丢失（宁可多问一次）。 */
@@ -353,7 +352,7 @@ public final class ChatAgent {
             if (journal != null) {
                 if (run.lastAppendPersisted()) journal.finish("closed");
                 else {
-                    abandonedJournalRuns.add(journal.runId());
+                    abandonedJournals.register(sessionId, journal.runId(), journal.file());
                     journal.abandon("final message not persisted");
                 }
             }
@@ -976,6 +975,7 @@ public final class ChatAgent {
         var active = currentRun.get();
         if (active != null) active.setLastAppendPersisted(result.persisted());
         cleanupSidecars(blockStore, sessionId, result.evicted());
+        if (result.persisted()) abandonedJournals.seal(sessionId);
     }
 
     /** 恢复消息专用：先确认落盘，失败时由 store 回滚内存，成功后才清理被淘汰 sidecar。 */
@@ -1072,7 +1072,7 @@ public final class ChatAgent {
         if (sessionsDir == null || sessionId == null || sessionId.isBlank()) return;
         if (sessionRuns.active(sessionId) != null) return;
         ChatRunJournal.recover(sessionsDir, sessionId, r -> {
-            if (abandonedJournalRuns.contains(r.runId())) return false;
+            if (abandonedJournals.skipped(sessionId, r.runId())) return false;
             String head = "⚠️ 上次运行在生成中中断"
                 + (r.startedAt().isBlank() ? "" : "（开始于 " + r.startedAt() + "）")
                 + "。以下为已生成的部分内容：\n\n";
@@ -1126,6 +1126,7 @@ public final class ChatAgent {
             }
             var removed = chatMemory.truncateFrom(sessionId, index);
             for (var message : removed) cleanupSidecars(blockStore, sessionId, message);
+            if (!removed.isEmpty()) abandonedJournals.seal(sessionId);
             return removed.size();
         } finally {
             run.close();
@@ -1162,6 +1163,7 @@ public final class ChatAgent {
             var attachments = chatMemory.recentAttachments(sessionId);
             var removed = chatMemory.truncateFrom(sessionId, userIdx);
             for (var message : removed) cleanupSidecars(blockStore, sessionId, message);
+            if (!removed.isEmpty()) abandonedJournals.seal(sessionId);
             return new Regenerated(prompt, attachments);
         } finally {
             run.close();
@@ -1211,6 +1213,7 @@ public final class ChatAgent {
             if (userIdx < 0) return false;
             var removed = chatMemory.truncateFrom(sessionId, userIdx);
             for (var message : removed) cleanupSidecars(blockStore, sessionId, message);
+            if (!removed.isEmpty()) abandonedJournals.seal(sessionId);
             return true;
         } finally {
             run.close();
@@ -1248,6 +1251,7 @@ public final class ChatAgent {
             chatQueue.cancel(sessionId);
             chatQueue.clear(sessionId);
             ChatRunJournal.clear(sessionsDir, sessionId);
+            abandonedJournals.drop(sessionId);
             goals.clear(sessionId);
             chatMemory.clearSession(sessionId);
             approvalScopes.remove(sessionId);
@@ -1514,7 +1518,7 @@ public final class ChatAgent {
             if (journal != null) {
                 if (run.lastAppendPersisted()) journal.finish("closed");
                 else {
-                    abandonedJournalRuns.add(journal.runId());
+                    abandonedJournals.register(sessionId, journal.runId(), journal.file());
                     journal.abandon("final message not persisted");
                 }
             }
