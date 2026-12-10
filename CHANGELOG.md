@@ -11,6 +11,15 @@
 - 文档注明单用户本地模型：如需真正的多用户登录，另做认证层；反代信任 loopback 的部署仍需反代鉴权。
 - AGENTS / docs/approval-v2 同步。
 
+## Unreleased — 强制收尾轮独立超时
+
+- 循环外强制收尾（预算耗尽/超时兜底/最后一轮空工具面）此前直接调用 LLM，无墙钟；
+  deadline 已耗尽后仍可能走完整重试链（最多 3 次 × 120s），会话单飞被长期占住。
+- `AgentRunner` 的收尾轮优先使用 run 剩余墙钟，且至少保留 `WRAPUP_TIMEOUT_MS`
+  （150s = 传输层 120s 上限 + 30s 余量）；超时取消 worker 并返回 `BUDGET_EXHAUSTED`，
+  取消场景返回 `CANCELLED`。
+- 新增收尾轮超时回归；docs/agent-autonomy-design、docs/approval-v2、AGENTS 同步。
+
 ## Unreleased — 批准工具执行时间计入墙钟
 
 - `AgentRunner.resume` 测量批准批次执行耗时，并把 `driveOnce` 的墙钟起点回拨，

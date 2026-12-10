@@ -306,6 +306,9 @@ public final class AgentRunner {
     public static final int COMPACTION_KEEP_RECENT = 8;
     /** 续跑批次耗时最多前置多少，必须给最终收尾留一个最小窗口。 */
     static final long MIN_RESUME_WRAPUP_MS = 30_000L;
+    /** 强制收尾轮最小超时：deadline 已耗尽后最多再等这么久，避免完整 LLM 重试链拖住会话。
+     *  传输层单次上限 120s，这里留 30s 余量，避免健康请求在边界被掐掉。 */
+    static final long WRAPUP_TIMEOUT_MS = 150_000L;
     private static final String NOTES_TOOL = "update_notes";
 
     /**
@@ -326,6 +329,7 @@ public final class AgentRunner {
     private final AbilityRegistry abilities;
     private final ReviewGate reviewGate;
     private final RunBudget budget;
+    private final long wrapupTimeoutMs;
     /**
      * notes 工具是否属于本 run 的工具面。不能看“剩余 maxTurns”：续跑预算会小于 8，
      * 但挂起前 system prompt 已经承诺了 update_notes，中途摘掉会破坏前缀/提示一致性。
@@ -335,18 +339,26 @@ public final class AgentRunner {
     public AgentRunner(TurnChat llm, ToolRuntime toolRuntime, AbilityRegistry abilities,
                        ReviewGate reviewGate, RunBudget budget) {
         this(llm, toolRuntime, abilities, reviewGate, budget,
-            budget != null && budget.maxTurns() >= 8);
+            budget != null && budget.maxTurns() >= 8, WRAPUP_TIMEOUT_MS);
     }
 
     /** 测试/续跑用：显式决定 notes 工具是否挂载（与剩余轮次解耦）。 */
     public AgentRunner(TurnChat llm, ToolRuntime toolRuntime, AbilityRegistry abilities,
                        ReviewGate reviewGate, RunBudget budget, boolean notesEnabled) {
+        this(llm, toolRuntime, abilities, reviewGate, budget, notesEnabled, WRAPUP_TIMEOUT_MS);
+    }
+
+    /** 测试用：同时覆盖强制收尾轮超时。 */
+    AgentRunner(TurnChat llm, ToolRuntime toolRuntime, AbilityRegistry abilities,
+                ReviewGate reviewGate, RunBudget budget, boolean notesEnabled,
+                long wrapupTimeoutMs) {
         this.llm = llm;
         this.toolRuntime = toolRuntime;
         this.abilities = abilities;
         this.reviewGate = reviewGate;
         this.budget = budget;
         this.notesEnabled = notesEnabled;
+        this.wrapupTimeoutMs = wrapupTimeoutMs > 0 ? wrapupTimeoutMs : WRAPUP_TIMEOUT_MS;
     }
 
     /**
@@ -830,16 +842,34 @@ public final class AgentRunner {
         }
 
         // 保险丝熔断 → 强制收尾（空工具面逼出最终回答）
+        if (isCancelled(opts)) {
+            LOG.info("AgentRunner cancelled before final answer");
+            return cancelledReport(turn, scratchpad, toolsUsed, toolTrace, lastUsage);
+        }
+        long remaining = budget.deadlineMs() > 0
+            ? budget.deadlineMs() - (System.currentTimeMillis() - t0) : 0L;
+        // 剩余墙钟不足一个收尾窗口时补足，避免「刚好还剩 5s」比「已耗尽」拿到更少时间。
+        long wrapupMs = Math.max(wrapupTimeoutMs, remaining);
         try {
             messages.add(Map.of("role", "user", "content",
                 "预算即将耗尽。请基于已获得的信息直接给出最终结论（不要再调用工具），"
                     + "并注明哪些部分证据不足。"));
-            var finalReply = (opts != null && opts.deltaObserver() != null)
-                ? llm.turn(messages, List.of(), opts.deltaObserver())
-                : llm.turn(messages, List.of());
+            var wrapupBudget = new RunBudget(1, budget.maxChars(), wrapupMs);
+            var finalReply = callTurn(messages, List.of(), opts,
+                System.currentTimeMillis(), wrapupBudget);
             if (finalReply.usage() != null) lastUsage = finalReply.usage();
             return new RunReport(finalReply.content(), scratchpad, StopReason.BUDGET_EXHAUSTED, turn,
                 List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
+        } catch (DeadlineExceeded e) {
+            LOG.warn("AgentRunner final-answer turn exceeded {}ms", wrapupMs);
+            return new RunReport(null, scratchpad, StopReason.BUDGET_EXHAUSTED, turn,
+                List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
+        } catch (InterruptedException e) {
+            if (isCancelled(opts)) {
+                LOG.info("AgentRunner cancelled during final answer");
+                return cancelledReport(turn, scratchpad, toolsUsed, toolTrace, lastUsage);
+            }
+            throw e;
         } catch (RuntimeException e) {
             LOG.error("AgentRunner final-answer turn failed: {}", e.getMessage(), e);
             return new RunReport(null, scratchpad, StopReason.ERROR, turn,
