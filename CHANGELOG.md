@@ -11,6 +11,13 @@
 - 文档注明单用户本地模型：如需真正的多用户登录，另做认证层；反代信任 loopback 的部署仍需反代鉴权。
 - AGENTS / docs/approval-v2 同步。
 
+## Unreleased — journal 收尾跟随历史落盘
+
+- `ChatAgent` 的 `finally` 不再无条件 `journal.finish("closed")`：`ActiveRun` 记录
+  最近一次历史追加是否落盘；失败则 `journal.abandon()`（不写 end），保留 journal
+  供下次恢复，避免「回答没进 sess_*.json，journal 却已封口」。
+- 新增 abandon 后仍可恢复回归；docs/history-persistence 同步。
+
 ## Unreleased — 恢复先落消息再写标记
 
 - `ChatRunJournal.recover` 支持恢复 sink：先让调用方把恢复消息写入会话历史，

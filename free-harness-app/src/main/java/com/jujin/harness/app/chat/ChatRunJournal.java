@@ -138,6 +138,16 @@ final class ChatRunJournal {
             "completion", usage.completionTokens())), false);
     }
 
+    /** 放弃收尾：不写 end，保留 journal 供下次恢复（用于最终回答未落盘）。 */
+    void abandon(String reason) {
+        synchronized (writeLock) {
+            if (finished) return;
+            finished = true;
+            LOG.warn("运行日志未收尾 {}: {}", file, reason);
+            try { channel.close(); } catch (IOException ignored) { }
+        }
+    }
+
     /** 正常收尾/异常收尾；幂等。end 写失败时自动重试一次。 */
     void finish(String status) {
         synchronized (writeLock) {

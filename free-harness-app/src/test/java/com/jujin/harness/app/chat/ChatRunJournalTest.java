@@ -250,6 +250,17 @@ class ChatRunJournalTest {
     }
 
     @Test
+    void abandonedJournalRemainsRecoverable() {
+        var journal = ChatRunJournal.start(dir, "sess_11", "local", "分析");
+        assertNotNull(journal);
+        journal.abandon("final message not persisted");
+        assertEquals(1, ChatRunJournal.recover(dir, "sess_11").size(),
+            "放弃收尾不能写 end，必须允许下一次恢复");
+        assertTrue(ChatRunJournal.recover(dir, "sess_11").isEmpty(),
+            "恢复后补标记，不能重复");
+    }
+
+    @Test
     void noPersistenceRootIsSafe() {
         assertNull(ChatRunJournal.start(null, "s", "u", "m"));
         assertTrue(ChatRunJournal.recover(null, "s").isEmpty());

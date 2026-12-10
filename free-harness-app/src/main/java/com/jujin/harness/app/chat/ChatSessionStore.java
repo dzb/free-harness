@@ -184,8 +184,8 @@ public final class ChatSessionStore {
         return addMessageWithResult(sessionId, message, true);
     }
 
-    private AddResult addMessageWithResult(String sessionId, ChatMessage message,
-                                           boolean rollbackOnFailure) {
+    AddResult addMessageWithResult(String sessionId, ChatMessage message,
+                                   boolean rollbackOnFailure) {
         loadIfPersisted(sessionId);
         List<ChatMessage> messages = sessionMessages.get(sessionId);
         if (messages == null) {
