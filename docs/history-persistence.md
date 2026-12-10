@@ -110,6 +110,7 @@ sequenceDiagram
   `validTailWithoutNewlineKeepsContent`、`markerWriteFailureDoesNotReturnRecovered`、
   `recoverySinkRunsBeforeJournalMark`、`recoverySinkSuccessMarksJournal`、
   `abandonedJournalRemainsRecoverable`、`AbandonedJournalSealTest`、
+  `ChatTruncateSealTest`、`truncateReportsPersistFailure`、
   空 persistence 安全。
 - 既有 `ChatSessionStoreTest` / `RestartResumeTest` 覆盖主消息流与 HITL 重启；
   `check-structure` 校验文件布局。
