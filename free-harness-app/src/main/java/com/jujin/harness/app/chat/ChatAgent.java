@@ -961,10 +961,12 @@ public final class ChatAgent {
         }
     }
 
-    /** 追加消息；滚动窗口淘汰旧消息时同步清理其工具结果 sidecar。 */
-    private void appendMessage(String sessionId, ChatMessage message) {
-        var evicted = chatMemory.addMessage(sessionId, message);
-        cleanupSidecars(blockStore, sessionId, evicted);
+    /** 追加消息；滚动窗口淘汰旧消息时同步清理其工具结果 sidecar。
+     *  @return 是否真正落盘（恢复流程用它决定何时补 journal 标记） */
+    private boolean appendMessage(String sessionId, ChatMessage message) {
+        var result = chatMemory.addMessageWithResult(sessionId, message);
+        cleanupSidecars(blockStore, sessionId, result.evicted());
+        return result.persisted();
     }
 
     /** 删除一条消息里所有工具结果全文 sidecar（截断/滚动淘汰）。 */
@@ -1051,14 +1053,14 @@ public final class ChatAgent {
     private void recoverIncompleteRuns(String sessionId) {
         if (sessionsDir == null || sessionId == null || sessionId.isBlank()) return;
         if (sessionRuns.active(sessionId) != null) return;
-        for (var r : ChatRunJournal.recover(sessionsDir, sessionId)) {
+        ChatRunJournal.recover(sessionsDir, sessionId, r -> {
             String head = "⚠️ 上次运行在生成中中断"
                 + (r.startedAt().isBlank() ? "" : "（开始于 " + r.startedAt() + "）")
                 + "。以下为已生成的部分内容：\n\n";
             String tools = r.tools().isEmpty() ? ""
                 : "\n\n工具轨迹：\n- " + String.join("\n- ", r.tools());
-            appendMessage(sessionId, ChatMessage.assistant(head + r.text() + tools));
-        }
+            return appendMessage(sessionId, ChatMessage.assistant(head + r.text() + tools));
+        });
     }
 
     /** 显式新建会话并切为当前（多会话切换器）。 */

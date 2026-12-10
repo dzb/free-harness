@@ -11,6 +11,15 @@
 - 文档注明单用户本地模型：如需真正的多用户登录，另做认证层；反代信任 loopback 的部署仍需反代鉴权。
 - AGENTS / docs/approval-v2 同步。
 
+## Unreleased — 恢复先落消息再写标记
+
+- `ChatRunJournal.recover` 支持恢复 sink：先让调用方把恢复消息写入会话历史，
+  sink 确认落盘后才截断半行并补 `end:recovered`；sink 失败则不改 journal，
+  下次继续尝试，避免「标记已写、消息没落盘」丢部分回答。
+- `ChatSessionStore.addMessageWithResult` 暴露落盘结果；`ChatAgent.appendMessage`
+  把结果传给恢复 sink，普通追加路径行为不变。
+- 新增「sink 先于 journal 标记」回归；docs/history-persistence、CHANGELOG 同步。
+
 ## Unreleased — 恢复日志尾部半行
 
 - `ChatRunJournal.recoverOne` 改为按字节跟踪最后一条完整行；遇到半行/坏 UTF-8

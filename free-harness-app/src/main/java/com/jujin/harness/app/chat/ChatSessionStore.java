@@ -176,6 +176,11 @@ public final class ChatSessionStore {
      */
     /** @return 因滚动窗口被淘汰的旧消息（null = 未淘汰），供调用方清理 sidecar */
     public ChatMessage addMessage(String sessionId, ChatMessage message) {
+        return addMessageWithResult(sessionId, message).evicted();
+    }
+
+    /** 添加消息并返回落盘结果（恢复流程需要先确认消息已持久化，再补 journal 标记）。 */
+    public AddResult addMessageWithResult(String sessionId, ChatMessage message) {
         loadIfPersisted(sessionId);
         List<ChatMessage> messages = sessionMessages.get(sessionId);
         if (messages == null) {
@@ -198,14 +203,17 @@ public final class ChatSessionStore {
             metadata.lastActiveAt = com.jujin.harness.market.TimeUtils.nowCnDateTime();
         }
 
-        persistSession(sessionId, messages);
+        boolean persisted = persistSession(sessionId, messages);
         // userId → sessionId 索引落盘（重启续聊）
         var md = sessionMetadata.get(sessionId);
         if (persistDir != null && md != null) {
             writeIndex(md.userId, md.accountId, sessionId);
         }
-        return evicted;
+        return new AddResult(evicted, persisted);
     }
+
+    /** addMessage 的完整结果。 */
+    public record AddResult(ChatMessage evicted, boolean persisted) {}
 
     /** 账户级索引：sessions/{userId}.{account}.session；默认账户同时写旧索引。 */
     private void writeIndex(String userId, String accountId, String sessionId) {
@@ -243,8 +251,8 @@ public final class ChatSessionStore {
      * {@code blocks}（结构化块序列，v2 回放用）。v1 文件（裸消息数组）仍可读，
      * 见 {@link #loadIfPersisted}。
      */
-    private void persistSession(String sessionId, List<ChatMessage> messages) {
-        if (persistDir == null) return;
+    private boolean persistSession(String sessionId, List<ChatMessage> messages) {
+        if (persistDir == null) return true;
         // 取消与收尾回答可能同时发生：中断位会让 FileChannel 立即失败，而历史
         // 已经生成；落盘期间暂时清位，写完恢复，避免既丢回答又把中断状态吞掉。
         boolean interrupted = Thread.interrupted();
@@ -273,8 +281,10 @@ public final class ChatSessionStore {
             com.jujin.harness.kernel.AtomicWrite.writeForce(file,
                 com.jujin.freeway.commons.json.JsonUtils.toJson(root));
             writeMeta(sessionId);
+            return true;
         } catch (Exception e) {
             LOG.warn("会话 {} 落盘失败（不影响对话）: {}", sessionId, e.getMessage());
+            return false;
         } finally {
             if (interrupted) Thread.currentThread().interrupt();
         }

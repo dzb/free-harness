@@ -62,6 +62,12 @@ final class ChatRunJournal {
     /** 恢复出的运行摘要。 */
     record Recovered(String runId, String startedAt, String text, List<String> tools) {}
 
+    @FunctionalInterface
+    interface RecoverySink {
+        /** @return true = 恢复消息已持久化，可以补 journal 标记 */
+        boolean persist(Recovered recovered);
+    }
+
     /**
      * 开启一轮日志；目录不可写/参数非法时返回 null（对话继续，不因日志失败中断）。
      */
@@ -236,6 +242,14 @@ final class ChatRunJournal {
      * 调用方需保证会话当前没有活跃 run（运行中不扫描）。
      */
     static List<Recovered> recover(Path sessionsDir, String sessionId) {
+        return recover(sessionsDir, sessionId, null);
+    }
+
+    /**
+     * 先让调用方持久化恢复消息，成功后再截断/补 end:recovered；避免标记先写、
+     * 消息后落盘失败导致部分回答永久丢失。
+     */
+    static List<Recovered> recover(Path sessionsDir, String sessionId, RecoverySink sink) {
         if (sessionsDir == null || sessionId == null) return List.of();
         Path dir = sessionsDir.resolve("runs").resolve(sessionId);
         if (!Files.isDirectory(dir)) return List.of();
@@ -249,14 +263,14 @@ final class ChatRunJournal {
                 return List.of();
             }
             for (Path file : files) {
-                var recovered = recoverOne(file);
+                var recovered = recoverOne(file, sink);
                 if (recovered != null) out.add(recovered);
             }
             return List.copyOf(out);
         }
     }
 
-    private static Recovered recoverOne(Path file) {
+    private static Recovered recoverOne(Path file, RecoverySink sink) {
         String startedAt = "";
         StringBuilder text = new StringBuilder();
         var tools = new ArrayList<String>();
@@ -314,6 +328,10 @@ final class ChatRunJournal {
             body = "（没有生成正文或工具轨迹）";
         }
         if (body.length() > MAX_TEXT_CHARS) body = body.substring(0, MAX_TEXT_CHARS) + "…";
+        var recovered = new Recovered(runId, startedAt, body, List.copyOf(tools));
+        if (sink != null && !sink.persist(recovered)) {
+            return null;   // 消息没落盘：不截断、不写标记，下次继续尝试
+        }
         try {
             if (goodLength < raw.length) {
                 try (var ch = java.nio.channels.FileChannel.open(
@@ -331,7 +349,7 @@ final class ChatRunJournal {
             LOG.warn("运行日志恢复标记失败 {}: {}", file, e.getMessage());
             return null;
         }
-        return new Recovered(runId, startedAt, body, List.copyOf(tools));
+        return recovered;
     }
 
     private static void prune(Path dir) {
