@@ -347,7 +347,10 @@ public final class ChatAgent {
                     com.jujin.harness.diagnosis.LlmErrors.classify(e)));
         }
         } finally {
-            if (journal != null) journal.finish("closed");
+            if (journal != null) {
+                if (run.lastAppendPersisted()) journal.finish("closed");
+                else journal.abandon("final message not persisted");
+            }
             Thread.interrupted();   // 清掉 stop() 留下的中断位，避免污染复用的服务线程
             currentRun.remove();
             run.close();
@@ -963,13 +966,17 @@ public final class ChatAgent {
 
     /** 追加消息；滚动窗口淘汰旧消息时同步清理其工具结果 sidecar。 */
     private void appendMessage(String sessionId, ChatMessage message) {
-        var evicted = chatMemory.addMessage(sessionId, message);
-        cleanupSidecars(blockStore, sessionId, evicted);
+        var result = chatMemory.addMessageWithResult(sessionId, message, false);
+        var active = currentRun.get();
+        if (active != null) active.setLastAppendPersisted(result.persisted());
+        cleanupSidecars(blockStore, sessionId, result.evicted());
     }
 
     /** 恢复消息专用：先确认落盘，失败时由 store 回滚内存，成功后才清理被淘汰 sidecar。 */
     private boolean appendRecoveredMessage(String sessionId, ChatMessage message) {
         var result = chatMemory.addMessageWithResult(sessionId, message);
+        var active = currentRun.get();
+        if (active != null) active.setLastAppendPersisted(result.persisted());
         if (result.persisted()) cleanupSidecars(blockStore, sessionId, result.evicted());
         return result.persisted();
     }
@@ -1497,7 +1504,10 @@ public final class ChatAgent {
             if (journal != null) listener = journal.wrap(listener);
             return resumeAdmitted(toolCallId, decision, sessionId, listener);
         } finally {
-            if (journal != null) journal.finish("closed");
+            if (journal != null) {
+                if (run.lastAppendPersisted()) journal.finish("closed");
+                else journal.abandon("final message not persisted");
+            }
             Thread.interrupted();
             currentRun.remove();
             run.close();
