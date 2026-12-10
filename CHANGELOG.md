@@ -17,6 +17,13 @@
   `truncateFrom` 自身落盘结果；落盘失败时内存已截断、磁盘仍是旧快照，journal
   清理不能阻止重启复活旧内容。
 
+## Unreleased — truncate 落盘结果驱动 journal 清理
+
+- `ChatSessionStore.truncateFromWithResult` 返回主消息文件是否真正落盘；
+  `truncateFrom` 保持原返回类型。
+- 截断/重发只有落盘成功才清理 abandon journal；失败时保留 journal，不再把
+  “内存已截断”误当成“磁盘已同断”。新增落盘失败回归。
+
 ## Unreleased — abandon journal 后续封存
 
 - 后续同会话追加落盘成功（失败回答已随整份快照写入）或截断/重发丢弃那段回答时，
