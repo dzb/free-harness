@@ -24,9 +24,6 @@
 - `ChatSessionStore.addMessageWithResult` 落盘失败回滚按本次追加索引/对象身份删除；
   被淘汰消息回插内存时不再作为 `evicted` 返回，避免调用方清理仍在内存的 sidecar。
 - 新增回滚身份/淘汰恢复回归；普通追加落盘失败时不再清理仍在磁盘上的淘汰消息 sidecar。
-- `ChatSessionStore.addMessage` 收为包内；smoke 改用 `addMessageWithResult`。
-- 两个受影响测试类用 `@ResourceLock(SYSTEM_PROPERTIES)` 串行化，并完整恢复原 sysprop。
-- 普通追加失败的 sidecar 由懒对账回收的代价已写入 docs。
 
 ## Unreleased — truncate/regenerate 暴露落盘结果
 

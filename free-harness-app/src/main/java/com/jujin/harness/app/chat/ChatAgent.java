@@ -1112,9 +1112,6 @@ public final class ChatAgent {
         return chatMemory.sessionAccount(sessionId);
     }
 
-    /** 测试/同包恢复流程：abandon journal 登记。 */
-    AbandonedJournalSeal abandonedJournals() { return abandonedJournals; }
-
     /** 会话归属用户（缺失/未知 null）；删除/改名前的归属校验用。 */
     public String sessionOwner(String sessionId) {
         return chatMemory.userIdOf(sessionId);
