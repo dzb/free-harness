@@ -11,6 +11,12 @@
 - 文档注明单用户本地模型：如需真正的多用户登录，另做认证层；反代信任 loopback 的部署仍需反代鉴权。
 - AGENTS / docs/approval-v2 同步。
 
+## Unreleased — truncate 落盘失败边界
+
+- `docs/history-persistence` 收窄口径：截断/重发会清理 journal，但不检查
+  `truncateFrom` 自身落盘结果；落盘失败时内存已截断、磁盘仍是旧快照，journal
+  清理不能阻止重启复活旧内容。
+
 ## Unreleased — abandon journal 后续封存
 
 - 后续同会话追加落盘成功（失败回答已随整份快照写入）或截断/重发丢弃那段回答时，
