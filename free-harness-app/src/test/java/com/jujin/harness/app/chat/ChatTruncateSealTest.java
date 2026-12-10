@@ -3,6 +3,8 @@ package com.jujin.harness.app.chat;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,14 +12,18 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** truncate 失败不清理 abandon journal，成功后才清理。 */
+@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class ChatTruncateSealTest {
 
     @TempDir
     Path dir;
 
+    private String prevDataDir;
+
     @AfterEach
     void clearSandbox() {
-        System.clearProperty("harness.data.dir");
+        if (prevDataDir == null) System.clearProperty("harness.data.dir");
+        else System.setProperty("harness.data.dir", prevDataDir);
     }
 
     private static ChatAgent agent(ChatSessionStore sessions) {
@@ -27,6 +33,7 @@ class ChatTruncateSealTest {
 
     @Test
     void failedTruncateKeepsJournalAndSuccessfulTruncateSealsIt() throws Exception {
+        prevDataDir = System.getProperty("harness.data.dir");
         System.setProperty("harness.data.dir", dir.toString());
         var sessions = new ChatSessionStore(true);
         String sid = sessions.getOrCreateSession("truncateSeal");
@@ -34,9 +41,7 @@ class ChatTruncateSealTest {
         sessions.addMessage(sid, ChatMessage.assistant("旧回答"));
 
         var chat = agent(sessions);
-        var field = ChatAgent.class.getDeclaredField("abandonedJournals");
-        field.setAccessible(true);
-        var seal = (AbandonedJournalSeal) field.get(chat);
+        var seal = chat.abandonedJournals();
         Path journal = dir.resolve("journal.jsonl");
         Files.writeString(journal, "{}\n");
         seal.register(sid, "r1", journal);
