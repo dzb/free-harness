@@ -337,6 +337,31 @@ class AgentRunnerTest {
     }
 
     @Test
+    void finalWrapupGetsFloorWhenRemainingIsSmall() throws Exception {
+        var turns = new java.util.concurrent.atomic.AtomicInteger();
+        var chat = new TurnChat() {
+            @Override public TurnReply turn(List<Map<String, Object>> messages, List<ToolDef> tools)
+                    throws java.io.IOException, InterruptedException {
+                if (turns.getAndIncrement() == 0) return reply("");
+                Thread.sleep(500);
+                return reply("floor saved me");
+            }
+            @Override public JsonObject structured(String systemPrompt, String userMessage) {
+                return JsonUtils.parseObject("{}");
+            }
+        };
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()),
+            new AgentRunner.RunBudget(3, 300_000, 300), true, 1_500);
+        var r = runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+        assertEquals("floor saved me", r.answer(),
+            "剩余墙钟不足收尾窗口时，必须补到 wrapupTimeoutMs");
+        assertEquals(AgentRunner.StopReason.BUDGET_EXHAUSTED, r.reason());
+    }
+
+    @Test
     void finalWrapupHasIndependentTimeout() throws Exception {
         var slow = new TurnChat() {
             @Override public TurnReply turn(List<Map<String, Object>> messages, List<ToolDef> tools)
