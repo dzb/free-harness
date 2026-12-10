@@ -246,7 +246,20 @@ class AgentAppSmokeTest {
             assertEquals(503, regenerate.statusCode(),
                 "无 LLM key 时重新生成预检必须 503（路由存在且不会先截断）: " + regenerate.body());
 
-            // 编辑重发：content 路径存在；空会话无匹配必须 404（不能假成功）
+            // 编辑重发：先放一条可匹配的 user 消息，200 响应必须暴露 persisted。
+            var sessions = app.get(com.jujin.harness.app.chat.ChatSessionStore.class);
+            sessions.addMessage(goalSession,
+                com.jujin.harness.app.chat.ChatMessage.user("edit-me"));
+            HttpResponse<String> truncateOk = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/chat/session/truncate"
+                        + "?sessionId=" + goalSession + "&userId=local&accountId=default"
+                        + "&content=edit-me"))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, truncateOk.statusCode(), truncateOk.body());
+            assertTrue(truncateOk.body().contains("\"persisted\":true"), truncateOk.body());
+
+            // 空匹配仍必须 404（不能假成功）
             HttpResponse<String> truncate = client.send(HttpRequest.newBuilder(
                     URI.create("http://127.0.0.1:" + port + "/api/chat/session/truncate"
                         + "?sessionId=" + goalSession + "&userId=local&accountId=default"
