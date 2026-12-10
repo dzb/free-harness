@@ -17,6 +17,15 @@
   journal 清理不能阻止重启复活旧内容；后续已改为只有落盘成功才清理
   （见「truncate 落盘结果驱动 journal 清理」）。
 
+## Unreleased — smoke 环境隔离加固
+
+- smoke 测试拒绝 `HARNESS_APP_DIR` / `HARNESS_RUNTIME_DIR` / `HITHINK_FINANCE_API_KEY`
+  非空 env；设置 `harness.config.dir` / `harness.runtime.dir` / `harness.log.dir`
+  到 `@TempDir`。
+- sysprop 保存改用 `containsKey`，零泄漏检查移到 `@AfterEach` 并保证失败也恢复原值；
+  默认键断言覆盖 `freeway.db.url/username/password` 与 `freeway.http.server.port`。
+- 预置股票缓存改用 `DataLayout.cacheDir()`，精确断言 `<app>/cache`。
+
 ## Unreleased — smoke 拆分与回滚身份
 
 - `AgentAppSmokeTest` 把 truncate/regenerate HTTP 契约拆成独立
