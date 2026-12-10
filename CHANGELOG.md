@@ -14,7 +14,16 @@
 ## Unreleased — truncate 落盘失败边界
 
 - `docs/history-persistence` 收窄口径：截断/重发失败时内存已截断、磁盘仍是旧快照，
-  journal 清理不能阻止重启复活旧内容；后续已改为只有落盘成功才清理（见下条）。
+  journal 清理不能阻止重启复活旧内容；后续已改为只有落盘成功才清理
+  （见「truncate 落盘结果驱动 journal 清理」）。
+
+## Unreleased — truncate/regenerate 暴露落盘结果
+
+- `POST /api/chat/session/truncate` 与 `/regenerate` 响应新增 `persisted`；
+  `false` 表示内存已截断、主消息文件未落盘，重启后旧消息可能恢复。
+- `ChatAgent` 新增 `truncateMessagesWithResult` / `truncateForEditWithResult`，
+  `Regenerated` 带 `persisted`；旧布尔/计数方法保持兼容。
+- 新增 truncate 失败/成功结果断言；docs/chat-session-runs 同步。
 
 ## Unreleased — truncate 落盘结果驱动 journal 清理
 

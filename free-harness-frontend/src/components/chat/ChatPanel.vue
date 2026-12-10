@@ -929,6 +929,10 @@ async function submitEdit(i: number) {
       messageApi.warning('截断失败：' + (detail.error || `HTTP ${res.status}`))
       return
     }
+    const data = await res.json().catch(() => ({}))
+    if (data.persisted === false) {
+      messageApi.warning('截断未落盘：重启前若没有成功写盘，旧消息可能恢复')
+    }
   } catch { messageApi.warning('截断失败（网络）'); return }
   editingIndex.value = null
   editText.value = ''
@@ -1356,6 +1360,9 @@ async function regenerate() {
     const data = await res.json()
     serverText = data.message || text
     attachmentIds = Array.isArray(data.attachmentIds) ? data.attachmentIds : []
+    if (data.persisted === false) {
+      messageApi.warning('重新生成前的截断未落盘：重启前若没有成功写盘，旧消息可能恢复')
+    }
   } catch { messageApi.warning('重新生成失败（网络）'); return }
   messages.value.splice(messages.value.length - 1, 1)   // 丢弃旧回复
   thinking.value = true
