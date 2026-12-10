@@ -110,7 +110,7 @@ Web 停止按钮先 `POST /api/chat/stop`，再关闭 SSE；TUI 提供 `/stop`�
 | POST | `/api/chat` | 忙/待审批时 409，body `type=BUSY` |
 | POST | `/api/chat/stream` | 忙/待审批时发 `error {condition:"busy"}`；message 走 JSON body，兼容 GET query |
 | DELETE | `/api/chat/session` | 占用时 409，带 `status` |
-| POST | `/api/chat/session/truncate` | 编辑重发：按 `content` 定位（同内容时用 `index` 作为 hint）；无匹配 404；`index` 单独传仍兼容旧客户端；run/待审批时 409；响应 `persisted=false` 表示内存已截断但主消息文件未落盘，前端提示重启可能恢复 |
+| POST | `/api/chat/session/truncate` | 编辑重发：按 `content` 定位（同内容时用 `index` 作为 hint）；无匹配 404；`index` 单独传仍兼容旧客户端；run/待审批时 409；响应 `persisted=false` 表示内存已截断但主消息文件/meta 未完成落盘，前端提示重启可能恢复 |
 | POST | `/api/chat/session/regenerate` | 从最后一条 user 起截断（重新生成），返回 `message`/`attachmentIds`/`persisted` 供客户端重发；LLM 未就绪 503、无 user/未知会话 404、run/待审批 409；`persisted=false` 同样提示 |
 
 ## 5. 测试
@@ -121,7 +121,7 @@ Web 停止按钮先 `POST /api/chat/stop`，再关闭 SSE；TUI 提供 `/stop`�
 - `AgentRunnerTest.wrapupTimeoutChecksCancellationBeforeReportingTimeout`：收尾超时与停止撞车时返回 CANCELLED。
 - `AgentRunnerTest.completedWrapupAnswerIsKeptEvenIfCancelledLate`：迟到取消不丢已产出的非空收尾正文。
 - `AgentRunnerTest.cancelledEmptyWrapupAnswerReturnsCancelled`：收尾只有空白正文且已取消时返回 CANCELLED。
-- `ChatPanel.spec.ts`：truncate/regenerate `persisted=false` 显示落盘警告；`persisted=true` 不误报。
+- `ChatPanel.spec.ts`：truncate/regenerate `persisted=false` 显示落盘警告；`persisted=true` 与缺字段不误报，且断言对应 API 真被调用。
 - `AgentAppSmokeTest`：`/api/chat/status` 与 `/api/chat/stop` 路由可用，空闲 stop 返回 `stopped=false`。
 - 前端 `ChatPanel.spec.ts`：停止按钮会调用 `/api/chat/stop` 并关闭 SSE。
 
