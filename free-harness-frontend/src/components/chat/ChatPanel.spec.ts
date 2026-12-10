@@ -502,6 +502,44 @@ describe('ChatPanel', () => {
     await flushPromises()
 
     expect(document.body.textContent).not.toContain('重新生成前的截断未落盘')
+    const calls = vi.mocked(fetch).mock.calls
+    expect(calls.some(([url]) => String(url).includes('/api/chat/session/regenerate'))).toBe(true)
+    expect(calls.some(([url]) => String(url) === '/api/chat/stream')).toBe(true)
+    stream.close()
+    await flushPromises()
+    wrapper.unmount()
+  })
+
+  it('重新生成缺 persisted 字段按成功处理且不提示', async () => {
+    const stream = new ControlledSse()
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('/api/chat/history')) {
+        return ok({
+          current: 'sess_1',
+          sessions: [{ sessionId: 'sess_1', messageCount: 2, preview: '旧问题' }],
+          messages: [
+            { role: 'user', content: '旧问题', timestamp: 1 },
+            { role: 'assistant', content: '旧回答', timestamp: 2 },
+          ],
+        })
+      }
+      if (url.startsWith('/api/chat/session/regenerate')) {
+        return ok({ regenerated: true })
+      }
+      if (url === '/api/chat/stream') return stream.response
+      return ok({})
+    })
+    const wrapper = mountChat(pinia)
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text().includes('重新生成'))!.trigger('click')
+    await flushPromises()
+
+    expect(document.body.textContent).not.toContain('重新生成前的截断未落盘')
+    const calls = vi.mocked(fetch).mock.calls
+    expect(calls.some(([url]) => String(url).includes('/api/chat/session/regenerate'))).toBe(true)
+    expect(calls.some(([url]) => String(url) === '/api/chat/stream')).toBe(true)
+    expect(document.body.textContent).not.toContain('重新生成失败')
     stream.close()
     await flushPromises()
     wrapper.unmount()
@@ -524,7 +562,7 @@ describe('ChatPanel', () => {
         })
       }
       if (url.startsWith('/api/chat/session/truncate')) {
-        return ok({ truncated: true, persisted: true })
+        return ok({ truncatedFrom: 'content', persisted: true })
       }
       if (url === '/api/chat/stream') return stream.response
       return ok({})
@@ -538,6 +576,9 @@ describe('ChatPanel', () => {
     await flushPromises()
 
     expect(document.body.textContent).not.toContain('截断未落盘')
+    const calls = vi.mocked(fetch).mock.calls
+    expect(calls.some(([url]) => String(url).includes('/api/chat/session/truncate'))).toBe(true)
+    expect(calls.some(([url]) => String(url) === '/api/chat/stream')).toBe(true)
     stream.close()
     await flushPromises()
     wrapper.unmount()
@@ -560,7 +601,7 @@ describe('ChatPanel', () => {
         })
       }
       if (url.startsWith('/api/chat/session/truncate')) {
-        return ok({ truncated: true, persisted: false })
+        return ok({ truncatedFrom: 'content', persisted: false })
       }
       if (url === '/api/chat/stream') return stream.response
       return ok({})
