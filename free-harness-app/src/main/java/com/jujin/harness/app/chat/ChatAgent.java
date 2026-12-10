@@ -1117,7 +1117,12 @@ public final class ChatAgent {
 
     /** 从 index 起截断会话消息流（消息编辑重发的服务端同断）。 */
     public int truncateMessages(String sessionId, int index) {
-        if (sessionId == null || sessionId.isBlank()) return 0;
+        return truncateMessagesWithResult(sessionId, index).removed();
+    }
+
+    /** 截断并返回是否真正落盘，供 HTTP 层向客户端暴露。 */
+    public TruncateOutcome truncateMessagesWithResult(String sessionId, int index) {
+        if (sessionId == null || sessionId.isBlank()) return new TruncateOutcome(0, true);
         var run = sessionRuns.tryAcquire(sessionId);
         if (run == null) throw new SessionBusyException(status(sessionId));
         try {
@@ -1129,14 +1134,18 @@ public final class ChatAgent {
                 for (var message : truncated.removed()) cleanupSidecars(blockStore, sessionId, message);
                 if (!truncated.removed().isEmpty()) abandonedJournals.seal(sessionId);
             }
-            return truncated.removed().size();
+            return new TruncateOutcome(truncated.removed().size(), truncated.persisted());
         } finally {
             run.close();
         }
     }
 
+    /** 截断结果：移除条数 + 主消息文件是否落盘。 */
+    public record TruncateOutcome(int removed, boolean persisted) {}
+
     /** 重新生成前被移除的最后一条 user 内容（附件 id 供客户端原样重发）。 */
-    public record Regenerated(String message, java.util.List<String> attachmentIds) {}
+    public record Regenerated(String message, java.util.List<String> attachmentIds,
+                              boolean persisted) {}
 
     public Regenerated truncateForRegenerate(String sessionId) {
         if (sessionId == null || sessionId.isBlank()) return null;
@@ -1168,7 +1177,7 @@ public final class ChatAgent {
                 for (var message : truncated.removed()) cleanupSidecars(blockStore, sessionId, message);
                 if (!truncated.removed().isEmpty()) abandonedJournals.seal(sessionId);
             }
-            return new Regenerated(prompt, attachments);
+            return new Regenerated(prompt, attachments, truncated.persisted());
         } finally {
             run.close();
         }
@@ -1185,10 +1194,18 @@ public final class ChatAgent {
     }
 
     public boolean truncateForEdit(String sessionId, String content, Integer hintIndex) {
+        return truncateForEditWithResult(sessionId, content, hintIndex).truncated();
+    }
+
+    /** 编辑截断结果：是否命中消息 + 主消息文件是否落盘。 */
+    public record EditOutcome(boolean truncated, boolean persisted) {}
+
+    public EditOutcome truncateForEditWithResult(String sessionId, String content,
+                                                 Integer hintIndex) {
         if (sessionId == null || sessionId.isBlank() || content == null || content.isBlank()) {
-            return false;
+            return new EditOutcome(false, true);
         }
-        if (chatMemory.userIdOf(sessionId) == null) return false;
+        if (chatMemory.userIdOf(sessionId) == null) return new EditOutcome(false, true);
         var run = sessionRuns.tryAcquire(sessionId);
         if (run == null) throw new SessionBusyException(status(sessionId));
         try {
@@ -1214,13 +1231,13 @@ public final class ChatAgent {
                     }
                 }
             }
-            if (userIdx < 0) return false;
+            if (userIdx < 0) return new EditOutcome(false, true);
             var truncated = chatMemory.truncateFromWithResult(sessionId, userIdx);
             if (truncated.persisted()) {
                 for (var message : truncated.removed()) cleanupSidecars(blockStore, sessionId, message);
                 if (!truncated.removed().isEmpty()) abandonedJournals.seal(sessionId);
             }
-            return true;
+            return new EditOutcome(true, truncated.persisted());
         } finally {
             run.close();
         }
