@@ -237,7 +237,9 @@ public final class PmLoopDiagnosis {
             }
             if (report.answer() == null)
                 return fallback(code, name, info,
-                    "工具循环被守卫中止或异常终止: " + report.reason());
+                    report.reason() == AgentRunner.StopReason.WRAPUP_TIMEOUT
+                        ? "工具循环收尾超时（未给出结论）"
+                        : "工具循环被守卫中止或异常终止: " + report.reason());
             var result = parseResult(code, name, info, parseAnswerJson(report.answer()), report.toolTrace());
             LOG.info("PM loop diagnosis done for {} in {} ms (tools={}, turns={}, reason={})",
                 code, System.currentTimeMillis() - t0, face.tools().size(),
