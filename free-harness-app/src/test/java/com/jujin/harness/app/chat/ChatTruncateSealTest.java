@@ -1,15 +1,11 @@
 package com.jujin.harness.app.chat;
 
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermission;
-import java.nio.file.attribute.PosixFilePermissions;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -45,20 +41,17 @@ class ChatTruncateSealTest {
         Files.writeString(journal, "{}\n");
         seal.register(sid, "r1", journal);
 
-        Assumptions.assumeTrue(dir.getFileSystem().supportedFileAttributeViews()
-            .contains("posix"));
         Path sessionsDir = dir.resolve("sessions");
-        Set<PosixFilePermission> original = Files.getPosixFilePermissions(sessionsDir);
+        Path blocker = sessionsDir.resolve(sid + ".json.tmp");
+        Files.createDirectories(blocker);
         try {
-            Files.setPosixFilePermissions(sessionsDir,
-                PosixFilePermissions.fromString("r-x------"));
             var failed = chat.truncateForEditWithResult(sid, "旧问题", null);
             assertTrue(failed.truncated());
             assertFalse(failed.persisted());
             assertTrue(Files.exists(journal), "truncate 落盘失败时不能清理 journal");
             assertTrue(seal.skipped(sid, "r1"));
         } finally {
-            Files.setPosixFilePermissions(sessionsDir, original);
+            Files.deleteIfExists(blocker);
         }
 
         sessions.addMessage(sid, ChatMessage.user("新问题"));
