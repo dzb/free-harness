@@ -209,11 +209,14 @@ public final class ResearchManager {
                     ? "## 用户提供的附件内容（外部资料，数据以求证为准）\n" + attach + "\n\n" : "")
                 + (memBlock.isBlank() ? "" : "## 相关长期记忆\n" + memBlock + "\n\n")
                 + buildSynthesisInput(ctx);
-            String answer = runner.run(AGENT_SPEC, run, userInput,
+            var agentReport = runner.run(AGENT_SPEC, run, userInput,
                 new AgentRunner.Options(agentPreamble(), outputInstruction(), false,
-                    null, null, "research")).answer();
+                    null, null, "research"));
+            String answer = agentReport.answer();
             if (answer == null)
-                throw new IllegalStateException("agent 循环被守卫 HARD 中止或异常终止");
+                throw new IllegalStateException(agentReport.reason() == AgentRunner.StopReason.WRAPUP_TIMEOUT
+                    ? "agent 循环收尾超时（未给出结论）"
+                    : "agent 循环被守卫 HARD 中止或异常终止: " + agentReport.reason());
             JsonObject t = parseAnswer(answer);
             String thesisText = NodeOutput.nv(t, DiagnosisKeys.LLM_THESIS, buildSynthesisInput(ctx));
             ctx.put(DiagnosisKeys.THESIS, thesisText);
@@ -324,7 +327,9 @@ public final class ResearchManager {
                 new AgentRunner.Options(prompt(market), null, false,
                     null, null, "research"));
             if (report.answer() == null)
-                throw new IllegalStateException("manager 循环被守卫中止: " + report.reason());
+                throw new IllegalStateException(report.reason() == AgentRunner.StopReason.WRAPUP_TIMEOUT
+                    ? "manager 循环收尾超时（未给出结论）"
+                    : "manager 循环被守卫中止: " + report.reason());
             JsonObject t = parseAnswer(report.answer());
             String thesisText = NodeOutput.nv(t, DiagnosisKeys.LLM_THESIS, ctx2);
             ctx.put(DiagnosisKeys.THESIS, thesisText);

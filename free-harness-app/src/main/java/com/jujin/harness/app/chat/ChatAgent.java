@@ -881,6 +881,19 @@ public final class ChatAgent {
                 && t.status() == com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status.OK);
     }
 
+    /** 无最终答案时按终止原因给不同文案；收尾超时不能复用通用道歉语。 */
+    static String nullAnswerText(com.jujin.harness.agent.runner.AgentRunner.StopReason reason) {
+        if (reason == com.jujin.harness.agent.runner.AgentRunner.StopReason.WRAPUP_TIMEOUT) {
+            return "本次运行超出时长上限，已停止回答。已执行的工具结果可能仍保留在本轮执行记录中；"
+                + "可以缩小问题范围后重试。";
+        }
+        if (reason == com.jujin.harness.agent.runner.AgentRunner.StopReason.HARD_ABORT) {
+            return "检测到工具调用异常循环，已中止本次回答。请换个问法，或直接输入股票代码进行诊断。";
+        }
+        return "抱歉，这次没能好好回答您。"
+            + "您可以输入股票代码进行诊断，或说\"帮我设置投资画像\"。";
+    }
+
     /** 循环结果 → 用户回复（按 StopReason 分支 + 联网核验标注 + 回答提取保持旧行为）。 */
     private ChatResponse chatReply(com.jujin.harness.agent.runner.AgentRunner.RunReport r,
                                    String prefix, String sessionId) {
@@ -890,10 +903,13 @@ public final class ChatAgent {
         if (r.answer() == null) {
             if (r.reason() == com.jujin.harness.agent.runner.AgentRunner.StopReason.HARD_ABORT) {
                 LOG.warn("Chat tool loop aborted by guard");
-                return ChatResponse.text("检测到工具调用异常循环，已中止本次回答。请换个问法，或直接输入股票代码进行诊断。");
             }
-            return ChatResponse.text("抱歉，这次没能好好回答您。"
-                + "您可以输入股票代码进行诊断，或说\"帮我设置投资画像\"。");
+            String text = prefix + nullAnswerText(r.reason());
+            if (!r.toolTrace().isEmpty()) {
+                return new ChatResponse.ToolTraceResponse(text, sessionId, r.toolTrace(),
+                    buildAssistantBlocks(r, text, sessionId));
+            }
+            return ChatResponse.text(text);
         }
         String reply = extractReplyText(r.answer());
         if (hasSuccessfulWebTool(r.toolTrace())) {

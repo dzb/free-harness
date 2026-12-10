@@ -382,7 +382,7 @@ class AgentRunnerTest {
         var r = runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
         assertTrue(System.currentTimeMillis() - started < 1_000,
             "收尾轮超时必须真正取消等待");
-        assertEquals(AgentRunner.StopReason.BUDGET_EXHAUSTED, r.reason());
+        assertEquals(AgentRunner.StopReason.WRAPUP_TIMEOUT, r.reason());
         assertNull(r.answer(), "收尾轮也有独立超时，不能无限挂住会话");
     }
 
