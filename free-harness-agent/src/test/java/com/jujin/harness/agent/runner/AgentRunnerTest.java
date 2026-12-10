@@ -328,7 +328,10 @@ class AgentRunnerTest {
         var runner = new AgentRunner(slow, runtime, registry,
             new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()),
             new AgentRunner.RunBudget(3, 300_000, 50), true, 30);
+        long started = System.currentTimeMillis();
         var r = runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+        assertTrue(System.currentTimeMillis() - started < 1_000,
+            "收尾轮超时必须真正取消等待");
         assertEquals(AgentRunner.StopReason.BUDGET_EXHAUSTED, r.reason());
         assertNull(r.answer(), "收尾轮也有独立超时，不能无限挂住会话");
     }

@@ -104,8 +104,8 @@ public record RunBudget(int maxTurns, int maxTokens, long deadlineMs) {}
    runner 不派发、不写进对话，直接交给循环外的空工具面强制收尾（不抛错、不死循环）。
    此前只在预算**耗尽之后**补一句"请直接给结论"，模型是"被掐断后补答"；现在提前一轮收敛。
    该机制对全部 runner 消费者生效（诊断 PM 10 轮 / ResearchManager 24 与 3 轮 / 心跳 6 轮）。
-   循环外的强制收尾轮另有独立 90s 超时：deadline 耗尽后不再走完整 LLM 重试链，避免
-   收尾调用把会话单飞无限占住。
+   循环外的强制收尾轮优先使用 run 剩余墙钟，deadline 已耗尽时再给 120s 独立上限
+   （对齐传输层单次请求上限），避免收尾调用走完整重试链把会话单飞无限占住。
 1. **预算制替代圈数制**：maxTurns 降为保险丝（长任务场景放宽到 24），主约束是
    token 预算（复用诊断 `creditRunTokens` 先例，抽到 agent 模块）+ **无进展判定**
    （连续 3 轮无 scratchpad 更新 → 触发复核）。

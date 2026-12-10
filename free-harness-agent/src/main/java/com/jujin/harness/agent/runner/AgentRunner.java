@@ -306,8 +306,9 @@ public final class AgentRunner {
     public static final int COMPACTION_KEEP_RECENT = 8;
     /** 续跑批次耗时最多前置多少，必须给最终收尾留一个最小窗口。 */
     static final long MIN_RESUME_WRAPUP_MS = 30_000L;
-    /** 强制收尾轮独立超时：deadline 已耗尽后最多再等这么久，避免完整 LLM 重试链拖住会话。 */
-    static final long WRAPUP_TIMEOUT_MS = 90_000L;
+    /** 强制收尾轮独立超时：deadline 已耗尽后最多再等这么久，避免完整 LLM 重试链拖住会话。
+     *  对齐传输层单次上限（120s），不能比一次健康请求更短。 */
+    static final long WRAPUP_TIMEOUT_MS = 120_000L;
     private static final String NOTES_TOOL = "update_notes";
 
     /**
@@ -841,18 +842,25 @@ public final class AgentRunner {
         }
 
         // 保险丝熔断 → 强制收尾（空工具面逼出最终回答）
+        if (isCancelled(opts)) {
+            LOG.info("AgentRunner cancelled before final answer");
+            return cancelledReport(turn, scratchpad, toolsUsed, toolTrace, lastUsage);
+        }
+        long remaining = budget.deadlineMs() > 0
+            ? budget.deadlineMs() - (System.currentTimeMillis() - t0) : 0L;
+        long wrapupMs = Math.max(1L, remaining > 0 ? remaining : wrapupTimeoutMs);
         try {
             messages.add(Map.of("role", "user", "content",
                 "预算即将耗尽。请基于已获得的信息直接给出最终结论（不要再调用工具），"
                     + "并注明哪些部分证据不足。"));
-            var wrapupBudget = new RunBudget(1, budget.maxChars(), wrapupTimeoutMs);
+            var wrapupBudget = new RunBudget(1, budget.maxChars(), wrapupMs);
             var finalReply = callTurn(messages, List.of(), opts,
                 System.currentTimeMillis(), wrapupBudget);
             if (finalReply.usage() != null) lastUsage = finalReply.usage();
             return new RunReport(finalReply.content(), scratchpad, StopReason.BUDGET_EXHAUSTED, turn,
                 List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
         } catch (DeadlineExceeded e) {
-            LOG.warn("AgentRunner final-answer turn exceeded {}ms", wrapupTimeoutMs);
+            LOG.warn("AgentRunner final-answer turn exceeded {}ms", wrapupMs);
             return new RunReport(null, scratchpad, StopReason.BUDGET_EXHAUSTED, turn,
                 List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
         } catch (InterruptedException e) {
