@@ -16,15 +16,16 @@
 - `AgentRunner` 新增 `StopReason.WRAPUP_TIMEOUT`，与普通预算耗尽区分；预算耗尽
   统计仍把两者计入。
 - `ChatAgent` 对收尾超时返回专门文案（超出时长上限），不再复用「抱歉，这次没能
-  好好回答您」；取消/守卫中止文案保持不变。
+  好好回答您」；PM 编排、ResearchManager、AgentHeartbeat 同步避免把收尾超时说成
+  「守卫中止」或把英文枚举推给用户。
 
 ## Unreleased — 强制收尾轮独立超时
 
 - 循环外强制收尾（预算耗尽/超时兜底/最后一轮空工具面）此前直接调用 LLM，无墙钟；
   deadline 已耗尽后仍可能走完整重试链（最多 3 次 × 120s），会话单飞被长期占住。
 - `AgentRunner` 的收尾轮优先使用 run 剩余墙钟，且至少保留 `WRAPUP_TIMEOUT_MS`
-  （150s = 传输层 120s 上限 + 30s 余量）；超时取消 worker 并返回 `BUDGET_EXHAUSTED`，
-  取消场景返回 `CANCELLED`。
+  （150s = 传输层 120s 上限 + 30s 余量）；超时取消 worker（后续细分
+  `WRAPUP_TIMEOUT`，见上一条），取消场景返回 `CANCELLED`。
 - 新增收尾轮超时回归；docs/agent-autonomy-design、docs/approval-v2、AGENTS 同步。
 
 ## Unreleased — 批准工具执行时间计入墙钟

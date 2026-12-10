@@ -45,8 +45,8 @@ class ChatSpecTest {
             com.jujin.harness.agent.runner.AgentRunner.StopReason.WRAPUP_TIMEOUT);
         assertTrue(text.contains("超出时长上限"), text);
         assertFalse(text.contains("抱歉"), "收尾超时不能复用通用道歉语");
-        assertEquals(text, ChatAgent.nullAnswerText(
-            com.jujin.harness.agent.runner.AgentRunner.StopReason.WRAPUP_TIMEOUT));
+        assertTrue(ChatAgent.nullAnswerText(
+            com.jujin.harness.agent.runner.AgentRunner.StopReason.BUDGET_EXHAUSTED).contains("抱歉"));
         assertTrue(ChatAgent.nullAnswerText(
             com.jujin.harness.agent.runner.AgentRunner.StopReason.HARD_ABORT).contains("异常循环"));
     }

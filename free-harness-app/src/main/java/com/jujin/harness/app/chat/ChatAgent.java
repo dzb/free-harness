@@ -904,7 +904,12 @@ public final class ChatAgent {
             if (r.reason() == com.jujin.harness.agent.runner.AgentRunner.StopReason.HARD_ABORT) {
                 LOG.warn("Chat tool loop aborted by guard");
             }
-            return ChatResponse.text(nullAnswerText(r.reason()));
+            String text = prefix + nullAnswerText(r.reason());
+            if (!r.toolTrace().isEmpty()) {
+                return new ChatResponse.ToolTraceResponse(text, sessionId, r.toolTrace(),
+                    buildAssistantBlocks(r, text, sessionId));
+            }
+            return ChatResponse.text(text);
         }
         String reply = extractReplyText(r.answer());
         if (hasSuccessfulWebTool(r.toolTrace())) {
