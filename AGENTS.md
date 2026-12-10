@@ -322,6 +322,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - `docs/rag.md` — 文档 RAG：分块/FTS 片段检索/来源引用/owner 隔离/边界
 - `docs/multimodal.md` — 多模态输入：图片规范化/拍照/语音转文字/边界
 - `docs/history-persistence.md` — 会话历史 fsync / 运行旁路日志 / 崩溃恢复 / 边界
+- `docs/known-debt.md` — 已知工程债务：测试环境/CI、journal 恢复、truncate/HTTP 与认证
 - `docs/tui-status-bar.md` — TUI 命令后状态行：在线/账号/会话/审批/排队
 - `docs/settings.md` — 设置页四 Tab / 热生效端点 / 本地偏好 / 鉴权
 - `docs/themes.md` — 主题模式/强调色/图表同步/边界

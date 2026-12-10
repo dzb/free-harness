@@ -34,9 +34,9 @@ import static org.junit.jupiter.api.Assertions.*;
  *   <li>端口 0（随机）；断言端口 &gt; 0 且 /healthz 200；</li>
  *   <li>close() 走完整停机路径（scheduler/executor/缓存关闭 hook 全部触发）。</li>
  * </ul>
- * 不触网、不写真实数据目录——hermetic，进 CI gate。前置：`HARNESS_APP_DIR` /
- * `HARNESS_RUNTIME_DIR` / `HITHINK_FINANCE_API_KEY` / `FREEWAY_DB_*` /
- * `FREEWAY_HTTP_SERVER_PORT` 环境变量必须未设置（env 优先于 sysprop，无法从测试内覆盖）。
+ * 不触网、不写真实数据目录——hermetic，进 CI gate。前置：`HARNESS_RUNTIME_DIR` /
+ * `HITHINK_FINANCE_API_KEY` / `FREEWAY_DB_*` / `FREEWAY_HTTP_SERVER_PORT`
+ * 环境变量必须未设置（env 优先于 sysprop，无法从测试内覆盖）。
  */
 @ResourceLock(Resources.SYSTEM_PROPERTIES)
 class AgentAppSmokeTest {
@@ -436,11 +436,6 @@ class AgentAppSmokeTest {
     private AppRuntime startApp(Path dir) throws Exception {
         for (String key : MANAGED_PROPS) {
             if (!savedProps.containsKey(key)) savedProps.put(key, System.getProperty(key));
-        }
-        String envApp = System.getenv("HARNESS_APP_DIR");
-        if (envApp != null && !envApp.isBlank()) {
-            fail("HARNESS_APP_DIR 环境变量优先于 sysprop，无法保证 smoke 沙箱；"
-                + "请用 `env -u HARNESS_APP_DIR jeno test` 运行");
         }
         String envRuntime = System.getenv("HARNESS_RUNTIME_DIR");
         if (envRuntime != null && !envRuntime.isBlank()) {

@@ -133,6 +133,18 @@ class DataLayoutTest {
     // ── 2/3. 部署态「有库的一方赢」 ──
 
     @Test
+    void syspropAppDirWinsOverEnv() throws Exception {
+        Path sys = dataRoot.resolve("sys-app");
+        Path env = dataRoot.resolve("env-app");
+        Files.createDirectories(sys);
+        Files.createDirectories(env);
+        System.setProperty("harness.app.dir", sys.toString());
+        var layout = DataLayout.resolveAppDataDir(releaseJar, env.toString());
+        assertEquals(sys, layout.dir(), "sysprop 必须压过 env，与其他配置级联一致");
+        assertEquals(DataLayout.SOURCE_OVERRIDE, layout.source());
+    }
+
+    @Test
     void deployPrefersOwnInstallData() throws Exception {
         writeDb(installData());
         writeDb(userPool());

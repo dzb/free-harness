@@ -209,7 +209,7 @@ TUI 里 `/trace on|off` 会写回当前配置文件（`config.toml` 优先），
 | 变量 | 作用 | 默认 |
 |---|---|---|
 | `HARNESS_DATA_DIR` | 用户级数据根(账户/会话/诊断/输出/持久运行态) | `~/.free-harness` |
-| `HARNESS_APP_DIR` | app 级(公共)数据目录**强制覆盖**,压过下面的一切探查 | 不设 |
+| `HARNESS_APP_DIR` | app 级(公共)数据目录**强制覆盖**,压过下面的一切探查；`-Dharness.app.dir` 优先于该 env | 不设 |
 | `HARNESS_RUNTIME_DIR` | **易失目录**(`http.port`/`app.pid`)强制覆盖;不可写 → 启动失败 | 见下 |
 
 XDG 布局(新装默认走 XDG;检测到 `~/.free-harness` 的老用户沿用旧布局):

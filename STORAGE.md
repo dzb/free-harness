@@ -10,7 +10,8 @@
 ```
 <install>/data/                        # ★ app 级（部署态首选；HARNESS_APP_DIR 强制重定向）
                                        #   启动自检一次定死，按顺序命中即停：
-                                       #   1. HARNESS_APP_DIR / harness.app.dir 显式设置 → 用它
+                                       #   1. harness.app.dir / HARNESS_APP_DIR 显式设置 → 用它
+                                       #      （sysprop 优先于 env，与其他配置级联一致）
                                        #   2. 部署态且 <install>/data/market.db 是普通文件 → 用它
                                        #   3. 部署态且 $HARNESS_DATA_DIR/data/market.db 是普通文件 → 用它
                                        #   4. 部署态且两处都无库（首启）→ <install>/data 可写就用它，

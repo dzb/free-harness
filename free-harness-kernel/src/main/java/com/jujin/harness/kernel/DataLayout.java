@@ -83,7 +83,7 @@ public final class DataLayout {
      *
      * <p>决策链（按顺序，命中即停）：
      * <ol>
-     *   <li>{@code HARNESS_APP_DIR} / {@code harness.app.dir} 显式设置 → 用它；
+     *   <li>{@code harness.app.dir} / {@code HARNESS_APP_DIR} 显式设置 → 用它；
      *       不可写 → <b>启动失败</b>（不回落——运维指定了就别偷偷改道）</li>
      *   <li>部署态且 {@code <install>/data/market.db} 是普通文件 → 用它；不可写 → 启动失败</li>
      *   <li>部署态且 {@code $HARNESS_DATA_DIR/data/market.db} 是普通文件 → 用它；
@@ -128,14 +128,19 @@ public final class DataLayout {
 
     /** 自检解析（包可见：可测）。不可写 → 抛出让启动失败。 */
     static Layout resolveAppDataDir(Path codeSource) {
-        // 1. 显式覆盖最高优先，不因不可写而回落
-        String override = System.getenv("HARNESS_APP_DIR");
+        return resolveAppDataDir(codeSource, System.getenv("HARNESS_APP_DIR"));
+    }
+
+    /** 测试注入 env 的解析入口；sysprop 与 dataRoot/configDir 一致优先于 env。 */
+    static Layout resolveAppDataDir(Path codeSource, String envAppDir) {
+        // 1. 显式覆盖最高优先，不因不可写而回落；sysprop 优先于 env。
+        String override = System.getProperty("harness.app.dir");
         if (override == null || override.isBlank()) {
-            override = System.getProperty("harness.app.dir");
+            override = envAppDir;
         }
         if (override != null && !override.isBlank()) {
             Path dir = Path.of(override);
-            requireWritable(dir, "HARNESS_APP_DIR");
+            requireWritable(dir, "HARNESS_APP_DIR / harness.app.dir");
             return new Layout(dir, SOURCE_OVERRIDE);
         }
 

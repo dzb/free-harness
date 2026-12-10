@@ -17,6 +17,17 @@
   journal 清理不能阻止重启复活旧内容；后续已改为只有落盘成功才清理
   （见「truncate 落盘结果驱动 journal 清理」）。
 
+## Unreleased — 已知债务归档
+
+- 新增 `docs/known-debt.md`，归档测试环境/CI、journal 恢复、truncate/HTTP 与本地认证的
+  已知债务、影响和退出条件；本条线不再继续叠测试基建 PR。
+
+## Unreleased — appDataDir 覆盖优先级修正
+
+- `DataLayout.resolveAppDataDir` 改为 `harness.app.dir` sysprop 优先于
+  `HARNESS_APP_DIR` env，与其他路径（dataRoot/configDir/ConfigBootstrap）一致；
+  env 仅在 sysprop 未设置时生效。新增 both-set 回归，避免测试沙箱被 env 击穿。
+
 ## Unreleased — smoke 环境隔离加固
 
 - smoke 测试拒绝 `HARNESS_APP_DIR` / `HARNESS_RUNTIME_DIR` / `HITHINK_FINANCE_API_KEY`
