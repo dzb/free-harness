@@ -40,6 +40,18 @@ class ChatSpecTest {
     }
 
     @Test
+    void wrapupTimeoutHasItsOwnAnswerText() {
+        var text = ChatAgent.nullAnswerText(
+            com.jujin.harness.agent.runner.AgentRunner.StopReason.WRAPUP_TIMEOUT);
+        assertTrue(text.contains("超出时长上限"), text);
+        assertFalse(text.contains("抱歉"), "收尾超时不能复用通用道歉语");
+        assertTrue(ChatAgent.nullAnswerText(
+            com.jujin.harness.agent.runner.AgentRunner.StopReason.BUDGET_EXHAUSTED).contains("抱歉"));
+        assertTrue(ChatAgent.nullAnswerText(
+            com.jujin.harness.agent.runner.AgentRunner.StopReason.HARD_ABORT).contains("异常循环"));
+    }
+
+    @Test
     void chatToolFaceIncludesRunDiagnosis() {
         assertTrue(ChatAgent.SPEC.abilityIds().contains("diagnosis-run"),
             "chat 必须能发起新诊断: " + ChatAgent.SPEC.abilityIds());

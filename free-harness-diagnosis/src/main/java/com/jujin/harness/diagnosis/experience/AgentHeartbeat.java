@@ -251,15 +251,19 @@ public final class AgentHeartbeat {
             var r = runner.run(HEARTBEAT_SPEC, Ability.Bindings.of(Map.of("market", Market.CN.name())),
                 digest, new AgentRunner.Options(heartbeatPreamble(phase), null, false,
                     null, null, "heartbeat"));
-            report = new HeartbeatReport(phase,
-                r.reason() == AgentRunner.StopReason.ANSWERED ? "acted" : r.reason().name().toLowerCase(),
-                r.answer() != null ? Texts.truncate(r.answer(), 600) : "runner 异常终止（" + r.reason() + "）",
+            String action = r.reason() == AgentRunner.StopReason.ANSWERED ? "acted"
+                : r.reason() == AgentRunner.StopReason.WRAPUP_TIMEOUT ? "timeout"
+                : r.reason().name().toLowerCase();
+            String summary = r.answer() != null ? Texts.truncate(r.answer(), 600)
+                : r.reason() == AgentRunner.StopReason.WRAPUP_TIMEOUT ? "收尾超时，未给出结论"
+                : "runner 异常终止（" + r.reason() + "）";
+            report = new HeartbeatReport(phase, action, summary,
                 r.answer() == null, r.turns(), System.currentTimeMillis() - t0);
             if (!force) st = markFired(st, phase, now);
             st = new State(st.lastPreMarket(), st.lastIntraday(), st.lastPostMarket(), st.lastIdle(),
                 r.scratchpad() != null ? r.scratchpad() : st.scratchpad(), st.lastReport());
             synchronized (recentReportsLock) {
-                recentReports.push(com.jujin.harness.market.TimeUtils.nowCn() + " " + r.reason().name().toLowerCase()
+                recentReports.push(com.jujin.harness.market.TimeUtils.nowCn() + " " + action
                     + " " + (r.answer() != null ? r.answer().substring(0, Math.min(120, r.answer().length())) : ""));
                 while (recentReports.size() > RECENT_REPORTS_MAX) recentReports.pollLast();
             }
