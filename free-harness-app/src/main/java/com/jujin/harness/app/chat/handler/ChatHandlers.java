@@ -515,14 +515,17 @@ public final class ChatHandlers {
             }
             String content = ctx.queryParam("content").orElse("");
             String indexRaw = ctx.queryParam("index").orElse("");
+            boolean truncated;
+            boolean persisted;
             try {
-                boolean truncated;
                 if (!content.isBlank()) {
                     Integer hint = null;
                     try {
                         if (!indexRaw.isBlank()) hint = Integer.parseInt(indexRaw);
                     } catch (NumberFormatException ignored) { /* content 仍可定位 */ }
-                    truncated = chatAgent.truncateForEdit(sessionId, content, hint);
+                    var outcome = chatAgent.truncateForEditWithResult(sessionId, content, hint);
+                    truncated = outcome.truncated();
+                    persisted = outcome.persisted();
                 } else {
                     int index;
                     try { index = Integer.parseInt(indexRaw); }
@@ -532,7 +535,9 @@ public final class ChatHandlers {
                     if (index < 0) {
                         ctx.sendJson(400, Map.of("error", "index must be >= 0")); return;
                     }
-                    truncated = chatAgent.truncateMessages(sessionId, index) > 0;
+                    var outcome = chatAgent.truncateMessagesWithResult(sessionId, index);
+                    truncated = outcome.removed() > 0;
+                    persisted = outcome.persisted();
                 }
                 if (!truncated) {
                     ctx.sendJson(404, Map.of("error", "未找到要编辑的 user 消息"));
@@ -544,7 +549,9 @@ public final class ChatHandlers {
                     "status", statusMap(busy.status)));
                 return;
             }
-            ctx.sendJson(200, Map.of("sessionId", sessionId, "truncatedFrom", content.isBlank() ? "index" : "content"));
+            ctx.sendJson(200, Map.of("sessionId", sessionId,
+                "truncatedFrom", content.isBlank() ? "index" : "content",
+                "persisted", persisted));
         }
     }
 
@@ -582,6 +589,7 @@ public final class ChatHandlers {
             out.put("regenerated", true);
             out.put("message", regenerated.message());
             out.put("attachmentIds", regenerated.attachmentIds());
+            out.put("persisted", regenerated.persisted());
             ctx.sendJson(200, out);
         }
     }

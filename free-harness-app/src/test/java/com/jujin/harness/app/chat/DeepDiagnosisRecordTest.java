@@ -46,6 +46,7 @@ class DeepDiagnosisRecordTest {
         var regenerated = agent(sessions, null).truncateForRegenerate(sid);
         assertNotNull(regenerated);
         assertEquals("要重发的问题", regenerated.message());
+        assertTrue(regenerated.persisted(), "正常截断应报告已落盘");
 
         var left = sessions.getMessages(sid);
         assertEquals(2, left.size(), "应从最后一条 user 起连同旧回答一起截断");
