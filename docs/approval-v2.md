@@ -215,7 +215,8 @@ AgentRunner.resume(spec, bindings, opts, suspension, decisions)
   也计入同一 run 的墙钟（`AgentRunner.resume` 回拨 t0），不会重新获得完整 15 分钟；
   回拨最多到 deadline 前 30s（budget 本身不足 30s 时全额保留）。首轮 LLM 超时
   改走空工具面强制收尾，保证至少一次收尾调用；收尾轮优先用剩余墙钟，且至少保留
-  150s（传输层单次 120s + 30s 余量），不会挂满整条 LLM 重试链。墙钟仍非严格硬上界。
+  150s（传输层单次 120s + 30s 余量），不会挂满整条 LLM 重试链。收尾超时返回
+  `WRAPUP_TIMEOUT`，对话面显示专门文案；墙钟仍非严格硬上界。
 - 同一会话同时只允许一批在途审批；新挂起会作废旧批（一次对话只有一个活动循环）。
 - 审批卡本身不写会话主消息流：刷新后由 `/api/chat/hitl/pending` 重建；
   续跑后的最终回答才作为 assistant 消息落盘。

@@ -92,7 +92,7 @@ public final class AgentRunner {
     public RunReport run(AgentSpec spec, Bindings bindings, String userMessage);
 }
 public record RunReport(String answer, String scratchpad, Stats stats, StopReason reason) {}
-public enum StopReason { CRITERIA_MET, BUDGET_EXHAUSTED, GAVE_UP_SUBGOAL, HARD_ABORT, HITL_SUSPENDED }
+public enum StopReason { CRITERIA_MET, BUDGET_EXHAUSTED, WRAPUP_TIMEOUT, GAVE_UP_SUBGOAL, HARD_ABORT, HITL_SUSPENDED }
 public record RunBudget(int maxTurns, int maxTokens, long deadlineMs) {}
 ```
 
