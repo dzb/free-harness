@@ -3,6 +3,14 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — B5a TuiApiClient + TuiSessionState
+
+- 新增 `TuiApiClient`：TUI 的 baseUrl/admin token/HttpClient、GET/POST、healthz、
+  SSE 流请求从 `TuiMain` 外移；非法 JSON 200 仍按原 `Json.parse` 语义回落空对象。
+- 新增 `TuiSessionState`：活动会话/账户、附件、审批挂起、工具计数、状态栏快照、
+  诊断游标等非渲染状态外移；线程可见性与集合活引用语义保持。
+- `TuiMain` 仅保留命令编排与渲染，HTTP/状态字段不再内联；TUI 输出/命令/SSE 行为不变。
+
 ## Unreleased — B4 ChatHandlers 路由组拆分
 
 - 删除 1219 行的 `ChatHandlers`，按路由组拆成 `ChatSendHandlers` /

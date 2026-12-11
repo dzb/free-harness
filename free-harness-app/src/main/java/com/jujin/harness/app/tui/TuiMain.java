@@ -15,9 +15,6 @@ import org.jline.utils.AttributedStyle;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -78,60 +75,19 @@ public final class TuiMain {
         "network", "网络异常，请检查连接",
         "other", "请求失败");
 
-    private final HttpClient http = HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(10)).build();
-    private final String baseUrl;
-    /** 远程 TUI 的 admin token（HARNESS_ADMIN_TOKEN）；loopback 不需要。 */
-    private final String adminToken;
+    /** 后端 HTTP 客户端（B5a 外移；URL/鉴权/超时语义不变）。 */
+    private final TuiApiClient api;
     /** /setup 需要掩码输入 API Key（main 建好 reader 后赋值）。 */
     private LineReader reader;
-    private String pendingCallId;
-    private String pendingSessionId;
-    /** 本次 submitDecision 的最终 result 是否已由 SSE 渲染。 */
-    private boolean decisionStreamRendered;
-    private int toolCount;
-    /** 工具调用是否实时展开（默认折叠；/trace on|off 切换）。 */
-    private boolean traceExpanded;
-    /** 上一轮工具轨迹（折叠时 RESULT 只打摘要，/trace 展开详情）。 */
-    private final List<String> lastToolTrace = new ArrayList<>();
-    private int turnToolCount;
-    private final LinkedHashMap<String, Integer> turnToolCounts = new LinkedHashMap<>();
-    /**
-     * 审批挂起前已发生的工具调用。续跑 SSE 是同一轮的第二段流，计数必须接着上一段，
-     * 否则摘要只剩审批后的调用；同时在 APPROVAL_REQUEST 时不能先打一次摘要。
-     */
-    private int deferredToolCount;
-    private final LinkedHashMap<String, Integer> deferredToolCounts = new LinkedHashMap<>();
-    /** 多会话：当前活动会话（/api/chat/session 生命周期；空 = 未建，首条消息服务端自建）。 */
-    private String activeSessionId = "";
-    /** 状态行快照：后台 poller 更新，printStatusBar 只读缓存，不阻塞命令/对话。 */
-    private volatile TuiStatusLine.Snapshot statusSnapshot;
-    private volatile long statusFetchedAt;
-    private volatile String statusSession;
-    private volatile String statusAccount;
-    private volatile boolean statusPollerRunning;
-    private Thread statusPoller;
-
-    /** 诊断完成事件游标（/api/diagnosis/events?after=）。 */
-    private long diagnosisEventCursor = 0;
-    /** 待发附件（/attach 上传后的 id+名），随下一条消息发出后清空。 */
-    private final List<Map<String, String>> pendingAttachments = new java.util.ArrayList<>();
+    /** TUI 会话/运行/状态栏状态（B5a 外移；线程可见性保持原语义）。 */
+    private final TuiSessionState state = new TuiSessionState();
 
     public TuiMain(String baseUrl) {
-        this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
-        String token = System.getProperty("HARNESS_ADMIN_TOKEN");
-        if (token == null || token.isBlank()) token = System.getenv("HARNESS_ADMIN_TOKEN");
-        this.adminToken = token == null || token.isBlank() ? null : token.strip();
-    }
-
-    /** 非 loopback 直连时带 admin token；loopback 加了也无妨。 */
-    private HttpRequest.Builder auth(HttpRequest.Builder builder) {
-        return adminToken == null ? builder
-            : builder.header("Authorization", "Bearer " + adminToken);
+        this.api = new TuiApiClient(baseUrl);
     }
 
     /** 测试/嵌入：切换工具轨迹实时展开（默认折叠）。 */
-    void setTraceExpanded(boolean expanded) { this.traceExpanded = expanded; }
+    void setTraceExpanded(boolean expanded) { state.setTraceExpanded(expanded); }
 
     /** TuiTheme 的静态字符串需要随主题切换刷新。 */
     private static void refreshThemeConstants() {
@@ -148,9 +104,9 @@ public final class TuiMain {
     /** 启动时读取后端持久化的 TUI 偏好（失败保持默认折叠）。 */
     private void loadPrefs() {
         try {
-            var r = Json.parse(getRaw("/api/settings/tui"));
-            if (r.get("traceExpanded") instanceof Boolean b) traceExpanded = b;
-            if (r.get("activeAccount") instanceof String a && !a.isBlank()) activeAccountId = a.strip();
+            var r = Json.parse(api.getRaw("/api/settings/tui"));
+            if (r.get("traceExpanded") instanceof Boolean b) state.setTraceExpanded(b);
+            if (r.get("activeAccount") instanceof String a && !a.isBlank()) state.setActiveAccountId(a.strip());
             if (r.get("theme") instanceof String th && TuiTheme.setTheme(th)) {
                 refreshThemeConstants();
             }
@@ -242,7 +198,7 @@ public final class TuiMain {
                 if (line.startsWith("/")) {
                     if (line.equals("/quit") || line.equals("/q") || line.equals("/exit")) break;
                     tui.command(line, terminal);
-                } else if (tui.pendingCallId != null
+                } else if (tui.state.pendingCallId() != null
                         && approvalActionOf(line) != null) {
                     tui.respondPending(line, terminal);
                     tui.markChatFinished();
@@ -335,22 +291,14 @@ public final class TuiMain {
         return "http://127.0.0.1:8080";
     }
 
-    private boolean healthCheck() {
-        try {
-            return http.send(auth(HttpRequest.newBuilder(URI.create(baseUrl + "/healthz")))
-                .timeout(Duration.ofSeconds(5)).GET().build(),
-                HttpResponse.BodyHandlers.ofString()).statusCode() == 200;
-        } catch (Exception e) { return false; }
-    }
-
     /**
      * 等后端就绪：横向进度条原地刷新 + 按秒重试，最多 {@link #WAIT_BACKEND_MS}。
      * 到点返回 false（调用方打印警告后照样进交互循环）——不再让 TUI 直接退出。
      */
     boolean waitForBackend(Terminal terminal, long timeoutMs) {
         long start = System.currentTimeMillis();
-        if (healthCheck()) return true;
-        println(terminal, DIM + "  ● 等待后端就绪: " + baseUrl + R);
+        if (api.healthCheck()) return true;
+        println(terminal, DIM + "  ● 等待后端就绪: " + api.baseUrl() + R);
         while (true) {
             long elapsed = System.currentTimeMillis() - start;
             if (elapsed >= timeoutMs) {
@@ -368,9 +316,9 @@ public final class TuiMain {
                 clearLine(terminal);
                 return false;
             }
-            if (healthCheck()) {
+            if (api.healthCheck()) {
                 clearLine(terminal);
-                println(terminal, GREEN + "  ✓ 后端就绪: " + baseUrl + R);
+                println(terminal, GREEN + "  ✓ 后端就绪: " + api.baseUrl() + R);
                 return true;
             }
         }
@@ -378,21 +326,21 @@ public final class TuiMain {
 
     private void loadStatus(Terminal terminal) {
         try {
-            var tools = Json.parse(getRaw("/api/tools", 5));
+            var tools = Json.parse(api.getRaw("/api/tools", 5));
             @SuppressWarnings("unchecked")
             var abilities = (List<Map<String, Object>>) tools.get("abilities");
-            toolCount = 0;
+            state.setToolCount(0);
             if (abilities != null)
                 for (var a : abilities)
-                    if (a.get("tools") instanceof List<?> tl) toolCount += tl.size();
+                    if (a.get("tools") instanceof List<?> tl) state.addToolCount(tl.size());
             var b = new AttributedStringBuilder();
             b.append("  ✓ ", TuiTheme.fg(TuiTheme.Role.SUCCESS));
-            b.append("connected · " + abilities.size() + " abilities · " + toolCount + " tools",
+            b.append("connected · " + abilities.size() + " abilities · " + state.toolCount() + " tools",
                 TuiTheme.fg(TuiTheme.Role.MUTED));
             b.append("  ·  ", TuiTheme.fg(TuiTheme.Role.SUBTLE));
             b.append("/help", TuiTheme.fg(TuiTheme.Role.PRIMARY));
             terminal.writer().println(b.toAnsi());
-        } catch (Exception ignored) { toolCount = 0; }
+        } catch (Exception ignored) { state.setToolCount(0); }
     }
 
     /**
@@ -402,7 +350,7 @@ public final class TuiMain {
      * 两次状态请求，正好破坏状态栏“锦上添花”的定位。启动时先同步取一次。
      */
     void printStatusBar(Terminal terminal) {
-        var snap = statusSnapshot;
+        var snap = state.statusSnapshot();
         if (snap == null) snap = fetchStatusSnapshot();   // 仅启动/未 startPoller 的兜底
         if (snap == null) return;
         println(terminal, DIM + "  " + TuiStatusLine.render(snap) + R);
@@ -410,49 +358,51 @@ public final class TuiMain {
 
     /** 启动后台状态刷新；初始同步取一次，进入 prompt 后每 1.5s 异步更新。 */
     void startStatusPoller() {
-        if (statusPollerRunning) return;
+        if (state.statusPollerRunning()) return;
         fetchStatusSnapshot();   // 启动首屏需要确定在线/审批，不放在每条命令路径
-        statusPollerRunning = true;
-        statusPoller = Thread.ofVirtual().name("tui-status-poller").start(() -> {
-            while (statusPollerRunning) {
+        state.setStatusPollerRunning(true);
+        Thread poller = Thread.ofVirtual().name("tui-status-poller").start(() -> {
+            while (state.statusPollerRunning()) {
                 try {
                     Thread.sleep(1_500L);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     break;
                 }
-                if (!statusPollerRunning) break;
+                if (!state.statusPollerRunning()) break;
                 fetchStatusSnapshot();
             }
         });
+        state.setStatusPoller(poller);
     }
 
     void stopStatusPoller() {
-        statusPollerRunning = false;
-        var t = statusPoller;
+        state.setStatusPollerRunning(false);
+        var t = state.statusPoller();
         if (t != null) t.interrupt();
-        statusPoller = null;
+        state.setStatusPoller(null);
     }
 
     /** 对话刚结束：先本地清掉 busy，避免状态行在 poller 下一次刷新前误报“运行中”。 */
     void markChatFinished() {
-        var s = statusSnapshot;
+        var s = state.statusSnapshot();
         if (s == null) return;
         int pending = s.pendingHitl();
-        if (pendingCallId != null && pending == 0) pending = 1;
-        if (pendingCallId == null) pending = 0;
-        statusSnapshot = new TuiStatusLine.Snapshot(s.online(), s.account(), activeSessionId,
-            false, pending, s.queuedChat(), s.queuedSteers(), s.queueState());
+        if (state.pendingCallId() != null && pending == 0) pending = 1;
+        if (state.pendingCallId() == null) pending = 0;
+        state.setStatusSnapshot(new TuiStatusLine.Snapshot(s.online(), s.account(),
+            state.activeSessionId(), false, pending, s.queuedChat(), s.queuedSteers(),
+            s.queueState()));
     }
 
     private TuiStatusLine.Snapshot fetchStatusSnapshot() {
         long now = System.currentTimeMillis();
-        boolean sameTarget = statusSnapshot != null
-            && java.util.Objects.equals(statusSession, activeSessionId)
-            && java.util.Objects.equals(statusAccount, activeAccountId);
-        if (sameTarget && statusSnapshot != null && !statusSnapshot.online()
-                && now - statusFetchedAt < 5_000L) {
-            return statusSnapshot;
+        boolean sameTarget = state.statusSnapshot() != null
+            && java.util.Objects.equals(state.statusSession(), state.activeSessionId())
+            && java.util.Objects.equals(state.statusAccount(), state.activeAccountId());
+        if (sameTarget && state.statusSnapshot() != null && !state.statusSnapshot().online()
+                && now - state.statusFetchedAt() < 5_000L) {
+            return state.statusSnapshot();
         }
 
         boolean online = false;
@@ -463,11 +413,11 @@ public final class TuiMain {
         String queueState = "";
         try {
             String path = "/api/chat/status?userId=" + ChatAgent.DEFAULT_USER_ID
-                + "&accountId=" + java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8);
-            if (activeSessionId != null && !activeSessionId.isBlank()) {
-                path += "&sessionId=" + java.net.URLEncoder.encode(activeSessionId, StandardCharsets.UTF_8);
+                + "&accountId=" + java.net.URLEncoder.encode(state.activeAccountId(), StandardCharsets.UTF_8);
+            if (state.activeSessionId() != null && !state.activeSessionId().isBlank()) {
+                path += "&sessionId=" + java.net.URLEncoder.encode(state.activeSessionId(), StandardCharsets.UTF_8);
             }
-            var st = Json.parse(getRaw(path, 2));
+            var st = Json.parse(api.getRaw(path, 2));
             online = true;
             busy = Boolean.TRUE.equals(st.get("busy"));
             pending = intOf(st.get("pendingHitl"));
@@ -477,24 +427,24 @@ public final class TuiMain {
         }
         try {
             String path = "/api/chat/queue?userId=" + ChatAgent.DEFAULT_USER_ID
-                + "&accountId=" + java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8);
-            if (activeSessionId != null && !activeSessionId.isBlank()) {
-                path += "&sessionId=" + java.net.URLEncoder.encode(activeSessionId, StandardCharsets.UTF_8);
+                + "&accountId=" + java.net.URLEncoder.encode(state.activeAccountId(), StandardCharsets.UTF_8);
+            if (state.activeSessionId() != null && !state.activeSessionId().isBlank()) {
+                path += "&sessionId=" + java.net.URLEncoder.encode(state.activeSessionId(), StandardCharsets.UTF_8);
             }
-            var q = Json.parse(getRaw(path, 2));
+            var q = Json.parse(api.getRaw(path, 2));
             queueState = str(q, "state");
             queued = ("queued".equals(queueState) || "running".equals(queueState)) ? 1 : 0;
         } catch (Exception ignored) {
             // 队列接口失败不影响状态行主体
         }
 
-        statusSnapshot = new TuiStatusLine.Snapshot(online,
-            "default".equals(activeAccountId) ? "local" : activeAccountId,
-            activeSessionId, busy, pending, queued, steers, queueState);
-        statusFetchedAt = now;
-        statusSession = activeSessionId;
-        statusAccount = activeAccountId;
-        return statusSnapshot;
+        state.setStatusSnapshot(new TuiStatusLine.Snapshot(online,
+            "default".equals(state.activeAccountId()) ? "local" : state.activeAccountId(),
+            state.activeSessionId(), busy, pending, queued, steers, queueState));
+        state.setStatusFetchedAt(now);
+        state.setStatusSession(state.activeSessionId());
+        state.setStatusAccount(state.activeAccountId());
+        return state.statusSnapshot();
     }
 
     private static int intOf(Object v) {
@@ -524,10 +474,10 @@ public final class TuiMain {
             case "/trace" -> traceCommand(parts, terminal);
             case "/margin" -> marginCommand(parts, terminal);
             case "/north" -> northCommand(parts, terminal);
-            case "/alerts" -> section(terminal, "预警", getRaw("/api/alerts"));
+            case "/alerts" -> section(terminal, "预警", api.getRaw("/api/alerts"));
             case "/search" -> {
                 if (parts.length < 2) { hint(terminal, "/search <关键词>"); break; }
-                var hits = Json.parse(getRaw("/api/diagnosis/search?q="
+                var hits = Json.parse(api.getRaw("/api/diagnosis/search?q="
                     + java.net.URLEncoder.encode(parts[1], StandardCharsets.UTF_8) + "&limit=8"));
                 @SuppressWarnings("unchecked")
                 var results = (List<Map<String, Object>>) hits.get("results");
@@ -544,7 +494,7 @@ public final class TuiMain {
             }
             case "/inv" -> {
                 String path = parts.length >= 2 ? "/api/invalidations?code=" + parts[1] : "/api/invalidations";
-                var data = Json.parse(getRaw(path));
+                var data = Json.parse(api.getRaw(path));
                 @SuppressWarnings("unchecked")
                 var tickets = (List<Map<String, Object>>) data.get("tickets");
                 if (tickets == null || tickets.isEmpty()) { dim(terminal, "  暂无验证单"); break; }
@@ -567,19 +517,19 @@ public final class TuiMain {
                 backtest(parts[1], parts[2], parts[3], terminal);
             }
             case "/new" -> {
-                var resp = postJson("/api/chat/session/new?userId=" + ChatAgent.DEFAULT_USER_ID
-                    + "&accountId=" + java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8), Map.of());
-                activeSessionId = str(resp, "sessionId");
-                println(terminal, GREEN + "  ✓ 新会话 " + activeSessionId + R);
+                var resp = api.postJson("/api/chat/session/new?userId=" + ChatAgent.DEFAULT_USER_ID
+                    + "&accountId=" + java.net.URLEncoder.encode(state.activeAccountId(), StandardCharsets.UTF_8), Map.of());
+                state.setActiveSessionId(str(resp, "sessionId"));
+                println(terminal, GREEN + "  ✓ 新会话 " + state.activeSessionId() + R);
             }
             case "/sessions" -> listSessions(terminal);
             case "/stop" -> {
                 var body = new LinkedHashMap<String, Object>();
                 body.put("userId", ChatAgent.DEFAULT_USER_ID);
-                body.put("accountId", activeAccountId);
-                if (activeSessionId != null && !activeSessionId.isBlank())
-                    body.put("sessionId", activeSessionId);
-                var resp = postJson("/api/chat/stop", body);
+                body.put("accountId", state.activeAccountId());
+                if (state.activeSessionId() != null && !state.activeSessionId().isBlank())
+                    body.put("sessionId", state.activeSessionId());
+                var resp = api.postJson("/api/chat/stop", body);
                 boolean stopped = Boolean.TRUE.equals(resp.get("stopped"));
                 @SuppressWarnings("unchecked")
                 var st = resp.get("status") instanceof Map<?, ?> m
@@ -599,7 +549,7 @@ public final class TuiMain {
                 if (parts.length < 2) { hint(terminal, "/val <代码|名称|简称> — 估值分位/股息率（get_valuation_history）"); break; }
                 String[] stock = resolveStock(parts[1], terminal);
                 if (stock == null) break;
-                var resp = postJson("/api/tools/invoke",
+                var resp = api.postJson("/api/tools/invoke",
                     Map.of("tool", "get_valuation_history", "args", Map.of("code", stock[0])));
                 header(terminal, "估值证据 " + stock[1] + "(" + stock[0] + ")");
                 println(terminal, "  " + str(resp, "result").replace("\n", "\n  "));
@@ -607,7 +557,7 @@ public final class TuiMain {
             case "/memory" -> {
                 var path = parts.length >= 2 ? "/api/memory?code=" + java.net.URLEncoder.encode(parts[1], StandardCharsets.UTF_8)
                                              : "/api/memory/stats";
-                var data = Json.parse(getRaw(path));
+                var data = Json.parse(api.getRaw(path));
                 if (parts.length >= 2) {
                     @SuppressWarnings("unchecked")
                     var entries = (List<Map<String, Object>>) data.get("entries");
@@ -633,7 +583,7 @@ public final class TuiMain {
             case "/roles" -> roles(terminal);
             case "/metrics" -> metrics(terminal);
             case "/health" -> {
-                var data = Json.parse(getRaw("/api/data/readiness"));
+                var data = Json.parse(api.getRaw("/api/data/readiness"));
                 @SuppressWarnings("unchecked")
                 var summary = (Map<String, Object>) data.get("summary");
                 if (summary == null) { dim(terminal, "  readiness 无 summary"); break; }
@@ -670,8 +620,8 @@ public final class TuiMain {
                 switchAccount(parts[1], terminal);
             }
             case "/pf" -> {
-                var data = Json.parse(getRaw("/api/portfolio?account="
-                    + java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8)));
+                var data = Json.parse(api.getRaw("/api/portfolio?account="
+                    + java.net.URLEncoder.encode(state.activeAccountId(), StandardCharsets.UTF_8)));
                 header(terminal, "持仓（" + str(data, "account") + "）");
                 metric(terminal, "现金", str(data, "cash"));
                 metric(terminal, "盈亏", str(data, "pnl") + " (" + str(data, "pnlPct") + ")");
@@ -692,7 +642,7 @@ public final class TuiMain {
                 // 日常诊断默认 quick（与前端一致——token 1/5、时长 1/3）；回测/正式记录用 light/full
                 String mode = parts.length > 3 ? parts[3] : "quick";
                 // 账户上下文（第 4 参缺省 local——与 web/chat 同源；长期记忆按账户召回）
-                String account = parts.length > 4 ? parts[4] : activeAccountId;
+                String account = parts.length > 4 ? parts[4] : state.activeAccountId();
                 String[] stock = resolveStock(parts[1], terminal);
                 if (stock == null) break;
                 String code = stock[0], name = stock[1];
@@ -724,7 +674,7 @@ public final class TuiMain {
     private String[] resolveStock(String input, Terminal terminal) throws Exception {
         String s = input.strip();
         if (s.matches("\\d{6}")) return new String[]{s, lookupName(s)};
-        var hits = Json.parse(getRaw("/api/search?q="
+        var hits = Json.parse(api.getRaw("/api/search?q="
             + java.net.URLEncoder.encode(s, StandardCharsets.UTF_8) + "&limit=8"));
         @SuppressWarnings("unchecked")
         var results = (List<Map<String, Object>>) hits.get("results");
@@ -742,7 +692,7 @@ public final class TuiMain {
     /** 代码 → 中文名（经 /api/search 反查；失败返回空——不阻塞诊断）。 */
     private String lookupName(String code) {
         try {
-            var hits = Json.parse(getRaw("/api/search?q="
+            var hits = Json.parse(api.getRaw("/api/search?q="
                 + java.net.URLEncoder.encode(code, StandardCharsets.UTF_8) + "&limit=1"));
             @SuppressWarnings("unchecked")
             var results = (List<Map<String, Object>>) hits.get("results");
@@ -753,7 +703,7 @@ public final class TuiMain {
 
     /** 提示符显示当前账号：local / local[A]。 */
     String promptLabel() {
-        return "default".equals(activeAccountId) ? "local" : "local[" + activeAccountId + "]";
+        return "default".equals(state.activeAccountId()) ? "local" : "local[" + state.activeAccountId() + "]";
     }
 
     private void applyTheme(String id, Terminal terminal) throws Exception {
@@ -764,7 +714,7 @@ public final class TuiMain {
         }
         refreshThemeConstants();
         try {
-            postJson("/api/settings/tui", Map.of("theme", TuiTheme.themeId()));
+            api.postJson("/api/settings/tui", Map.of("theme", TuiTheme.themeId()));
         } catch (Exception ignored) {
             dim(terminal, "  （当前会话已切换，主题偏好保存失败）");
         }
@@ -773,10 +723,10 @@ public final class TuiMain {
     }
 
     private void accountsCommand(Terminal terminal) throws Exception {
-        var data = Json.parse(getRaw("/api/accounts"));
+        var data = Json.parse(api.getRaw("/api/accounts"));
         @SuppressWarnings("unchecked")
         var list = (List<Map<String, Object>>) data.get("accounts");
-        header(terminal, "账号（当前 " + activeAccountId + "）");
+        header(terminal, "账号（当前 " + state.activeAccountId() + "）");
         if (list == null || list.isEmpty()) {
             dim(terminal, "  暂无账号");
             return;
@@ -784,7 +734,7 @@ public final class TuiMain {
         for (var a : list) {
             String id = str(a, "id");
             var b = new AttributedStringBuilder();
-            b.append(id.equals(activeAccountId) ? "  * " : "    ", TuiTheme.fg(TuiTheme.Role.PRIMARY));
+            b.append(id.equals(state.activeAccountId()) ? "  * " : "    ", TuiTheme.fg(TuiTheme.Role.PRIMARY));
             b.append(str(a, "id"), TuiTheme.fg(TuiTheme.Role.INFO));
             b.append("  ").append(str(a, "name"), TuiTheme.fg(TuiTheme.Role.TEXT));
             b.append("  风格=").append(str(a, "investStyle"));
@@ -797,14 +747,14 @@ public final class TuiMain {
 
     /** /approvals — 重新打开当前会话的挂起审批（刷新/重启/弹窗取消后）。 */
     private void approvalsCommand(Terminal terminal) throws Exception {
-        if (activeSessionId == null || activeSessionId.isEmpty()) {
+        if (state.activeSessionId() == null || state.activeSessionId().isEmpty()) {
             dim(terminal, "  当前没有活动会话");
             return;
         }
-        var data = Json.parse(getRaw("/api/chat/hitl/pending?sessionId="
-            + java.net.URLEncoder.encode(activeSessionId, StandardCharsets.UTF_8)
+        var data = Json.parse(api.getRaw("/api/chat/hitl/pending?sessionId="
+            + java.net.URLEncoder.encode(state.activeSessionId(), StandardCharsets.UTF_8)
             + "&userId=" + java.net.URLEncoder.encode(ChatAgent.DEFAULT_USER_ID, StandardCharsets.UTF_8)
-            + "&accountId=" + java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8)));
+            + "&accountId=" + java.net.URLEncoder.encode(state.activeAccountId(), StandardCharsets.UTF_8)));
         @SuppressWarnings("unchecked")
         var pending = (List<Map<String, Object>>) data.get("pending");
         if (pending == null || pending.isEmpty()) {
@@ -839,26 +789,26 @@ public final class TuiMain {
             return;
         }
         // 这条路径没有挂起前的 SSE 上下文：不要继承上一轮/另一批的工具计数。
-        turnToolCount = 0;
-        turnToolCounts.clear();
-        deferredToolCount = 0;
-        deferredToolCounts.clear();
-        lastToolTrace.clear();
-        renderApproval(Map.of("type", "APPROVAL_REQUEST", "sessionId", activeSessionId,
+        state.setTurnToolCount(0);
+        state.turnToolCounts().clear();
+        state.setDeferredToolCount(0);
+        state.deferredToolCounts().clear();
+        state.lastToolTrace().clear();
+        renderApproval(Map.of("type", "APPROVAL_REQUEST", "sessionId", state.activeSessionId(),
             "cards", cards), terminal);
     }
 
     /** /mode — 会话审批模式（ask/auto/readonly）与「总是允许」记忆条数。 */
     private void approvalModeCommand(String[] parts, Terminal terminal) throws Exception {
-        if (activeSessionId == null || activeSessionId.isEmpty()) {
+        if (state.activeSessionId() == null || state.activeSessionId().isEmpty()) {
             dim(terminal, "  当前没有活动会话");
             return;
         }
         if (parts.length < 2) {
-            var data = Json.parse(getRaw("/api/chat/approval/mode?sessionId="
-                + java.net.URLEncoder.encode(activeSessionId, StandardCharsets.UTF_8)
+            var data = Json.parse(api.getRaw("/api/chat/approval/mode?sessionId="
+                + java.net.URLEncoder.encode(state.activeSessionId(), StandardCharsets.UTF_8)
                 + "&userId=" + java.net.URLEncoder.encode(ChatAgent.DEFAULT_USER_ID, StandardCharsets.UTF_8)
-                + "&accountId=" + java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8)));
+                + "&accountId=" + java.net.URLEncoder.encode(state.activeAccountId(), StandardCharsets.UTF_8)));
             header(terminal, "会话审批");
             metric(terminal, "模式", str(data, "mode"));
             metric(terminal, "已记住的批准", str(data, "remembered"));
@@ -866,26 +816,26 @@ public final class TuiMain {
             dim(terminal, "  ask=写操作询问 · auto=自动放行可逆写 · readonly=拒绝一切写");
             return;
         }
-        var data = postJson("/api/chat/approval/mode",
-            Map.of("sessionId", activeSessionId, "mode", parts[1],
-                "userId", ChatAgent.DEFAULT_USER_ID, "accountId", activeAccountId));
+        var data = api.postJson("/api/chat/approval/mode",
+            Map.of("sessionId", state.activeSessionId(), "mode", parts[1],
+                "userId", ChatAgent.DEFAULT_USER_ID, "accountId", state.activeAccountId()));
         println(terminal, GREEN + "  ✓ 会话审批模式: " + str(data, "mode")
             + "（已记住 " + str(data, "remembered") + " 条）" + R);
     }
 
     private void switchAccount(String id, Terminal terminal) throws Exception {
         try {
-            Json.parse(getRaw("/api/accounts/"
+            Json.parse(api.getRaw("/api/accounts/"
                 + java.net.URLEncoder.encode(id, StandardCharsets.UTF_8)));
         } catch (Exception e) {
             err(terminal, "账号不存在或不可用: " + id);
             return;
         }
-        boolean changed = !id.equals(activeAccountId);
-        activeAccountId = id;
-        activeSessionId = "";
+        boolean changed = !id.equals(state.activeAccountId());
+        state.setActiveAccountId(id);
+        state.setActiveSessionId("");
         try {
-            postJson("/api/settings/tui", Map.of("activeAccount", id));
+            api.postJson("/api/settings/tui", Map.of("activeAccount", id));
         } catch (Exception ignored) {
             dim(terminal, "  （当前会话已切换，偏好保存失败）");
         }
@@ -899,19 +849,19 @@ public final class TuiMain {
         // userId 与 web chat 同源（ChatAgent.DEFAULT_USER_ID）——用户画像不因客户端分叉。
         // 流式端点：delta 逐字渲染 + tool 轨迹实时 + result 复用 POST 同形状。
         var ids = new StringBuilder();
-        for (var a : pendingAttachments) {
+        for (var a : state.pendingAttachments()) {
             if (ids.length() > 0) ids.append(',');
             ids.append(a.get("id"));
         }
-        var url = new StringBuilder(baseUrl).append("/api/chat/stream?userId=")
+        var url = new StringBuilder(api.baseUrl()).append("/api/chat/stream?userId=")
             .append(ChatAgent.DEFAULT_USER_ID)
             .append("&message=").append(java.net.URLEncoder.encode(message, StandardCharsets.UTF_8))
-            .append("&accountId=").append(java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8));
-        if (!activeSessionId.isEmpty())
-            url.append("&sessionId=").append(java.net.URLEncoder.encode(activeSessionId));
+            .append("&accountId=").append(java.net.URLEncoder.encode(state.activeAccountId(), StandardCharsets.UTF_8));
+        if (!state.activeSessionId().isEmpty())
+            url.append("&sessionId=").append(java.net.URLEncoder.encode(state.activeSessionId()));
         if (ids.length() > 0)
             url.append("&attachmentIds=").append(java.net.URLEncoder.encode(ids.toString()));
-        pendingAttachments.clear();
+        state.pendingAttachments().clear();
         // 用户输入与 agent 回复之间用长分割线做明确视觉边界。
         divider(terminal);
         try {
@@ -944,8 +894,8 @@ public final class TuiMain {
 
     /** 记录一轮内的工具轨迹（上限 100 条，防长会话占内存）。 */
     private void rememberTool(String entry) {
-        if (lastToolTrace.size() >= 100) lastToolTrace.remove(0);
-        lastToolTrace.add(entry);
+        if (state.lastToolTrace().size() >= 100) state.lastToolTrace().remove(0);
+        state.lastToolTrace().add(entry);
     }
 
     /** 长分割线：正文/工具块与相邻内容之间的视觉边界。 */
@@ -958,11 +908,11 @@ public final class TuiMain {
     private void printToolSummary(Terminal terminal) {
         divider(terminal);
         var b = new AttributedStringBuilder();
-        b.append("  🔧 本轮工具调用 " + turnToolCount + " 次",
+        b.append("  🔧 本轮工具调用 " + state.turnToolCount() + " 次",
             TuiTheme.fg(TuiTheme.Role.MUTED));
         var names = new StringBuilder();
         int shown = 0;
-        for (var e : turnToolCounts.entrySet()) {
+        for (var e : state.turnToolCounts().entrySet()) {
             if (shown++ == 6) { names.append(" …"); break; }
             if (names.length() > 0) names.append("、");
             names.append(e.getKey()).append(" ×").append(e.getValue());
@@ -1051,9 +1001,7 @@ public final class TuiMain {
 
     /** 对话 SSE 流读取（块协议 + 旧 delta/tool 协议）。 */
     private void streamChat(String url, Terminal terminal) throws Exception {
-        var req = auth(HttpRequest.newBuilder(URI.create(url)))
-            .timeout(Duration.ofMinutes(30)).GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
+        var resp = api.openStream(url, Duration.ofMinutes(30));
         if (resp.statusCode() != 200) {
             println(terminal, RED + "  HTTP " + resp.statusCode() + R);
             return;
@@ -1106,13 +1054,13 @@ public final class TuiMain {
                                                      boolean deferApprovalResult) throws Exception {
         if (deferApprovalResult) {
             // 续跑流延续挂起前的本轮计数，最终只打一次合并摘要。
-            turnToolCount = deferredToolCount;
-            turnToolCounts.clear();
-            turnToolCounts.putAll(deferredToolCounts);
+            state.setTurnToolCount(state.deferredToolCount());
+            state.turnToolCounts().clear();
+            state.turnToolCounts().putAll(state.deferredToolCounts());
         } else {
-            lastToolTrace.clear();
-            turnToolCount = 0;
-            turnToolCounts.clear();
+            state.lastToolTrace().clear();
+            state.setTurnToolCount(0);
+            state.turnToolCounts().clear();
         }
         tableBuf.clear();
         inCodeBlock = false;
@@ -1140,21 +1088,21 @@ public final class TuiMain {
                     String tool = str(payloadObj, "name");
                     String args = str(payloadObj, "args");
                     String ms = "";
-                    turnToolCount++;
-                    if (traceExpanded && turnToolCount == 1) divider(terminal);
-                    turnToolCounts.merge(tool, 1, Integer::sum);
+                    state.addTurnToolCount(1);
+                    if (state.traceExpanded() && state.turnToolCount() == 1) divider(terminal);
+                    state.turnToolCounts().merge(tool, 1, Integer::sum);
                     rememberTool("→ " + tool + (args.isBlank() ? "" : " " + args)
                         + (ms.isBlank() ? "" : "  " + ms + "ms"));
                     waiter.stop();
                     if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
-                    if (traceExpanded) {
+                    if (state.traceExpanded()) {
                         var b = new AttributedStringBuilder();
                         b.append("  🔧 ").append(tool, TuiTheme.fg(TuiTheme.Role.ACCENT));
                         if (!args.isBlank()) b.append(" " + args, TuiTheme.fg(TuiTheme.Role.MUTED));
                         if (!ms.isBlank()) b.append("  " + ms + "ms", TuiTheme.fg(TuiTheme.Role.MUTED));
                         println(terminal, b.toAnsi());
                     }
-                    waiter.start("工具执行中：" + tool + "（第 " + turnToolCount + " 次）");
+                    waiter.start("工具执行中：" + tool + "（第 " + state.turnToolCount() + " 次）");
                 }
                 case TOOL_RESULT -> {
                     waiter.stop();
@@ -1163,11 +1111,11 @@ public final class TuiMain {
                     String failed = "true".equalsIgnoreCase(str(payloadObj, "isError")) ? "❌ " : "";
                     String tail = "    ↳ " + failed + summary
                         + (ms.isBlank() ? "" : "（" + ms + "ms）");
-                    if (!lastToolTrace.isEmpty()) {
-                        int i = lastToolTrace.size() - 1;
-                        lastToolTrace.set(i, lastToolTrace.get(i) + "\n" + tail);
+                    if (!state.lastToolTrace().isEmpty()) {
+                        int i = state.lastToolTrace().size() - 1;
+                        state.lastToolTrace().set(i, state.lastToolTrace().get(i) + "\n" + tail);
                     }
-                    if (traceExpanded) {
+                    if (state.traceExpanded()) {
                         // 展开态：结果摘要用亮灰（此前 238 在深色背景上几乎看不清）
                         var b = new AttributedStringBuilder();
                         b.append("  ↳ ", TuiTheme.fg(TuiTheme.Role.MUTED));
@@ -1208,7 +1156,7 @@ public final class TuiMain {
                     waiter.stop();
                     flushDeltaTail(terminal);
                     if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
-                    boolean hasTools = turnToolCount > 0;
+                    boolean hasTools = state.turnToolCount() > 0;
                     @SuppressWarnings("unchecked")
                     var data = (Map<String, Object>) payloadObj.get("data");
                     finalData = data;
@@ -1216,12 +1164,12 @@ public final class TuiMain {
                         && "APPROVAL_REQUEST".equals(str(data, "type"));
                     if (approvalRequest) {
                         // 在 renderApproval 触发续跑前保存计数：续跑流会从这里继续累加。
-                        deferredToolCount = turnToolCount;
-                        deferredToolCounts.clear();
-                        deferredToolCounts.putAll(turnToolCounts);
+                        state.setDeferredToolCount(state.turnToolCount());
+                        state.deferredToolCounts().clear();
+                        state.deferredToolCounts().putAll(state.turnToolCounts());
                     } else {
-                        deferredToolCount = 0;
-                        deferredToolCounts.clear();
+                        state.setDeferredToolCount(0);
+                        state.deferredToolCounts().clear();
                     }
                     if (data != null) {
                         boolean deferred = deferApprovalResult && approvalRequest;
@@ -1232,13 +1180,13 @@ public final class TuiMain {
                             boolean alreadyShown = textStreamed && !finalText.isEmpty()
                                 && finalText.equals(streamedAll.toString().strip());
                             renderChat(data, terminal, alreadyShown);
-                            if (deferApprovalResult) decisionStreamRendered = true;
+                            if (deferApprovalResult) state.setDecisionStreamRendered(true);
                         }
                     }
                     // APPROVAL_REQUEST 不是本轮终点：摘要等续跑流结束后合并打印，
                     // 否则会在嵌套的续跑流之后再打一次（真机表现为同一条摘要重复两遍）。
                     if (hasTools && !approvalRequest) {
-                        if (!traceExpanded) printToolSummary(terminal);
+                        if (!state.traceExpanded()) printToolSummary(terminal);
                         else divider(terminal);
                     }
                 }
@@ -1268,7 +1216,6 @@ public final class TuiMain {
 
     private final StringBuilder deltaBuf = new StringBuilder();
     /** 当前 TUI 账号；local 为默认本地账号。 */
-    private String activeAccountId = "default";
 
     /** 单行 markdown → ANSI（标题/粗体/行内 code）。基础色由调用方设置。 */
     static String md(String line) {
@@ -1851,8 +1798,8 @@ public final class TuiMain {
     // ── 多会话与附件 ──
 
     private void listSessions(Terminal terminal) throws Exception {
-        var data = Json.parse(getRaw("/api/chat/history?userId=" + ChatAgent.DEFAULT_USER_ID
-            + "&accountId=" + java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8)));
+        var data = Json.parse(api.getRaw("/api/chat/history?userId=" + ChatAgent.DEFAULT_USER_ID
+            + "&accountId=" + java.net.URLEncoder.encode(state.activeAccountId(), StandardCharsets.UTF_8)));
         @SuppressWarnings("unchecked")
         var sessions = (List<Map<String, Object>>) data.get("sessions");
         if (sessions == null || sessions.isEmpty()) { dim(terminal, "  （无会话——直接输入文字开始）"); return; }
@@ -1874,8 +1821,8 @@ public final class TuiMain {
     }
 
     private void switchSession(String ref, Terminal terminal) throws Exception {
-        var data = Json.parse(getRaw("/api/chat/history?userId=" + ChatAgent.DEFAULT_USER_ID
-            + "&accountId=" + java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8)));
+        var data = Json.parse(api.getRaw("/api/chat/history?userId=" + ChatAgent.DEFAULT_USER_ID
+            + "&accountId=" + java.net.URLEncoder.encode(state.activeAccountId(), StandardCharsets.UTF_8)));
         @SuppressWarnings("unchecked")
         var sessions = (List<Map<String, Object>>) data.get("sessions");
         String target = null;
@@ -1889,13 +1836,13 @@ public final class TuiMain {
             }
         }
         if (target == null) { err(terminal, "会话不存在: " + ref); return; }
-        var resp = postJson("/api/chat/session/switch?userId=" + ChatAgent.DEFAULT_USER_ID
-            + "&accountId=" + java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8)
+        var resp = api.postJson("/api/chat/session/switch?userId=" + ChatAgent.DEFAULT_USER_ID
+            + "&accountId=" + java.net.URLEncoder.encode(state.activeAccountId(), StandardCharsets.UTF_8)
             + "&sessionId=" + java.net.URLEncoder.encode(target), Map.of());
-        activeSessionId = str(resp, "sessionId");
+        state.setActiveSessionId(str(resp, "sessionId"));
         @SuppressWarnings("unchecked")
         var messages = (List<Map<String, Object>>) resp.get("messages");
-        println(terminal, GREEN + "  ✓ 已切换 " + activeSessionId + "（"
+        println(terminal, GREEN + "  ✓ 已切换 " + state.activeSessionId() + "（"
             + (messages != null ? messages.size() : 0) + " 条历史）" + R);
     }
 
@@ -1907,13 +1854,13 @@ public final class TuiMain {
         String name = file.getFileName().toString();
         String mime = guessMime(name);
         String b64 = Base64.getEncoder().encodeToString(java.nio.file.Files.readAllBytes(file));
-        var resp = postJson("/api/chat/attachment",
+        var resp = api.postJson("/api/chat/attachment",
             Map.of("userId", ChatAgent.DEFAULT_USER_ID, "name", name, "mime", mime, "base64", b64));
-        pendingAttachments.add(Map.of("id", str(resp, "attachmentId"), "name", str(resp, "name")));
+        state.pendingAttachments().add(Map.of("id", str(resp, "attachmentId"), "name", str(resp, "name")));
         var b = new AttributedStringBuilder();
         b.append("  📎 ", TuiTheme.fg(TuiTheme.Role.WARNING));
         b.append(str(resp, "name"), TuiTheme.fg(TuiTheme.Role.TEXT));
-        b.append(DIM + "（" + str(resp, "kind") + "，待发 " + pendingAttachments.size() + " 个）" + R);
+        b.append(DIM + "（" + str(resp, "kind") + "，待发 " + state.pendingAttachments().size() + " 个）" + R);
         terminal.writer().println(b.toAnsi());
     }
 
@@ -1933,10 +1880,10 @@ public final class TuiMain {
     /** 启动时恢复当前会话 id（不打印历史——REPL 不刷屏）。 */
     private void restoreSession(Terminal terminal) {
         try {
-            var data = Json.parse(getRaw("/api/chat/history?userId=" + ChatAgent.DEFAULT_USER_ID
-                + "&accountId=" + java.net.URLEncoder.encode(activeAccountId, StandardCharsets.UTF_8)));
+            var data = Json.parse(api.getRaw("/api/chat/history?userId=" + ChatAgent.DEFAULT_USER_ID
+                + "&accountId=" + java.net.URLEncoder.encode(state.activeAccountId(), StandardCharsets.UTF_8)));
             String current = str(data, "current");
-            activeSessionId = current;
+            state.setActiveSessionId(current);
             if (!current.isEmpty()) {
                 dim(terminal, "  会话 " + current.substring(0, Math.min(13, current.length()))
                     + " · /sessions 查看 · /new 新建");
@@ -1975,8 +1922,8 @@ public final class TuiMain {
             dim(terminal, "  输入 /approvals 查看审批卡与完整参数");
             return;
         }
-        String callId = pendingCallId;
-        String sessionId = pendingSessionId == null ? "" : pendingSessionId;
+        String callId = state.pendingCallId();
+        String sessionId = state.pendingSessionId() == null ? "" : state.pendingSessionId();
         boolean remember = "approve-remember".equals(action);
         String wire = "approve".equals(action) || remember ? "approve" : action;
         var resp = submitDecision(sessionId, callId, wire, remember, commentOf(action), null,
@@ -1984,9 +1931,9 @@ public final class TuiMain {
         if ("APPROVAL_REQUEST".equals(str(resp, "type"))) {
             renderApproval(resp, terminal);
         } else {
-            pendingCallId = null;
-            pendingSessionId = null;
-            if (!decisionStreamRendered) renderChat(resp, terminal, false);
+            state.setPendingCallId(null);
+            state.setPendingSessionId(null);
+            if (!state.decisionStreamRendered()) renderChat(resp, terminal, false);
         }
     }
 
@@ -2191,9 +2138,9 @@ public final class TuiMain {
             approvalFlow(str(last, "sessionId"), next, terminal, depth + 1);
             return;
         }
-        pendingCallId = null;
-        pendingSessionId = null;
-        if (!decisionStreamRendered) renderChat(last, terminal, false);
+        state.setPendingCallId(null);
+        state.setPendingSessionId(null);
+        if (!state.decisionStreamRendered()) renderChat(last, terminal, false);
     }
 
     /**
@@ -2209,19 +2156,15 @@ public final class TuiMain {
         body.put("toolCallId", callId);
         body.put("decision", action);
         body.put("userId", ChatAgent.DEFAULT_USER_ID);
-        body.put("accountId", activeAccountId);
+        body.put("accountId", state.activeAccountId());
         if (remember) body.put("remember", true);
         if (comment != null && !comment.isBlank()) body.put("comment", comment);
         if (modifiedArgs != null && !modifiedArgs.isEmpty()) {
             body.put("modifiedArgs", modifiedArgs);
         }
-        decisionStreamRendered = false;
-        var req = auth(HttpRequest.newBuilder(URI.create(baseUrl + "/api/chat/hitl/respond?stream=1")))
-            .timeout(Duration.ofMinutes(30))
-            .header("Content-Type", "application/json")
-            .header("Accept", "text/event-stream")
-            .POST(HttpRequest.BodyPublishers.ofString(Json.write(body))).build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
+        state.setDecisionStreamRendered(false);
+        var resp = api.postStream("/api/chat/hitl/respond?stream=1", body,
+            Duration.ofMinutes(30));
         if (resp.statusCode() != 200) {
             String errorBody;
             try (var in = resp.body()) {
@@ -2295,8 +2238,8 @@ public final class TuiMain {
 
     private void markPending(String sessionId, List<Map<String, Object>> cards, Terminal terminal) {
         if (!cards.isEmpty()) {
-            pendingCallId = callOf(cards.get(0));
-            pendingSessionId = sessionId;
+            state.setPendingCallId(callOf(cards.get(0)));
+            state.setPendingSessionId(sessionId);
         }
         dim(terminal, "  审批已挂起：输入 y/a/s/n 快速处理，或 /approvals 重新打开");
     }
@@ -2351,9 +2294,7 @@ public final class TuiMain {
     }
 
     private void streamSSE(String pathAndQuery, Terminal terminal) throws Exception {
-        var req = auth(HttpRequest.newBuilder(URI.create(baseUrl + pathAndQuery)))
-            .timeout(Duration.ofMinutes(40)).GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
+        var resp = api.openStream(api.baseUrl() + pathAndQuery, Duration.ofMinutes(40));
         if (resp.statusCode() != 200) {
             println(terminal, RED + "  HTTP " + resp.statusCode() + R);
             return;
@@ -2472,7 +2413,7 @@ public final class TuiMain {
 
     /** GET /api/tools 按 ability 分组渲染（替代 raw JSON dump）。 */
     private void toolsFace(Terminal terminal) throws Exception {
-        var data = Json.parse(getRaw("/api/tools"));
+        var data = Json.parse(api.getRaw("/api/tools"));
         @SuppressWarnings("unchecked")
         var abilities = (List<Map<String, Object>>) data.get("abilities");
         if (abilities == null || abilities.isEmpty()) { dim(terminal, "  工具面为空"); return; }
@@ -2500,7 +2441,7 @@ public final class TuiMain {
 
     /** GET /api/roles — RoleCatalog 全集按类别分组渲染。 */
     private void roles(Terminal terminal) throws Exception {
-        var data = Json.parse(getRaw("/api/roles"));
+        var data = Json.parse(api.getRaw("/api/roles"));
         @SuppressWarnings("unchecked")
         var roles = (List<Map<String, Object>>) data.get("roles");
         if (roles == null || roles.isEmpty()) { dim(terminal, "  角色目录为空"); return; }
@@ -2525,7 +2466,7 @@ public final class TuiMain {
 
     /** GET /api/metrics — LLM 观测（缓存命中率/token/成本）。 */
     private void metrics(Terminal terminal) throws Exception {
-        var data = Json.parse(getRaw("/api/metrics"));
+        var data = Json.parse(api.getRaw("/api/metrics"));
         header(terminal, "运行观测");
         @SuppressWarnings("unchecked")
         var llm = (Map<String, Object>) data.get("llm");
@@ -2551,13 +2492,13 @@ public final class TuiMain {
 
 
     private void backtest(String strategy, String start, String end, Terminal terminal) throws Exception {
-        Map<String, Object> resp = postJson("/api/backtest/jobs",
+        Map<String, Object> resp = api.postJson("/api/backtest/jobs",
             Map.of("strategy", strategy, "start", start, "end", end));
         String id = str(resp, "id");
         println(terminal, DIM + "  回测 job: " + id + " — 轮询中…" + R);
         for (int i = 0; i < 120; i++) {
             Thread.sleep(10_000);
-            var job = Json.parse(getRaw("/api/backtest/jobs/" + id));
+            var job = Json.parse(api.getRaw("/api/backtest/jobs/" + id));
             String status = str(job, "status");
             if ("completed".equals(status)) {
                 @SuppressWarnings("unchecked")
@@ -2733,22 +2674,22 @@ public final class TuiMain {
      * 幂等：采集中重复执行只观察进度；已采数据由 backfill doneCodes 跳过，不会重拉。
      */
     private void setup(Terminal terminal) throws Exception {
-        var status = Json.parse(getRaw("/api/boot/status"));
+        var status = Json.parse(api.getRaw("/api/boot/status"));
         // ① LLM 向导：供应商 → Base URL → Key → 模型（/models 探测）→ 保存 → 真实 chat 校验
         if (reader != null) setupLlm(terminal);
-        status = Json.parse(getRaw("/api/boot/status"));
+        status = Json.parse(api.getRaw("/api/boot/status"));
         // ② 联网（可选）：开关 + 搜索 Key（回车跳过）
         if (reader != null) {
             try {
                 String on = reader.readLine("  启用联网搜索？(y/N): ");
                 if (on != null && on.strip().toLowerCase().startsWith("y")) {
-                    postJson("/api/setup/search", Map.of("enabled", true));
+                    api.postJson("/api/setup/search", Map.of("enabled", true));
                     println(terminal, GREEN + "  ✓ 联网已开启" + R);
                 }
                 String sk = readSecret(terminal,
                     "  搜索 API Key（可选，回车跳过；配置后走 DeepSeek 搜索）: ");
                 if (sk != null && !sk.isBlank()) {
-                    postJson("/api/setup/search", Map.of("apiKey", sk.strip()));
+                    api.postJson("/api/setup/search", Map.of("apiKey", sk.strip()));
                     println(terminal, GREEN + "  ✓ 搜索 Key 已保存" + R);
                 }
             } catch (Exception ignored) {
@@ -2771,7 +2712,7 @@ public final class TuiMain {
         } else {
             dim(terminal, "  启动快速初始化：自选 × 近 1 年（已采数据不会重拉）…");
             try {
-                postJson("/api/boot/start", Map.of());
+                api.postJson("/api/boot/start", Map.of());
             } catch (Exception e) {
                 err(terminal, "启动失败：" + e.getMessage());
                 return;
@@ -2783,7 +2724,7 @@ public final class TuiMain {
                 Thread.sleep(2000);
                 Map<String, Object> st;
                 try {
-                    st = Json.parse(getRaw("/api/boot/status"));
+                    st = Json.parse(api.getRaw("/api/boot/status"));
                     consecutiveFailures = 0;
                 } catch (InterruptedException ie) {
                     throw ie;
@@ -2908,7 +2849,7 @@ public final class TuiMain {
 
     private Map<String, Object> fetchBootStatus() {
         try {
-            return Json.parse(getRaw("/api/boot/status"));
+            return Json.parse(api.getRaw("/api/boot/status"));
         } catch (Exception e) {
             return null;   // 状态读不到不影响进界面
         }
@@ -2960,9 +2901,9 @@ public final class TuiMain {
         if (key == null || key.isBlank()) { dim(terminal, "  已跳过"); return; }
         try {
             if ("llm".equals(target)) {
-                postJson("/api/setup/llm", Map.of("apiKey", key.strip()));
+                api.postJson("/api/setup/llm", Map.of("apiKey", key.strip()));
             } else {
-                postJson("/api/setup/search", Map.of("apiKey", key.strip()));
+                api.postJson("/api/setup/search", Map.of("apiKey", key.strip()));
             }
             println(terminal, GREEN + "  ✓ 已保存并热生效" + R);
         } catch (Exception e) {
@@ -2988,7 +2929,7 @@ public final class TuiMain {
         String path = "/api/data/backfill?codes=" + code + "&phases=kline_daily,fundamentals"
             + (since.isEmpty() ? "" : "&since=" + since);
         try {
-            var resp = postJsonRaw(path);
+            var resp = api.postJsonRaw(path);
             if (resp.statusCode() != 200) {
                 err(terminal, "补数启动失败: HTTP " + resp.statusCode() + " " + brief(resp.body()));
                 return;
@@ -3006,7 +2947,7 @@ public final class TuiMain {
         String code = parts.length > 1 ? parts[1].strip() : "";
         String path = "/api/data/coverage" + (code.isEmpty() ? "" : "?code=" + code);
         try {
-            var data = Json.parse(getRaw(path, 20));
+            var data = Json.parse(api.getRaw(path, 20));
             header(terminal, code.isEmpty() ? "全市场数据覆盖" : "数据覆盖 " + code);
             for (String topic : List.of("kline", "fundamentals", "news", "fundflow", "announcements")) {
                 if (!(data.get(topic) instanceof Map<?, ?> m)) continue;
@@ -3061,7 +3002,7 @@ public final class TuiMain {
         }
         if (!a.equals("on") && !a.equals("off")) { hint(terminal, "/web on | /web off | /web test [query]"); return; }
         try {
-            postJson("/api/setup/search",
+            api.postJson("/api/setup/search",
                 Map.of("enabled", a.equals("on")));
             println(terminal, GREEN + "  ✓ 联网已" + (a.equals("on") ? "开启" : "关闭") + R);
             statusCommand(terminal);
@@ -3074,7 +3015,7 @@ public final class TuiMain {
     private void webProbe(Terminal terminal, String query) {
         String q = query == null || query.isBlank() ? "ping" : query.strip();
         try {
-            var d = Json.parse(getRaw("/api/setup/web-probe?q="
+            var d = Json.parse(api.getRaw("/api/setup/web-probe?q="
                 + java.net.URLEncoder.encode(q, StandardCharsets.UTF_8), 30));
             boolean enabled = Boolean.TRUE.equals(d.get("enabled"));
             boolean ok = Boolean.TRUE.equals(d.get("ok"));
@@ -3102,7 +3043,7 @@ public final class TuiMain {
      */
     private void setupLlm(Terminal terminal) throws Exception {
         Map<String, Object> st;
-        try { st = Json.parse(getRaw("/api/setup")); }
+        try { st = Json.parse(api.getRaw("/api/setup")); }
         catch (Exception e) { st = Map.of(); }
         Map<?, ?> llm = st.get("llm") instanceof Map<?, ?> m ? m : Map.of();
         boolean configured = Boolean.TRUE.equals(llm.get("configured"));
@@ -3174,13 +3115,13 @@ public final class TuiMain {
         body.put("fastModel", fast);
         body.put("deepModel", deep.isBlank() ? fast : deep);
         try {
-            postJson("/api/setup/llm", body);
+            api.postJson("/api/setup/llm", body);
         } catch (Exception e) {
             err(terminal, "LLM 配置保存失败：" + e.getMessage());
             return;
         }
         try {
-            var check = postJson("/api/setup/test", Map.of("target", "llm"));
+            var check = api.postJson("/api/setup/test", Map.of("target", "llm"));
             if (Boolean.TRUE.equals(check.get("ok"))) {
                 println(terminal, GREEN + "  ✓ LLM 已配置并通过真实 chat 校验（"
                     + check.get("detail") + "）" + R);
@@ -3195,7 +3136,7 @@ public final class TuiMain {
 
     private List<Map<String, Object>> fetchProviders() {
         try {
-            var m = Json.parse(getRaw("/api/setup/providers"));
+            var m = Json.parse(api.getRaw("/api/setup/providers"));
             if (m.get("providers") instanceof List<?> list) {
                 var out = new ArrayList<Map<String, Object>>();
                 for (Object o : list) {
@@ -3217,7 +3158,7 @@ public final class TuiMain {
         body.put("baseUrl", base);
         if (key != null && !key.isBlank()) body.put("apiKey", key.strip());
         try {
-            var r = postJson("/api/setup/models", body);
+            var r = api.postJson("/api/setup/models", body);
             var out = new ArrayList<String>();
             if (r.get("models") instanceof List<?> list) {
                 for (Object o : list) {
@@ -3279,23 +3220,23 @@ public final class TuiMain {
     private void traceCommand(String[] parts, Terminal terminal) {
         String arg = parts.length > 1 ? parts[1].strip().toLowerCase() : "";
         if (arg.equals("on") || arg.equals("off")) {
-            traceExpanded = arg.equals("on");
+            state.setTraceExpanded(arg.equals("on"));
             try {
-                postJson("/api/settings/tui", Map.of("traceExpanded", traceExpanded));
+                api.postJson("/api/settings/tui", Map.of("traceExpanded", state.traceExpanded()));
                 println(terminal, GREEN + "  ✓ 工具调用实时展开："
-                    + (traceExpanded ? "开" : "关（默认折叠）") + " · 已记住" + R);
+                    + (state.traceExpanded() ? "开" : "关（默认折叠）") + " · 已记住" + R);
             } catch (Exception e) {
                 println(terminal, GREEN + "  ✓ 工具调用实时展开："
-                    + (traceExpanded ? "开" : "关（默认折叠）") + R);
+                    + (state.traceExpanded() ? "开" : "关（默认折叠）") + R);
                 dim(terminal, "  偏好保存失败（本次会话仍生效）: " + e.getMessage());
             }
             return;
         }
         if (!arg.isEmpty()) { hint(terminal, "/trace | /trace on|off"); return; }
-        println(terminal, "  当前：工具轨迹" + (traceExpanded ? "实时展开" : "默认折叠"));
-        if (lastToolTrace.isEmpty()) { dim(terminal, "  上一轮没有工具调用"); return; }
-        header(terminal, "上一轮工具轨迹（" + turnToolCount + " 次）");
-        for (String entry : lastToolTrace) {
+        println(terminal, "  当前：工具轨迹" + (state.traceExpanded() ? "实时展开" : "默认折叠"));
+        if (state.lastToolTrace().isEmpty()) { dim(terminal, "  上一轮没有工具调用"); return; }
+        header(terminal, "上一轮工具轨迹（" + state.turnToolCount() + " 次）");
+        for (String entry : state.lastToolTrace()) {
             println(terminal, TuiTheme.BODY + "  " + entry.replace("\n", "\n  ") + R);
         }
         dim(terminal, "  提示: /trace on 可让之后的工具调用实时展开");
@@ -3313,7 +3254,7 @@ public final class TuiMain {
         String url = "/api/margin?periods=" + periods
             + (code != null && code.matches("\\d{6}") ? "&code=" + code : "");
         Map<String, Object> st;
-        try { st = Json.parse(getRaw(url)); }
+        try { st = Json.parse(api.getRaw(url)); }
         catch (Exception e) { err(terminal, "两融数据不可读：" + e.getMessage()); return; }
         if (st.get("error") != null) { err(terminal, "两融数据不可用：" + st.get("error")); return; }
         header(terminal, code == null ? "两融 · 沪深两市（T+1）" : "两融 · " + code);
@@ -3455,7 +3396,7 @@ public final class TuiMain {
         }
         top = Math.max(3, Math.min(20, top));
         Map<String, Object> st;
-        try { st = Json.parse(getRaw("/api/northbound?top=" + top)); }
+        try { st = Json.parse(api.getRaw("/api/northbound?top=" + top)); }
         catch (Exception e) { err(terminal, "北向数据不可读：" + e.getMessage()); return; }
         if (st.get("error") != null) { err(terminal, "北向数据不可用：" + st.get("error")); return; }
         int W = terminalWidth(terminal);
@@ -3611,7 +3552,7 @@ public final class TuiMain {
     private void statusCommand(Terminal terminal) throws Exception {
         Map<String, Object> st;
         try {
-            st = Json.parse(getRaw("/api/setup"));
+            st = Json.parse(api.getRaw("/api/setup"));
         } catch (Exception e) {
             err(terminal, "设置状态不可读：" + e.getMessage());
             return;
@@ -3634,7 +3575,7 @@ public final class TuiMain {
                 ? " · 搜索 key " + search.get("masked") : " · 未配置搜索密钥（只走 DDG 兜底）"));
 
         try {
-            var boot = Json.parse(getRaw("/api/boot/status"));
+            var boot = Json.parse(api.getRaw("/api/boot/status"));
             println(terminal, "  数据   : " + statusLine(boot, barWidth(terminal, 8), ""));
             printReadinessIssues(terminal, boot);
         } catch (Exception e) {
@@ -3648,7 +3589,7 @@ public final class TuiMain {
      */
     private void pollDiagnosisEvents(Terminal terminal) {
         try {
-            var d = Json.parse(getRaw("/api/diagnosis/events?after=" + diagnosisEventCursor, 3));
+            var d = Json.parse(api.getRaw("/api/diagnosis/events?after=" + state.diagnosisEventCursor(), 3));
             if (d.get("events") instanceof List<?> evs) {
                 for (Object o : evs) {
                     if (!(o instanceof Map<?, ?> e)) continue;
@@ -3668,7 +3609,7 @@ public final class TuiMain {
                     terminal.flush();
                 }
             }
-            if (d.get("cursor") instanceof Number n) diagnosisEventCursor = n.longValue();
+            if (d.get("cursor") instanceof Number n) state.setDiagnosisEventCursor(n.longValue());
         } catch (Exception ignored) {
             // 事件拉取失败不影响输入（下次再试）
         }
@@ -3685,7 +3626,7 @@ public final class TuiMain {
     /** 离开准备页：通知后端「N 秒后仍未就绪就自动准备」（P2-A，与 WebUI 同一接口）。 */
     private void deferPreparation() {
         try {
-            postJson("/api/boot/defer", Map.of());
+            api.postJson("/api/boot/defer", Map.of());
         } catch (Exception ignored) {
             // 已经要走了，通知失败不拦路
         }
@@ -3857,40 +3798,6 @@ public final class TuiMain {
     }
 
     // ── HTTP ──
-
-    private String getRaw(String path) throws Exception {
-        return getRaw(path, 60);
-    }
-
-    /** 带超时的 GET（秒）——首屏装饰性请求不该把进 prompt 拖住。 */
-    private String getRaw(String path, int timeoutSeconds) throws Exception {
-        var resp = http.send(auth(HttpRequest.newBuilder(URI.create(baseUrl + path)))
-                .timeout(Duration.ofSeconds(timeoutSeconds)).GET().build(),
-            HttpResponse.BodyHandlers.ofString());
-        if (resp.statusCode() != 200)
-            throw new IllegalStateException("HTTP " + resp.statusCode());
-        return resp.body();
-    }
-
-    /** POST 但保留原始响应（补数端点会把 400 的地板拒绝文案回给用户，不能吞成异常）。 */
-    private HttpResponse<String> postJsonRaw(String path) throws Exception {
-        var req = auth(HttpRequest.newBuilder(URI.create(baseUrl + path)))
-            .timeout(Duration.ofSeconds(30))
-            .header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
-        return http.send(req, HttpResponse.BodyHandlers.ofString());
-    }
-
-    private Map<String, Object> postJson(String path, Object body) throws Exception {
-        var req = auth(HttpRequest.newBuilder(URI.create(baseUrl + path)))
-            .timeout(Duration.ofMinutes(10))
-            .header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(Json.write(body))).build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-        if (resp.statusCode() >= 400)
-            throw new IllegalStateException("HTTP " + resp.statusCode() + ": " + resp.body());
-        return Json.parse(resp.body());
-    }
 
     static final class Json {
         static Map<String, Object> parse(String raw) {

@@ -23,7 +23,7 @@
 |---|---:|---|
 | `ChatAgent.java` | 2104 行 | 运行控制/审批/journal 逐层外移 |
 | `ChatHandlers.java` | 已拆分 | 按路由组拆成 10 个类 |
-| `TuiMain.java` | 3911 行 | 只留渲染，协议/状态外移 |
+| `TuiMain.java` | 已抽 API/状态 | 只留渲染，协议/状态外移（B5a 完成） |
 
 原则：**纵向切片、行为不变、每刀先补 characterization test**。
 
@@ -42,7 +42,11 @@ Track B  Session & Run Infra
   B3b ChatJournalService（journal 生命周期/恢复）            ✅
   B3c ChatResumeCoordinator（续跑编排）                      ✅
   B4 ChatHandlers 拆路由组                                  ✅
-  B5 TUI 只留渲染                                           ⏳
+  B5a TuiApiClient + TuiSessionState                        ✅
+  B5b TuiMarkdownRenderer                                    ⏳ 下一刀
+  B5c TuiChatView / 审批渲染                                 ⏳
+  B5d TuiCommandRouter / 分域命令                            ⏳
+  B5e TuiMain 只留输入循环                                   ⏳
 
 Track C  Program Runtime
   C1 ProgramScheduler + claimDue                            ✅
