@@ -3,6 +3,14 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — B5b TuiMarkdownRenderer
+
+- 新增 `TuiMarkdownRenderer`：把 Markdown 行内样式、CJK/ANSI 宽度、软换行、
+  收尾标点修正、表格解析/对齐/自适应换行从 `TuiMain` 外移为纯静态函数。
+- `TuiMain` 保留 delta/table 缓冲、代码块状态与 `emitMarkdownLine`/`flushTableBlock`
+  流式编排；输出、ANSI、换行和表格对齐逐字节不变。
+- `TuiMarkdownTest`/`TuiTableTest` 改为直接测 renderer；新增 B5b 独立契约测试。
+
 ## Unreleased — B5a TuiApiClient + TuiSessionState
 
 - 新增 `TuiApiClient`：TUI 的 baseUrl/admin token/HttpClient、GET/POST、healthz、

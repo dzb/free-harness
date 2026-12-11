@@ -23,7 +23,7 @@ class TuiTableTest {
             int cp = stripped.codePointAt(i);
             i += Character.charCount(cp);
             if (cp == '|') cols.add(w);
-            else w += TuiMain.displayWidth(new String(Character.toChars(cp)));
+            else w += TuiMarkdownRenderer.displayWidth(new String(Character.toChars(cp)));
         }
         return cols;
     }
@@ -37,7 +37,7 @@ class TuiTableTest {
 
     @Test
     void screenshotTableRendersAlignedAndEatsSeparatorLine() {
-        var out = TuiMain.renderTable(SHOT).stream().map(TuiTableTest::strip).toList();
+        var out = TuiMarkdownRenderer.renderTable(SHOT).stream().map(TuiTableTest::strip).toList();
 
         assertEquals(4, out.size(), "3 行数据 + 1 行 ASCII 分隔线（原 |---| 分隔行被吃掉）");
         assertEquals(List.of(
@@ -59,11 +59,11 @@ class TuiTableTest {
             "| 代码 | 名称 | 说明 |",
             "|---|---|---|",
             "| 600519 | 贵州茅台 | 白酒龙头，长期关注渠道库存与批价变化，以及分红政策 |");
-        var rendered = TuiMain.renderTable(lines, 40);
+        var rendered = TuiMarkdownRenderer.renderTable(lines, 40);
 
         for (String line : rendered) {
-            assertTrue(TuiMain.displayWidth(strip(line)) <= 40,
-                "每行不得超过终端宽度: " + TuiMain.displayWidth(strip(line)) + " " + strip(line));
+            assertTrue(TuiMarkdownRenderer.displayWidth(strip(line)) <= 40,
+                "每行不得超过终端宽度: " + TuiMarkdownRenderer.displayWidth(strip(line)) + " " + strip(line));
         }
         var stripped = rendered.stream().map(TuiTableTest::strip).toList();
         var expected = pipeColumns(stripped.get(0));
@@ -77,12 +77,12 @@ class TuiTableTest {
 
     @Test
     void wrapDisplayRespectsCjkWidthAndBreaksLongWords() {
-        var chunks = TuiMain.wrapDisplay("白酒龙头长期关注渠道库存与批价变化", 10);
-        for (String c : chunks) assertTrue(TuiMain.displayWidth(c) <= 10, c);
+        var chunks = TuiMarkdownRenderer.wrapDisplay("白酒龙头长期关注渠道库存与批价变化", 10);
+        for (String c : chunks) assertTrue(TuiMarkdownRenderer.displayWidth(c) <= 10, c);
         assertEquals("白酒龙头长期关注渠道库存与批价变化", String.join("", chunks));
 
-        var word = TuiMain.wrapDisplay("abcdefghijklmnopqrstuvwxyz", 8);
-        for (String c : word) assertTrue(TuiMain.displayWidth(c) <= 8, c);
+        var word = TuiMarkdownRenderer.wrapDisplay("abcdefghijklmnopqrstuvwxyz", 8);
+        for (String c : word) assertTrue(TuiMarkdownRenderer.displayWidth(c) <= 8, c);
         assertEquals("abcdefghijklmnopqrstuvwxyz", String.join("", word));
     }
 
@@ -92,7 +92,7 @@ class TuiTableTest {
             "| 名称 | 说明 |",
             "|---|---|",
             "| **贵州茅台** | **白酒龙头长期关注渠道库存与批价变化以及分红政策** |");
-        var out = TuiMain.renderTable(lines, 34).stream().map(TuiTableTest::strip).toList();
+        var out = TuiMarkdownRenderer.renderTable(lines, 34).stream().map(TuiTableTest::strip).toList();
         String joined = String.join("", out);
         assertFalse(joined.contains("**"), "粗体标记不得裸露: " + joined);
         assertTrue(joined.contains("白酒龙头"), joined);
@@ -101,7 +101,7 @@ class TuiTableTest {
 
     @Test
     void wrapProseKeepsListHangingIndent() {
-        var parts = TuiMain.wrapProse("- 白酒龙头长期关注渠道库存与批价变化以及分红政策", 16);
+        var parts = TuiMarkdownRenderer.wrapProse("- 白酒龙头长期关注渠道库存与批价变化以及分红政策", 16);
         assertTrue(parts.size() > 1, "应换行: " + parts);
         assertTrue(parts.get(0).startsWith("- "), parts.get(0));
         for (int i = 1; i < parts.size(); i++) {
@@ -118,12 +118,12 @@ class TuiTableTest {
             "|------|",
             "| 600519 |",
             "| 贵州茅台 |");
-        var out = TuiMain.renderTable(lines).stream().map(TuiTableTest::strip).toList();
+        var out = TuiMarkdownRenderer.renderTable(lines).stream().map(TuiTableTest::strip).toList();
 
         assertEquals("  | 名称     |", out.get(0));
         assertEquals("  | 600519   |", out.get(2), "6 列内容补 2 空格到 8 列");
         assertEquals("  | 贵州茅台 |", out.get(3), "8 列内容不补");
-        assertEquals(TuiMain.displayWidth(out.get(2)), TuiMain.displayWidth(out.get(3)),
+        assertEquals(TuiMarkdownRenderer.displayWidth(out.get(2)), TuiMarkdownRenderer.displayWidth(out.get(3)),
             "两行显示宽度相同");
         assertEquals(pipeColumns(out.get(2)), pipeColumns(out.get(3)));
         assertNotEquals(out.get(2).length(), out.get(3).length(), "char 长度不同（CJK 占 2 列）");
@@ -135,7 +135,7 @@ class TuiTableTest {
             "| 名称 | 涨幅 |",
             "|---|---:|",
             "| A | +1% |");
-        var out = TuiMain.renderTable(lines).stream().map(TuiTableTest::strip).toList();
+        var out = TuiMarkdownRenderer.renderTable(lines).stream().map(TuiTableTest::strip).toList();
 
         assertEquals("  | 名称 | 涨幅 |", out.get(0));
         assertEquals("  |------|------|", out.get(1));
@@ -149,7 +149,7 @@ class TuiTableTest {
             "| 名称 | 状态 |",
             "|---|---|",
             "| **贵州茅台** | 正常 |");
-        var rendered = TuiMain.renderTable(lines);
+        var rendered = TuiMarkdownRenderer.renderTable(lines);
 
         assertTrue(rendered.get(2).contains(TuiTheme.BOLD + TuiTheme.EMPHASIS + "贵州茅台"),
             "格子里 **粗体** 仍渲染: " + rendered.get(2));
@@ -158,43 +158,43 @@ class TuiTableTest {
         // 宽度按可见文本算（4 汉字 = 8 列），不是按带 ** 的原文
         var header = strip(rendered.get(0));
         var row = strip(rendered.get(2));
-        assertEquals(TuiMain.displayWidth(header), TuiMain.displayWidth(row), "表头与数据行等宽");
+        assertEquals(TuiMarkdownRenderer.displayWidth(header), TuiMarkdownRenderer.displayWidth(row), "表头与数据行等宽");
         assertEquals(pipeColumns(header), pipeColumns(row));
     }
 
     @Test
     void nonTableLinesAreNotCaptured() {
-        assertFalse(TuiMain.isTableRow("- 列表项"));
-        assertFalse(TuiMain.isTableRow("| 引用一句"), "单对竖线不算表格");
-        assertFalse(TuiMain.isTableRow(""));
-        assertTrue(TuiMain.isTableRow("| A | B |"));
-        assertTrue(TuiMain.isTableRow("  | A | B |"), "允许前导空格");
-        assertTrue(TuiMain.isTableRow("| A | B"), "尾竖线可省略");
+        assertFalse(TuiMarkdownRenderer.isTableRow("- 列表项"));
+        assertFalse(TuiMarkdownRenderer.isTableRow("| 引用一句"), "单对竖线不算表格");
+        assertFalse(TuiMarkdownRenderer.isTableRow(""));
+        assertTrue(TuiMarkdownRenderer.isTableRow("| A | B |"));
+        assertTrue(TuiMarkdownRenderer.isTableRow("  | A | B |"), "允许前导空格");
+        assertTrue(TuiMarkdownRenderer.isTableRow("| A | B"), "尾竖线可省略");
         // 非表格行渲染路径不变
-        assertEquals(TuiTheme.BODY + "- 列表项保持原样\u001b[0m", TuiMain.md("- 列表项保持原样"));
+        assertEquals(TuiTheme.BODY + "- 列表项保持原样\u001b[0m", TuiMarkdownRenderer.md("- 列表项保持原样"));
     }
 
     @Test
     void singleCellRowRejectedButRenderableDirectly() {
         // 单行单列不满足 isTableRow（会被当普通行），直接交给 renderTable 也不能崩
-        assertFalse(TuiMain.isTableRow("| 引用 |"));
-        var single = TuiMain.renderTable(List.of("| A |", "|---|", "| B |")).stream()
+        assertFalse(TuiMarkdownRenderer.isTableRow("| 引用 |"));
+        var single = TuiMarkdownRenderer.renderTable(List.of("| A |", "|---|", "| B |")).stream()
             .map(TuiTableTest::strip).toList();
         assertEquals(List.of("  | A |", "  |---|", "  | B |"), single, "单列表格可渲染");
     }
 
     @Test
     void degenerateTablesDoNotThrow() {
-        assertTrue(TuiMain.renderTable(List.of()).isEmpty());
-        assertTrue(TuiMain.renderTable(List.of("|---|---|")).isEmpty(), "全是分隔行：不崩、不输出");
+        assertTrue(TuiMarkdownRenderer.renderTable(List.of()).isEmpty());
+        assertTrue(TuiMarkdownRenderer.renderTable(List.of("|---|---|")).isEmpty(), "全是分隔行：不崩、不输出");
 
         // 没有分隔行 → 全部左对齐
-        var noSep = TuiMain.renderTable(List.of("| A |   | 7 |")).stream()
+        var noSep = TuiMarkdownRenderer.renderTable(List.of("| A |   | 7 |")).stream()
             .map(TuiTableTest::strip).toList();
         assertEquals(List.of("  | A |   | 7 |"), noSep);
 
         // 空单元格：补齐后仍对齐
-        var emptyCells = TuiMain.renderTable(List.of("| A |  | C |", "|---|---|---|", "| 1 | 2 | |"))
+        var emptyCells = TuiMarkdownRenderer.renderTable(List.of("| A |  | C |", "|---|---|---|", "| 1 | 2 | |"))
             .stream().map(TuiTableTest::strip).toList();
         assertEquals(3, emptyCells.size());
         assertEquals(pipeColumns(emptyCells.get(0)), pipeColumns(emptyCells.get(2)));
@@ -274,11 +274,11 @@ class TuiTableTest {
 
     @Test
     void displayWidthCountsCjkAsTwoAndIgnoresAnsi() {
-        assertEquals(6, TuiMain.displayWidth("600519"));
-        assertEquals(8, TuiMain.displayWidth("贵州茅台"));
-        assertEquals(5, TuiMain.displayWidth("+1.01"));
-        assertEquals(8, TuiMain.displayWidth("\u001b[1m贵州茅台\u001b[22m"), "ANSI 不占列");
-        assertEquals(0, TuiMain.displayWidth("\u001b[0m"));
-        assertEquals(2, TuiMain.displayWidth("👍🏽"), "肤色修饰符不额外占列");
+        assertEquals(6, TuiMarkdownRenderer.displayWidth("600519"));
+        assertEquals(8, TuiMarkdownRenderer.displayWidth("贵州茅台"));
+        assertEquals(5, TuiMarkdownRenderer.displayWidth("+1.01"));
+        assertEquals(8, TuiMarkdownRenderer.displayWidth("\u001b[1m贵州茅台\u001b[22m"), "ANSI 不占列");
+        assertEquals(0, TuiMarkdownRenderer.displayWidth("\u001b[0m"));
+        assertEquals(2, TuiMarkdownRenderer.displayWidth("👍🏽"), "肤色修饰符不额外占列");
     }
 }
