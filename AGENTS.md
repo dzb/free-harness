@@ -324,6 +324,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - `docs/history-persistence.md` — 会话历史 fsync / 运行旁路日志 / 崩溃恢复 / 边界
 - `docs/chat-events.md` — 对话流 SAEP 信封 / 事件表 / TUI 与后续 ACP 适配
 - `docs/chat-infra.md` — Chat Infra 接缝：EventSink / ChatSessionRepository / 后续 coordinator
+- `docs/infra-refactor-roadmap.md` — 吸收 solon-ai 与 Infra 重构的 Track/Slice 总路线
 - `docs/chat-run-coordinator.md` — Phase 4 运行控制：准入/队列/插话/停止从 ChatAgent 抽出
 - `docs/goal-v2.md` — 目标自动推进：GoalAutoState/预算/停滞熔断/goal_auto
 - `docs/subagent.md` — 只读子代理：task 工具 / 独立工具循环 / READONLY 边界

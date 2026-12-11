@@ -1,5 +1,7 @@
 # Chat Infra 接缝
 
+> 总路线（Track/Slice）见 [infra-refactor-roadmap.md](infra-refactor-roadmap.md)。
+
 > 状态：Phase 1 起步。目标是把 chat 运行时从 `ChatAgent` 大对象里逐步抽出，不做一次性重写。
 > WebUI 暂不维护，后续重做时直接接 SAEP。
 
