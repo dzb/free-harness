@@ -17,6 +17,13 @@
   journal 清理不能阻止重启复活旧内容；后续已改为只有落盘成功才清理
   （见「truncate 落盘结果驱动 journal 清理」）。
 
+## Unreleased — SAEP Phase 0
+
+- 新增聊天事件信封 `ChatEvent` / `ChatEvents` / `ChatEventSink` / `SseChatEventSink`；
+  SSE 同时输出 `event/payload/runId/reasonId` 与旧版 `status/index/text`。
+- 初始流与 HITL 续流共用事件工厂；前端解析器优先消费 SAEP，缺 `event` 时回退旧字段。
+- 新增 `docs/chat-events.md`；TUI/ACP 适配器留 Phase 1。
+
 ## Unreleased — 历史裁剪
 
 - 从全部 Git 历史移除审计/个人数据/证据文档：`AUDIT-*`、`EXCEPTION_AUDIT*`、

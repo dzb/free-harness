@@ -36,6 +36,50 @@ describe('parseChatEvent', () => {
     expect(parseChatEvent(undefined)).toBeNull()
     expect(parseChatEvent('x')).toBeNull()
   })
+
+  it('解析 SAEP 信封并保留 reasonId/兼容旧 status', () => {
+    const evt = parseChatEvent({
+      event: 'message.delta',
+      runId: 'run_1',
+      reasonId: 'reason_1',
+      payload: { index: 0, delta: '你好' },
+      // 旧字段也在同一帧
+      status: 'block_delta',
+    })!
+    expect(evt.status).toBe('block_delta')
+    expect(evt.text).toBe('你好')
+    expect(evt.index).toBe(0)
+    expect(evt.reasonId).toBe('reason_1')
+    expect(evt.event).toBe('message.delta')
+  })
+
+  it('解析 tool.start / tool.end / run.result', () => {
+    const start = parseChatEvent({
+      event: 'tool.start',
+      runId: 'r',
+      payload: { index: 1, callId: 'c1', name: 'get_quote', args: '{}' },
+    })!
+    expect(start.status).toBe('block_start')
+    expect(start.blockType).toBe('tool_use')
+    expect(start.tool).toBe('get_quote')
+
+    const end = parseChatEvent({
+      event: 'tool.end',
+      runId: 'r',
+      payload: { index: 2, callId: 'c1', name: 'get_quote', result: 'ok', elapsedMs: 12 },
+    })!
+    expect(end.blockType).toBe('tool_result')
+    expect(end.summary).toBe('ok')
+    expect(end.elapsedMs).toBe(12)
+
+    const result = parseChatEvent({
+      event: 'run.result',
+      runId: 'r',
+      payload: { data: { type: 'TEXT', text: 'done' } },
+    })!
+    expect(result.status).toBe('result')
+    expect(result.data).toEqual({ type: 'TEXT', text: 'done' })
+  })
 })
 
 describe('normalizeDiagView', () => {
