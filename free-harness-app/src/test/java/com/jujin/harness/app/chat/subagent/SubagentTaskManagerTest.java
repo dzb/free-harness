@@ -52,6 +52,26 @@ class SubagentTaskManagerTest {
         throw new AssertionError("等待超时: " + what);
     }
 
+    /** 并发槽不保证提交顺序：等“两个 running”后返回真正处于 queued 的任务。 */
+    private static SubagentTaskManager.StartResult awaitQueued(
+            SubagentTaskManager manager, SubagentTaskManager.StartResult... tasks) {
+        var found = new java.util.concurrent.atomic.AtomicReference<SubagentTaskManager.StartResult>();
+        await(() -> {
+            long running = java.util.stream.Stream.of(tasks)
+                .filter(t -> "running".equals(manager.status(t.taskId(), "s1").status()))
+                .count();
+            if (running != 2) return false;
+            for (var t : tasks) {
+                if ("queued".equals(manager.status(t.taskId(), "s1").status())) {
+                    found.set(t);
+                    return true;
+                }
+            }
+            return false;
+        }, "出现两个 running + 一个 queued");
+        return found.get();
+    }
+
     @Test
     void startReturnsQueuedAndWaitGetsResult() {
         var manager = new SubagentTaskManager(
@@ -116,10 +136,10 @@ class SubagentTaskManagerTest {
     void stopQueuedCancelsImmediately() {
         var runner = new Blocking();
         var manager = new SubagentTaskManager(runner);
-        manager.start("a", "s1", "default");
-        manager.start("b", "s1", "default");
-        var queued = manager.start("c", "s1", "default");
-        await(() -> runner.started.get() == 2, "两个任务开始执行");
+        var a = manager.start("a", "s1", "default");
+        var b = manager.start("b", "s1", "default");
+        var c = manager.start("c", "s1", "default");
+        var queued = awaitQueued(manager, a, b, c);
 
         var stopped = manager.stop(queued.taskId(), "s1");
         assertEquals("cancelled", stopped.status());
@@ -174,10 +194,10 @@ class SubagentTaskManagerTest {
     void waitTimeoutOnQueuedTaskReturnsQueued() {
         var runner = new Blocking();
         var manager = new SubagentTaskManager(runner);
-        manager.start("a", "s1", "default");
-        manager.start("b", "s1", "default");
-        var queued = manager.start("c", "s1", "default");
-        await(() -> runner.started.get() == 2, "两个任务开始执行");
+        var a = manager.start("a", "s1", "default");
+        var b = manager.start("b", "s1", "default");
+        var c = manager.start("c", "s1", "default");
+        var queued = awaitQueued(manager, a, b, c);
 
         var waited = manager.wait(queued.taskId(), "s1", 50);
         assertEquals("queued", waited.status(), "排队任务超时返回 queued（与实现一致）");
