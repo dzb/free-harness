@@ -9,7 +9,6 @@ import org.jline.reader.UserInterruptException;
 import org.jline.terminal.Terminal;
 import org.jline.utils.AttributedStringBuilder;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 import com.jujin.harness.kernel.DataLayout;

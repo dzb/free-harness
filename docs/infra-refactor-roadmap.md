@@ -1,6 +1,6 @@
 # Harness 吸收与 Infra 重构路线
 
-> 状态：2026-12-11，`main` = `05acf269`。
+> 状态：2026-12-11，`main` = `696e7da4`；B1–B5 已收口。
 > 本文替代此前临时使用的 Phase 0–6 编号；后续统一用 **Track / Slice** 编号，
 > 避免“Phase 1”同时指吸收计划、Infra 接缝和 ChatAgent 拆分。
 
@@ -77,14 +77,13 @@ Track D  Protocol & Isolation
 
 ## 下一步顺序
 
-1. **B3 HITL + Journal**：把 `ChatHitlStore`、审批模式、`ChatRunJournal` 从
-   `ChatAgent` 外移；ChatRunCoordinator 接管运行生命周期。
-2. **B4 ChatHandlers**：已按 `send / stream / session / queue / hitl / approval / attachment`
-   拆成 10 个类，handler 只做 HTTP 映射。
-3. **B5 TUI**：TUI 只消费 SAEP + coordinator 状态，不再持有 chat 运行逻辑。
-4. **C5 异步子代理**：`task_start/task_wait/task_stop`，任务队列、结果通知、并发上限。
-5. **C6 Goal validator**：命令/测试通过闸门，默认关闭。
-6. **D ACP/Sandbox**：最后再接宿主协议与隔离执行。
+B1–B5 已完成（会话/运行 Infra、路由组、TUI 收口）。下一步：
+
+1. **C5 异步子代理**：`task_start/task_wait/task_stop`，任务队列、结果通知、并发上限。
+2. **C6 Goal validator**：命令/测试通过闸门，默认关闭。
+3. **D1 ACP 宿主协议**：先做只读/事件适配，再考虑控制面。
+4. **D2 Sandbox 执行隔离**：命令执行边界与审批联动。
+5. **债务清理**：`docs/known-debt.md` D1–D13 按触发条件逐项收口。
 
 ## 约束
 
