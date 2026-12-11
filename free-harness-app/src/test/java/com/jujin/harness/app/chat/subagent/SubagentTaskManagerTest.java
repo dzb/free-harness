@@ -78,14 +78,23 @@ class SubagentTaskManagerTest {
         var c = manager.start("c", "s1", "default");
         assertTrue(a.ok() && b.ok() && c.ok());
 
-        await(() -> runner.started.get() == 2, "两个任务开始执行");
-        assertEquals("running", manager.status(a.taskId(), "s1").status());
-        assertEquals("running", manager.status(b.taskId(), "s1").status());
-        assertEquals("queued", manager.status(c.taskId(), "s1").status(),
-            "第 3 个任务必须排队等并发槽位");
+        // 不假设 a/b 先拿槽：等“任意两个 running”，第三个必然 queued。
+        await(() -> java.util.stream.Stream.of(a, b, c)
+            .filter(t -> "running".equals(manager.status(t.taskId(), "s1").status()))
+            .count() == 2, "两个任务进入 running");
+        long runningCount = java.util.stream.Stream.of(a, b, c)
+            .filter(t -> "running".equals(manager.status(t.taskId(), "s1").status()))
+            .count();
+        long queuedCount = java.util.stream.Stream.of(a, b, c)
+            .filter(t -> "queued".equals(manager.status(t.taskId(), "s1").status()))
+            .count();
+        assertEquals(2, runningCount);
+        assertEquals(1, queuedCount, "第 3 个任务必须排队等并发槽位");
 
         runner.release.countDown();
-        assertTrue(manager.wait(c.taskId(), "s1", 5_000).terminal(), "释放后排队任务继续执行");
+        for (var t : java.util.List.of(a, b, c)) {
+            assertTrue(manager.wait(t.taskId(), "s1", 5_000).terminal(), "释放后全部完成");
+        }
     }
 
     @Test

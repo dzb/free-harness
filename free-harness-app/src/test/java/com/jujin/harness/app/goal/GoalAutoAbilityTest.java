@@ -26,7 +26,7 @@ class GoalAutoAbilityTest {
         var ability = new GoalAbility(store);
         var auto = tool(ability, "goal_auto");
 
-        assertEquals(5, ability.tools(Ability.Bindings.of("sessionId", "s1")).size());
+        assertEquals(6, ability.tools(Ability.Bindings.of("sessionId", "s1")).size());
         assertTrue(auto.alwaysAsk(), "启动后台自动推进必须每次人工确认");
         assertFalse(ability.autoAllow("goal_auto", false), "不得进入免审白名单");
 

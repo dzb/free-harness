@@ -348,7 +348,8 @@ public final class GoalAutoService {
     static String prompt(Goal goal) {
         return "你正在后台自动推进当前会话目标。请直接调用工具推进，并在本轮结束前用 goal_update "
             + "写回 progress 与 next_step；达成时把 status 置为 achieved，被外部条件或用户决策阻塞时"
-            + "置为 blocked 并写 reason。不要空喊完成，也不要重复已完成的工作。\n\n"
+            + "置为 blocked 并写 reason。若已启用目标验证器，完成前会先运行它：验证失败时按返回的原因修复后重试，"
+            + "不要绕过验证或反复硬置 achieved。不要空喊完成，也不要重复已完成的工作。\n\n"
             + goal.renderPrompt();
     }
 

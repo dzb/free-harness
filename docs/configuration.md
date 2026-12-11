@@ -53,6 +53,9 @@ cd free-harness-app && jeno run
 | `chat.session.persist` | 对话会话是否落盘 `sessions/` | `true` |
 | `chat.loop.enabled` | 会话 Loop 后台 15s tick 开关；关闭后仍可用 `loop_*` 管理任务 | `true` |
 | `goal.auto.enabled` | 目标自动推进后台 15s tick 开关；关闭后仍可用 `goal_auto` 写策略（不执行） | `true` |
+| `goal.validator.enabled` | 目标达成验证器总开关（默认关闭）；关闭时 `goal_validate(enabled=true)` 报错、achieved 不验证 | `false` |
+| `goal.validator.root` | 验证根目录；`cwd` 必须在其内部 | 空（= `user.dir`） |
+| `goal.validator.concurrency` | 验证并发槽位（全局 Semaphore） | `1` |
 | `HEARTBEAT_INTERVAL_MINUTES` | 心跳盘中节拍间隔（分钟），`@Symbol` 注入 | `30` |
 | `backtest.job.keep` | 回测 job 内存保留条数 | 代码默认 |
 | `TOOL_DEGRADED_ALERT_PCT` | 每日 22:00 工具健康巡检：单工具降级率告警阈值（%），且样本数需 ≥ `TOOL_DEGRADED_ALERT_MIN_CALLS` | `10` |

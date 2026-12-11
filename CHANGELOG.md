@@ -3,6 +3,22 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — C6 目标达成验证器
+
+- `goal_update(status=achieved)` 增加验证闸门：先跑 test/build 预设命令，通过才落 achieved；
+  失败/超时/未知项目 fail-closed，目标 status/version 不变。验证期间目标被并发修改或
+  clear+recreate 时，按 goal id+version 的 CAS 拒绝写入（旧验证结果也不会落到新目标）。
+- 新增 `goal_validate`（写 + alwaysAsk）：enabled/kind/cwd/timeout_seconds；全局
+  `goal.validator.enabled=false` + 每目标 `validation.enabled=false` 双层默认关闭；
+  `goal.validator.root`、`goal.validator.concurrency` 可配。chat 核心工具面 80→81。
+- `GoalValidation` 与 `auto` 并列存 `sessions/goals/{sid}.json`；GoalStore 增加
+  get/set/updateValidation 与 updateValidationIfCurrent（原子写、clear 级联、坏数据回落）。
+- `CommandGoalValidator`：jeno/maven/gradle/npm/python 预设；`ProcessCommandRunner`
+  无 shell、cwd realpath 约束、超时销毁进程树、输出尾 500 字符、环境变量严格白名单
+  （PATH/HOME/JAVA_HOME/LANG/TMPDIR 等，挡掉 JAVA_TOOL_OPTIONS/NODE_OPTIONS/LD_PRELOAD）。
+- `GoalValidationService`：全局开关 + 单飞 + cwd 校验 + last* CAS 回写（写失败只告警）。
+- 文档：新增 `docs/goal-validator.md`，更新 configuration/AGENTS/roadmap。
+
 ## Unreleased — C5 异步只读子代理
 
 - 新增 `SubagentTaskManager`：每会话最多 8 个未终态任务、2 并发、结果保留 30 分钟；

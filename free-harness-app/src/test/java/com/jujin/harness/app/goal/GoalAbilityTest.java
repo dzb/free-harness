@@ -18,7 +18,7 @@ class GoalAbilityTest {
         var store = new GoalStore();
         var ability = new GoalAbility(store);
         var tools = ability.tools(bindings());
-        assertEquals(5, tools.size());
+        assertEquals(6, tools.size());
 
         assertEquals("当前会话没有目标。",
             tool(tools, "goal_get").execute(JsonUtils.parseObject("{}")));

@@ -41,6 +41,11 @@ public final class GoalStore {
         public boolean ok() { return error == null; }
     }
 
+    /** validation 配置写入结果；失败时 validation=null。 */
+    public record ValidationOutcome(GoalValidation validation, String error) {
+        public boolean ok() { return error == null; }
+    }
+
     /**
      * 更新补丁；null = 不修改该字段，空串 = 清空该字段。
      *
@@ -57,6 +62,7 @@ public final class GoalStore {
     private final Path dir;
     private final Map<String, Goal> cache = new ConcurrentHashMap<>();
     private final Map<String, GoalAutoState> autoCache = new ConcurrentHashMap<>();
+    private final Map<String, GoalValidation> validationCache = new ConcurrentHashMap<>();
 
     public GoalStore() {
         this.dir = null;
@@ -89,6 +95,8 @@ public final class GoalStore {
                 cache.put(sessionId, goal);
                 var auto = GoalAutoState.fromJson(root.getObject("auto"));
                 if (auto != null) autoCache.put(sessionId, auto);
+                validationCache.put(sessionId,
+                    GoalValidation.fromJson(root.getObject("validation")));
             }
             return goal;
         } catch (Exception e) {
@@ -110,7 +118,7 @@ public final class GoalStore {
         Goal goal = get(sessionId);
         if (goal == null) return new AutoOutcome(null, "当前会话没有目标；请先创建目标");
         GoalAutoState previous = autoCache.put(sessionId, auto);
-        String error = write(goal, auto);
+        String error = write(goal, auto, validationCache.get(sessionId));
         if (error != null) {
             if (previous != null) autoCache.put(sessionId, previous);
             else autoCache.remove(sessionId);
@@ -135,6 +143,65 @@ public final class GoalStore {
         }
         if (next == null) return new AutoOutcome(null, "auto 变更返回空");
         return setAuto(sessionId, next);
+    }
+
+    /** 当前目标的验证器配置；没有/坏数据回落 disabled。 */
+    public synchronized GoalValidation getValidation(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) return GoalValidation.disabled();
+        get(sessionId);   // 惰性加载 goal + auto + validation
+        return validationCache.getOrDefault(sessionId, GoalValidation.disabled());
+    }
+
+    /** 写入验证器配置（要求目标已存在）；落盘失败回滚并返回错误。 */
+    public synchronized ValidationOutcome setValidation(String sessionId,
+                                                       GoalValidation validation) {
+        if (validation == null) return new ValidationOutcome(null, "validation 不能为空");
+        Goal goal = get(sessionId);
+        if (goal == null) return new ValidationOutcome(null, "当前会话没有目标；请先创建目标");
+        GoalValidation previous = validationCache.put(sessionId, validation);
+        String error = write(goal, autoCache.get(sessionId), validation);
+        if (error != null) {
+            if (previous != null) validationCache.put(sessionId, previous);
+            else validationCache.remove(sessionId);
+            return new ValidationOutcome(null, "落盘失败: " + error);
+        }
+        return new ValidationOutcome(validation, null);
+    }
+
+    /**
+     * CAS 读写 validation：仅当目标仍是 expectedGoalId/expectedVersion 时写入。
+     *
+     * <p>用于验证结果回写——验证期间 clear+recreate 会把旧结果误写到新目标，
+     * 这里按目标身份+版本拒绝。
+     */
+    public synchronized ValidationOutcome updateValidationIfCurrent(
+            String sessionId, String expectedGoalId, long expectedVersion,
+            UnaryOperator<GoalValidation> mutator) {
+        Goal current = get(sessionId);
+        if (current == null) return new ValidationOutcome(null, "当前会话没有目标");
+        if (!current.id().equals(expectedGoalId) || current.version() != expectedVersion) {
+            return new ValidationOutcome(null, "目标已被修改或替换，验证结果不写入");
+        }
+        return updateValidation(sessionId, mutator);
+    }
+
+    /** 原子读改写 validation（读、算、写在 store 锁内完成）；失败不改缓存。 */
+    public synchronized ValidationOutcome updateValidation(
+            String sessionId, UnaryOperator<GoalValidation> mutator) {
+        if (mutator == null) return new ValidationOutcome(null, "缺少变更函数");
+        Goal goal = get(sessionId);
+        if (goal == null) return new ValidationOutcome(null, "当前会话没有目标");
+        GoalValidation current = validationCache.getOrDefault(
+            sessionId, GoalValidation.disabled());
+        GoalValidation next;
+        try {
+            next = mutator.apply(current);
+        } catch (RuntimeException e) {
+            return new ValidationOutcome(null, "validation 变更失败: "
+                + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+        }
+        if (next == null) return new ValidationOutcome(null, "validation 变更返回空");
+        return setValidation(sessionId, next);
     }
 
     /** 全部会话的目标（启动扫描；按创建时间升序）。 */
@@ -175,6 +242,7 @@ public final class GoalStore {
             sessionId, objective, successCriteria, GoalStatus.PURSUING,
             "", "", "", "", now, now, 1L);
         autoCache.remove(sessionId);   // create 清空 auto（不继承被清除目标的策略）
+        validationCache.remove(sessionId);
         save(goal);
         cache.put(sessionId, goal);
         return new Outcome(goal, null);
@@ -182,12 +250,27 @@ public final class GoalStore {
 
     /** 更新目标字段/状态；状态转移非法、终态修改或没有可改字段时返回错误。auto 原样保留。 */
     public synchronized Outcome update(String sessionId, Patch patch) {
+        return update(sessionId, patch, null, -1L);
+    }
+
+    /**
+     * CAS 更新：expectedGoalId 非空时必须与目标 id + version 完全一致，否则不写并返回错误。
+     * 用于“读取 → 长验证 → 写入”之间被 clear+recreate/并发修改的 fail-closed。
+     */
+    public synchronized Outcome update(String sessionId, Patch patch,
+                                       String expectedGoalId, long expectedVersion) {
         if (patch == null || patch.empty()) {
             return new Outcome(null, "没有要更新的字段");
         }
         Goal current = get(sessionId);
         if (current == null) {
             return new Outcome(null, "当前会话没有目标；请先创建目标");
+        }
+        if (expectedGoalId != null
+                && (!current.id().equals(expectedGoalId)
+                    || current.version() != expectedVersion)) {
+            return new Outcome(null, "目标已被修改或替换（当前 id=" + current.id()
+                + "，version=" + current.version() + "），请重新读取后再更新");
         }
         if (current.terminal()) {
             return new Outcome(null, "目标已结束（" + current.status().wire()
@@ -210,7 +293,7 @@ public final class GoalStore {
         var updated = new Goal(current.id(), current.sessionId(), current.objective(),
             current.successCriteria(), next, progress, nextStep, lastResult, reason,
             current.createdAt(), System.currentTimeMillis(), current.version() + 1);
-        save(updated);   // 合并当前 auto
+        save(updated);   // 合并当前 auto + validation
         cache.put(sessionId, updated);
         return new Outcome(updated, null);
     }
@@ -220,6 +303,7 @@ public final class GoalStore {
         if (sessionId == null || sessionId.isBlank()) return false;
         Goal removed = cache.remove(sessionId);
         autoCache.remove(sessionId);
+        validationCache.remove(sessionId);
         Path f = file(sessionId);
         boolean existed = removed != null || (f != null && Files.exists(f));
         if (f != null) {
@@ -237,7 +321,8 @@ public final class GoalStore {
     }
 
     private void save(Goal goal) {
-        write(goal, autoCache.get(goal.sessionId()));
+        write(goal, autoCache.get(goal.sessionId()),
+            validationCache.get(goal.sessionId()));
     }
 
     /**
@@ -245,13 +330,14 @@ public final class GoalStore {
      *
      * @return 错误原因；null = 成功（或纯内存模式）
      */
-    private String write(Goal goal, GoalAutoState auto) {
+    private String write(Goal goal, GoalAutoState auto, GoalValidation validation) {
         if (dir == null) return null;
         Path f = file(goal.sessionId());
         if (f == null) return null;   // 非法会话 id：只驻内存（沿用 v1 语义）
         try {
             var m = new LinkedHashMap<String, Object>(goal.toMap());
             if (auto != null) m.put("auto", auto.toMap());
+            if (validation != null) m.put("validation", validation.toMap());
             AtomicWrite.write(f, JsonUtils.toJson(m));
             return null;
         } catch (IOException e) {

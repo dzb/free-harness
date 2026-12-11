@@ -46,6 +46,13 @@ public final class ChatModule implements ModuleEx {
         binder.bind(SessionConsolidator.class).to(SessionConsolidator.class);
         binder.bind(com.jujin.harness.app.goal.GoalStore.class)
             .to(com.jujin.harness.app.goal.GoalStore.class);
+        // ── 目标达成验证（C6）：test/build 预设，无 shell ──────────────────
+        binder.bind(com.jujin.harness.app.goal.validate.CommandRunner.class)
+            .to(com.jujin.harness.app.goal.validate.ProcessCommandRunner.class);
+        binder.bind(com.jujin.harness.app.goal.validate.GoalValidator.class)
+            .to(com.jujin.harness.app.goal.validate.CommandGoalValidator.class);
+        binder.bind(com.jujin.harness.app.goal.validate.GoalValidationService.class)
+            .to(com.jujin.harness.app.goal.validate.GoalValidationService.class);
         binder.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.app.tui.TuiCommandAbility.class);
         binder.contribute(com.jujin.harness.agent.ability.Ability.class)
