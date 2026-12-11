@@ -3,6 +3,16 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — B3c ChatResumeCoordinator
+
+- 新增 `ChatResumeCoordinator`：审批续跑的会话占位、journal 开启/收尾、决策消费与
+  审计、duplicate/complete/degraded/审批卡分支、队列唤醒从 `ChatAgent` 抽出；
+  `AgentRunner.resume`、工具/预算/链式挂起/错误映射仍由 `ChatAgent` 经
+  `ResumeEngine` 回调。
+- `ChatAgent` 公开 `resume` 重载委托 coordinator；响应文案、journal、审计、
+  degraded、链式挂起与队列行为不变。
+- B3 三个切片（ApprovalService / JournalService / ResumeCoordinator）完成。
+
 ## Unreleased — B3b ChatJournalService
 
 - 新增 `ChatJournalService`：从 `ChatAgent` 抽出 journal 的开启/包装 listener/

@@ -74,6 +74,8 @@ public final class ChatAgent {
     private final java.nio.file.Path sessionsDir;
     /** 运行旁路 journal 生命周期（B3b 抽出；sessionsDir=null 时全部 no-op）。 */
     private final ChatJournalService journals;
+    /** 审批续跑入口编排（B3c 抽出；引擎续跑仍由本类回调）。 */
+    private final ChatResumeCoordinator resumeCoordinator;
     /** 读路径 sidecar 对账的独立标记；不得占用协调器的运行槽位。 */
     private final java.util.Set<String> sidecarReconciling =
         java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -156,6 +158,10 @@ public final class ChatAgent {
         this.sessionsDir = sessionPersist
             ? com.jujin.harness.kernel.DataLayout.sessionsDir() : null;
         this.journals = new ChatJournalService(sessionsDir);
+        this.resumeCoordinator = new ChatResumeCoordinator(
+            approvals, journals, coordinator, chatMemory, DEFAULT_USER_ID,
+            this::approvalResponse, this::rememberAssistant, this::maybeStartQueued,
+            this::resumeEngine);
         this.attachments = new ChatAttachments(sessionsDir);
         this.blockStore = new ChatBlockStore(sessionsDir);
     }
@@ -1525,71 +1531,18 @@ public final class ChatAgent {
     /** 流式恢复入口：listener 只在本批最后一张卡真正续跑时收到增量。 */
     public ChatResponse resume(String toolCallId, ApprovalDecision decision, String sessionId,
                                ChatListener listener) {
-        var peek = approvals.get(toolCallId);
-        if (peek == null) return null;
-        if (sessionId == null || !sessionId.equals(peek.sessionId())) return null;
-        var run = coordinator.tryAcquire(peek.sessionId());
-        if (run == null) {
-            return ChatResponse.busy(peek.sessionId(), peek.undecided().size(),
-                "会话正在处理另一条消息，请稍候再审批。");
-        }
-        coordinator.setCurrent(run);
-        ChatRunJournal journal = null;
-        try {
-            run.bind(Thread.currentThread());
-            // 续跑也是生成中的一轮：崩溃时靠旁路日志恢复已流出的部分回答。
-            String resumeUser = chatMemory.userIdOf(peek.sessionId());
-            journal = journals.start(peek.sessionId(),
-                resumeUser == null ? DEFAULT_USER_ID : resumeUser, "[审批恢复]");
-            listener = journals.wrap(journal, listener);
-            return resumeAdmitted(toolCallId, decision, sessionId, listener);
-        } finally {
-            journals.finish(journal, sessionId, run.lastAppendPersisted());
-            Thread.interrupted();
-            coordinator.clearCurrent();
-            run.close();
-            // 挂起期间可能已受理排队消息；最后一张审批卡续跑结束后再启动，
-            // 还有未决批次时 maybeStartQueued 自己会拒绝。
-            maybeStartQueued(peek.sessionId());
-        }
+        return resumeCoordinator.resume(toolCallId, decision, sessionId, listener);
     }
 
-    private ChatResponse resumeAdmitted(String toolCallId, ApprovalDecision decision,
-                                        String sessionId, ChatListener listener) {
-        // 审计归属必须是决策前的会话/运行绑定（decision 后 complete 批次已移出内存）
-        var auditUser = chatMemory.userIdOf(sessionId);
-        var beforeDecision = approvals.get(toolCallId);
-        var auditAccount = accountOfRun(beforeDecision != null ? beforeDecision.run() : null);
-        var result = approvals.decide(sessionId, toolCallId, decision, auditUser, auditAccount);
-        if (result == null) return null;   // 不存在/过期/跨会话
-        var pend = result.pending();
+    /**
+     * 审批续跑引擎（ChatResumeCoordinator 回调）：本批齐备且非降级时进入这里。
+     *
+     * <p>只做 AgentRunner.resume、工具/预算/链式挂起与错误映射；会话/审批/journal
+     * 生命周期由 coordinator 负责，cards/duplicate/degraded 分支也在那边。
+     */
+    private ChatResponse resumeEngine(ChatHitlStore.Pending pend, ApprovalDecision decision,
+                                      ChatListener listener) {
         var scope = approvalScope(pend.sessionId());
-
-        if (result.duplicate()) {
-            if (!result.complete()) return approvalResponse(pend);
-            return ChatResponse.text("该审批已提交，正在恢复对话。");
-        }
-
-        if (!result.complete()) {
-            // 并发决策竞态：另一请求可能已补齐本批并移出；这时不能再展示已失效的卡。
-            if (approvals.getBatch(pend.batchId()) == null) {
-                return ChatResponse.text("该审批已由另一请求完成，正在恢复对话。");
-            }
-            LOG.info("HITL decision recorded: {} (session {}) — {} card(s) remaining",
-                toolCallId, sessionId, pend.undecided().size());
-            return approvalResponse(pend);
-        }
-
-        // 重启恢复的降级态（suspension/run 不可安全序列化）——明确告知而非 NPE
-        if (pend.degraded()) {
-            var first = pend.calls().isEmpty() ? null : pend.calls().get(0);
-            var degraded = ChatResponse.text("⛔ 审批单因服务重启丢失了执行上下文，无法恢复。请重新发起请求"
-                + (first != null ? "（原工具：" + first.toolName()
-                    + "，参数：" + first.toolArgsJson() + "）" : ""));
-            rememberAssistant(pend.sessionId(), degraded);
-            return degraded;
-        }
-
         LOG.info("HITL batch complete: {} call(s), decisions={} (session {})",
             pend.calls().size(),
             pend.decisions().entrySet().stream()
