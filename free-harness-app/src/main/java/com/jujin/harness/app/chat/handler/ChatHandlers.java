@@ -5,6 +5,7 @@ import com.jujin.harness.app.web.HandlerSupport;
 import com.jujin.harness.app.chat.ChatAgent;
 import com.jujin.harness.app.ops.AdminAuth;
 import com.jujin.harness.app.chat.ChatSessionStore;
+import com.jujin.harness.app.chat.event.ChatBlockEmitter;
 import com.jujin.harness.app.chat.event.ChatEventSink;
 import com.jujin.harness.app.chat.event.ChatEvents;
 import com.jujin.harness.app.chat.event.SseChatEventSink;
@@ -263,43 +264,10 @@ public final class ChatHandlers {
             ChatEventSink sink = new SseChatEventSink(emitter);
             try {
                 sink.emit(ChatEvents.start(eventSessionId, runId));
-                // 块索引（block delta）：前端按 (index,type) 累积渲染。
-                // 工具块一对占两个 index（tool_use + tool_result）；正文块单向累加。
-                var blockIndex = new java.util.concurrent.atomic.AtomicInteger(-1);
-                var textBlockIndex = new java.util.concurrent.atomic.AtomicInteger(-1);
-                ChatAgent.ChatResponse response = chatAgent.chat(userId, message, new ChatAgent.ChatListener() {
-                    @Override public void onToolUse(com.jujin.harness.agent.runner.AgentRunner.ToolUse use) {
-                        int useIdx = blockIndex.incrementAndGet();
-                        int resultIdx = blockIndex.incrementAndGet();
-                        String callId = "call-" + useIdx;
-                        try {
-                            sink.emit(ChatEvents.toolStart(eventSessionId, runId, useIdx, callId,
-                                use.tool(), use.argsSummary()));
-                            sink.emit(ChatEvents.toolEnd(eventSessionId, runId, resultIdx, callId,
-                                use.tool(), use.resultSummary(), use.elapsedMs(),
-                                use.status() != com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status.OK,
-                                use.status() != null ? use.status().name() : ""));
-                        } catch (Exception ignored) { }
-                    }
-                    @Override public void onDelta(String delta) {
-                        int idx = textBlockIndex.get();
-                        try {
-                            if (idx < 0) {
-                                int newIdx = blockIndex.incrementAndGet();
-                                textBlockIndex.set(newIdx);
-                                sink.emit(ChatEvents.textStart(eventSessionId, runId, newIdx));
-                            }
-                            sink.emit(ChatEvents.textDelta(eventSessionId, runId,
-                                textBlockIndex.get(), delta));
-                        } catch (Exception ignored) { }
-                    }
-                    @Override public void onUsage(com.jujin.harness.agent.runner.LlmUsage u) {
-                        try {
-                            sink.emit(ChatEvents.usage(eventSessionId, runId,
-                                u.promptTokens(), u.cacheHitTokens(), u.completionTokens()));
-                        } catch (Exception ignored) { }
-                    }
-                }, sessionId, attachmentIds, accountId);
+                ChatAgent.ChatResponse response = chatAgent.chat(userId, message,
+                    new ChatBlockEmitter(sink, eventSessionId, runId),
+                    sessionId, attachmentIds, accountId);
+
                 if (response instanceof ChatAgent.ChatResponse.BusyResponse busy) {
                     sink.emit(ChatEvents.error(eventSessionId, runId, busy.text(), "busy"));
                     return;
@@ -962,7 +930,8 @@ public final class ChatHandlers {
                 try {
                     startSse(sink, sessionId, runId);
                     ChatAgent.ChatResponse response = chatAgent.resume(
-                        toolCallId, d, sessionId, new SseChatListener(sink, sessionId, runId));
+                        toolCallId, d, sessionId,
+                        new ChatBlockEmitter(sink, sessionId, runId));
                     if (response == null) {
                         sendError(sink, sessionId, runId, new IllegalStateException(
                             "挂起单不存在、已过期或不属于当前会话: " + toolCallId));
@@ -1143,56 +1112,6 @@ public final class ChatHandlers {
         try {
             sink.emit(ChatEvents.done(sessionId, runId));
         } catch (Exception ignored) { }
-    }
-
-    /** 流式恢复复用普通 chat 的块协议；只有最后一张卡真正续跑时才产生增量。 */
-    private static final class SseChatListener implements ChatAgent.ChatListener {
-        private final ChatEventSink sink;
-        private final String sessionId;
-        private final String runId;
-        private final java.util.concurrent.atomic.AtomicInteger blockIndex =
-            new java.util.concurrent.atomic.AtomicInteger(-1);
-        private final java.util.concurrent.atomic.AtomicInteger textBlockIndex =
-            new java.util.concurrent.atomic.AtomicInteger(-1);
-
-        SseChatListener(ChatEventSink sink, String sessionId, String runId) {
-            this.sink = sink;
-            this.sessionId = sessionId;
-            this.runId = runId;
-        }
-
-        @Override public void onToolUse(com.jujin.harness.agent.runner.AgentRunner.ToolUse use) {
-            int useIdx = blockIndex.incrementAndGet();
-            int resultIdx = blockIndex.incrementAndGet();
-            String callId = "call-" + useIdx;
-            try {
-                sink.emit(ChatEvents.toolStart(sessionId, runId, useIdx, callId,
-                    use.tool(), use.argsSummary()));
-                sink.emit(ChatEvents.toolEnd(sessionId, runId, resultIdx, callId,
-                    use.tool(), use.resultSummary(), use.elapsedMs(),
-                    use.status() != com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status.OK,
-                    use.status() != null ? use.status().name() : ""));
-            } catch (Exception ignored) { }
-        }
-
-        @Override public void onDelta(String delta) {
-            try {
-                if (textBlockIndex.get() < 0) {
-                    int newIdx = blockIndex.incrementAndGet();
-                    textBlockIndex.set(newIdx);
-                    sink.emit(ChatEvents.textStart(sessionId, runId, newIdx));
-                }
-                sink.emit(ChatEvents.textDelta(sessionId, runId,
-                    textBlockIndex.get(), delta));
-            } catch (Exception ignored) { }
-        }
-
-        @Override public void onUsage(com.jujin.harness.agent.runner.LlmUsage u) {
-            try {
-                sink.emit(ChatEvents.usage(sessionId, runId,
-                    u.promptTokens(), u.cacheHitTokens(), u.completionTokens()));
-            } catch (Exception ignored) { }
-        }
     }
 
     private static Map<String, Object> serializeResponse(ChatAgent.ChatResponse response) {

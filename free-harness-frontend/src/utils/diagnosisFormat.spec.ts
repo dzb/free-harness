@@ -71,6 +71,16 @@ describe('parseChatEvent', () => {
     expect(end.blockType).toBe('tool_result')
     expect(end.summary).toBe('ok')
     expect(end.elapsedMs).toBe(12)
+    expect(end.isError).toBe(false)
+
+    const failed = parseChatEvent({
+      event: 'tool.end',
+      runId: 'r',
+      payload: { index: 3, callId: 'c2', name: 'web_search', result: 'timeout',
+        elapsedMs: 12, isError: true, toolStatus: 'TIMEOUT' },
+    })!
+    expect(failed.isError).toBe(true)
+    expect(failed.toolStatus).toBe('TIMEOUT')
 
     const result = parseChatEvent({
       event: 'run.result',

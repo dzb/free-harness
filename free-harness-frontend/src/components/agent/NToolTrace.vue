@@ -10,6 +10,7 @@ export interface ToolUseItem {
   argsSummary: string
   resultSummary: string
   elapsedMs: number
+  isError?: boolean
   title?: string
   argsView?: string
 }
@@ -26,6 +27,7 @@ const openNames = ref<string[]>([])
         <div class="trace-head">
           <span class="trace-tool">{{ t.title || t.tool }}</span>
           <span v-if="t.elapsedMs >= 0" class="trace-ms">{{ t.elapsedMs }}ms</span>
+          <span v-if="t.isError" class="trace-error">失败</span>
         </div>
         <div v-if="t.argsView || (t.argsSummary && t.argsSummary !== 'null')" class="trace-args">{{ t.argsView || t.argsSummary }}</div>
         <div v-if="t.resultSummary" class="trace-result">{{ t.resultSummary }}</div>
@@ -56,6 +58,10 @@ const openNames = ref<string[]>([])
 }
 .trace-ms {
   color: var(--text-3);
+}
+.trace-error {
+  color: var(--danger, #d03050);
+  font-weight: 600;
 }
 .trace-args,
 .trace-result {

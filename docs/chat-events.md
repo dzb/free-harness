@@ -41,6 +41,20 @@
 | `run.error` | `error` | 运行错误 |
 | `system.done` | `done` | 流结束（初始流与 HITL 续流都会在 finally 发） |
 
+## payload 字段
+
+| event | payload |
+|---|---|
+| `message.start` | `index` |
+| `message.delta` | `index`, `delta` |
+| `tool.start` | `index`, `callId`, `name`, `args` |
+| `tool.end` | `index`, `callId`, `name`, `result`, `isError`, `elapsedMs` |
+| `usage.update` | `prompt`, `cacheHit`, `completion` |
+| `run.result` | `data`（与旧 `data` 同一响应对象） |
+| `run.error` | `message`, `condition` |
+
+`isError` 仅在工具状态为 `OK` 时为 false；`TIMEOUT/FAILED/EMPTY/SKIPPED` 均为 true，旧字段 `toolStatus` 保留原始枚举。Phase 0 中 `agentName` 固定为 `chat`，`reasonId` 暂等于 `runId`；Phase 1 接子代理时再拆分。
+
 ## 代码边界
 
 - `app/chat/event/ChatEvent`：信封与 `toWire()`
@@ -49,5 +63,6 @@
 - `SseChatEventSink`：SSE 实现
 - `ChatPanel.vue` / `utils/diagnosisFormat.ts`：优先消费 `event/payload`，无 `event` 时继续走旧字段
 - 当前迁移期每帧同时带 `payload.*` 与旧扁平字段，体积约 2–3 倍；Phase 1 客户端全部切换后移除重复字段
+- 旧字段缺省回退：SAEP payload 缺 `delta` 时读取旧 `text`；工具失败状态同时进入 `isError` 与 `toolStatus`
 
 后续 Loop、Goal、Subagent 只向 `ChatEventSink` 发事件，不再直接拼 SSE JSON。ACP/TUI 适配器接入时复用同一套事件。

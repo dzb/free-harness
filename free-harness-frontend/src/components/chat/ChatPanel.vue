@@ -260,6 +260,7 @@ interface ToolUseItem {
   argsSummary: string
   resultSummary: string
   elapsedMs: number
+  isError?: boolean
 }
 
 interface LlmUsageInfo { prompt: number; cacheHit: number; completion: number }
@@ -1179,7 +1180,7 @@ function applyChatStreamEvent(assistantMsg: ChatMsg, ev: ChatStreamEvent): 'resu
     if (ev.blockType === 'tool_result') {
       assistantMsg.tools?.push({
         tool: ev.tool || '', argsSummary: '', resultSummary: ev.summary || '',
-        elapsedMs: ev.elapsedMs || 0,
+        elapsedMs: ev.elapsedMs || 0, isError: ev.isError === true,
       })
     }
   } else if (ev.status === 'block_delta') {

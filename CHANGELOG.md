@@ -24,6 +24,8 @@
 - 初始流与 HITL 续流共用事件工厂；前端解析器优先消费 SAEP，缺 `event` 时回退旧字段。
 - 工具事件 `isError/toolStatus` 反映真实状态；初始流补 `system.done`；`taskId` 不再占用
   工具 callId；已有会话自动补 `sessionId`。
+- 初始流与续流抽 `ChatBlockEmitter`；前端工具卡显示失败态；docs 补 payload schema 与
+  旧字段回退。
 - 新增 `docs/chat-events.md`；TUI/ACP 适配器留 Phase 1。
 
 ## Unreleased — 历史裁剪

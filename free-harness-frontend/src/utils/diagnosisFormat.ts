@@ -70,6 +70,8 @@ export interface ChatStreamEvent {
   argsSummary?: string
   summary?: string
   elapsedMs?: number
+  isError?: boolean
+  toolStatus?: string
   text?: string
   prompt?: number
   cacheHit?: number
@@ -117,7 +119,7 @@ export function parseChatEvent(raw: unknown): ChatStreamEvent | null {
     case 'message.delta':
       ev.status = 'block_delta'
       ev.index = Number(payload.index ?? 0)
-      ev.text = strOrUndef(payload.delta) ?? ''
+      ev.text = strOrUndef(payload.delta) ?? strOrUndef(r.text) ?? ''
       break
     case 'tool.start':
       ev.status = 'block_start'
@@ -135,6 +137,8 @@ export function parseChatEvent(raw: unknown): ChatStreamEvent | null {
       ev.tool = strOrUndef(payload.name) ?? ''
       ev.summary = strOrUndef(payload.result) ?? ''
       ev.elapsedMs = Number(payload.elapsedMs ?? 0)
+      ev.toolStatus = strOrUndef(payload.toolStatus) ?? strOrUndef(r.toolStatus)
+      ev.isError = payload.isError === true || (ev.toolStatus != null && ev.toolStatus !== 'OK')
       break
     case 'usage.update':
       ev.status = 'usage'
