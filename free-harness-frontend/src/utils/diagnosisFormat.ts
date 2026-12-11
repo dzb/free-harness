@@ -52,6 +52,7 @@ export function parseDiagEvent(raw: unknown): DiagEvent | null {
  */
 export interface ChatStreamEvent {
   status: string
+  sessionId?: string
   /** SAEP 事件名（如 message.delta / tool.start / run.result）；旧事件可能没有。 */
   event?: string
   /** SAEP 分组标识：同一轮正文/思考/工具共享 reasonId。 */
@@ -88,8 +89,10 @@ export function parseChatEvent(raw: unknown): ChatStreamEvent | null {
   const payload = asRecord(r.payload) ?? {}
   const event = strOrUndef(r.event)
   // 旧客户端/旧 TUI 事件没有 event 字段：透传全部字段，只归一 status。
-  const ev = { ...r, ...payload } as ChatStreamEvent
+  // payload 不整体展开，避免它覆盖信封的 runId/sessionId/reasonId。
+  const ev = { ...r } as ChatStreamEvent
   ev.event = event
+  ev.sessionId = strOrUndef(r.sessionId)
   ev.reasonId = strOrUndef(r.reasonId) ?? strOrUndef(r.runId)
   ev.taskId = strOrUndef(r.taskId)
   ev.payload = payload
@@ -149,8 +152,7 @@ export function parseChatEvent(raw: unknown): ChatStreamEvent | null {
       ev.condition = strOrUndef(payload.condition)
       break
     default:
-      // 未识别的新事件不映射到旧状态，但保留 event/payload 供后续消费。
-      ev.status = ''
+      // 未识别的新事件：保留旧 status（若有）与 event/payload 供后续消费。
   }
   return ev
 }

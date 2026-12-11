@@ -45,17 +45,18 @@ public final class ChatEvents {
         old.put("blockType", "tool_use");
         old.put("tool", tool);
         old.put("argsSummary", argsSummary == null ? "" : argsSummary);
-        return event("tool.start", sessionId, runId, callId, payload, old);
+        return event("tool.start", sessionId, runId, null, payload, old);
     }
 
     public static ChatEvent toolEnd(String sessionId, String runId, int index,
-                                    String callId, String tool, String summary, long elapsedMs) {
+                                    String callId, String tool, String summary, long elapsedMs,
+                                    boolean isError, String toolStatus) {
         var payload = new LinkedHashMap<String, Object>();
         payload.put("index", index);
         payload.put("callId", callId);
         payload.put("name", tool);
         payload.put("result", summary == null ? "" : summary);
-        payload.put("isError", false);
+        payload.put("isError", isError);
         payload.put("elapsedMs", elapsedMs);
         var old = legacy("block_start", runId);
         old.put("index", index);
@@ -63,7 +64,8 @@ public final class ChatEvents {
         old.put("tool", tool);
         old.put("summary", summary == null ? "" : summary);
         old.put("elapsedMs", elapsedMs);
-        return event("tool.end", sessionId, runId, callId, payload, old);
+        old.put("toolStatus", toolStatus == null ? "" : toolStatus);
+        return event("tool.end", sessionId, runId, null, payload, old);
     }
 
     public static ChatEvent usage(String sessionId, String runId,

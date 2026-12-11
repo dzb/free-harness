@@ -257,9 +257,12 @@ public final class ChatHandlers {
         try (SseEmitter emitter = ctx.sse()) {
             var heartbeat = HandlerSupport.startHeartbeat(emitter, HandlerSupport.HEARTBEAT_SECONDS);
             String runId = newRunId();
+            String resolvedSession = sessionId.isBlank()
+                ? chatAgent.currentSession(userId, accountId) : sessionId;
+            final String eventSessionId = resolvedSession == null ? "" : resolvedSession;
             ChatEventSink sink = new SseChatEventSink(emitter);
             try {
-                sink.emit(ChatEvents.start(sessionId, runId));
+                sink.emit(ChatEvents.start(eventSessionId, runId));
                 // 块索引（block delta）：前端按 (index,type) 累积渲染。
                 // 工具块一对占两个 index（tool_use + tool_result）；正文块单向累加。
                 var blockIndex = new java.util.concurrent.atomic.AtomicInteger(-1);
@@ -270,10 +273,12 @@ public final class ChatHandlers {
                         int resultIdx = blockIndex.incrementAndGet();
                         String callId = "call-" + useIdx;
                         try {
-                            sink.emit(ChatEvents.toolStart(sessionId, runId, useIdx, callId,
+                            sink.emit(ChatEvents.toolStart(eventSessionId, runId, useIdx, callId,
                                 use.tool(), use.argsSummary()));
-                            sink.emit(ChatEvents.toolEnd(sessionId, runId, resultIdx, callId,
-                                use.tool(), use.resultSummary(), use.elapsedMs()));
+                            sink.emit(ChatEvents.toolEnd(eventSessionId, runId, resultIdx, callId,
+                                use.tool(), use.resultSummary(), use.elapsedMs(),
+                                use.status() != com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status.OK,
+                                use.status() != null ? use.status().name() : ""));
                         } catch (Exception ignored) { }
                     }
                     @Override public void onDelta(String delta) {
@@ -282,31 +287,34 @@ public final class ChatHandlers {
                             if (idx < 0) {
                                 int newIdx = blockIndex.incrementAndGet();
                                 textBlockIndex.set(newIdx);
-                                sink.emit(ChatEvents.textStart(sessionId, runId, newIdx));
+                                sink.emit(ChatEvents.textStart(eventSessionId, runId, newIdx));
                             }
-                            sink.emit(ChatEvents.textDelta(sessionId, runId,
+                            sink.emit(ChatEvents.textDelta(eventSessionId, runId,
                                 textBlockIndex.get(), delta));
                         } catch (Exception ignored) { }
                     }
                     @Override public void onUsage(com.jujin.harness.agent.runner.LlmUsage u) {
                         try {
-                            sink.emit(ChatEvents.usage(sessionId, runId,
+                            sink.emit(ChatEvents.usage(eventSessionId, runId,
                                 u.promptTokens(), u.cacheHitTokens(), u.completionTokens()));
                         } catch (Exception ignored) { }
                     }
                 }, sessionId, attachmentIds, accountId);
                 if (response instanceof ChatAgent.ChatResponse.BusyResponse busy) {
-                    sink.emit(ChatEvents.error(sessionId, runId, busy.text(), "busy"));
+                    sink.emit(ChatEvents.error(eventSessionId, runId, busy.text(), "busy"));
                     return;
                 }
-                sink.emit(ChatEvents.result(sessionId, runId, serializeResponse(response)));
+                sink.emit(ChatEvents.result(eventSessionId, runId, serializeResponse(response)));
             } catch (Exception e) {
                 try {
-                    sink.emit(ChatEvents.error(sessionId, runId, DataUtils.errorMessage(e),
+                    sink.emit(ChatEvents.error(eventSessionId, runId, DataUtils.errorMessage(e),
                         com.jujin.harness.diagnosis.LlmErrors.code(
                             com.jujin.harness.diagnosis.LlmErrors.classify(e))));
                 } catch (Exception ignored) { }
             } finally {
+                try {
+                    sink.emit(ChatEvents.done(eventSessionId, runId));
+                } catch (Exception ignored) { }
                 heartbeat.shutdown();
             }
         }
@@ -1161,7 +1169,9 @@ public final class ChatHandlers {
                 sink.emit(ChatEvents.toolStart(sessionId, runId, useIdx, callId,
                     use.tool(), use.argsSummary()));
                 sink.emit(ChatEvents.toolEnd(sessionId, runId, resultIdx, callId,
-                    use.tool(), use.resultSummary(), use.elapsedMs()));
+                    use.tool(), use.resultSummary(), use.elapsedMs(),
+                    use.status() != com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status.OK,
+                    use.status() != null ? use.status().name() : ""));
             } catch (Exception ignored) { }
         }
 
