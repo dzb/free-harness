@@ -6,7 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** GoalAbility：四个工具的真实执行与无审批策略。 */
+/** GoalAbility：五个工具的真实执行与审批策略。 */
 class GoalAbilityTest {
 
     private static Ability.Bindings bindings() {
@@ -18,7 +18,7 @@ class GoalAbilityTest {
         var store = new GoalStore();
         var ability = new GoalAbility(store);
         var tools = ability.tools(bindings());
-        assertEquals(4, tools.size());
+        assertEquals(5, tools.size());
 
         assertEquals("当前会话没有目标。",
             tool(tools, "goal_get").execute(JsonUtils.parseObject("{}")));

@@ -3,6 +3,15 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 目标自动推进（Phase 5）
+
+- 新增 `GoalAutoState`（随目标 JSON 的 `auto` 字段持久化，默认 disabled）与
+  `GoalAutoService`：独立 `SessionProgramScheduler`（不与 LoopService 共用）、15s tick、
+  虚拟线程执行；预算（轮次/时长）与熔断（连续失败/`goal.version` 无进展）在 store 锁内判定。
+- 新工具 `goal_auto`（写，`alwaysAsk`；不进免审白名单）；`goal_get`/`GET /api/goals`
+  返回 `auto` 策略。chat 核心工具面 75→76。
+- `goal.auto.enabled`（默认 true）：总开关；关闭后仍可写策略但不执行。
+
 ## Unreleased — 审批端点鉴权
 
 - 整组 `/api/chat/**`（对话/审批/会话写入）接入 `ChatAuthFilter` +

@@ -7,9 +7,14 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.UnaryOperator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -18,6 +23,9 @@ import org.slf4j.LoggerFactory;
  *
  * <p>目标与对话历史同根（用户级数据目录），随会话删除；没有独立数据库。
  * 写入走 {@link AtomicWrite}，读侧惰性加载；无持久化配置（测试）时只驻内存。
+ *
+ * <p>v2：同一 JSON 可选带 {@code auto} 策略（{@link GoalAutoState}）。goal 与 auto
+ * 一起原子写；auto 写入失败会回滚缓存并返回错误，绝不假成功。
  */
 public final class GoalStore {
 
@@ -25,6 +33,11 @@ public final class GoalStore {
 
     /** 目标创建/更新结果；error 为中文原因，null 表示成功。 */
     public record Outcome(Goal goal, String error) {
+        public boolean ok() { return error == null; }
+    }
+
+    /** auto 策略写入结果；失败时 auto=null。 */
+    public record AutoOutcome(GoalAutoState auto, String error) {
         public boolean ok() { return error == null; }
     }
 
@@ -43,6 +56,7 @@ public final class GoalStore {
 
     private final Path dir;
     private final Map<String, Goal> cache = new ConcurrentHashMap<>();
+    private final Map<String, GoalAutoState> autoCache = new ConcurrentHashMap<>();
 
     public GoalStore() {
         this.dir = null;
@@ -71,7 +85,11 @@ public final class GoalStore {
             var root = JsonUtils.parseObject(
                 Files.readString(f, StandardCharsets.UTF_8));
             Goal goal = Goal.from(root, sessionId);
-            if (goal != null) cache.put(sessionId, goal);
+            if (goal != null) {
+                cache.put(sessionId, goal);
+                var auto = GoalAutoState.fromJson(root.getObject("auto"));
+                if (auto != null) autoCache.put(sessionId, auto);
+            }
             return goal;
         } catch (Exception e) {
             LOG.warn("目标 {} 读取失败（忽略）: {}", sessionId, e.getMessage());
@@ -79,7 +97,66 @@ public final class GoalStore {
         }
     }
 
-    /** 建档；已有目标（含终态）返回错误，需先清除。 */
+    /** 当前目标的自动策略；没有 auto 或目标不存在时返回默认（disabled）。 */
+    public synchronized GoalAutoState getAuto(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) return GoalAutoState.disabled();
+        get(sessionId);   // 惰性加载 goal 与 auto
+        return autoCache.getOrDefault(sessionId, GoalAutoState.disabled());
+    }
+
+    /** 写入 auto（要求目标已存在）；落盘失败回滚并返回错误。 */
+    public synchronized AutoOutcome setAuto(String sessionId, GoalAutoState auto) {
+        if (auto == null) return new AutoOutcome(null, "auto 状态不能为空");
+        Goal goal = get(sessionId);
+        if (goal == null) return new AutoOutcome(null, "当前会话没有目标；请先创建目标");
+        GoalAutoState previous = autoCache.put(sessionId, auto);
+        String error = write(goal, auto);
+        if (error != null) {
+            if (previous != null) autoCache.put(sessionId, previous);
+            else autoCache.remove(sessionId);
+            return new AutoOutcome(null, "落盘失败: " + error);
+        }
+        return new AutoOutcome(auto, null);
+    }
+
+    /** 原子读改写 auto（读、算、写在 store 锁内完成）；失败不改缓存。 */
+    public synchronized AutoOutcome updateAuto(String sessionId,
+                                               UnaryOperator<GoalAutoState> mutator) {
+        if (mutator == null) return new AutoOutcome(null, "缺少变更函数");
+        Goal goal = get(sessionId);
+        if (goal == null) return new AutoOutcome(null, "当前会话没有目标");
+        GoalAutoState current = autoCache.getOrDefault(sessionId, GoalAutoState.disabled());
+        GoalAutoState next;
+        try {
+            next = mutator.apply(current);
+        } catch (RuntimeException e) {
+            return new AutoOutcome(null, "auto 变更失败: " + (e.getMessage() == null
+                ? e.getClass().getSimpleName() : e.getMessage()));
+        }
+        if (next == null) return new AutoOutcome(null, "auto 变更返回空");
+        return setAuto(sessionId, next);
+    }
+
+    /** 全部会话的目标（启动扫描；按创建时间升序）。 */
+    public synchronized List<Goal> all() {
+        if (dir != null) {
+            try (var files = Files.list(dir)) {
+                var names = files.filter(p -> p.getFileName().toString().endsWith(".json"))
+                    .map(p -> p.getFileName().toString())
+                    .toList();
+                for (String name : names) {
+                    get(name.substring(0, name.length() - ".json".length()));
+                }
+            } catch (IOException e) {
+                LOG.warn("goals 目录扫描失败（忽略）: {}", e.getMessage());
+            }
+        }
+        var out = new ArrayList<>(cache.values());
+        out.sort(Comparator.comparingLong(Goal::createdAt).thenComparing(Goal::id));
+        return List.copyOf(out);
+    }
+
+    /** 建档；已有目标（含终态）返回错误，需先清除。新目标不继承旧的 auto 策略。 */
     public synchronized Outcome create(String sessionId, String objective, String successCriteria) {
         if (sessionId == null || sessionId.isBlank()) {
             return new Outcome(null, "缺少 sessionId");
@@ -97,12 +174,13 @@ public final class GoalStore {
         var goal = new Goal("g-" + UUID.randomUUID().toString().replace("-", ""),
             sessionId, objective, successCriteria, GoalStatus.PURSUING,
             "", "", "", "", now, now, 1L);
+        autoCache.remove(sessionId);   // create 清空 auto（不继承被清除目标的策略）
         save(goal);
         cache.put(sessionId, goal);
         return new Outcome(goal, null);
     }
 
-    /** 更新目标字段/状态；状态转移非法、终态修改或没有可改字段时返回错误。 */
+    /** 更新目标字段/状态；状态转移非法、终态修改或没有可改字段时返回错误。auto 原样保留。 */
     public synchronized Outcome update(String sessionId, Patch patch) {
         if (patch == null || patch.empty()) {
             return new Outcome(null, "没有要更新的字段");
@@ -132,15 +210,16 @@ public final class GoalStore {
         var updated = new Goal(current.id(), current.sessionId(), current.objective(),
             current.successCriteria(), next, progress, nextStep, lastResult, reason,
             current.createdAt(), System.currentTimeMillis(), current.version() + 1);
-        save(updated);
+        save(updated);   // 合并当前 auto
         cache.put(sessionId, updated);
         return new Outcome(updated, null);
     }
 
-    /** 清除目标（任意状态）；返回是否原本存在。 */
+    /** 清除目标（任意状态，连同 auto）；返回是否原本存在。 */
     public synchronized boolean clear(String sessionId) {
         if (sessionId == null || sessionId.isBlank()) return false;
         Goal removed = cache.remove(sessionId);
+        autoCache.remove(sessionId);
         Path f = file(sessionId);
         boolean existed = removed != null || (f != null && Files.exists(f));
         if (f != null) {
@@ -158,13 +237,26 @@ public final class GoalStore {
     }
 
     private void save(Goal goal) {
-        if (dir == null) return;
+        write(goal, autoCache.get(goal.sessionId()));
+    }
+
+    /**
+     * 写目标 + auto（同一原子文件）。
+     *
+     * @return 错误原因；null = 成功（或纯内存模式）
+     */
+    private String write(Goal goal, GoalAutoState auto) {
+        if (dir == null) return null;
         Path f = file(goal.sessionId());
-        if (f == null) return;
+        if (f == null) return null;   // 非法会话 id：只驻内存（沿用 v1 语义）
         try {
-            AtomicWrite.write(f, goal.toJson());
+            var m = new LinkedHashMap<String, Object>(goal.toMap());
+            if (auto != null) m.put("auto", auto.toMap());
+            AtomicWrite.write(f, JsonUtils.toJson(m));
+            return null;
         } catch (IOException e) {
             LOG.warn("目标 {} 落盘失败: {}", goal.sessionId(), e.getMessage());
+            return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
         }
     }
 

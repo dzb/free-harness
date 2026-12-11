@@ -39,6 +39,7 @@ public final class GoalHandlers {
             var m = new LinkedHashMap<String, Object>();
             m.put("sessionId", ref.sessionId);
             m.put("goal", goal == null ? null : goal.toMap());
+            m.put("auto", goals.getAuto(ref.sessionId).toMap());
             ctx.sendJson(200, m);
         }
     }

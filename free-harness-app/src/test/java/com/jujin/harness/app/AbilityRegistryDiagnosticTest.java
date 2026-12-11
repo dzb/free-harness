@@ -91,7 +91,7 @@ class AbilityRegistryDiagnosticTest {
                 + " names = " + face.tools().stream().map(t -> t.name()).sorted().toList());
             // 文档（AGENTS.md / ChatAgent 注释）写死的核心工具数以此为准：
             // 含默认开启的 web_search/web_fetch；runner 注入的 tool_search/tool_invoke 不计入。
-            assertEquals(75, face.tools().size(),
+            assertEquals(76, face.tools().size(),
                 "chat 核心工具面数量变化了——同步 AGENTS.md 与 ChatAgent 注释: "
                     + face.tools().stream().map(t -> t.name()).sorted().toList());
             var chatNames = face.tools().stream().map(t -> t.name()).toList();
@@ -109,6 +109,7 @@ class AbilityRegistryDiagnosticTest {
             assertTrue(chatNames.contains("loop_list"), "Loop 列表必须进对话面");
             assertTrue(chatNames.contains("loop_update"), "Loop 修改必须进对话面");
             assertTrue(chatNames.contains("loop_delete"), "Loop 删除必须进对话面");
+            assertTrue(chatNames.contains("goal_auto"), "目标自动推进必须进对话面");
         } catch (Exception e) {
             throw new RuntimeException(e);
         } finally {

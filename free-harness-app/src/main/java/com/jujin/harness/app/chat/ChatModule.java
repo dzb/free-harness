@@ -9,8 +9,10 @@ import com.jujin.harness.app.chat.loop.LoopAbility;
 import com.jujin.harness.app.chat.loop.LoopProgramExecutor;
 import com.jujin.harness.app.chat.loop.LoopService;
 import com.jujin.harness.app.chat.loop.LoopTaskStore;
+import com.jujin.harness.app.chat.program.ProgramExecutor;
 import com.jujin.harness.app.chat.program.ProgramScheduler;
 import com.jujin.harness.app.chat.program.SessionProgramScheduler;
+import com.jujin.harness.app.goal.GoalAutoService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -60,11 +62,51 @@ public final class ChatModule implements ModuleEx {
             },
             (owner, task) -> c.get(ChatAgent.class).chat(owner.userId(), task.prompt(), null,
                 task.sessionId(), null, owner.accountId())));
+        binder.bind(ProgramExecutor.class).to(c -> c.get(LoopProgramExecutor.class));
         binder.bind(ProgramScheduler.class).to(c ->
             new SessionProgramScheduler(c.get(LoopProgramExecutor.class)));
         binder.bind(LoopService.class).to(LoopService.class);
         binder.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(LoopAbility.class);
+
+        // ── 目标自动推进（Phase 5）────────────────────────────────────
+        // 独立调度器（自己 new SessionProgramScheduler），不与 LoopService 共用，
+        // 否则两边 claimDue 会互相抢任务。
+        binder.bind(GoalAutoService.class).to(GoalAutoService.class);
+        binder.contribute(RuntimeHook.class).add("goal-auto", new RuntimeHook() {
+            private ScheduledExecutorService exec;
+
+            @Override public void start(Container c) {
+                var service = c.get(GoalAutoService.class);
+                if (!service.enabled()) {
+                    LOG.info("[goal-auto] 已禁用（goal.auto.enabled=false），仅保留策略管理");
+                    return;
+                }
+                service.start();
+                exec = Executors.newSingleThreadScheduledExecutor(r -> {
+                    var t = new Thread(r, "goal-auto-tick");
+                    t.setDaemon(true);
+                    return t;
+                });
+                exec.scheduleWithFixedDelay(() -> {
+                    try {
+                        service.tick(System.currentTimeMillis());
+                    } catch (Throwable t) {
+                        LOG.warn("[goal-auto] tick 失败: {}", t.getMessage(), t);
+                    }
+                }, LOOP_TICK_SECONDS, LOOP_TICK_SECONDS, TimeUnit.SECONDS);
+                LOG.info("[goal-auto] started ({}s tick)", LOOP_TICK_SECONDS);
+            }
+
+            @Override public void stop(Container c) {
+                if (exec != null) exec.shutdownNow();
+                try {
+                    c.get(GoalAutoService.class).stop();
+                } catch (RuntimeException e) {
+                    LOG.debug("[goal-auto] stop 关闭失败（忽略）: {}", e.getMessage());
+                }
+            }
+        });
 
         // 15s 墙钟 tick：只领取到期任务并派发虚拟线程；chat.loop.enabled=false 时不启动。
         binder.contribute(RuntimeHook.class).add("chat-loop", new RuntimeHook() {

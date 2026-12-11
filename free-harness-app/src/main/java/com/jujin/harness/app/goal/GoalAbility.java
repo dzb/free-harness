@@ -4,23 +4,33 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.tool.ToolDef;
 import com.jujin.harness.agent.tool.ToolReply;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * 会话目标能力 — 目标查看 / 建档 / 进度更新 / 清除。
+ * 会话目标能力 — 目标查看 / 建档 / 进度更新 / 清除 / 自动推进配置。
  *
  * <p>目标工具只写当前会话的 sessions/goals/{sessionId}.json（会话本地元数据），
- * 由本能力覆盖 {@link #autoAllow} 免去逐次审批；用户显式 DENY、只读模式与
- * 参数级规则仍然优先（权限层先裁决）。
+ * 由本能力覆盖 {@link #autoAllow} 免去逐次审批；但 {@code goal_auto}（启动后台
+ * 自动推进）例外：它是写工具且带 {@code alwaysAsk} 硬闸，不能由 AUTO 静默放行。
+ * 用户显式 DENY、只读模式与参数级规则仍然优先（权限层先裁决）。
  */
 public final class GoalAbility implements Ability {
 
     private final GoalStore goals;
+    /** 自动推进运行时；嵌入测试可为 null（只写策略、不登记调度）。 */
+    private final GoalAutoService autoService;
+
+    /** 兼容旧构造（无自动调度）；容器装配走带 {@link GoalAutoService} 的构造。 */
+    public GoalAbility(GoalStore goals) {
+        this(goals, null);
+    }
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public GoalAbility(GoalStore goals) {
+    public GoalAbility(GoalStore goals, GoalAutoService autoService) {
         this.goals = goals;
+        this.autoService = autoService;
     }
 
     @Override public String id() { return "goal"; }
@@ -34,8 +44,9 @@ public final class GoalAbility implements Ability {
 
     @Override
     public boolean autoAllow(String toolName, boolean readOnly) {
-        // 只放行本能力的目标元数据工具；READONLY 模式与用户 DENY 在 ToolRuntime 先行裁决。
-        return readOnly || (toolName != null && toolName.startsWith("goal_"));
+        // 只放行本能力的目标元数据工具；goal_auto 启动后台自动推进，必须逐次审批。
+        return readOnly || (toolName != null && toolName.startsWith("goal_")
+            && !"goal_auto".equals(toolName));
     }
 
     @Override
@@ -43,12 +54,17 @@ public final class GoalAbility implements Ability {
         String sid = run.get("sessionId", String.class);
         return List.of(
             ToolDef.builder("goal_get")
-                .description("读取当前会话目标（目标、成功标准、状态、进度、下一步）。没有目标时返回一句说明。")
+                .description("读取当前会话目标（目标、成功标准、状态、进度、下一步）与自动推进策略。"
+                    + "没有目标时返回一句说明。")
                 .readOnly()
                 .executor(args -> {
                     if (sid == null) return ToolReply.error("缺少会话上下文，无法读取目标");
                     var goal = goals.get(sid);
-                    return ToolReply.ok(goal == null ? "当前会话没有目标。" : goal.toJson());
+                    if (goal == null) return ToolReply.ok("当前会话没有目标。");
+                    var body = new LinkedHashMap<String, Object>();
+                    body.put("goal", goal.toMap());
+                    body.put("auto", goals.getAuto(sid).toMap());
+                    return ToolReply.ok(JsonUtils.toJson(body));
                 })
                 .build(),
             ToolDef.builder("goal_create")
@@ -104,6 +120,77 @@ public final class GoalAbility implements Ability {
                     if (sid == null) return ToolReply.error("缺少会话上下文，无法清除目标");
                     boolean existed = goals.clear(sid);
                     return ToolReply.ok(existed ? "目标已清除。" : "当前会话没有目标。");
+                })
+                .build(),
+            ToolDef.builder("goal_auto")
+                .description("配置当前会话目标的自动推进（后台按间隔调用工具推进目标，仍受单飞/审批约束）。"
+                    + "enabled 必填；interval_minutes(1-1440)、max_rounds(1-100)、"
+                    + "max_duration_minutes(0-10080, 0=不限) 可选。预算/连续失败/连续无进展会自动停用"
+                    + "并把目标置 blocked。开启前必须先有目标。")
+                .param("enabled", "boolean", true, "true=开启自动推进，false=停止")
+                .param("interval_minutes", "integer", false, "推进间隔分钟（1-1440，默认 5）")
+                .param("max_rounds", "integer", false, "最多推进轮次（1-100，默认 10）")
+                .param("max_duration_minutes", "integer", false,
+                    "总时长预算分钟（0-10080，0=不限，默认 120）")
+                .alwaysAsk()
+                .timeoutMs(5_000)
+                .executor(args -> {
+                    if (sid == null) return ToolReply.error("缺少会话上下文，无法配置自动推进");
+                    Boolean enabled = args.getBoolean("enabled");
+                    if (enabled == null) {
+                        return ToolReply.error("enabled 必填（true/false）");
+                    }
+                    Goal goal = goals.get(sid);
+                    if (goal == null) {
+                        return ToolReply.error("当前会话没有目标；请先创建目标");
+                    }
+                    if (enabled && !goal.active()) {
+                        return ToolReply.error("目标不是 pursuing 状态（"
+                            + goal.status().wire() + "），无法开启自动推进");
+                    }
+                    Integer intervalMin = args.getInt("interval_minutes");
+                    if (intervalMin != null && (intervalMin < GoalAutoState.MIN_INTERVAL_MINUTES
+                        || intervalMin > GoalAutoState.MAX_INTERVAL_MINUTES)) {
+                        return ToolReply.error("interval_minutes 需在 1-1440 之间");
+                    }
+                    Integer maxRounds = args.getInt("max_rounds");
+                    if (maxRounds != null && (maxRounds < GoalAutoState.MIN_MAX_ROUNDS
+                        || maxRounds > GoalAutoState.MAX_MAX_ROUNDS)) {
+                        return ToolReply.error("max_rounds 需在 1-100 之间");
+                    }
+                    Integer maxDuration = args.getInt("max_duration_minutes");
+                    if (maxDuration != null && (maxDuration < 0
+                        || maxDuration > GoalAutoState.MAX_DURATION_MINUTES)) {
+                        return ToolReply.error("max_duration_minutes 需在 0-10080 之间（0=不限）");
+                    }
+                    GoalAutoState cur = goals.getAuto(sid);
+                    long intervalMs = intervalMin != null
+                        ? intervalMin * 60_000L : cur.intervalMs();
+                    int roundsLimit = maxRounds != null ? maxRounds : cur.maxRounds();
+                    long durationMs = maxDuration != null
+                        ? maxDuration * 60_000L : cur.maxDurationMs();
+                    long now = System.currentTimeMillis();
+                    GoalAutoState next;
+                    if (!enabled) {
+                        next = cur.stopped(now);
+                    } else if (cur.enabled()) {
+                        next = cur.withPolicy(intervalMs, roundsLimit, durationMs, now);
+                    } else {
+                        var fresh = new GoalAutoState(false, intervalMs, roundsLimit, 0,
+                            durationMs, 0, 0, 0, 0, 0, cur.maxConsecutiveErrors(), 0,
+                            cur.maxStagnantRounds(), goal.version(),
+                            GoalAutoState.STATUS_NEVER, "");
+                        next = fresh.enabledNow(now, goal.version());
+                    }
+                    var written = goals.setAuto(sid, next);
+                    if (!written.ok()) return ToolReply.error(written.error());
+                    if (next.enabled() && autoService != null) {
+                        autoService.schedule(sid);
+                    }
+                    var body = new LinkedHashMap<String, Object>();
+                    body.put("message", enabled ? "已开启目标自动推进" : "已停止目标自动推进");
+                    body.put("auto", next.toMap());
+                    return ToolReply.ok(JsonUtils.toJson(body));
                 })
                 .build()
         );
