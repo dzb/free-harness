@@ -38,7 +38,7 @@ ChatAgent → ChatSessionRepository ← ChatSessionStore
 ## 下一刀
 
 - `ChatRunCoordinator`：准入、队列、steer、HITL、journal、停止
-- `ProgramScheduler`：Loop / Goal / 子代理共用的后台轮
+- `ProgramScheduler`：已接入 Loop（`claimDue` + `LoopService`），Goal/子代理复用待后续
 - `TransportAdapter`：SSE / TUI / ACP
 
 ## 约束

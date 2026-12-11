@@ -75,7 +75,26 @@ public final class SessionProgramScheduler implements ProgramScheduler {
     }
 
     @Override
-    public List<ProgramRun> tick(long nowMillis) {
+    public List<ProgramTask> claimDue(long nowMillis) {
+        List<Entry> due = dueEntries(nowMillis);
+        List<ProgramTask> claimed = new ArrayList<>(due.size());
+        for (Entry entry : due) {
+            if (Thread.currentThread().isInterrupted()) {
+                break; // 已中断：不再认领，未取走的任务留在 pending
+            }
+            if (!entry.claim()) {
+                continue; // 已被另一个并发 tick/claim 取走
+            }
+            if (!tasks.remove(entry.key(), entry)) {
+                continue; // 认领期间被 cancel 或同键替换
+            }
+            claimed.add(entry.task());
+        }
+        return claimed;
+    }
+
+    /** 当前到期条目快照，按 runAt 升序。 */
+    private List<Entry> dueEntries(long nowMillis) {
         List<Entry> due = new ArrayList<>();
         for (Entry entry : tasks.values()) {
             if (entry.task().runAt() <= nowMillis) {
@@ -83,6 +102,12 @@ public final class SessionProgramScheduler implements ProgramScheduler {
             }
         }
         due.sort(ENTRY_ORDER);
+        return due;
+    }
+
+    @Override
+    public List<ProgramRun> tick(long nowMillis) {
+        List<Entry> due = dueEntries(nowMillis);
 
         List<ProgramRun> runs = new ArrayList<>(due.size());
         for (Entry entry : due) {

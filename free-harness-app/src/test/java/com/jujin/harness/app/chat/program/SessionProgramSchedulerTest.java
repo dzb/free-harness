@@ -277,6 +277,51 @@ class SessionProgramSchedulerTest {
     }
 
     @Test
+    void claimDueTakesAllDueTasksInOrderWithoutExecuting() {
+        AtomicInteger executions = new AtomicInteger();
+        var scheduler = new SessionProgramScheduler(task -> {
+            executions.incrementAndGet();
+            return ProgramResult.success("ok");
+        });
+        scheduler.schedule(task("late", "s1", 300));
+        scheduler.schedule(task("early", "s1", 100));
+        scheduler.schedule(task("mid", "s2", 200));
+
+        List<ProgramTask> claimed = scheduler.claimDue(200);
+
+        assertEquals(List.of("early", "mid"), claimed.stream().map(ProgramTask::taskId).toList());
+        assertEquals(0, executions.get(), "claimDue 只领取，不执行");
+        assertTrue(scheduler.pending("s2").isEmpty(), "到期任务已被取走");
+        assertEquals(List.of("late"), ids(scheduler.pending("s1")), "未到期任务保留");
+        assertTrue(scheduler.claimDue(200).isEmpty(), "领取过的任务不会被再次领取");
+    }
+
+    @Test
+    void claimDueDoesNotClaimWhenInterrupted() {
+        var scheduler = new SessionProgramScheduler(task -> ProgramResult.success("ok"));
+        scheduler.schedule(task("a", "s1", 10));
+        try {
+            Thread.currentThread().interrupt();
+            assertTrue(scheduler.claimDue(100).isEmpty(), "中断后不得领取任务");
+            assertEquals(List.of("a"), ids(scheduler.pending("s1")), "任务留在 pending");
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
+    void claimDueDoesNotStopOnAnyResultSemantics() {
+        // claimDue 没有执行结果，因此不存在 CANCELLED 停批：一次领取全部到期任务。
+        var scheduler = new SessionProgramScheduler(task -> ProgramResult.cancelled("x"));
+        scheduler.schedule(task("a", "s1", 10));
+        scheduler.schedule(task("b", "s1", 10));
+        scheduler.schedule(task("c", "s2", 10));
+
+        assertEquals(3, scheduler.claimDue(10).size());
+        assertTrue(scheduler.tick(1000).isEmpty(), "全部已被领取，不再执行");
+    }
+
+    @Test
     void nullResultFromExecutorIsReportedAsFailed() {
         var scheduler = new SessionProgramScheduler(task -> null);
         scheduler.schedule(task("a", "s1", 0));

@@ -51,6 +51,7 @@ cd free-harness-app && jeno run
 | `ratelimit.emMinIntervalMs` / `ratelimit.emMaxJitterMs` | 东财请求最小间隔与抖动上限 | 代码默认 |
 | `ratelimit.tencentMinIntervalMs` / `ratelimit.tencentMaxJitterMs` | 腾讯请求最小间隔与抖动上限 | 代码默认 |
 | `chat.session.persist` | 对话会话是否落盘 `sessions/` | `true` |
+| `chat.loop.enabled` | 会话 Loop 后台 15s tick 开关；关闭后仍可用 `loop_*` 管理任务 | `true` |
 | `HEARTBEAT_INTERVAL_MINUTES` | 心跳盘中节拍间隔（分钟），`@Symbol` 注入 | `30` |
 | `backtest.job.keep` | 回测 job 内存保留条数 | 代码默认 |
 | `TOOL_DEGRADED_ALERT_PCT` | 每日 22:00 工具健康巡检：单工具降级率告警阈值（%），且样本数需 ≥ `TOOL_DEGRADED_ALERT_MIN_CALLS` | `10` |

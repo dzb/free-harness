@@ -17,6 +17,18 @@
   journal 清理不能阻止重启复活旧内容；后续已改为只有落盘成功才清理
   （见「truncate 落盘结果驱动 journal 清理」）。
 
+## Unreleased — 会话 Loop（Phase 3）
+
+- 新增 `app/chat/loop`：`LoopTask` / `LoopTaskStore` / `LoopService` /
+  `LoopProgramExecutor` / `LoopAbility`，基于 `ProgramScheduler.claimDue`。
+- 支持间隔（1–10080 分钟）与一次性 `run_at`；每会话 10 条、全局 100 条；
+  落 `sessions/loops/{sessionId}.json`，`chat.session.persist=false` 时纯内存。
+- chat 工具面新增 `loop_create/list/update/delete`（75 个核心工具）；写工具默认审批 + `alwaysAsk` 硬闸。
+- ChatModule 增加 15s daemon tick（`chat.loop.enabled`，默认 true）；后台轮次走
+  正常 `ChatAgent.chat`，Busy/审批挂起按 SKIPPED 60s 重试，一次性任务完成后关闭。
+- `ProgramScheduler` 增加 `claimDue`（原子取出到期任务，不执行），供 Loop 异步派发；
+  本阶段不做 cron、HTTP CRUD、会话删除级联。
+
 ## Unreleased — ProgramScheduler 接缝
 
 - 新增 `app/chat/program`：`ProgramTask` / `ProgramResult` / `ProgramExecutor` /

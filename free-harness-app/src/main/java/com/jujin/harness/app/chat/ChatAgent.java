@@ -97,7 +97,7 @@ public final class ChatAgent {
     private ChatBlockStore blockStore;
 
     /**
-     * Chat = 核心研究面：71 个核心工具（含默认开启的 web_search/web_fetch；开关走
+     * Chat = 核心研究面：75 个核心工具（含默认开启的 web_search/web_fetch；开关走
      * /api/settings/web）+ MCP 元工具。
      *
      * <p>长尾能力（回测标定、数据补采/重建、系统自检、艾古专项、反思/记忆列表）不常驻
@@ -108,7 +108,7 @@ public final class ChatAgent {
     public static final AgentSpec SPEC = new AgentSpec("chat", "对话助手",
         List.of("quotes", "market-data", "fundamentals", "web-research", "diagnosis-history", "diagnosis-run",
             "batch-analyze", "portfolio", "research", "brief", "research-reports", "macro", "moneyflow",
-            "research-schedule", "memory", "goal", "profile",
+            "research-schedule", "memory", "goal", "loop", "profile",
             "data-router", "invalidation", "screen", "fundamental-screen",
             "aigu-framework", "strategy-screen", "tui-commands",
             "ops-status", "mcp-external"),

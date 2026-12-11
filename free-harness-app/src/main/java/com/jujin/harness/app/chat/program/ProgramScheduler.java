@@ -33,6 +33,13 @@ public interface ProgramScheduler {
     List<ProgramTask> pending(String sessionId);
 
     /**
+     * 原子取出所有 runAt <= now 的任务（runAt 升序），任务从调度器移除；
+     * 执行责任交给调用方（Loop 等异步运行时用）。与 {@link #tick(long)} 不同，
+     * 它不经过 {@link ProgramExecutor}，也不会因为某个任务取消而停批。
+     */
+    List<ProgramTask> claimDue(long nowMillis);
+
+    /**
      * 执行所有 runAt <= now 的任务（runAt 升序），执行前（认领时）从调度器移除。
      * 单个任务异常映射为 FAILED，不影响后续任务；CANCELLED/InterruptedException
      * 恢复中断位（若适用）并停止本批，剩余到期任务留在 pending。

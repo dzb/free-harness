@@ -2,16 +2,33 @@ package com.jujin.harness.app.chat;
 
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
+import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.ModuleEx;
+import com.jujin.freeway.ioc.RuntimeHook;
+import com.jujin.harness.app.chat.loop.LoopAbility;
+import com.jujin.harness.app.chat.loop.LoopProgramExecutor;
+import com.jujin.harness.app.chat.loop.LoopService;
+import com.jujin.harness.app.chat.loop.LoopTaskStore;
+import com.jujin.harness.app.chat.program.ProgramScheduler;
+import com.jujin.harness.app.chat.program.SessionProgramScheduler;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * 对话域装配（审计 2026-11-19 S1：从 AppModule 拆出——此前一个"facade"
  * 同时承载 profile/chat/metrics/SSE/health 五个关注点，路由面与生命周期无法独立）。
  *
- * <p>职责：ChatAgent v2 装配 + {@code /api/chat/*} 路由面。
+ * <p>职责：ChatAgent v2 装配 + {@code /api/chat/*} 路由面 + 会话 Loop 运行时。
  * LLM 缺席由 {@code LlmReadiness} 按请求 503（不在装配层拒绝）。
  */
 public final class ChatModule implements ModuleEx {
+
+    private static final Logger LOG = LoggerFactory.getLogger(ChatModule.class);
+    /** 会话 Loop 的墙钟 tick 周期。 */
+    private static final long LOOP_TICK_SECONDS = 15;
 
     @Override
     public void bind(Binder binder) {
@@ -28,6 +45,63 @@ public final class ChatModule implements ModuleEx {
             .addDeferred(com.jujin.harness.app.tui.TuiCommandAbility.class);
         binder.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.app.goal.GoalAbility.class);
+
+        // ── 会话 Loop（Phase 3）────────────────────────────────────────
+        // 构造环：ChatAgent → AbilityRegistry → LoopAbility → LoopService
+        //      → LoopProgramExecutor → ChatAgent。执行器把会话归属与 ChatAgent 调用
+        //      抽成接缝，ChatAgent 只在真正执行一轮时才解析。
+        binder.bind(LoopTaskStore.class).to(LoopTaskStore.class);
+        binder.bind(LoopProgramExecutor.class).to(c -> new LoopProgramExecutor(
+            sessionId -> {
+                var repo = c.get(com.jujin.harness.app.chat.session.ChatSessionRepository.class);
+                String user = repo.userIdOf(sessionId);
+                return user == null || user.isBlank() ? null
+                    : new LoopProgramExecutor.Owner(user, repo.sessionAccount(sessionId));
+            },
+            (owner, task) -> c.get(ChatAgent.class).chat(owner.userId(), task.prompt(), null,
+                task.sessionId(), null, owner.accountId())));
+        binder.bind(ProgramScheduler.class).to(c ->
+            new SessionProgramScheduler(c.get(LoopProgramExecutor.class)));
+        binder.bind(LoopService.class).to(LoopService.class);
+        binder.contribute(com.jujin.harness.agent.ability.Ability.class)
+            .addDeferred(LoopAbility.class);
+
+        // 15s 墙钟 tick：只领取到期任务并派发虚拟线程；chat.loop.enabled=false 时不启动。
+        binder.contribute(RuntimeHook.class).add("chat-loop", new RuntimeHook() {
+            private ScheduledExecutorService exec;
+
+            @Override public void start(Container c) {
+                var service = c.get(LoopService.class);
+                if (!service.enabled()) {
+                    // 关闭时不登记任务、不启动 tick；任务仍可由 loop_* 工具管理
+                    LOG.info("[chat-loop] 已禁用（chat.loop.enabled=false），仅保留任务管理");
+                    return;
+                }
+                service.start();
+                exec = Executors.newSingleThreadScheduledExecutor(r -> {
+                    var t = new Thread(r, "chat-loop-tick");
+                    t.setDaemon(true);
+                    return t;
+                });
+                exec.scheduleWithFixedDelay(() -> {
+                    try {
+                        service.tick(System.currentTimeMillis());
+                    } catch (Throwable t) {
+                        LOG.warn("[chat-loop] tick 失败: {}", t.getMessage(), t);
+                    }
+                }, LOOP_TICK_SECONDS, LOOP_TICK_SECONDS, TimeUnit.SECONDS);
+                LOG.info("[chat-loop] started ({}s tick)", LOOP_TICK_SECONDS);
+            }
+
+            @Override public void stop(Container c) {
+                if (exec != null) exec.shutdownNow();
+                try {
+                    c.get(LoopService.class).stop(); // 中断在途 loop 任务，不再派发
+                } catch (RuntimeException e) {
+                    LOG.debug("[chat-loop] stop 关闭失败（忽略）: {}", e.getMessage());
+                }
+            }
+        });
 
         // ── Chat endpoints ─────────────────────────────────────
         var routes = binder.contribute(Route.class);
