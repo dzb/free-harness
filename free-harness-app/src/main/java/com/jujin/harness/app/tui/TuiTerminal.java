@@ -84,7 +84,7 @@ final class TuiTerminal {
 
 
     static void err(Terminal t, String msg) {
-        t.writer().println(new AttributedStringBuilder()
+        println(t, new AttributedStringBuilder()
             .append("  ✗ " + msg, TuiTheme.fg(TuiTheme.Role.ERROR)).toAnsi());
     }
 

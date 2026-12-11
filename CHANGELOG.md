@@ -3,6 +3,15 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — B5e TuiMain 收口
+
+- 新增 `TuiStartup`：终端构建、致命错误诊断、端口发现、等待后端、banner、dumb 判定。
+- 新增 `TuiStatusController`：工具面统计、状态/队列快照、1.5s poller、离线缓存、
+  `markChatFinished`、诊断完成事件游标。
+- 普通消息发送移到 `TuiChatCommands.chat`；`TuiMain` 只保留启动/组装/REPL/quit，
+  从 814 行收敛到 **258 行**，清理未用 import 与旧注释。
+- 状态读取/诊断通知输出补 flush；行为与输出语义不变。
+
 ## Unreleased — B5d TuiCommandRouter
 
 - 新增 `TuiJson` / `TuiCommandGroup` / `TuiCommandRouter`，把 `TuiMain.command()`

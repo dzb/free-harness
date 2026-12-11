@@ -158,4 +158,30 @@ final class TuiChatCommands implements TuiCommandGroup {
             }
         } catch (Exception ignored) { }
     }
+
+    void chat(String message, Terminal terminal) throws Exception {
+        // userId 与 web chat 同源（ChatAgent.DEFAULT_USER_ID）——用户画像不因客户端分叉。
+        // 流式端点：delta 逐字渲染 + tool 轨迹实时 + result 复用 POST 同形状。
+        var ids = new StringBuilder();
+        for (var a : state.pendingAttachments()) {
+            if (ids.length() > 0) ids.append(',');
+            ids.append(a.get("id"));
+        }
+        var url = new StringBuilder(api.baseUrl()).append("/api/chat/stream?userId=")
+            .append(ChatAgent.DEFAULT_USER_ID)
+            .append("&message=").append(java.net.URLEncoder.encode(message, StandardCharsets.UTF_8))
+            .append("&accountId=").append(java.net.URLEncoder.encode(state.activeAccountId(), StandardCharsets.UTF_8));
+        if (!state.activeSessionId().isEmpty())
+            url.append("&sessionId=").append(java.net.URLEncoder.encode(state.activeSessionId()));
+        if (ids.length() > 0)
+            url.append("&attachmentIds=").append(java.net.URLEncoder.encode(ids.toString()));
+        state.pendingAttachments().clear();
+        // 用户输入与 agent 回复之间用长分割线做明确视觉边界。
+        TuiTerminal.divider(terminal);
+        try {
+            chatView.streamChat(url.toString(), terminal);
+        } finally {
+            TuiTerminal.println(terminal, "");
+        }
+    }
 }
