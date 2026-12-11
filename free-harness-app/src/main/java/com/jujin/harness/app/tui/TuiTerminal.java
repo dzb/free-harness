@@ -1,5 +1,8 @@
 package com.jujin.harness.app.tui;
 
+import java.util.List;
+import java.util.Map;
+
 import org.jline.terminal.Terminal;
 import org.jline.utils.AttributedStringBuilder;
 
@@ -83,5 +86,124 @@ final class TuiTerminal {
     static void err(Terminal t, String msg) {
         t.writer().println(new AttributedStringBuilder()
             .append("  ✗ " + msg, TuiTheme.fg(TuiTheme.Role.ERROR)).toAnsi());
+    }
+
+    static int barWidth(Terminal terminal, int prefixLen) {
+        int cols;
+        try { cols = terminal != null ? terminal.getWidth() : 80; } catch (Exception e) { cols = 80; }
+        if (cols <= 0) cols = 80;
+        return Math.max(BAR_MIN, Math.min(BAR_MAX, cols - prefixLen - 24));
+    }
+    static String hbar(int percent, int width) {
+        int p = Math.max(0, Math.min(100, percent));
+        int w = Math.max(BAR_MIN, Math.min(BAR_MAX, width));
+        int filled = Math.round(p * w / 100f);
+        return "[" + "█".repeat(filled) + "░".repeat(w - filled) + "] " + p + "%";
+    }
+    static void drawLine(Terminal terminal, String line) {
+        terminal.writer().print("\r\u001b[2K" + line);
+        terminal.flush();
+    }
+    static void clearLine(Terminal terminal) {
+        terminal.writer().print("\r\u001b[2K");
+        terminal.flush();
+    }
+    static String statusLine(Map<String, Object> status, int width, String prefix) {
+        int pct = overallPercent(status);
+        int ready = 0;
+        int active = 0;
+        Object wl = status != null ? status.get("watchlist") : null;
+        if (wl instanceof List<?> rows) {
+            for (Object o : rows) {
+                if (o instanceof Map<?, ?> w && !Boolean.TRUE.equals(w.get("skipped"))) {
+                    active++;
+                    if (Boolean.TRUE.equals(w.get("klineReady"))
+                        && Boolean.TRUE.equals(w.get("fundamentalsReady"))) ready++;
+                }
+            }
+        }
+        String line = prefix + "采集进度 " + hbar(pct, width) + " · 已就绪 " + ready + "/" + active + " 只";
+        String reason = blockingReason(status);
+        if (tier(status) == 2) line += " · 待配置: " + reason;
+        return line;
+    }
+
+    static final int BAR_MIN = 20;
+    static final int BAR_MAX = 48;
+
+    static int overallPercent(Map<String, Object> status) {
+        int done = 0;
+        int total = 0;
+        Object phasesObj = status != null ? status.get("phases") : null;
+        if (phasesObj instanceof Map<?, ?> bp && bp.get("phases") instanceof Map<?, ?> phases) {
+            for (Object v : phases.values()) {
+                if (v instanceof Map<?, ?> p) {
+                    int t = TuiJson.num(p.get("total"));
+                    if (t > 0) {
+                        done += TuiJson.num(p.get("completed"));
+                        total += t;
+                    }
+                }
+            }
+        }
+        return total > 0 ? Math.min(100, done * 100 / total) : 0;
+    }
+    static int tier(Map<String, Object> status) {
+        if (Boolean.TRUE.equals(status != null ? status.get("ready") : null)) return 0;
+        return llmConfigured(status) && anyKlineReady(status) ? 1 : 2;
+    }
+    static String blockingReason(Map<String, Object> status) {
+        if (!llmConfigured(status)) return "LLM 未配置";
+        if (!anyKlineReady(status)) return "自选无可用数据";
+        if (!Boolean.TRUE.equals(status != null ? status.get("benchmarkReady") : null)) return "基准指数缺失";
+        return "数据准备中";
+    }
+
+    static boolean anyKlineReady(Map<String, Object> status) {
+        Object wl = status != null ? status.get("watchlist") : null;
+        if (!(wl instanceof List<?> rows)) return false;
+        for (Object o : rows) {
+            if (o instanceof Map<?, ?> w && !Boolean.TRUE.equals(w.get("skipped"))
+                && Boolean.TRUE.equals(w.get("klineReady"))) return true;
+        }
+        return false;
+    }
+    static boolean llmConfigured(Map<String, Object> status) {
+        Object llm = status != null ? status.get("llm") : null;
+        return llm instanceof Map<?, ?> m && Boolean.TRUE.equals(m.get("configured"));
+    }
+
+    static String formatSetupProgress(Map<String, Object> status) {
+        int done = 0;
+        int total = 0;
+        Object phasesObj = status.get("phases");
+        if (phasesObj instanceof Map<?, ?> bp && bp.get("phases") instanceof Map<?, ?> phases) {
+            for (Object v : phases.values()) {
+                if (v instanceof Map<?, ?> p) {
+                    int t = TuiJson.num(p.get("total"));
+                    if (t > 0) {
+                        done += TuiJson.num(p.get("completed"));
+                        total += t;
+                    }
+                }
+            }
+        }
+        int pct = total > 0 ? Math.min(100, done * 100 / total) : 0;
+
+        int ready = 0;
+        int active = 0;
+        Object wl = status.get("watchlist");
+        if (wl instanceof List<?> rows) {
+            for (Object o : rows) {
+                if (o instanceof Map<?, ?> w && !Boolean.TRUE.equals(w.get("skipped"))) {
+                    active++;
+                    if (Boolean.TRUE.equals(w.get("klineReady"))
+                        && Boolean.TRUE.equals(w.get("fundamentalsReady"))) ready++;
+                }
+            }
+        }
+        String stage = status.get("stage") != null
+            ? String.valueOf(status.get("stage")) : "pending";
+        return "进度 " + pct + "% · 已就绪 " + ready + "/" + active + " · 阶段 " + stage;
     }
 }

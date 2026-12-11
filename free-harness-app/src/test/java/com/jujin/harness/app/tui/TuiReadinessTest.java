@@ -22,7 +22,7 @@ class TuiReadinessTest {
             Map.of("code", "000001", "name", "平安银行", "klineReady", false,
                 "fundamentalsReady", false, "skipped", false)));
 
-        var issues = TuiMain.readinessIssues(status);
+        var issues = TuiSystemCommands.readinessIssues(status);
         assertEquals(2, issues.size());
         assertEquals("600000", issues.get(0).code());
         assertEquals("日线 180 根 < 250", issues.get(0).reason());

@@ -45,7 +45,7 @@ Track B  Session & Run Infra
   B5a TuiApiClient + TuiSessionState                        ✅
   B5b TuiMarkdownRenderer                                    ✅
   B5c TuiChatView + TuiApprovalView                          ✅
-  B5d TuiCommandRouter / 分域命令                            ⏳
+  B5d TuiCommandRouter / 分域命令                            ✅
   B5e TuiMain 只留输入循环                                   ⏳
 
 Track C  Program Runtime

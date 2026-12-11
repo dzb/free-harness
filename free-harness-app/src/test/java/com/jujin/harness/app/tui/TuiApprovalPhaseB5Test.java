@@ -346,6 +346,6 @@ class TuiApprovalPhaseB5Test {
     }
 
     private static Map<String, Object> Json(String raw) {
-        return TuiMain.Json.parse(raw);
+        return TuiJson.Json.parse(raw);
     }
 }

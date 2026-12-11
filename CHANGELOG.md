@@ -3,6 +3,15 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — B5d TuiCommandRouter
+
+- 新增 `TuiJson` / `TuiCommandGroup` / `TuiCommandRouter`，把 `TuiMain.command()`
+  的 30+ 分支拆到 Chat/Research/Account/System/Settings/Data 六个命令组。
+- `TuiMain` 只保留 REPL、JLine、启动/状态行、普通消息和 `/quit`；补全列表来自
+  router；未知命令提示、tokenization、参数与输出语义不变。
+- `TuiCommandRouter` 对重复命令 fail-fast；`/approvals`、`/mode` 纳入补全。
+- 相关 TUI 测试迁移/补充；TuiMain 收敛到 846 行。
+
 ## Unreleased — B5c TuiChatView / TuiApprovalView
 
 - 新增 `TuiTerminal`：终端输出锁与 header/divider/row/metric/dim 等原语。

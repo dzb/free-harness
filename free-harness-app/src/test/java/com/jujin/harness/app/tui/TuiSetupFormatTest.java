@@ -25,21 +25,21 @@ class TuiSetupFormatTest {
                 Map.of("klineReady", false, "fundamentalsReady", false, "skipped", true)));
 
         assertEquals("进度 26% · 已就绪 1/2 · 阶段 collecting",
-            TuiMain.formatSetupProgress(status));
+            TuiTerminal.formatSetupProgress(status));
     }
 
     @Test
     void emptyStatusDefaults() {
         assertEquals("进度 0% · 已就绪 0/0 · 阶段 pending",
-            TuiMain.formatSetupProgress(Map.of()));
+            TuiTerminal.formatSetupProgress(Map.of()));
     }
 
     @Test
     void llmConfiguredDetection() {
-        assertTrue(TuiMain.llmConfigured(Map.of("llm", Map.of("configured", true))));
-        assertFalse(TuiMain.llmConfigured(Map.of("llm", Map.of("configured", false))));
-        assertFalse(TuiMain.llmConfigured(Map.of()));
-        assertFalse(TuiMain.llmConfigured(null));
+        assertTrue(TuiTerminal.llmConfigured(Map.of("llm", Map.of("configured", true))));
+        assertFalse(TuiTerminal.llmConfigured(Map.of("llm", Map.of("configured", false))));
+        assertFalse(TuiTerminal.llmConfigured(Map.of()));
+        assertFalse(TuiTerminal.llmConfigured(null));
     }
 
     @Test
@@ -49,6 +49,6 @@ class TuiSetupFormatTest {
             "watchlist", List.of(
                 Map.of("klineReady", false, "fundamentalsReady", false, "skipped", true)));
         assertEquals("进度 0% · 已就绪 0/0 · 阶段 failed",
-            TuiMain.formatSetupProgress(status));
+            TuiTerminal.formatSetupProgress(status));
     }
 }

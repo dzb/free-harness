@@ -257,17 +257,17 @@ final class TuiChatView {
             if (!line.startsWith("data:")) continue;
             String payload = line.substring(5).strip();
             if (payload.isEmpty()) continue;
-            var ev = TuiMain.Json.parse(payload);
+            var ev = TuiJson.Json.parse(payload);
             @SuppressWarnings("unchecked")
             var payloadObj = ev.get("payload") instanceof Map<?, ?> m
                 ? (Map<String, Object>) m : Map.<String, Object>of();
-            switch (classifyStreamEvent(TuiMain.str(ev, "event"))) {
+            switch (classifyStreamEvent(TuiJson.str(ev, "event"))) {
                 case START -> waiter.start("等待模型响应");
                 case TOOL_USE -> {
                     // 默认折叠：细节进 /trace 缓冲，spinner 只显示"第几次 + 工具名"；
                     // /trace on 后恢复实时逐条展开。
-                    String tool = TuiMain.str(payloadObj, "name");
-                    String args = TuiMain.str(payloadObj, "args");
+                    String tool = TuiJson.str(payloadObj, "name");
+                    String args = TuiJson.str(payloadObj, "args");
                     String ms = "";
                     state.addTurnToolCount(1);
                     if (state.traceExpanded() && state.turnToolCount() == 1) TuiTerminal.divider(terminal);
@@ -287,9 +287,9 @@ final class TuiChatView {
                 }
                 case TOOL_RESULT -> {
                     waiter.stop();
-                    String summary = TuiMain.str(payloadObj, "result");
-                    String ms = TuiMain.str(payloadObj, "elapsedMs");
-                    String failed = "true".equalsIgnoreCase(TuiMain.str(payloadObj, "isError")) ? "❌ " : "";
+                    String summary = TuiJson.str(payloadObj, "result");
+                    String ms = TuiJson.str(payloadObj, "elapsedMs");
+                    String failed = "true".equalsIgnoreCase(TuiJson.str(payloadObj, "isError")) ? "❌ " : "";
                     String tail = "    ↳ " + failed + summary
                         + (ms.isBlank() ? "" : "（" + ms + "ms）");
                     if (!state.lastToolTrace().isEmpty()) {
@@ -310,7 +310,7 @@ final class TuiChatView {
                 case TEXT_BLOCK -> waiter.stop();   // 正文要开始了，等待行让位
                 case TEXT_DELTA -> {
                     waiter.stop();
-                    String delta = TuiMain.str(payloadObj, "delta");
+                    String delta = TuiJson.str(payloadObj, "delta");
                     deltaBuf.append(delta);
                     streamedAll.append(delta);   // 记住已流出的全文，result 时比对
                     flushDeltaLines(terminal);
@@ -319,18 +319,18 @@ final class TuiChatView {
                 }
                 case USAGE -> {
                     waiter.stop();   // 打印前必须先清掉原地行，否则会拼在同行
-                    long prompt = Long.parseLong(TuiMain.str(payloadObj, "prompt").isEmpty()
-                        ? "-1" : TuiMain.str(payloadObj, "prompt"));
-                    long hit = Long.parseLong(TuiMain.str(payloadObj, "cacheHit").isEmpty()
-                        ? "-1" : TuiMain.str(payloadObj, "cacheHit"));
-                    long comp = Long.parseLong(TuiMain.str(payloadObj, "completion").isEmpty()
-                        ? "-1" : TuiMain.str(payloadObj, "completion"));
+                    long prompt = Long.parseLong(TuiJson.str(payloadObj, "prompt").isEmpty()
+                        ? "-1" : TuiJson.str(payloadObj, "prompt"));
+                    long hit = Long.parseLong(TuiJson.str(payloadObj, "cacheHit").isEmpty()
+                        ? "-1" : TuiJson.str(payloadObj, "cacheHit"));
+                    long comp = Long.parseLong(TuiJson.str(payloadObj, "completion").isEmpty()
+                        ? "-1" : TuiJson.str(payloadObj, "completion"));
                     var b = new AttributedStringBuilder();
                     b.append("  ⚡ ", TuiTheme.fg(TuiTheme.Role.SUBTLE));
                     if (hit >= 0 && prompt > 0)
                         b.append("cache " + Math.round(hit * 100f / prompt) + "%  ",
                             TuiTheme.fg(TuiTheme.Role.SUCCESS));
-                    b.append(TuiMain.fmtTokens(prompt + comp) + " tok", TuiTheme.fg(TuiTheme.Role.SUBTLE));
+                    b.append(TuiJson.fmtTokens(prompt + comp) + " tok", TuiTheme.fg(TuiTheme.Role.SUBTLE));
                     TuiTerminal.println(terminal, b.toAnsi());
                 }
                 case RESULT -> {
@@ -342,7 +342,7 @@ final class TuiChatView {
                     var data = (Map<String, Object>) payloadObj.get("data");
                     finalData = data;
                     boolean approvalRequest = data != null
-                        && "APPROVAL_REQUEST".equals(TuiMain.str(data, "type"));
+                        && "APPROVAL_REQUEST".equals(TuiJson.str(data, "type"));
                     if (approvalRequest) {
                         // 在 renderApproval 触发续跑前保存计数：续跑流会从这里继续累加。
                         state.setDeferredToolCount(state.turnToolCount());
@@ -357,7 +357,7 @@ final class TuiChatView {
                         if (!deferred) {
                             // 只有 result 正文与已流式输出完全一致才跳过重渲：
                             // 不一致（例如正文只在 result 里给）宁可重复一次，也不能把答案吞掉
-                            String finalText = TuiMain.str(data, "text").strip();
+                            String finalText = TuiJson.str(data, "text").strip();
                             boolean alreadyShown = textStreamed && !finalText.isEmpty()
                                 && finalText.equals(streamedAll.toString().strip());
                             resultHandler.handle(data, terminal, alreadyShown);
@@ -376,10 +376,10 @@ final class TuiChatView {
                     flushDeltaTail(terminal);
                     if (deltaPrinted) { TuiTerminal.println(terminal, TuiMain.R); deltaPrinted = false; }
                     String hint = TuiMain.ERROR_CONDITION_TEXT.getOrDefault(
-                        TuiMain.str(payloadObj, "condition"), "请求失败");
+                        TuiJson.str(payloadObj, "condition"), "请求失败");
                     TuiTerminal.println(terminal, TuiMain.RED + "  ❌ " + hint
-                        + (TuiMain.str(payloadObj, "message").isEmpty()
-                            ? "" : "\n  " + TuiMain.str(payloadObj, "message")) + TuiMain.R);
+                        + (TuiJson.str(payloadObj, "message").isEmpty()
+                            ? "" : "\n  " + TuiJson.str(payloadObj, "message")) + TuiMain.R);
                 }
                 // 未知事件（含未知 blockType）忽略，但不清等待态——否则界面又静止了
                 case IGNORED -> { }
@@ -456,13 +456,13 @@ final class TuiChatView {
 
     /** streamed=true：正文已由 delta 逐字渲染——TEXT/TOOL_TRACE 不重复打印（审批/诊断升级仍处理）。 */
     void renderChat(Map<String, Object> resp, Terminal terminal, boolean streamed) throws Exception {
-        String type = TuiMain.str(resp, "type");
-        String text = TuiMain.str(resp, "text");
+        String type = TuiJson.str(resp, "type");
+        String text = TuiJson.str(resp, "text");
         switch (type) {
             case "APPROVAL_REQUEST" -> approvalHandler.handle(resp, terminal);
             case "DIAGNOSIS_STREAMING" -> {
                 TuiTerminal.println(terminal, TuiMain.CYAN + "  " + text + TuiMain.R);
-                String streamUrl = TuiMain.str(resp, "streamUrl");
+                String streamUrl = TuiJson.str(resp, "streamUrl");
                 if (!streamUrl.isEmpty()) streamSSE(streamUrl, terminal);
             }
             case "TEXT", "TOOL_TRACE" -> {
@@ -504,15 +504,15 @@ final class TuiChatView {
                 if (!line.startsWith("data:")) continue;
                 String payload = line.substring(5).strip();
                 if (payload.isEmpty()) continue;
-                var ev = TuiMain.Json.parse(payload);
-                String node = TuiMain.str(ev, "node");
-                String status = TuiMain.str(ev, "status");
+                var ev = TuiJson.Json.parse(payload);
+                String node = TuiJson.str(ev, "node");
+                String status = TuiJson.str(ev, "status");
                 if ("result".equals(status)) { sealLive(terminal); renderResult(ev, terminal); continue; }
 
                 boolean ask = node.startsWith("ask_");
                 boolean isError = "error".equals(status);
-                String progress = TuiMain.str(ev, "progress");
-                String label = TuiMain.str(ev, "label");
+                String progress = TuiJson.str(ev, "progress");
+                String label = TuiJson.str(ev, "label");
                 int pct = progress.isEmpty() ? -1 : parseIntOr(progress, -1);
 
                 // ── 分类渲染 ──
@@ -521,7 +521,7 @@ final class TuiChatView {
                     if ("running".equals(status)) {
                         liveToolCount++;
                         live(terminal, TuiMain.CYAN + "  ⏳ 工具调用 " + liveToolCount + TuiMain.DIM
-                            + " · " + TuiMain.str(ev, "tool") + " " + TuiMain.str(ev, "argsSummary") + TuiMain.R);
+                            + " · " + TuiJson.str(ev, "tool") + " " + TuiJson.str(ev, "argsSummary") + TuiMain.R);
                     }
                     continue;
                 }
@@ -546,7 +546,7 @@ final class TuiChatView {
                     }
                 } else if (isError) {
                     sealLive(terminal);
-                    TuiTerminal.println(terminal, TuiMain.RED + "  ✗ " + label + " — " + TuiMain.str(ev, "message") + TuiMain.R);
+                    TuiTerminal.println(terminal, TuiMain.RED + "  ✗ " + label + " — " + TuiJson.str(ev, "message") + TuiMain.R);
                 } else {
                     // start/running → 进度条单行
                     int shown = pct < 0 ? 0 : pct;
@@ -567,22 +567,22 @@ final class TuiChatView {
         TuiTerminal.println(terminal, "");
         var b = new AttributedStringBuilder();
         b.append("  ══ 诊断完成 ══", TuiTheme.bold(TuiTheme.Role.SUCCESS));
-        boolean degraded = "true".equalsIgnoreCase(TuiMain.str(extra, "degraded"));
+        boolean degraded = "true".equalsIgnoreCase(TuiJson.str(extra, "degraded"));
         if (degraded) b.append("  ⚠ 降级", TuiTheme.bold(TuiTheme.Role.ERROR));
         terminal.writer().println(b.toAnsi());
         b = new AttributedStringBuilder();
-        String diagName = TuiMain.str(extra, "tickerName");
+        String diagName = TuiJson.str(extra, "tickerName");
         if (!diagName.isBlank())
             b.append("  ").append(diagName, TuiTheme.fg(TuiTheme.Role.TEXT));
         b.append("  决策=", TuiTheme.fg(TuiTheme.Role.MUTED));
-        b.append(TuiMain.str(extra, "decision"), TuiTheme.bold(TuiTheme.Role.SUCCESS));
+        b.append(TuiJson.str(extra, "decision"), TuiTheme.bold(TuiTheme.Role.SUCCESS));
         b.append("  置信=", TuiTheme.fg(TuiTheme.Role.MUTED));
-        b.append(TuiMain.str(extra, "confidence") + "%", TuiTheme.fg(TuiTheme.Role.TEXT));
+        b.append(TuiJson.str(extra, "confidence") + "%", TuiTheme.fg(TuiTheme.Role.TEXT));
         b.append("  仓位=", TuiTheme.fg(TuiTheme.Role.MUTED));
-        b.append(TuiMain.str(extra, "position") + "%", TuiTheme.fg(TuiTheme.Role.TEXT));
+        b.append(TuiJson.str(extra, "position") + "%", TuiTheme.fg(TuiTheme.Role.TEXT));
         terminal.writer().println(b.toAnsi());
 
-        String keyFactor = TuiMain.str(extra, "keyFactor");
+        String keyFactor = TuiJson.str(extra, "keyFactor");
         if (!keyFactor.isBlank()) {
             var kb = new AttributedStringBuilder();
             kb.append("  ★ ", TuiTheme.fg(TuiTheme.Role.WARNING));
@@ -593,17 +593,17 @@ final class TuiChatView {
         if (reasoning != null && !String.valueOf(reasoning).isBlank())
             TuiTerminal.println(terminal, "\u001b[38;5;250m  "
                 + String.valueOf(reasoning).replace("\n", "\n  ") + TuiMain.R);
-        String plan = TuiMain.str(extra, "investmentPlan");
+        String plan = TuiJson.str(extra, "investmentPlan");
         if (!plan.isBlank()) {
             TuiTerminal.header(terminal, "执行计划");
             TuiTerminal.println(terminal, TuiMain.DIM + "  " + plan.replace("\n", "\n  ") + TuiMain.R);
         }
-        String inv = TuiMain.str(extra, "invalidation");
+        String inv = TuiJson.str(extra, "invalidation");
         if (!inv.isBlank()) {
             TuiTerminal.header(terminal, "失效条件（可证伪）");
             TuiTerminal.println(terminal, TuiMain.DIM + "  " + inv.replace("\n", "\n  ") + TuiMain.R);
         }
-        String basis = TuiMain.str(extra, "confidenceBasis");
+        String basis = TuiJson.str(extra, "confidenceBasis");
         if (!basis.isBlank()) {
             TuiTerminal.header(terminal, "置信度依据");
             TuiTerminal.println(terminal, TuiMain.DIM + "  " + basis.replace("\n", "\n  ") + TuiMain.R);

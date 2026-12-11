@@ -55,7 +55,7 @@ final class TuiApprovalView {
         String wire = "approve".equals(action) || remember ? "approve" : action;
         var resp = submitDecision(sessionId, callId, wire, remember, commentOf(action), null,
             terminal);
-        if ("APPROVAL_REQUEST".equals(TuiMain.str(resp, "type"))) {
+        if ("APPROVAL_REQUEST".equals(TuiJson.str(resp, "type"))) {
             renderApproval(resp, terminal);
         } else {
             state.setPendingCallId(null);
@@ -98,15 +98,15 @@ final class TuiApprovalView {
             }
             if (!out.isEmpty()) return out;
         }
-        String callId = TuiMain.str(resp, "toolCallId");
+        String callId = TuiJson.str(resp, "toolCallId");
         if (callId.isBlank()) return List.of();
         var one = new LinkedHashMap<String, Object>();
         one.put("callId", callId);
         one.put("toolCallId", callId);
-        one.put("toolName", TuiMain.str(resp, "toolName"));
-        one.put("title", TuiMain.str(resp, "toolName"));
-        one.put("summary", TuiMain.str(resp, "toolArgsJson"));
-        one.put("argsJson", TuiMain.str(resp, "toolArgsJson"));
+        one.put("toolName", TuiJson.str(resp, "toolName"));
+        one.put("title", TuiJson.str(resp, "toolName"));
+        one.put("summary", TuiJson.str(resp, "toolArgsJson"));
+        one.put("argsJson", TuiJson.str(resp, "toolArgsJson"));
         one.put("reason", "");
         one.put("alwaysAsk", false);
         return List.of(one);
@@ -118,7 +118,7 @@ final class TuiApprovalView {
             TuiTerminal.dim(terminal, "  审批单为空（可能已被处理）");
             return;
         }
-        approvalFlow(TuiMain.str(resp, "sessionId"), cards, terminal, 0);
+        approvalFlow(TuiJson.str(resp, "sessionId"), cards, terminal, 0);
     }
 
     private void approvalFlow(String sessionId, List<Map<String, Object>> cards,
@@ -168,7 +168,7 @@ final class TuiApprovalView {
             ack(act, toolOf(card), terminal);
             last = submitDecision(sessionId, callOf(card), wire, remember, commentOf(act), null,
                 terminal);
-            if (!"APPROVAL_REQUEST".equals(TuiMain.str(last, "type"))) return last;
+            if (!"APPROVAL_REQUEST".equals(TuiJson.str(last, "type"))) return last;
         }
         return last;
     }
@@ -193,7 +193,7 @@ final class TuiApprovalView {
                 if ("quit".equals(act)) { markPending(sessionId, cards, terminal); return null; }
                 if ("view".equals(act)) {
                     TuiTerminal.dim(terminal, "    参数: " + (edited != null
-                        ? TuiMain.Json.write(edited) : TuiMain.str(card, "argsJson")));
+                        ? TuiJson.Json.write(edited) : TuiJson.str(card, "argsJson")));
                     continue;
                 }
                 if ("edit".equals(act)) {
@@ -211,7 +211,7 @@ final class TuiApprovalView {
                     modified.get(callOf(card)), terminal);
                 break;
             }
-            if (!"APPROVAL_REQUEST".equals(TuiMain.str(last, "type"))) return last;
+            if (!"APPROVAL_REQUEST".equals(TuiJson.str(last, "type"))) return last;
         }
         return last;
     }
@@ -225,7 +225,7 @@ final class TuiApprovalView {
                               Terminal terminal) {
         String callId = callOf(card);
         String current = modified.containsKey(callId)
-            ? TuiMain.Json.write(modified.get(callId)) : TuiMain.str(card, "argsJson");
+            ? TuiJson.Json.write(modified.get(callId)) : TuiJson.str(card, "argsJson");
         if (current.isBlank()) current = "{}";
         TuiTerminal.dim(terminal, "  修改参数 JSON（回车保存，空行取消）；未改的键保留原值，置 null 清空该键");
         String line;
@@ -255,14 +255,14 @@ final class TuiApprovalView {
     private void finishApproval(String sessionId, Map<String, Object> last, Terminal terminal,
                                 int depth) throws Exception {
         if (last == null) return;
-        if ("APPROVAL_REQUEST".equals(TuiMain.str(last, "type"))) {
+        if ("APPROVAL_REQUEST".equals(TuiJson.str(last, "type"))) {
             var next = approvalCards(last);
             if (next.isEmpty()) {
                 TuiTerminal.dim(terminal, "  审批已提交，等待恢复…");
                 return;
             }
             // 新一批（续跑中再次触发）——继续走审批
-            approvalFlow(TuiMain.str(last, "sessionId"), next, terminal, depth + 1);
+            approvalFlow(TuiJson.str(last, "sessionId"), next, terminal, depth + 1);
             return;
         }
         state.setPendingCallId(null);
@@ -311,7 +311,7 @@ final class TuiApprovalView {
             if (raw.isBlank()) {
                 return Map.of("type", "ERROR", "text", "审批恢复没有返回内容");
             }
-            var parsed = TuiMain.Json.parse(raw);
+            var parsed = TuiJson.Json.parse(raw);
             if (parsed.isEmpty()) {
                 return Map.of("type", "ERROR", "text", "审批恢复返回无法解析");
             }
@@ -353,12 +353,12 @@ final class TuiApprovalView {
     private void printApprovalCard(Map<String, Object> card, int idx, int total, Terminal terminal) {
         var b = new AttributedStringBuilder();
         b.append("  ⏸ 需要批准 " + idx + "/" + total + "：", TuiTheme.fg(TuiTheme.Role.WARNING));
-        b.append(TuiMain.str(card, "title"), TuiTheme.bold(TuiTheme.Role.WARNING));
+        b.append(TuiJson.str(card, "title"), TuiTheme.bold(TuiTheme.Role.WARNING));
         b.append(TuiMain.DIM + " · " + toolOf(card) + TuiMain.R);
         terminal.writer().println(b.toAnsi());
-        String summary = TuiMain.str(card, "summary");
+        String summary = TuiJson.str(card, "summary");
         if (!summary.isBlank()) TuiTerminal.dim(terminal, "    参数: " + summary);
-        String reason = TuiMain.str(card, "reason");
+        String reason = TuiJson.str(card, "reason");
         if (!reason.isBlank()) TuiTerminal.dim(terminal, "    原因: " + reason);
         if (alwaysAsk(card)) TuiTerminal.dim(terminal, "    ⚠ 高风险操作：每次都需要确认");
     }
@@ -372,12 +372,12 @@ final class TuiApprovalView {
     }
 
     static String callOf(Map<String, Object> card) {
-        String id = TuiMain.str(card, "callId");
-        return id.isBlank() ? TuiMain.str(card, "toolCallId") : id;
+        String id = TuiJson.str(card, "callId");
+        return id.isBlank() ? TuiJson.str(card, "toolCallId") : id;
     }
 
     static String toolOf(Map<String, Object> card) {
-        return TuiMain.str(card, "toolName");
+        return TuiJson.str(card, "toolName");
     }
 
     static boolean alwaysAsk(Map<String, Object> card) {
