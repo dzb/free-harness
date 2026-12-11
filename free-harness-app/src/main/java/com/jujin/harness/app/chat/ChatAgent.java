@@ -4,6 +4,7 @@ import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
 import com.jujin.harness.app.chat.session.ChatSessionRepository;
 import com.jujin.harness.app.chat.subagent.SubagentProfile;
 import com.jujin.harness.app.chat.subagent.SubagentTaskManager;
+import com.jujin.harness.app.chat.program.ProgramInboxStore;
 import com.jujin.harness.app.chat.subagent.SubagentResult;
 
 import com.jujin.freeway.commons.json.JsonObject;
@@ -72,6 +73,8 @@ public final class ChatAgent {
     private final GoalStore goals;
     /** 异步子代理任务（C5）；可空（测试/嵌入）。清空会话时级联取消。 */
     private final SubagentTaskManager subagentTasks;
+    /** 程序通知收件箱（C7a）；可空（测试/嵌入）。clearSession 级联清理。 */
+    private final ProgramInboxStore programInbox;
     private final DocumentChunkStore documentChunks;
     /** sessions 根（运行旁路日志/附件/块 sidecar 共用；null = 不落盘）。 */
     private final java.nio.file.Path sessionsDir;
@@ -142,7 +145,8 @@ public final class ChatAgent {
         GoalStore goals,
         DocumentChunkStore documentChunks,
         @com.jujin.freeway.ioc.annotation.Symbol("${chat.session.persist:true}") boolean sessionPersist,
-        SubagentTaskManager subagentTasks
+        SubagentTaskManager subagentTasks,
+        ProgramInboxStore programInbox
     ) {
         this.intentClassifier = intentClassifier;
         this.profileGuidanceAgent = profileGuidanceAgent;
@@ -159,6 +163,7 @@ public final class ChatAgent {
         this.diagnosisRunService = diagnosisRunService;
         this.goals = goals;
         this.subagentTasks = subagentTasks;
+        this.programInbox = programInbox;
         this.documentChunks = documentChunks;
         this.sessionsDir = sessionPersist
             ? com.jujin.harness.kernel.DataLayout.sessionsDir() : null;
@@ -171,7 +176,7 @@ public final class ChatAgent {
         this.blockStore = new ChatBlockStore(sessionsDir);
     }
 
-    /** 兼容旧调用（无异步子代理管理器）。 */
+    /** 兼容旧调用（无异步子代理管理器 / 通知收件箱）。 */
     public ChatAgent(
         IntentClassifier intentClassifier,
         ProfileGuidanceAgent profileGuidanceAgent,
@@ -192,7 +197,34 @@ public final class ChatAgent {
     ) {
         this(intentClassifier, profileGuidanceAgent, stockPicker, profileStore, chatMemory,
             memoryStore, consolidator, diagnosisStore, chatLlm, abilities, toolRuntime,
-            localDataStore, diagnosisRunService, goals, documentChunks, sessionPersist, null);
+            localDataStore, diagnosisRunService, goals, documentChunks, sessionPersist,
+            null, null);
+    }
+
+    /** 兼容旧调用（无通知收件箱）。 */
+    public ChatAgent(
+        IntentClassifier intentClassifier,
+        ProfileGuidanceAgent profileGuidanceAgent,
+        StyleBasedStockPicker stockPicker,
+        UserProfileStore profileStore,
+        ChatSessionRepository chatMemory,
+        com.jujin.harness.infra.memory.MemoryStore memoryStore,
+        SessionConsolidator consolidator,
+        JsonlDiagnosisStore diagnosisStore,
+        LlmClient chatLlm,
+        AbilityRegistry abilities,
+        ToolRuntime toolRuntime,
+        com.jujin.harness.market.store.CachedDataReader localDataStore,
+        com.jujin.harness.app.diagnosis.DiagnosisRunService diagnosisRunService,
+        GoalStore goals,
+        DocumentChunkStore documentChunks,
+        boolean sessionPersist,
+        SubagentTaskManager subagentTasks
+    ) {
+        this(intentClassifier, profileGuidanceAgent, stockPicker, profileStore, chatMemory,
+            memoryStore, consolidator, diagnosisStore, chatLlm, abilities, toolRuntime,
+            localDataStore, diagnosisRunService, goals, documentChunks, sessionPersist,
+            subagentTasks, null);
     }
 
     /**
@@ -1409,6 +1441,7 @@ public final class ChatAgent {
             journals.clear(sessionId);
             goals.clear(sessionId);
             if (subagentTasks != null) subagentTasks.cancelSession(sessionId);
+            if (programInbox != null) programInbox.clear(sessionId);
             chatMemory.clearSession(sessionId);
             if (blockStore != null) blockStore.deleteSession(sessionId);   // 工具结果 sidecar
         } finally {

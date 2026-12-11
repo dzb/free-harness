@@ -169,4 +169,24 @@ class SubagentRunTest {
         assertEquals(SubagentResult.Status.FAILED,
             chat.runSubagent("任务", " ", "default").status());
     }
+
+    @Test
+    void clearSessionCascadesToProgramInbox() {
+        var sessions = new ChatSessionStore(false);
+        String sid = sessions.createSession("u1", "default");
+        var inbox = new com.jujin.harness.app.chat.program.ProgramInboxStore(false);
+        inbox.record(sid, new com.jujin.harness.app.chat.program.ProgramNotice(
+            "pn1", sid, com.jujin.harness.app.chat.program.ProgramSource.LOOP, "t1",
+            com.jujin.harness.app.chat.program.ProgramNotice.Status.SUCCESS,
+            "完成", "摘要", System.currentTimeMillis(), 0L));
+        var registry = new AbilityRegistry(stubAbilities());
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var chat = new ChatAgent(null, null, null, null, sessions, null, null, null,
+            singleAnswerClient("x"), registry, runtime, null, null, new GoalStore(), null,
+            false, null, inbox);
+
+        chat.clearSession(sid);
+
+        assertTrue(inbox.list(sid, false).isEmpty(), "清会话必须级联清空程序通知");
+    }
 }

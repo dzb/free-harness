@@ -3,6 +3,18 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — C7a ProgramInbox 核心与通知 API
+
+- 新增 `ProgramNotice`（source=loop/goal/subagent，status=success/failed/cancelled/waiting/blocked，
+  title≤200/summary≤2000 去控制字符，readAt=0 未读）与 `ProgramNoticeSink` 出口接口（只定义）。
+- 同一 `(source,taskId)` 合并：保留首次 id/createdAt；内容/状态变化重置未读，完全相同保留已读。
+- `ProgramInboxStore`：`sessions/inbox/{sessionId}.json`，AtomicWrite、每会话 50 条、7 天 TTL、
+  list 倒序、损坏文件回落空、写失败回滚；受 `chat.session.persist` 控制，可纯内存。
+- HTTP：`GET /api/program/notices`（unreadOnly）、`POST /api/program/notices/read`
+  （noticeId 空=全部）、`DELETE /api/program/notices`；归属复用 ChatAgent owner/account，
+  非法 400、不归属 404；`/api/program` 纳入 ChatAuthFilter 严格鉴权（不误伤 /api/programmatic）。
+- `ChatAgent` 可空 `ProgramInboxStore` 构造参数，`clearSession` 级联清空；工具面保持 81。
+
 ## Unreleased — C6 目标达成验证器
 
 - `goal_update(status=achieved)` 增加验证闸门：先跑 test/build 预设命令，通过才落 achieved；

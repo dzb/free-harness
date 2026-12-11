@@ -203,7 +203,7 @@ free-harness-testkit/  TestDbs（测试临时 SQLite）
 - **记忆**：`/api/memory`（+`/{code}`、`POST /{code}/reflect`——DiagnosisMemory 复盘）、`/api/memory/stats`（长期记忆 MemoryStore）、`/api/search`
 - **评分/回测**：`/api/batch/{run,status,recommendations}`（+DELETE `/api/batch`）、`/api/backtest/{run,latest,jobs,jobs/{id},calibrate,multi,multi/{id}}`、`/api/calibration/proposals`（+`/{id}/decide`）、`/api/admin/factor-panel/{build,status,invalidate}`（+`/build/progress`）
 - **工具/系统**：`/api/tools`、`POST /api/tools/invoke`、`/api/tools/mcp/{status,servers,servers/{name},reload}`、`/api/roles`、`/api/routes`、`/api/runtime/{description,build-info}`、`/api/metrics`、`/api/heartbeat/status`、`/api/health/all`
-- **对话/画像/事件**：`/api/chat`（+`/stream` SSE、`/history`、`/search`、`/attachment`、`/diagnosis`、`/session/*`、`POST /hitl/respond`（支持 `?stream=1` 的 SSE 恢复）、`GET /hitl/pending`、`GET|POST /approval/mode`、`GET /status`、`POST /stop`、`POST /steer`、`POST|GET|DELETE /queue`）、`/api/goals`（+`POST /update`、DELETE）、`/api/documents`（+`/search`、POST 入库、DELETE）、`/api/export/{chat,diagnosis,portfolio,backtest}`（AdminAuth 附件下载）、`/api/profile`、`/api/events/stream`（SSE）
+- **对话/画像/事件**：`/api/chat`（+`/stream` SSE、`/history`、`/search`、`/attachment`、`/diagnosis`、`/session/*`、`POST /hitl/respond`（支持 `?stream=1` 的 SSE 恢复）、`GET /hitl/pending`、`GET|POST /approval/mode`、`GET /status`、`POST /stop`、`POST /steer`、`POST|GET|DELETE /queue`）、`/api/program/notices`（GET 列表 + POST /read 已读 + DELETE 清除；会话归属校验）、`/api/goals`（+`POST /update`、DELETE）、`/api/documents`（+`/search`、POST 入库、DELETE）、`/api/export/{chat,diagnosis,portfolio,backtest}`（AdminAuth 附件下载）、`/api/profile`、`/api/events/stream`（SSE）
 - **首启/设置**：`/api/boot/{status,start,defer,skip-stock/{code}}`、`/api/setup/*`（LLM/搜索向导）、`/api/settings/{web,tui}`
 - **调度**：`/api/scheduler/{status,trigger/{name},research-tasks,research-tasks/{id}}`
 - **基础设施/Admin**：`GET /healthz`；`/api/admin/{export,import}-datapack`
@@ -329,6 +329,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - `docs/goal-v2.md` — 目标自动推进：GoalAutoState/预算/停滞熔断/goal_auto
 - `docs/subagent.md` — 只读子代理：task 工具 / 独立工具循环 / READONLY 边界
 - `docs/program-scheduler.md` — ProgramScheduler 接缝：任务模型 / tick 语义 / 取消与中断边界
+- `docs/program-inbox.md` — 程序通知收件箱：模型/存储/HTTP/鉴权/C7a 边界
 - `docs/chat-loop.md` — 会话定时任务：LoopTask / loop_* 工具 / LoopService / 边界
 - `docs/known-debt.md` — 已知工程债务：测试环境/CI、journal 恢复、truncate/HTTP 与认证
 - `docs/tui-status-bar.md` — TUI 命令后状态行：在线/账号/会话/审批/排队

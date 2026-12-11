@@ -97,6 +97,16 @@ class ChatRouteContractTest {
 
             assertEquals(EXPECTED_CHAT_ROUTES, chatRoutes, "chat 路由清单/顺序必须保持不变");
 
+            List<String> programRoutes = c.extension(Route.class).all().stream()
+                .map(r -> r.method() + " " + r.path())
+                .filter(s -> s.endsWith("/api/program") || s.contains("/api/program/"))
+                .toList();
+            assertEquals(List.of(
+                    "GET /api/program/notices",
+                    "POST /api/program/notices/read",
+                    "DELETE /api/program/notices"),
+                programRoutes, "程序通知路由必须注册且顺序稳定");
+
             // 旧外壳不得残留（拆分后无兼容类）
             assertThrows(ClassNotFoundException.class,
                 () -> Class.forName("com.jujin.harness.app.chat.handler.ChatHandlers"),

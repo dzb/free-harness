@@ -55,6 +55,7 @@ Track C  Program Runtime
   C4 同步只读子代理 `task`                                 ✅
   C5 异步子代理 task_start/task_wait/task_stop              ✅
   C6 Goal validator（命令/测试通过闸门）                    ✅
+  C7a ProgramInbox 核心 + 通知 API（存储/HTTP/会话级联）    ✅
 
 Track D  Protocol & Isolation
   D1 ACP 宿主协议                                           ⏳
@@ -77,12 +78,14 @@ Track D  Protocol & Isolation
 
 ## 下一步顺序
 
-B1–B5、C5 已完成。下一步：
+B1–B5、C5、C6、C7a 已完成。下一步：
 
 1. ~~**C6 Goal validator**~~：已收口（默认关闭、只跑 test/build 预设、无任意 shell），见 `docs/goal-validator.md`。
-2. **D1 ACP 宿主协议**：先做只读/事件适配，再考虑控制面。
-3. **D2 Sandbox 执行隔离**：命令执行边界与审批联动。
-4. **债务清理**：`docs/known-debt.md` D1–D13 按触发条件逐项收口。
+2. **C7b**：子代理终态发布 + TUI 未读/`/notices`。
+3. **C7c**：Loop / Goal 终态接入 + 文档收口。
+4. **D1 ACP 宿主协议**：先做只读/事件适配，再考虑控制面。
+5. **D2 Sandbox 执行隔离**：命令执行边界与审批联动。
+6. **债务清理**：`docs/known-debt.md` D1–D13 按触发条件逐项收口。
 
 ## 约束
 

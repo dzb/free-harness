@@ -53,6 +53,9 @@ public final class ChatModule implements ModuleEx {
             .to(com.jujin.harness.app.goal.validate.CommandGoalValidator.class);
         binder.bind(com.jujin.harness.app.goal.validate.GoalValidationService.class)
             .to(com.jujin.harness.app.goal.validate.GoalValidationService.class);
+        // 程序通知收件箱（C7a）：会话级 JSON，随 clearSession 级联。
+        binder.bind(com.jujin.harness.app.chat.program.ProgramInboxStore.class)
+            .to(com.jujin.harness.app.chat.program.ProgramInboxStore.class);
         binder.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.app.tui.TuiCommandAbility.class);
         binder.contribute(com.jujin.harness.agent.ability.Ability.class)
@@ -204,6 +207,12 @@ public final class ChatModule implements ModuleEx {
         routes.add(Route.post("/api/goals", com.jujin.harness.app.goal.handler.GoalHandlers.CreateGoal.class));
         routes.add(Route.post("/api/goals/update", com.jujin.harness.app.goal.handler.GoalHandlers.UpdateGoal.class));
         routes.add(Route.delete("/api/goals", com.jujin.harness.app.goal.handler.GoalHandlers.ClearGoal.class));
+        routes.add(Route.get("/api/program/notices",
+            com.jujin.harness.app.chat.program.handler.ProgramNoticeHandlers.ListNotices.class));
+        routes.add(Route.post("/api/program/notices/read",
+            com.jujin.harness.app.chat.program.handler.ProgramNoticeHandlers.MarkRead.class));
+        routes.add(Route.delete("/api/program/notices",
+            com.jujin.harness.app.chat.program.handler.ProgramNoticeHandlers.Clear.class));
         // 文档知识库 — 片段级 RAG 检索/文本入库/删除（网页由 web_fetch 自动沉淀）
         routes.add(Route.get("/api/documents", com.jujin.harness.app.document.handler.DocumentHandlers.ListDocuments.class));
         routes.add(Route.get("/api/documents/search", com.jujin.harness.app.document.handler.DocumentHandlers.SearchDocuments.class));

@@ -259,6 +259,48 @@ class AgentAppSmokeTest {
             assertEquals(200, goalClear.statusCode(), goalClear.body());
             assertTrue(goalClear.body().contains("\"cleared\":true"), goalClear.body());
 
+            // 程序通知收件箱（C7a）：空箱列表/已读/清除 + 归属校验（不依赖 LLM）
+            HttpResponse<String> inboxGet = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port
+                        + "/api/program/notices?sessionId=" + goalSession
+                        + "&userId=local&accountId=default"))
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, inboxGet.statusCode(), inboxGet.body());
+            assertTrue(inboxGet.body().contains("\"unread\":0"), inboxGet.body());
+            assertTrue(inboxGet.body().contains("\"notices\":[]"), inboxGet.body());
+
+            HttpResponse<String> inboxRead = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/program/notices/read"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                    "{\"sessionId\":\"" + goalSession + "\","
+                        + "\"userId\":\"local\",\"accountId\":\"default\"}"))
+                .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, inboxRead.statusCode(), inboxRead.body());
+            assertTrue(inboxRead.body().contains("\"updated\":0"), inboxRead.body());
+
+            HttpResponse<String> inboxDelete = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port
+                        + "/api/program/notices?sessionId=" + goalSession
+                        + "&userId=local&accountId=default"))
+                .DELETE().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, inboxDelete.statusCode(), inboxDelete.body());
+            assertTrue(inboxDelete.body().contains("\"cleared\":0"), inboxDelete.body());
+
+            HttpResponse<String> inboxBadId = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port
+                        + "/api/program/notices?sessionId=../escape"
+                        + "&userId=local&accountId=default"))
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(400, inboxBadId.statusCode(), "非法 sessionId 必须 400: " + inboxBadId.body());
+
+            HttpResponse<String> inboxForbidden = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port
+                        + "/api/program/notices?sessionId=sess_unknown&userId=local&accountId=default"))
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(404, inboxForbidden.statusCode(),
+                "未知/不归属会话必须 404: " + inboxForbidden.body());
+
             // 文档 RAG：文本入库 → 片段检索 → 列表 → 删除
             HttpResponse<String> docIngest = client.send(HttpRequest.newBuilder(
                     URI.create("http://127.0.0.1:" + port + "/api/documents"))

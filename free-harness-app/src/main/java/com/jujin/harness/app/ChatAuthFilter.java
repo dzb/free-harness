@@ -42,6 +42,8 @@ public final class ChatAuthFilter implements HttpFilter {
         } catch (RuntimeException e) {
             path = raw;
         }
-        return path.equals("/api/chat") || path.startsWith("/api/chat/");
+        // /api/programmatic 不得误命中：只认 /api/program 与 /api/program/ 前缀。
+        return path.equals("/api/chat") || path.startsWith("/api/chat/")
+            || path.equals("/api/program") || path.startsWith("/api/program/");
     }
 }
