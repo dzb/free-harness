@@ -3,6 +3,16 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — B5c TuiChatView / TuiApprovalView
+
+- 新增 `TuiTerminal`：终端输出锁与 header/divider/row/metric/dim 等原语。
+- 新增 `TuiChatView`：SSE 读取/SAEP 分发、delta/table/代码块状态、工具摘要、
+  诊断 SSE 进度与结果渲染；`TuiMain` 仅保留命令入口与委托。
+- 新增 `TuiApprovalView`：审批卡渲染、逐张/批量决策、参数编辑、快速回复、
+  续跑 SSE 与 `decisionStreamRendered`；通过 setter 与 ChatView 接线。
+- `renderChat` 补 ERROR 分支，审批恢复的 HTTP/解析错误不再静默。
+- `TuiApprovalTest`/`TuiStreamEventTest` 改为直接测 view；输出/交互语义不变。
+
 ## Unreleased — B5b TuiMarkdownRenderer
 
 - 新增 `TuiMarkdownRenderer`：把 Markdown 行内样式、CJK/ANSI 宽度、软换行、

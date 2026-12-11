@@ -12,20 +12,20 @@ class TuiApprovalTest {
 
     @Test
     void approvalActionMapsSingleKeysAndWords() {
-        assertEquals("approve", TuiMain.approvalActionOf("y"));
-        assertEquals("approve", TuiMain.approvalActionOf("YES"));
-        assertEquals("approve", TuiMain.approvalActionOf("allow"));
-        assertEquals("approve-remember", TuiMain.approvalActionOf("a"));
-        assertEquals("approve-remember", TuiMain.approvalActionOf("always"));
-        assertEquals("reject", TuiMain.approvalActionOf("n"));
-        assertEquals("reject", TuiMain.approvalActionOf("deny"));
-        assertEquals("skip", TuiMain.approvalActionOf("s"));
-        assertEquals("edit", TuiMain.approvalActionOf("e"));
-        assertEquals("edit", TuiMain.approvalActionOf("edit"));
-        assertEquals("view", TuiMain.approvalActionOf("v"));
-        assertEquals("quit", TuiMain.approvalActionOf("q"));
-        assertNull(TuiMain.approvalActionOf(""));
-        assertNull(TuiMain.approvalActionOf("maybe"));
+        assertEquals("approve", TuiApprovalView.approvalActionOf("y"));
+        assertEquals("approve", TuiApprovalView.approvalActionOf("YES"));
+        assertEquals("approve", TuiApprovalView.approvalActionOf("allow"));
+        assertEquals("approve-remember", TuiApprovalView.approvalActionOf("a"));
+        assertEquals("approve-remember", TuiApprovalView.approvalActionOf("always"));
+        assertEquals("reject", TuiApprovalView.approvalActionOf("n"));
+        assertEquals("reject", TuiApprovalView.approvalActionOf("deny"));
+        assertEquals("skip", TuiApprovalView.approvalActionOf("s"));
+        assertEquals("edit", TuiApprovalView.approvalActionOf("e"));
+        assertEquals("edit", TuiApprovalView.approvalActionOf("edit"));
+        assertEquals("view", TuiApprovalView.approvalActionOf("v"));
+        assertEquals("quit", TuiApprovalView.approvalActionOf("q"));
+        assertNull(TuiApprovalView.approvalActionOf(""));
+        assertNull(TuiApprovalView.approvalActionOf("maybe"));
     }
 
     @Test
@@ -39,11 +39,11 @@ class TuiApprovalTest {
                     "summary", "a=1", "argsJson", "{}", "reason", "r", "alwaysAsk", true),
                 Map.of("callId", "c2", "toolName", "w2", "title", "写二",
                     "summary", "b=2", "argsJson", "{}", "reason", "r", "alwaysAsk", false)));
-        var cards = TuiMain.approvalCards(resp);
+        var cards = TuiApprovalView.approvalCards(resp);
         assertEquals(2, cards.size());
-        assertEquals("c1", TuiMain.callOf(cards.get(0)));
-        assertTrue(TuiMain.alwaysAsk(cards.get(0)));
-        assertFalse(TuiMain.alwaysAsk(cards.get(1)));
+        assertEquals("c1", TuiApprovalView.callOf(cards.get(0)));
+        assertTrue(TuiApprovalView.alwaysAsk(cards.get(0)));
+        assertFalse(TuiApprovalView.alwaysAsk(cards.get(1)));
     }
 
     @Test
@@ -54,15 +54,15 @@ class TuiApprovalTest {
             "toolCallId", "c1",
             "toolName", "memory_write",
             "toolArgsJson", "{\"k\":\"v\"}");
-        var cards = TuiMain.approvalCards(resp);
+        var cards = TuiApprovalView.approvalCards(resp);
         assertEquals(1, cards.size());
-        assertEquals("c1", TuiMain.callOf(cards.get(0)));
-        assertEquals("memory_write", TuiMain.toolOf(cards.get(0)));
-        assertFalse(TuiMain.alwaysAsk(cards.get(0)));
+        assertEquals("c1", TuiApprovalView.callOf(cards.get(0)));
+        assertEquals("memory_write", TuiApprovalView.toolOf(cards.get(0)));
+        assertFalse(TuiApprovalView.alwaysAsk(cards.get(0)));
     }
 
     @Test
     void emptyResponseYieldsNoCards() {
-        assertTrue(TuiMain.approvalCards(Map.of("type", "APPROVAL_REQUEST")).isEmpty());
+        assertTrue(TuiApprovalView.approvalCards(Map.of("type", "APPROVAL_REQUEST")).isEmpty());
     }
 }

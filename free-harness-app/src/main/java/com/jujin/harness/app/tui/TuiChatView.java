@@ -31,7 +31,7 @@ final class TuiChatView {
     private final TuiApiClient api;
     private final TuiSessionState state;
     private final ResultHandler resultHandler;
-    private final ApprovalHandler approvalHandler;
+    private ApprovalHandler approvalHandler = (data, terminal) -> { };
 
     private final StringBuilder deltaBuf = new StringBuilder();
     /** 流式表格块缓冲。 */
@@ -41,12 +41,21 @@ final class TuiChatView {
     private String liveLine = "";
     private int liveToolCount = 0;
 
+    TuiChatView(TuiApiClient api, TuiSessionState state, ResultHandler resultHandler) {
+        this(api, state, resultHandler, (data, terminal) -> { });
+    }
+
     TuiChatView(TuiApiClient api, TuiSessionState state,
                 ResultHandler resultHandler, ApprovalHandler approvalHandler) {
         this.api = api;
         this.state = state;
         this.resultHandler = resultHandler;
         this.approvalHandler = approvalHandler;
+    }
+
+    /** 审批视图构造后回接（B5c-2）：APPROVAL_REQUEST 交给 TuiApprovalView 渲染。 */
+    void setApprovalHandler(ApprovalHandler handler) {
+        this.approvalHandler = handler != null ? handler : (data, terminal) -> { };
     }
 
     // ── 对话流事件语义（SAEP）──────────────────────────────
@@ -461,6 +470,8 @@ final class TuiChatView {
                 for (var l : text.split("\n", -1)) emitMarkdownLine(terminal, l);
                 flushTableBlock(terminal);
             }
+            case "ERROR" -> TuiTerminal.println(terminal,
+                TuiMain.RED + "  ❌ " + text + TuiMain.R);
         }
     }
 

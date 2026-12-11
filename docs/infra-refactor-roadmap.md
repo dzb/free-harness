@@ -44,7 +44,7 @@ Track B  Session & Run Infra
   B4 ChatHandlers 拆路由组                                  ✅
   B5a TuiApiClient + TuiSessionState                        ✅
   B5b TuiMarkdownRenderer                                    ✅
-  B5c TuiChatView / 审批渲染                                 ⏳
+  B5c TuiChatView + TuiApprovalView                          ✅
   B5d TuiCommandRouter / 分域命令                            ⏳
   B5e TuiMain 只留输入循环                                   ⏳
 

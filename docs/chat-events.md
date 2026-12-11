@@ -59,7 +59,8 @@
 - `ChatEvents`：事件名、payload 的唯一映射点
 - `ChatEventSink`：传输适配接口
 - `SseChatEventSink`：SSE 实现
-- TUI：`classifyStreamEvent(event)` + `payload` 直接分发；旧 `status` 分支已删除
+- TUI：`TuiChatView.classifyStreamEvent(event)` + `payload` 直接分发；旧 `status` 分支已删除
+- `TuiChatView` / `TuiApprovalView`：流式渲染与审批交互；`TuiTerminal` 输出原语
 - WebUI：本阶段不维护，后续重做时接同一协议
 
 后续 Loop、Goal、Subagent 只向 `ChatEventSink` 发事件，不再直接拼 SSE JSON。ACP/TUI 适配器接入时复用同一套事件。
