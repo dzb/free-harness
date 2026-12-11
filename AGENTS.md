@@ -324,6 +324,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - `docs/history-persistence.md` — 会话历史 fsync / 运行旁路日志 / 崩溃恢复 / 边界
 - `docs/chat-events.md` — 对话流 SAEP 信封 / 事件表 / TUI 与后续 ACP 适配
 - `docs/chat-infra.md` — Chat Infra 接缝：EventSink / ChatSessionRepository / 后续 coordinator
+- `docs/program-scheduler.md` — ProgramScheduler 接缝：任务模型 / tick 语义 / 取消与中断边界
 - `docs/known-debt.md` — 已知工程债务：测试环境/CI、journal 恢复、truncate/HTTP 与认证
 - `docs/tui-status-bar.md` — TUI 命令后状态行：在线/账号/会话/审批/排队
 - `docs/settings.md` — 设置页四 Tab / 热生效端点 / 本地偏好 / 鉴权

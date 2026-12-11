@@ -17,6 +17,15 @@
   journal 清理不能阻止重启复活旧内容；后续已改为只有落盘成功才清理
   （见「truncate 落盘结果驱动 journal 清理」）。
 
+## Unreleased — ProgramScheduler 接缝
+
+- 新增 `app/chat/program`：`ProgramTask` / `ProgramResult` / `ProgramExecutor` /
+  `ProgramScheduler` + 内存实现 `SessionProgramScheduler`。
+- 任务键为 `(sessionId, taskId)`；一次性到期、tick 串行执行、执行前移除；
+  `CANCELLED`/`InterruptedException` 停止本批，单任务异常不影响后续。
+- 本阶段只定接缝，不接 ChatModule、不接 tick driver；Loop/Goal/Subagent 的
+  重排、预算、持久化和忙态判断留在上层，见 `docs/program-scheduler.md`。
+
 ## Unreleased — SAEP Phase 1 / Infra 接缝
 
 - SAEP-only：移除 SSE 旧 `status/index/text` 字段；TUI 直接按 `event/payload` 分发。
