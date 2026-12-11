@@ -3,6 +3,7 @@ import com.jujin.harness.app.diagnosis.DiagnosisRunService;
 import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
 import com.jujin.harness.app.chat.session.ChatSessionRepository;
 import com.jujin.harness.app.chat.subagent.SubagentProfile;
+import com.jujin.harness.app.chat.subagent.SubagentTaskManager;
 import com.jujin.harness.app.chat.subagent.SubagentResult;
 
 import com.jujin.freeway.commons.json.JsonObject;
@@ -69,6 +70,8 @@ public final class ChatAgent {
     /** 审批侧状态：挂起单/模式与记忆/决策审计（B3a 抽出，行为与内联版一致）。 */
     private final ChatApprovalService approvals = new ChatApprovalService();
     private final GoalStore goals;
+    /** 异步子代理任务（C5）；可空（测试/嵌入）。清空会话时级联取消。 */
+    private final SubagentTaskManager subagentTasks;
     private final DocumentChunkStore documentChunks;
     /** sessions 根（运行旁路日志/附件/块 sidecar 共用；null = 不落盘）。 */
     private final java.nio.file.Path sessionsDir;
@@ -94,7 +97,7 @@ public final class ChatAgent {
     private ChatBlockStore blockStore;
 
     /**
-     * Chat = 核心研究面：77 个核心工具（含默认开启的 web_search/web_fetch；开关走
+     * Chat = 核心研究面：80 个核心工具（含默认开启的 web_search/web_fetch；开关走
      * /api/settings/web）+ MCP 元工具。
      *
      * <p>长尾能力（回测标定、数据补采/重建、系统自检、艾古专项、反思/记忆列表）不常驻
@@ -138,7 +141,8 @@ public final class ChatAgent {
         com.jujin.harness.app.diagnosis.DiagnosisRunService diagnosisRunService,
         GoalStore goals,
         DocumentChunkStore documentChunks,
-        @com.jujin.freeway.ioc.annotation.Symbol("${chat.session.persist:true}") boolean sessionPersist
+        @com.jujin.freeway.ioc.annotation.Symbol("${chat.session.persist:true}") boolean sessionPersist,
+        SubagentTaskManager subagentTasks
     ) {
         this.intentClassifier = intentClassifier;
         this.profileGuidanceAgent = profileGuidanceAgent;
@@ -154,6 +158,7 @@ public final class ChatAgent {
         this.localDataStore = localDataStore;
         this.diagnosisRunService = diagnosisRunService;
         this.goals = goals;
+        this.subagentTasks = subagentTasks;
         this.documentChunks = documentChunks;
         this.sessionsDir = sessionPersist
             ? com.jujin.harness.kernel.DataLayout.sessionsDir() : null;
@@ -164,6 +169,30 @@ public final class ChatAgent {
             this::resumeEngine);
         this.attachments = new ChatAttachments(sessionsDir);
         this.blockStore = new ChatBlockStore(sessionsDir);
+    }
+
+    /** 兼容旧调用（无异步子代理管理器）。 */
+    public ChatAgent(
+        IntentClassifier intentClassifier,
+        ProfileGuidanceAgent profileGuidanceAgent,
+        StyleBasedStockPicker stockPicker,
+        UserProfileStore profileStore,
+        ChatSessionRepository chatMemory,
+        com.jujin.harness.infra.memory.MemoryStore memoryStore,
+        SessionConsolidator consolidator,
+        JsonlDiagnosisStore diagnosisStore,
+        LlmClient chatLlm,
+        AbilityRegistry abilities,
+        ToolRuntime toolRuntime,
+        com.jujin.harness.market.store.CachedDataReader localDataStore,
+        com.jujin.harness.app.diagnosis.DiagnosisRunService diagnosisRunService,
+        GoalStore goals,
+        DocumentChunkStore documentChunks,
+        boolean sessionPersist
+    ) {
+        this(intentClassifier, profileGuidanceAgent, stockPicker, profileStore, chatMemory,
+            memoryStore, consolidator, diagnosisStore, chatLlm, abilities, toolRuntime,
+            localDataStore, diagnosisRunService, goals, documentChunks, sessionPersist, null);
     }
 
     /**
@@ -872,6 +901,24 @@ public final class ChatAgent {
      * 子线程有独立的 ToolRuntime ThreadLocal，不污染父线程守卫状态。
      */
     public SubagentResult runSubagent(String prompt, String sessionId, String accountId) {
+        // 本方法由 ToolRuntime 的 tool-* worker 调用，current() 是父 chat 线程的
+        // ThreadLocal，取不到；按 session 查同一 coordinator 的活跃父 run。
+        return runSubagentInternal(prompt, sessionId, accountId,
+            coordinator.active(sessionId));
+    }
+
+    /**
+     * 异步子代理任务（C5）：不绑定父 chat run 的取消信号——父轮次/父 run 结束或被停止
+     * 都不影响已经 task_start 的任务；停止只走 task_stop。
+     */
+    public SubagentResult runSubagentDetached(String prompt, String sessionId,
+                                              String accountId) {
+        return runSubagentInternal(prompt, sessionId, accountId, null);
+    }
+
+    private SubagentResult runSubagentInternal(String prompt, String sessionId,
+                                               String accountId,
+                                               ChatSessionRuns.ActiveRun parent) {
         if (prompt == null || prompt.isBlank()) return SubagentResult.failure("任务不能为空");
         if (sessionId == null || sessionId.isBlank()) return SubagentResult.failure("缺少会话上下文");
 
@@ -889,9 +936,6 @@ public final class ChatAgent {
         if (code != null) run.put("code", code);
         var bindings = Ability.Bindings.of(run);
 
-        // 本方法由 ToolRuntime 的 tool-* worker 调用，current() 是父 chat 线程的
-        // ThreadLocal，取不到；按 session 查同一 coordinator 的活跃父 run。
-        var parent = coordinator.active(sessionId);
         var opts = new com.jujin.harness.agent.runner.AgentRunner.Options(
             SubagentProfile.PREAMBLE, null, false, null, null, "subagent")
             .withApprovalScope(new ApprovalScope(ApprovalMode.READONLY))
@@ -1364,6 +1408,7 @@ public final class ChatAgent {
             coordinator.clearSessionQueue(sessionId);
             journals.clear(sessionId);
             goals.clear(sessionId);
+            if (subagentTasks != null) subagentTasks.cancelSession(sessionId);
             chatMemory.clearSession(sessionId);
             if (blockStore != null) blockStore.deleteSession(sessionId);   // 工具结果 sidecar
         } finally {

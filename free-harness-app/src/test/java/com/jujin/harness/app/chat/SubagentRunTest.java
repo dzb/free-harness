@@ -103,6 +103,62 @@ class SubagentRunTest {
     }
 
     @Test
+    void detachedSubagentIgnoresParentCancellation() {
+        var sessions = new ChatSessionStore(false);
+        String sid = sessions.createSession("u1", "default");
+        var chat = agent(sessions, singleAnswerClient("独立结论"));
+        var run = chat.coordinator().tryAcquire(sid);
+        try {
+            assertTrue(chat.coordinator().stop(sid), "父 run 已被取消");
+
+            var result = chat.runSubagentDetached("查一下 600519 的估值", sid, "default");
+
+            assertTrue(result.ok(), "detached 任务不得继承父取消: " + result.status());
+            assertEquals("独立结论", result.answer());
+            assertTrue(sessions.getMessages(sid).isEmpty());
+        } finally {
+            chat.coordinator().clearCurrent();
+            Thread.interrupted();
+            if (run != null) run.close();
+        }
+    }
+
+    @Test
+    void clearSessionCancelsAsyncSubagentTasks() throws Exception {
+        var sessions = new ChatSessionStore(false);
+        String sid = sessions.createSession("u1", "default");
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var started = new java.util.concurrent.CountDownLatch(1);
+        var manager = new com.jujin.harness.app.chat.subagent.SubagentTaskManager(
+            (prompt, sessionId, accountId) -> {
+                started.countDown();
+                try {
+                    release.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new RuntimeException(e);
+                }
+                return com.jujin.harness.app.chat.subagent.SubagentResult.success(
+                    "late", 1, List.of());
+            });
+        var registry = new AbilityRegistry(stubAbilities());
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var chat = new ChatAgent(null, null, null, null, sessions, null, null, null,
+            singleAnswerClient("x"), registry, runtime, null, null, new GoalStore(), null,
+            false, manager);
+        var task = manager.start("慢任务", sid, "default");
+        assertTrue(task.ok());
+        assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        try {
+            chat.clearSession(sid);
+            var status = manager.status(task.taskId(), sid);
+            assertEquals("cancelled", status.status(), "清空会话必须级联取消异步子代理任务");
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
     void validatesInput() {
         var sessions = new ChatSessionStore(false);
         String sid = sessions.createSession("u1", "default");

@@ -53,7 +53,7 @@ Track C  Program Runtime
   C2 LoopTaskStore + LoopService + loop_*                   ✅
   C3 Goal v2：自动推进 + 预算/停滞熔断 + goal_auto          ✅
   C4 同步只读子代理 `task`                                 ✅
-  C5 异步子代理 task_start/task_wait/task_stop              ⏳
+  C5 异步子代理 task_start/task_wait/task_stop              ✅
   C6 Goal validator（命令/测试通过闸门）                    ⏳
 
 Track D  Protocol & Isolation

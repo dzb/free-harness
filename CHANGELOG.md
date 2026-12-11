@@ -3,6 +3,16 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — C5 异步只读子代理
+
+- 新增 `SubagentTaskManager`：每会话最多 8 个未终态任务、2 并发、结果保留 30 分钟；
+  `task_start` 立即返回，`task_wait` 等待（超时不取消），`task_stop` 幂等取消；
+  `task_start` 走 detached 执行，父 run 结束/取消不影响后台任务。
+- `SubagentAbility` 增加 `task_start/task_wait/task_stop` 三个 readOnly 工具；
+  工具面 77→80；同步 `task` 不变。
+- `ChatAgent.clearSession` 级联 `cancelSession`；异步任务不写父历史、仍禁止递归/写操作。
+- 修正 prompt 以 `!` 开头被误判为错误的 sentinel 问题。
+
 ## Unreleased — B5e TuiMain 收口
 
 - 新增 `TuiStartup`：终端构建、致命错误诊断、端口发现、等待后端、banner、dumb 判定。

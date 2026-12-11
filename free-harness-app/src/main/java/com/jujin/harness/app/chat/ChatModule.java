@@ -14,6 +14,7 @@ import com.jujin.harness.app.chat.program.ProgramScheduler;
 import com.jujin.harness.app.chat.program.SessionProgramScheduler;
 import com.jujin.harness.app.chat.subagent.SubagentAbility;
 import com.jujin.harness.app.chat.subagent.SubagentRunner;
+import com.jujin.harness.app.chat.subagent.SubagentTaskManager;
 import com.jujin.harness.app.goal.GoalAutoService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -80,6 +81,10 @@ public final class ChatModule implements ModuleEx {
         binder.bind(SubagentRunner.class).to(c ->
             (prompt, sessionId, accountId) ->
                 c.get(ChatAgent.class).runSubagent(prompt, sessionId, accountId));
+        // 异步任务不绑定父 run：runner 走 detached（父取消/轮次结束不影响后台任务）。
+        binder.bind(SubagentTaskManager.class).to(c -> new SubagentTaskManager(
+            (prompt, sessionId, accountId) -> c.get(ChatAgent.class)
+                .runSubagentDetached(prompt, sessionId, accountId)));
         binder.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(SubagentAbility.class);
 

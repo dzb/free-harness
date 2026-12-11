@@ -21,11 +21,14 @@ class SubagentAbilityTest {
             "sessionId", "s1", "account", "acc-1"));
     }
 
+    private static ToolDef tool(SubagentRunner runner, String name) {
+        return new SubagentAbility(runner).tools(bindings()).stream()
+            .filter(t -> t.name().equals(name)).findFirst()
+            .orElseThrow(() -> new AssertionError("缺少工具: " + name));
+    }
+
     private static ToolDef task(SubagentRunner runner) {
-        var ability = new SubagentAbility(runner);
-        var tools = ability.tools(bindings());
-        assertEquals(1, tools.size());
-        return tools.get(0);
+        return tool(runner, "task");
     }
 
     @Test
