@@ -63,15 +63,12 @@ public final class ChatAgent {
     private final ToolRuntime toolRuntime;
     private final com.jujin.harness.market.store.CachedDataReader localDataStore;
     private final ChatHitlStore hitlStore = new ChatHitlStore();
-    /** 会话运行准入：同一会话同一时刻只允许一条 chat 流。 */
-    private final ChatSessionRuns sessionRuns = new ChatSessionRuns();
-    private final ChatQueue chatQueue = new ChatQueue();
+    /** 会话运行控制：准入/停止/插话/排队（Phase 4 抽出，行为与内联版一致）。 */
+    private final ChatRunCoordinator coordinator = new ChatRunCoordinator();
     private final GoalStore goals;
     private final DocumentChunkStore documentChunks;
     /** sessions 根（运行旁路日志/附件/块 sidecar 共用；null = 不落盘）。 */
     private final java.nio.file.Path sessionsDir;
-    /** 当前线程占住的会话运行（供 handleGeneralChat/底层检查取消）。 */
-    private final ThreadLocal<ChatSessionRuns.ActiveRun> currentRun = new ThreadLocal<>();
     /** 本进程内已 abandon 的 journal：消息未落盘时先不恢复，等下次进程启动再恢复。 */
     private final AbandonedJournalSeal abandonedJournals = new AbandonedJournalSeal();
     /** 审批决策审计（append-only JSONL；不参与权限判定，写失败不阻断审批）。 */
@@ -79,7 +76,7 @@ public final class ChatAgent {
     /** 会话级审批上下文：模式 + 「总是允许」记忆。重启丢失（宁可多问一次）。 */
     private final java.util.concurrent.ConcurrentHashMap<String, ApprovalScope> approvalScopes =
         new java.util.concurrent.ConcurrentHashMap<>();
-    /** 读路径 sidecar 对账的独立标记；不得占用 chat 的 sessionRuns 槽位。 */
+    /** 读路径 sidecar 对账的独立标记；不得占用协调器的运行槽位。 */
     private final java.util.Set<String> sidecarReconciling =
         java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -239,12 +236,12 @@ public final class ChatAgent {
             return ChatResponse.busy(sessionId, waitCards,
                 "当前会话有未决的工具审批，请先处理审批卡，或先停止本次任务。");
         }
-        var run = sessionRuns.tryAcquire(sessionId);
+        var run = coordinator.tryAcquire(sessionId);
         if (run == null) {
             return ChatResponse.busy(sessionId, 0,
                 "上一条消息还在处理中，请稍候，或先停止本次任务。");
         }
-        currentRun.set(run);
+        coordinator.setCurrent(run);
         ChatRunJournal journal = null;
         try {
             run.bind(Thread.currentThread());
@@ -358,7 +355,7 @@ public final class ChatAgent {
                 }
             }
             Thread.interrupted();   // 清掉 stop() 留下的中断位，避免污染复用的服务线程
-            currentRun.remove();
+            coordinator.clearCurrent();
             run.close();
             maybeStartQueued(sessionId);
         }
@@ -564,7 +561,7 @@ public final class ChatAgent {
             LOG.warn("深度诊断补写跳过：会话不存在或为空 session={} code={}", sessionId, normalized);
             return false;
         }
-        var run = sessionRuns.tryAcquire(sessionId);
+        var run = coordinator.tryAcquire(sessionId);
         if (run == null) {
             LOG.warn("深度诊断补写跳过：会话运行中 session={} code={}", sessionId, normalized);
             return false;
@@ -783,7 +780,7 @@ public final class ChatAgent {
                 .withCancellation(this::isCancelled)
                 .withSteerSource(this::drainSteers);
             var history = chatHistory(sessionId);
-            var active = currentRun.get();
+            var active = coordinator.current();
             if (active != null) active.markSteerable();
             com.jujin.harness.agent.runner.AgentRunner.RunReport report;
             try {
@@ -973,7 +970,7 @@ public final class ChatAgent {
     /** 追加消息；滚动窗口淘汰旧消息时同步清理其工具结果 sidecar。 */
     private void appendMessage(String sessionId, ChatMessage message) {
         var result = chatMemory.addMessageWithResult(sessionId, message, false);
-        var active = currentRun.get();
+        var active = coordinator.current();
         if (active != null) active.setLastAppendPersisted(result.persisted());
         if (result.persisted()) {
             cleanupSidecars(blockStore, sessionId, result.evicted());
@@ -984,7 +981,7 @@ public final class ChatAgent {
     /** 恢复消息专用：先确认落盘，失败时由 store 回滚内存，成功后才清理被淘汰 sidecar。 */
     private boolean appendRecoveredMessage(String sessionId, ChatMessage message) {
         var result = chatMemory.addMessageWithResult(sessionId, message);
-        var active = currentRun.get();
+        var active = coordinator.current();
         if (active != null) active.setLastAppendPersisted(result.persisted());
         if (result.persisted()) cleanupSidecars(blockStore, sessionId, result.evicted());
         return result.persisted();
@@ -1053,10 +1050,10 @@ public final class ChatAgent {
         recoverIncompleteRuns(sessionId);
         var messages = chatMemory.getMessages(sessionId);
         // 懒对账：独立标记，不占 chat run 槽位（否则 status/queue 会看到幽灵 run）。
-        if (blockStore != null && sessionRuns.active(sessionId) == null
+        if (blockStore != null && coordinator.active(sessionId) == null
             && sidecarReconciling.add(sessionId)) {
             try {
-                if (sessionRuns.active(sessionId) == null && hitlStore.list(sessionId).isEmpty()) {
+                if (coordinator.active(sessionId) == null && hitlStore.list(sessionId).isEmpty()) {
                     // 快照必须在标记内重取：不要用进入前的旧视图删新 sidecar。
                     blockStore.reconcile(sessionId, chatMemory.getMessages(sessionId));
                 }
@@ -1073,7 +1070,7 @@ public final class ChatAgent {
      */
     private void recoverIncompleteRuns(String sessionId) {
         if (sessionsDir == null || sessionId == null || sessionId.isBlank()) return;
-        if (sessionRuns.active(sessionId) != null) return;
+        if (coordinator.active(sessionId) != null) return;
         ChatRunJournal.recover(sessionsDir, sessionId, r -> {
             if (abandonedJournals.skipped(sessionId, r.runId())) return false;
             String head = "⚠️ 上次运行在生成中中断"
@@ -1129,7 +1126,7 @@ public final class ChatAgent {
     /** 截断并返回是否真正落盘，供 HTTP 层向客户端暴露。 */
     public TruncateOutcome truncateMessagesWithResult(String sessionId, int index) {
         if (sessionId == null || sessionId.isBlank()) return new TruncateOutcome(0, true);
-        var run = sessionRuns.tryAcquire(sessionId);
+        var run = coordinator.tryAcquire(sessionId);
         if (run == null) throw new SessionBusyException(status(sessionId));
         try {
             if (!hitlStore.list(sessionId).isEmpty()) {
@@ -1156,7 +1153,7 @@ public final class ChatAgent {
     public Regenerated truncateForRegenerate(String sessionId) {
         if (sessionId == null || sessionId.isBlank()) return null;
         if (chatMemory.userIdOf(sessionId) == null) return null;
-        var run = sessionRuns.tryAcquire(sessionId);
+        var run = coordinator.tryAcquire(sessionId);
         if (run == null) throw new SessionBusyException(status(sessionId));
         try {
             if (!hitlStore.list(sessionId).isEmpty()) {
@@ -1212,7 +1209,7 @@ public final class ChatAgent {
             return new EditOutcome(false, true);
         }
         if (chatMemory.userIdOf(sessionId) == null) return new EditOutcome(false, true);
-        var run = sessionRuns.tryAcquire(sessionId);
+        var run = coordinator.tryAcquire(sessionId);
         if (run == null) throw new SessionBusyException(status(sessionId));
         try {
             if (!hitlStore.list(sessionId).isEmpty()) {
@@ -1258,7 +1255,7 @@ public final class ChatAgent {
     public void clearSession(String sessionId) {
         if (sessionId == null || sessionId.isBlank()) return;
         // 先占住会话：防止「status 看到空闲 → 另一个 chat 抢进来 → 这里把会话删了」的竞态。
-        var run = sessionRuns.tryAcquire(sessionId);
+        var run = coordinator.tryAcquire(sessionId);
         if (run == null) {
             throw new SessionBusyException(status(sessionId));
         }
@@ -1277,8 +1274,7 @@ public final class ChatAgent {
             } catch (Exception e) {
                 LOG.warn("Session consolidation dispatch failed: {}", e.getMessage());
             }
-            chatQueue.cancel(sessionId);
-            chatQueue.clear(sessionId);
+            coordinator.clearSessionQueue(sessionId);
             ChatRunJournal.clear(sessionsDir, sessionId);
             abandonedJournals.drop(sessionId);
             goals.clear(sessionId);
@@ -1302,7 +1298,7 @@ public final class ChatAgent {
 
     /** 当前线程是否已收到停止请求（供 AgentRunner/工具循环检查）。 */
     private boolean isCancelled() {
-        var run = currentRun.get();
+        var run = coordinator.current();
         return run != null && run.cancelled();
     }
 
@@ -1311,7 +1307,7 @@ public final class ChatAgent {
         if (sessionId == null || sessionId.isBlank()) {
             return new ChatSessionStatus("", false, false, 0, 0, null, 0L, false, false, true);
         }
-        var run = sessionRuns.status(sessionId);
+        var run = coordinator.status(sessionId);
         var pending = hitlStore.list(sessionId);
         int pendingCards = pending.stream().mapToInt(p -> p.undecided().size()).sum();
         boolean occupied = run.busy() || !pending.isEmpty();
@@ -1322,9 +1318,7 @@ public final class ChatAgent {
 
     /** 请求停止当前会话的 chat 运行与排队；返回 false = 两者都不存在。 */
     public boolean stop(String sessionId) {
-        boolean queued = cancelQueued(sessionId);
-        boolean running = sessionRuns.cancel(sessionId);
-        return running || queued;
+        return coordinator.stop(sessionId);
     }
 
     /**
@@ -1332,146 +1326,74 @@ public final class ChatAgent {
      *
      * <p>零持久化：插话不写入会话历史，也不触发新一轮 run；run 结束后邮箱清空。
      */
-    public SteerResult steer(String sessionId, String text) {
-        if (sessionId == null || sessionId.isBlank()) {
-            return new SteerResult(false, "missing_session", 0);
-        }
-        if (text == null || text.isBlank()) {
-            return new SteerResult(false, "empty_message", 0);
-        }
-        String clean = text.strip();
-        if (clean.length() > ChatSessionRuns.MAX_STEER_CHARS) {
-            return new SteerResult(false, "message_too_long", 0);
-        }
-        var run = sessionRuns.active(sessionId);
-        if (run == null || run.cancelled()) {
-            return new SteerResult(false, "no_active_run", 0);
-        }
-        if (!run.steerable()) {
-            return new SteerResult(false, "not_steerable", 0);
-        }
-        boolean accepted = run.steer(clean);
-        return accepted
-            ? new SteerResult(true, null, run.pendingSteers())
-            : new SteerResult(false, run.pendingSteers() >= ChatSessionRuns.MAX_STEERS
-                ? "steer_queue_full" : "steer_rejected", run.pendingSteers());
+    public ChatRunCoordinator.SteerResult steer(String sessionId, String text) {
+        return coordinator.steer(sessionId, text);
     }
 
-    /** AgentRunner 在每轮开始取插话（运行线程调用，读 ThreadLocal 当前 run）。 */
+    /** AgentRunner 在每轮开始取插话（运行线程调用，读当前线程的 run）。 */
     private java.util.List<String> drainSteers() {
-        var run = currentRun.get();
-        return run == null ? java.util.List.of() : run.drainSteers();
+        return coordinator.drainSteers();
     }
-
-    /** 插话结果；reason 为 null 表示已入队。 */
-    public record SteerResult(boolean steered, String reason, int queuedSteers) {}
 
     /**
      * 运行中排队：受理一条消息，当前 run 结束后自动执行。
      *
      * <p>只在当前会话确实有活跃 run 时受理；排队结果写入会话历史，客户端轮询状态后刷新。
      */
-    public QueueResult enqueue(String userId, String message, String sessionId,
-                               java.util.List<String> attachmentIds, String accountId) {
-        if (message == null || message.isBlank()) {
-            return new QueueResult(false, "empty_message", null);
-        }
-        String clean = message.strip();
-        if (clean.length() > 2000) {
-            return new QueueResult(false, "message_too_long", null);
-        }
-        if (sessionId == null || sessionId.isBlank()) {
-            return new QueueResult(false, "no_active_run", null);
-        }
-        var active = sessionRuns.active(sessionId);
-        if (active == null || active.cancelled()) {
-            return new QueueResult(false, "no_active_run", null);
-        }
-        String queueId = chatQueue.newId();
-        var item = new ChatQueue.Item(queueId, sessionId,
-            userId == null || userId.isBlank() ? DEFAULT_USER_ID : userId,
-            accountId == null || accountId.isBlank()
-                ? ChatSessionStore.DEFAULT_ACCOUNT : accountId,
-            clean, attachmentIds == null ? java.util.List.of() : java.util.List.copyOf(attachmentIds),
-            System.currentTimeMillis());
-        return chatQueue.offer(item)
-            ? new QueueResult(true, null, queueId)
-            : new QueueResult(false, "queue_full", null);
+    public ChatRunCoordinator.QueueResult enqueue(String userId, String message, String sessionId,
+                                                  java.util.List<String> attachmentIds,
+                                                  String accountId) {
+        return coordinator.enqueue(userId, message, sessionId, attachmentIds, accountId);
     }
 
     /** 当前会话排队状态；无队列返回 null。 */
-    public QueueStatus queueStatus(String sessionId) {
-        var s = chatQueue.status(sessionId);
-        return s == null ? null : new QueueStatus(s.queueId(), s.state().name().toLowerCase(),
-            s.preview(), s.createdAt(), s.error());
+    public ChatRunCoordinator.QueueStatus queueStatus(String sessionId) {
+        return coordinator.queueStatus(sessionId);
     }
-
-    /** 排队状态（对外只暴露小写状态名，不暴露内部枚举）。 */
-    public record QueueStatus(String queueId, String state, String preview, long createdAt,
-                              String error) {}
 
     /** 取消会话排队（不影响当前 run）。 */
     public boolean cancelQueued(String sessionId) {
-        var before = chatQueue.status(sessionId);
-        if (before == null || (before.state() != ChatQueue.State.QUEUED
-                && before.state() != ChatQueue.State.RUNNING)) return false;
-        chatQueue.cancel(sessionId);
-        return true;
+        return coordinator.cancelQueued(sessionId);
     }
 
     /** 清理已结束的队列状态；进行中的队列转为取消。 */
     public boolean clearQueue(String sessionId) {
-        var snapshot = chatQueue.status(sessionId);
-        if (snapshot == null) return false;
-        if (snapshot.state() == ChatQueue.State.RUNNING) {
-            chatQueue.cancel(sessionId);
-            sessionRuns.cancel(sessionId);   // 已真正开始执行：停止运行，而不只是改状态
-            return true;
-        }
-        if (snapshot.state() == ChatQueue.State.QUEUED) {
-            chatQueue.cancel(sessionId);
-            return true;
-        }
-        chatQueue.clear(sessionId);
-        return true;
+        return coordinator.clearQueue(sessionId);
     }
-
-    /** 队列受理结果；reason 为 null 表示已入队。 */
-    public record QueueResult(boolean queued, String reason, String queueId) {}
 
     /** 当前 run 收尾后启动下一条排队消息（虚拟线程，不占 HTTP 线程）。 */
     private void maybeStartQueued(String sessionId) {
         // 还有未决审批时先不启动：等最后一张卡续跑完再触发，避免队列线程空转 15 分钟。
         if (!hitlStore.list(sessionId).isEmpty()) return;
-        var item = chatQueue.claim(sessionId);
+        var item = coordinator.claimQueued(sessionId);
         if (item == null) return;
         try {
             Thread.ofVirtual().name("chat-queue-" + item.queueId()).start(() -> runQueued(item));
         } catch (RuntimeException e) {
-            chatQueue.fail(item.queueId(), "queue_start_failed");
+            coordinator.failQueued(item.queueId(), "queue_start_failed");
             LOG.warn("Chat queue start failed for {}: {}", item.queueId(), e.getMessage());
         }
     }
 
-    private void runQueued(ChatQueue.Item item) {
+    private void runQueued(ChatRunCoordinator.QueuedMessage item) {
         try {
             for (int i = 0; i < 1800; i++) {   // 最多等 15 分钟（审批挂起等）
-                if (chatQueue.cancelled(item.queueId())) return;
+                if (coordinator.queueCancelled(item.queueId())) return;
                 ChatResponse response = chat(item.userId(), item.message(), null,
                     item.sessionId(), item.attachmentIds(), item.accountId());
                 if (!(response instanceof ChatResponse.BusyResponse)) {
-                    chatQueue.complete(item.queueId());
+                    coordinator.completeQueued(item.queueId());
                     return;
                 }
                 Thread.sleep(500);
             }
-            chatQueue.fail(item.queueId(), "queue_wait_timeout");
+            coordinator.failQueued(item.queueId(), "queue_wait_timeout");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            chatQueue.fail(item.queueId(), "queue_interrupted");
+            coordinator.failQueued(item.queueId(), "queue_interrupted");
         } catch (Exception e) {
             LOG.warn("Chat queue run failed for {}: {}", item.queueId(), e.getMessage());
-            chatQueue.fail(item.queueId(), "queue_failed");
+            coordinator.failQueued(item.queueId(), "queue_failed");
         }
     }
 
@@ -1528,12 +1450,12 @@ public final class ChatAgent {
         var peek = hitlStore.get(toolCallId);
         if (peek == null) return null;
         if (sessionId == null || !sessionId.equals(peek.sessionId())) return null;
-        var run = sessionRuns.tryAcquire(peek.sessionId());
+        var run = coordinator.tryAcquire(peek.sessionId());
         if (run == null) {
             return ChatResponse.busy(peek.sessionId(), peek.undecided().size(),
                 "会话正在处理另一条消息，请稍候再审批。");
         }
-        currentRun.set(run);
+        coordinator.setCurrent(run);
         ChatRunJournal journal = null;
         try {
             run.bind(Thread.currentThread());
@@ -1552,7 +1474,7 @@ public final class ChatAgent {
                 }
             }
             Thread.interrupted();
-            currentRun.remove();
+            coordinator.clearCurrent();
             run.close();
             // 挂起期间可能已受理排队消息；最后一张审批卡续跑结束后再启动，
             // 还有未决批次时 maybeStartQueued 自己会拒绝。
@@ -1640,7 +1562,7 @@ public final class ChatAgent {
                 "chat").withToolDirectory().withApprovalScope(scope)
                 .withCancellation(this::isCancelled)
                 .withSteerSource(this::drainSteers);
-            var activeRun = currentRun.get();
+            var activeRun = coordinator.current();
             if (activeRun != null) activeRun.markSteerable();
             // 审批续跑沿用同一 run 的剩余预算：轮次从挂起点继续计，
             // 墙钟扣掉挂起前已经消耗的部分，避免每次审批都重置 8 轮 / 15 分钟。

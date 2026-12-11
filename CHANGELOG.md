@@ -17,6 +17,15 @@
   journal 清理不能阻止重启复活旧内容；后续已改为只有落盘成功才清理
   （见「truncate 落盘结果驱动 journal 清理」）。
 
+## Unreleased — ChatRunCoordinator（Phase 4）
+
+- 新增 `ChatRunCoordinator`：会话单飞、停止、运行中插话、运行中排队的独立对象；
+  `ChatAgent` 不再直接持有 `ChatSessionRuns` / `ChatQueue` / 当前 run ThreadLocal。
+- 公开 `stop/steer/enqueue/queueStatus/clearQueue/status` 语义不变；排队/插话 record
+  迁到 coordinator，handlers 只依赖 accessor。
+- coordinator 对 null/blank session 做容错（false/null/空操作）；HITL、journal、
+  SSE 投递仍留在 `ChatAgent`，作为 Phase 4 下一刀。
+
 ## Unreleased — 会话 Loop（Phase 3）
 
 - 新增 `app/chat/loop`：`LoopTask` / `LoopTaskStore` / `LoopService` /
