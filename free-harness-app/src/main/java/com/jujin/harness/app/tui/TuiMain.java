@@ -40,13 +40,13 @@ import com.jujin.harness.kernel.DataLayout;
 public final class TuiMain {
 
     // ── 颜色体系 ──
-    private static final String R = TuiTheme.RESET;
-    private static final String DIM = TuiTheme.DIM;
+    static final String R = TuiTheme.RESET;
+    static final String DIM = TuiTheme.DIM;
     private static final String BOLD = TuiTheme.BOLD;
-    private static String GREEN = TuiTheme.GREEN;
-    private static String CYAN = TuiTheme.CYAN;
-    private static String YELLOW = TuiTheme.YELLOW;
-    private static String RED = TuiTheme.RED;
+    static String GREEN = TuiTheme.GREEN;
+    static String CYAN = TuiTheme.CYAN;
+    static String YELLOW = TuiTheme.YELLOW;
+    static String RED = TuiTheme.RED;
     /** 主色（提示符/标题）。 */
     private static String ACCENT = TuiTheme.ACCENT;
 
@@ -59,7 +59,7 @@ public final class TuiMain {
     };
 
     /** LLM 错误条件 → 终端文案（与前端 ERROR_CONDITION_TEXT 同口径）。 */
-    private static final Map<String, String> ERROR_CONDITION_TEXT = Map.of(
+    static final Map<String, String> ERROR_CONDITION_TEXT = Map.of(
         "unauthorized", "鉴权失败（API Key 无效或过期）",
         "insufficient-balance", "余额不足，请充值后重试",
         "too-large", "请求体积超限",
@@ -75,9 +75,28 @@ public final class TuiMain {
     private LineReader reader;
     /** TUI 会话/运行/状态栏状态（B5a 外移；线程可见性保持原语义）。 */
     private final TuiSessionState state = new TuiSessionState();
+    /** 对话/诊断流渲染（B5c-1 外移）。 */
+    private final TuiChatView chatView;
 
     public TuiMain(String baseUrl) {
         this.api = new TuiApiClient(baseUrl);
+        this.chatView = new TuiChatView(api, state, this::renderChat, this::renderApproval);
+    }
+
+    /** 渲染结果 data（ChatView 回调）：类型分发与审批卡都走 ChatView。 */
+    private void renderChat(Map<String, Object> resp, Terminal terminal, boolean streamed)
+            throws Exception {
+        chatView.renderChat(resp, terminal, streamed);
+    }
+
+    /** 测试/同包：流式 markdown 行输出（B5c-1 渲染状态在 ChatView）。 */
+    void emitMarkdownLine(Terminal t, String line) {
+        chatView.emitMarkdownLine(t, line);
+    }
+
+    /** 测试/同包：表格块收尾（渲染状态在 ChatView）。 */
+    void flushTableBlock(Terminal t) {
+        chatView.flushTableBlock(t);
     }
 
     /** 测试/嵌入：切换工具轨迹实时展开（默认折叠）。 */
@@ -159,14 +178,14 @@ public final class TuiMain {
         tui.loadPrefs();   // 后端已运行时先把主题偏好应用到 banner
         banner(terminal);
         if (isDumb(terminal)) {
-            hint(terminal, "dumb 终端：无行编辑/补全；如需完整交互请用 TERM=xterm-256color");
+            TuiTerminal.hint(terminal, "dumb 终端：无行编辑/补全；如需完整交互请用 TERM=xterm-256color");
         }
         // 后端不可达不再直接 return：等它（进度条 + 按秒重试），到点照样进交互循环
         try {
         // 上限可用 -Dharness.tui.waitBackendMs 覆盖（排障/自动化测试用）
         long waitMs = Long.getLong("harness.tui.waitBackendMs", WAIT_BACKEND_MS);
         if (!tui.waitForBackend(terminal, waitMs)) {
-            hint(terminal, "后端仍未就绪 — 照常进入命令行（命令会报连接错误）；日志: "
+            TuiTerminal.hint(terminal, "后端仍未就绪 — 照常进入命令行（命令会报连接错误）；日志: "
                 + DataLayout.logsDir().resolve("backend.log"));
         } else {
             tui.showStartupStatus(terminal);
@@ -201,11 +220,11 @@ public final class TuiMain {
             } catch (UserInterruptException ignored) {
             } catch (EndOfFileException e) { break;
             } catch (Exception e) {
-                err(terminal, e.getMessage());
+                TuiTerminal.err(terminal, e.getMessage());
                 tui.printStatusBar(terminal);
             }
         }
-        println(terminal, DIM + "  再见" + R);
+        TuiTerminal.println(terminal, DIM + "  再见" + R);
         } finally {
             tui.stopStatusPoller();
             // JLine 自己管 raw mode；提前 enterRawMode 会让后续输入失灵（pty 实测）
@@ -289,7 +308,7 @@ public final class TuiMain {
     boolean waitForBackend(Terminal terminal, long timeoutMs) {
         long start = System.currentTimeMillis();
         if (api.healthCheck()) return true;
-        println(terminal, DIM + "  ● 等待后端就绪: " + api.baseUrl() + R);
+        TuiTerminal.println(terminal, DIM + "  ● 等待后端就绪: " + api.baseUrl() + R);
         while (true) {
             long elapsed = System.currentTimeMillis() - start;
             if (elapsed >= timeoutMs) {
@@ -309,7 +328,7 @@ public final class TuiMain {
             }
             if (api.healthCheck()) {
                 clearLine(terminal);
-                println(terminal, GREEN + "  ✓ 后端就绪: " + api.baseUrl() + R);
+                TuiTerminal.println(terminal, GREEN + "  ✓ 后端就绪: " + api.baseUrl() + R);
                 return true;
             }
         }
@@ -344,7 +363,7 @@ public final class TuiMain {
         var snap = state.statusSnapshot();
         if (snap == null) snap = fetchStatusSnapshot();   // 仅启动/未 startPoller 的兜底
         if (snap == null) return;
-        println(terminal, DIM + "  " + TuiStatusLine.render(snap) + R);
+        TuiTerminal.println(terminal, DIM + "  " + TuiStatusLine.render(snap) + R);
     }
 
     /** 启动后台状态刷新；初始同步取一次，进入 prompt 后每 1.5s 异步更新。 */
@@ -465,15 +484,15 @@ public final class TuiMain {
             case "/trace" -> traceCommand(parts, terminal);
             case "/margin" -> marginCommand(parts, terminal);
             case "/north" -> northCommand(parts, terminal);
-            case "/alerts" -> section(terminal, "预警", api.getRaw("/api/alerts"));
+            case "/alerts" -> TuiTerminal.section(terminal, "预警", api.getRaw("/api/alerts"));
             case "/search" -> {
-                if (parts.length < 2) { hint(terminal, "/search <关键词>"); break; }
+                if (parts.length < 2) { TuiTerminal.hint(terminal, "/search <关键词>"); break; }
                 var hits = Json.parse(api.getRaw("/api/diagnosis/search?q="
                     + java.net.URLEncoder.encode(parts[1], StandardCharsets.UTF_8) + "&limit=8"));
                 @SuppressWarnings("unchecked")
                 var results = (List<Map<String, Object>>) hits.get("results");
-                if (results == null || results.isEmpty()) { dim(terminal, "  无匹配诊断记录"); break; }
-                header(terminal, "诊断历史: " + parts[1]);
+                if (results == null || results.isEmpty()) { TuiTerminal.dim(terminal, "  无匹配诊断记录"); break; }
+                TuiTerminal.header(terminal, "诊断历史: " + parts[1]);
                 for (var r : results) {
                     var b = new AttributedStringBuilder();
                     b.append("  ").append(str(r, "date"), TuiTheme.fg(TuiTheme.Role.MUTED));
@@ -488,8 +507,8 @@ public final class TuiMain {
                 var data = Json.parse(api.getRaw(path));
                 @SuppressWarnings("unchecked")
                 var tickets = (List<Map<String, Object>>) data.get("tickets");
-                if (tickets == null || tickets.isEmpty()) { dim(terminal, "  暂无验证单"); break; }
-                header(terminal, "判断验证账本 (" + data.get("count") + " 条)");
+                if (tickets == null || tickets.isEmpty()) { TuiTerminal.dim(terminal, "  暂无验证单"); break; }
+                TuiTerminal.header(terminal, "判断验证账本 (" + data.get("count") + " 条)");
                 for (var t : tickets) {
                     var b = new AttributedStringBuilder();
                     b.append("  #").append(str(t, "id"), TuiTheme.fg(TuiTheme.Role.INFO));
@@ -500,18 +519,18 @@ public final class TuiMain {
                             ? TuiTheme.fg(TuiTheme.Role.WARNING)
                             : TuiTheme.fg(TuiTheme.Role.MUTED));
                     terminal.writer().println(b.toAnsi());
-                    dim(terminal, "    " + str(t, "invalidation"));
+                    TuiTerminal.dim(terminal, "    " + str(t, "invalidation"));
                 }
             }
             case "/bt" -> {
-                if (parts.length < 4) { hint(terminal, "/bt <策略> <起YYYY-MM-DD> <止YYYY-MM-DD>"); break; }
+                if (parts.length < 4) { TuiTerminal.hint(terminal, "/bt <策略> <起YYYY-MM-DD> <止YYYY-MM-DD>"); break; }
                 backtest(parts[1], parts[2], parts[3], terminal);
             }
             case "/new" -> {
                 var resp = api.postJson("/api/chat/session/new?userId=" + ChatAgent.DEFAULT_USER_ID
                     + "&accountId=" + java.net.URLEncoder.encode(state.activeAccountId(), StandardCharsets.UTF_8), Map.of());
                 state.setActiveSessionId(str(resp, "sessionId"));
-                println(terminal, GREEN + "  ✓ 新会话 " + state.activeSessionId() + R);
+                TuiTerminal.println(terminal, GREEN + "  ✓ 新会话 " + state.activeSessionId() + R);
             }
             case "/sessions" -> listSessions(terminal);
             case "/stop" -> {
@@ -525,25 +544,25 @@ public final class TuiMain {
                 @SuppressWarnings("unchecked")
                 var st = resp.get("status") instanceof Map<?, ?> m
                     ? (Map<String, Object>) m : Map.<String, Object>of();
-                println(terminal, (stopped ? GREEN + "  ✓ 已请求停止当前运行" : DIM + "  · 当前没有运行中的对话")
+                TuiTerminal.println(terminal, (stopped ? GREEN + "  ✓ 已请求停止当前运行" : DIM + "  · 当前没有运行中的对话")
                     + R + DIM + "  pendingHitl=" + str(st, "pendingHitl") + R);
             }
             case "/switch" -> {
-                if (parts.length < 2) { hint(terminal, "/switch <序号|会话id前缀> — 先 /sessions 查看"); break; }
+                if (parts.length < 2) { TuiTerminal.hint(terminal, "/switch <序号|会话id前缀> — 先 /sessions 查看"); break; }
                 switchSession(parts[1], terminal);
             }
             case "/attach" -> {
-                if (parts.length < 2) { hint(terminal, "/attach <文件路径>（报告/截图 ≤4.5MB）"); break; }
+                if (parts.length < 2) { TuiTerminal.hint(terminal, "/attach <文件路径>（报告/截图 ≤4.5MB）"); break; }
                 attachFile(parts[1], terminal);
             }
             case "/val" -> {
-                if (parts.length < 2) { hint(terminal, "/val <代码|名称|简称> — 估值分位/股息率（get_valuation_history）"); break; }
+                if (parts.length < 2) { TuiTerminal.hint(terminal, "/val <代码|名称|简称> — 估值分位/股息率（get_valuation_history）"); break; }
                 String[] stock = resolveStock(parts[1], terminal);
                 if (stock == null) break;
                 var resp = api.postJson("/api/tools/invoke",
                     Map.of("tool", "get_valuation_history", "args", Map.of("code", stock[0])));
-                header(terminal, "估值证据 " + stock[1] + "(" + stock[0] + ")");
-                println(terminal, "  " + str(resp, "result").replace("\n", "\n  "));
+                TuiTerminal.header(terminal, "估值证据 " + stock[1] + "(" + stock[0] + ")");
+                TuiTerminal.println(terminal, "  " + str(resp, "result").replace("\n", "\n  "));
             }
             case "/memory" -> {
                 var path = parts.length >= 2 ? "/api/memory?code=" + java.net.URLEncoder.encode(parts[1], StandardCharsets.UTF_8)
@@ -552,8 +571,8 @@ public final class TuiMain {
                 if (parts.length >= 2) {
                     @SuppressWarnings("unchecked")
                     var entries = (List<Map<String, Object>>) data.get("entries");
-                    if (entries == null || entries.isEmpty()) { dim(terminal, "  该股无复盘记忆"); break; }
-                    header(terminal, "复盘记忆 " + parts[1] + " (" + entries.size() + " 条)");
+                    if (entries == null || entries.isEmpty()) { TuiTerminal.dim(terminal, "  该股无复盘记忆"); break; }
+                    TuiTerminal.header(terminal, "复盘记忆 " + parts[1] + " (" + entries.size() + " 条)");
                     for (var e : entries) {
                         var b = new AttributedStringBuilder();
                         b.append("  ").append(str(e, "date"), TuiTheme.fg(TuiTheme.Role.MUTED));
@@ -561,14 +580,14 @@ public final class TuiMain {
                         b.append(" conf=").append(str(e, "confidence"));
                         b.append(DIM + "  收益 " + str(e, "rawReturn") + " · 持仓 " + str(e, "holdingDays") + R);
                         terminal.writer().println(b.toAnsi());
-                        dim(terminal, "    " + str(e, "reflection").replace("\n", "\n    "));
+                        TuiTerminal.dim(terminal, "    " + str(e, "reflection").replace("\n", "\n    "));
                     }
                 } else {
-                    header(terminal, "长期记忆统计");
-                    metric(terminal, "总条数", str(data, "total"));
+                    TuiTerminal.header(terminal, "长期记忆统计");
+                    TuiTerminal.metric(terminal, "总条数", str(data, "total"));
                     @SuppressWarnings("unchecked")
                     var byType = (Map<String, Object>) data.get("byType");
-                    if (byType != null) for (var e : byType.entrySet()) metric(terminal, "  " + e.getKey(), String.valueOf(e.getValue()));
+                    if (byType != null) for (var e : byType.entrySet()) TuiTerminal.metric(terminal, "  " + e.getKey(), String.valueOf(e.getValue()));
                 }
             }
             case "/roles" -> roles(terminal);
@@ -577,27 +596,27 @@ public final class TuiMain {
                 var data = Json.parse(api.getRaw("/api/data/readiness"));
                 @SuppressWarnings("unchecked")
                 var summary = (Map<String, Object>) data.get("summary");
-                if (summary == null) { dim(terminal, "  readiness 无 summary"); break; }
+                if (summary == null) { TuiTerminal.dim(terminal, "  readiness 无 summary"); break; }
                 int total = Integer.parseInt(str(summary, "totalStocks").isEmpty() ? "0" : str(summary, "totalStocks"));
-                header(terminal, "数据就绪（universe " + total + " 只）");
-                row(terminal, "K线有数据", str(summary, "klineHasData"), total);
-                row(terminal, "K线≥120根", str(summary, "klineEnough120"), total);
-                row(terminal, "K线新鲜", str(summary, "klineFresh"), total);
-                row(terminal, "财务有数据", str(summary, "fundHasData"), total);
-                row(terminal, "新闻有数据", str(summary, "newsHasData"), total);
-                row(terminal, "新闻新鲜", str(summary, "newsFresh"), total);
-                row(terminal, "资金流有数据", str(summary, "flowHasData"), total);
-                row(terminal, "板块热度就绪", str(summary, "sectorHeatReady"), total);
-                row(terminal, "五维全就绪", str(summary, "allFiveReady"), total);
+                TuiTerminal.header(terminal, "数据就绪（universe " + total + " 只）");
+                TuiTerminal.row(terminal, "K线有数据", str(summary, "klineHasData"), total);
+                TuiTerminal.row(terminal, "K线≥120根", str(summary, "klineEnough120"), total);
+                TuiTerminal.row(terminal, "K线新鲜", str(summary, "klineFresh"), total);
+                TuiTerminal.row(terminal, "财务有数据", str(summary, "fundHasData"), total);
+                TuiTerminal.row(terminal, "新闻有数据", str(summary, "newsHasData"), total);
+                TuiTerminal.row(terminal, "新闻新鲜", str(summary, "newsFresh"), total);
+                TuiTerminal.row(terminal, "资金流有数据", str(summary, "flowHasData"), total);
+                TuiTerminal.row(terminal, "板块热度就绪", str(summary, "sectorHeatReady"), total);
+                TuiTerminal.row(terminal, "五维全就绪", str(summary, "allFiveReady"), total);
             }
             case "/theme" -> {
                 if (parts.length < 2) {
-                    header(terminal, "主题");
+                    TuiTerminal.header(terminal, "主题");
                     for (var th : TuiTheme.themes()) {
-                        println(terminal, "  " + th.id + "	" + th.label
+                        TuiTerminal.println(terminal, "  " + th.id + "	" + th.label
                             + (th.id.equals(TuiTheme.themeId()) ? "  * 当前" : ""));
                     }
-                    dim(terminal, "  切换：/theme "
+                    TuiTerminal.dim(terminal, "  切换：/theme "
                         + String.join(" | ", TuiTheme.themes().stream().map(t -> t.id).toList()));
                     break;
                 }
@@ -613,12 +632,12 @@ public final class TuiMain {
             case "/pf" -> {
                 var data = Json.parse(api.getRaw("/api/portfolio?account="
                     + java.net.URLEncoder.encode(state.activeAccountId(), StandardCharsets.UTF_8)));
-                header(terminal, "持仓（" + str(data, "account") + "）");
-                metric(terminal, "现金", str(data, "cash"));
-                metric(terminal, "盈亏", str(data, "pnl") + " (" + str(data, "pnlPct") + ")");
+                TuiTerminal.header(terminal, "持仓（" + str(data, "account") + "）");
+                TuiTerminal.metric(terminal, "现金", str(data, "cash"));
+                TuiTerminal.metric(terminal, "盈亏", str(data, "pnl") + " (" + str(data, "pnlPct") + ")");
                 @SuppressWarnings("unchecked")
                 var holdings = (List<Map<String, Object>>) data.get("holdings");
-                if (holdings == null || holdings.isEmpty()) dim(terminal, "  （空仓）");
+                if (holdings == null || holdings.isEmpty()) TuiTerminal.dim(terminal, "  （空仓）");
                 else for (var h : holdings) {
                     var b = new AttributedStringBuilder();
                     b.append("  ").append(str(h, "code"), TuiTheme.fg(TuiTheme.Role.INFO));
@@ -628,7 +647,7 @@ public final class TuiMain {
                 }
             }
             case "/diag" -> {
-                if (parts.length < 2) { hint(terminal, "/diag <代码|名称|简称> [风格] [quick|light|full] [账户]"); break; }
+                if (parts.length < 2) { TuiTerminal.hint(terminal, "/diag <代码|名称|简称> [风格] [quick|light|full] [账户]"); break; }
                 String style = parts.length > 2 ? parts[2] : "value";
                 // 日常诊断默认 quick（与前端一致——token 1/5、时长 1/3）；回测/正式记录用 light/full
                 String mode = parts.length > 3 ? parts[3] : "quick";
@@ -637,9 +656,9 @@ public final class TuiMain {
                 String[] stock = resolveStock(parts[1], terminal);
                 if (stock == null) break;
                 String code = stock[0], name = stock[1];
-                dim(terminal, "  诊股 " + name + "(" + code + ") (" + style + "/" + mode
+                TuiTerminal.dim(terminal, "  诊股 " + name + "(" + code + ") (" + style + "/" + mode
                     + " · 账户 " + account + ") …");
-                streamSSE("/api/analysis/" + code + "/stream?investStyle=" + style
+                chatView.streamSSE("/api/analysis/" + code + "/stream?investStyle=" + style
                     + "&mode=" + mode + "&account=" + java.net.URLEncoder.encode(account, StandardCharsets.UTF_8),
                     terminal);
             }
@@ -649,7 +668,7 @@ public final class TuiMain {
             case "/status" -> statusCommand(terminal);
             case "/backfill" -> backfillCommand(parts, terminal);
             case "/coverage" -> coverageCommand(parts, terminal);
-            default -> hint(terminal, "未知命令 " + parts[0] + " — /help 查看");
+            default -> TuiTerminal.hint(terminal, "未知命令 " + parts[0] + " — /help 查看");
         }
     }
 
@@ -669,13 +688,13 @@ public final class TuiMain {
             + java.net.URLEncoder.encode(s, StandardCharsets.UTF_8) + "&limit=8"));
         @SuppressWarnings("unchecked")
         var results = (List<Map<String, Object>>) hits.get("results");
-        if (results == null || results.isEmpty()) { err(terminal, "未找到股票: " + s); return null; }
+        if (results == null || results.isEmpty()) { TuiTerminal.err(terminal, "未找到股票: " + s); return null; }
         var first = results.get(0);
         String code = str(first, "code"), name = str(first, "name");
         if (results.size() > 1) {
-            dim(terminal, "  多个匹配 — 已选第一个（/search " + s + " 查看全部）：");
+            TuiTerminal.dim(terminal, "  多个匹配 — 已选第一个（/search " + s + " 查看全部）：");
             for (var r : results)
-                dim(terminal, "    " + str(r, "code") + " " + str(r, "name"));
+                TuiTerminal.dim(terminal, "    " + str(r, "code") + " " + str(r, "name"));
         }
         return new String[]{code, name};
     }
@@ -699,7 +718,7 @@ public final class TuiMain {
 
     private void applyTheme(String id, Terminal terminal) throws Exception {
         if (!TuiTheme.setTheme(id)) {
-            err(terminal, "未知主题: " + id + "；可用: "
+            TuiTerminal.err(terminal, "未知主题: " + id + "；可用: "
                 + String.join(", ", TuiTheme.themes().stream().map(t -> t.id).toList()));
             return;
         }
@@ -707,9 +726,9 @@ public final class TuiMain {
         try {
             api.postJson("/api/settings/tui", Map.of("theme", TuiTheme.themeId()));
         } catch (Exception ignored) {
-            dim(terminal, "  （当前会话已切换，主题偏好保存失败）");
+            TuiTerminal.dim(terminal, "  （当前会话已切换，主题偏好保存失败）");
         }
-        println(terminal, GREEN + "  ✓ 主题: " + TuiTheme.themeLabel()
+        TuiTerminal.println(terminal, GREEN + "  ✓ 主题: " + TuiTheme.themeLabel()
             + " (" + TuiTheme.themeId() + ")" + R);
     }
 
@@ -717,9 +736,9 @@ public final class TuiMain {
         var data = Json.parse(api.getRaw("/api/accounts"));
         @SuppressWarnings("unchecked")
         var list = (List<Map<String, Object>>) data.get("accounts");
-        header(terminal, "账号（当前 " + state.activeAccountId() + "）");
+        TuiTerminal.header(terminal, "账号（当前 " + state.activeAccountId() + "）");
         if (list == null || list.isEmpty()) {
-            dim(terminal, "  暂无账号");
+            TuiTerminal.dim(terminal, "  暂无账号");
             return;
         }
         for (var a : list) {
@@ -733,13 +752,13 @@ public final class TuiMain {
             b.append("  初始=").append(str(a, "initialCash"));
             terminal.writer().println(b.toAnsi());
         }
-        dim(terminal, "  切换：/account <id>");
+        TuiTerminal.dim(terminal, "  切换：/account <id>");
     }
 
     /** /approvals — 重新打开当前会话的挂起审批（刷新/重启/弹窗取消后）。 */
     private void approvalsCommand(Terminal terminal) throws Exception {
         if (state.activeSessionId() == null || state.activeSessionId().isEmpty()) {
-            dim(terminal, "  当前没有活动会话");
+            TuiTerminal.dim(terminal, "  当前没有活动会话");
             return;
         }
         var data = Json.parse(api.getRaw("/api/chat/hitl/pending?sessionId="
@@ -749,12 +768,12 @@ public final class TuiMain {
         @SuppressWarnings("unchecked")
         var pending = (List<Map<String, Object>>) data.get("pending");
         if (pending == null || pending.isEmpty()) {
-            dim(terminal, "  当前会话没有待审批的工具调用");
+            TuiTerminal.dim(terminal, "  当前会话没有待审批的工具调用");
             return;
         }
         var batch = pending.get(0);
         if (Boolean.TRUE.equals(batch.get("degraded"))) {
-            dim(terminal, "  ⚠ 这是服务重启前遗留的审批单（执行上下文已丢失，只能查看/拒绝）");
+            TuiTerminal.dim(terminal, "  ⚠ 这是服务重启前遗留的审批单（执行上下文已丢失，只能查看/拒绝）");
         }
         @SuppressWarnings("unchecked")
         var calls = (List<Map<String, Object>>) batch.get("calls");
@@ -776,7 +795,7 @@ public final class TuiMain {
             }
         }
         if (cards.isEmpty()) {
-            dim(terminal, "  本批已全部决策，等待恢复…");
+            TuiTerminal.dim(terminal, "  本批已全部决策，等待恢复…");
             return;
         }
         // 这条路径没有挂起前的 SSE 上下文：不要继承上一轮/另一批的工具计数。
@@ -792,7 +811,7 @@ public final class TuiMain {
     /** /mode — 会话审批模式（ask/auto/readonly）与「总是允许」记忆条数。 */
     private void approvalModeCommand(String[] parts, Terminal terminal) throws Exception {
         if (state.activeSessionId() == null || state.activeSessionId().isEmpty()) {
-            dim(terminal, "  当前没有活动会话");
+            TuiTerminal.dim(terminal, "  当前没有活动会话");
             return;
         }
         if (parts.length < 2) {
@@ -800,17 +819,17 @@ public final class TuiMain {
                 + java.net.URLEncoder.encode(state.activeSessionId(), StandardCharsets.UTF_8)
                 + "&userId=" + java.net.URLEncoder.encode(ChatAgent.DEFAULT_USER_ID, StandardCharsets.UTF_8)
                 + "&accountId=" + java.net.URLEncoder.encode(state.activeAccountId(), StandardCharsets.UTF_8)));
-            header(terminal, "会话审批");
-            metric(terminal, "模式", str(data, "mode"));
-            metric(terminal, "已记住的批准", str(data, "remembered"));
-            dim(terminal, "  切换：/mode ask|auto|readonly");
-            dim(terminal, "  ask=写操作询问 · auto=自动放行可逆写 · readonly=拒绝一切写");
+            TuiTerminal.header(terminal, "会话审批");
+            TuiTerminal.metric(terminal, "模式", str(data, "mode"));
+            TuiTerminal.metric(terminal, "已记住的批准", str(data, "remembered"));
+            TuiTerminal.dim(terminal, "  切换：/mode ask|auto|readonly");
+            TuiTerminal.dim(terminal, "  ask=写操作询问 · auto=自动放行可逆写 · readonly=拒绝一切写");
             return;
         }
         var data = api.postJson("/api/chat/approval/mode",
             Map.of("sessionId", state.activeSessionId(), "mode", parts[1],
                 "userId", ChatAgent.DEFAULT_USER_ID, "accountId", state.activeAccountId()));
-        println(terminal, GREEN + "  ✓ 会话审批模式: " + str(data, "mode")
+        TuiTerminal.println(terminal, GREEN + "  ✓ 会话审批模式: " + str(data, "mode")
             + "（已记住 " + str(data, "remembered") + " 条）" + R);
     }
 
@@ -819,7 +838,7 @@ public final class TuiMain {
             Json.parse(api.getRaw("/api/accounts/"
                 + java.net.URLEncoder.encode(id, StandardCharsets.UTF_8)));
         } catch (Exception e) {
-            err(terminal, "账号不存在或不可用: " + id);
+            TuiTerminal.err(terminal, "账号不存在或不可用: " + id);
             return;
         }
         boolean changed = !id.equals(state.activeAccountId());
@@ -828,9 +847,9 @@ public final class TuiMain {
         try {
             api.postJson("/api/settings/tui", Map.of("activeAccount", id));
         } catch (Exception ignored) {
-            dim(terminal, "  （当前会话已切换，偏好保存失败）");
+            TuiTerminal.dim(terminal, "  （当前会话已切换，偏好保存失败）");
         }
-        println(terminal, GREEN + "  ✓ 当前账号: " + id + R);
+        TuiTerminal.println(terminal, GREEN + "  ✓ 当前账号: " + id + R);
         if (changed) restoreSession(terminal);
     }
 
@@ -854,430 +873,26 @@ public final class TuiMain {
             url.append("&attachmentIds=").append(java.net.URLEncoder.encode(ids.toString()));
         state.pendingAttachments().clear();
         // 用户输入与 agent 回复之间用长分割线做明确视觉边界。
-        divider(terminal);
+        TuiTerminal.divider(terminal);
         try {
-            streamChat(url.toString(), terminal);
+            chatView.streamChat(url.toString(), terminal);
         } finally {
-            println(terminal, "");
+            TuiTerminal.println(terminal, "");
         }
     }
-
-    // ── 对话流事件语义（SAEP）──────────────────────────────
-    // 后端只发 SAEP envelope；TUI 直接消费 event + payload，不再兼容旧 status 字段。
-
-    enum StreamEventKind { START, TOOL_USE, TOOL_RESULT, TEXT_BLOCK, TEXT_DELTA, USAGE, RESULT, ERROR, IGNORED }
-
-    /** SAEP event → 语义。未知一律 IGNORED（调用方不得因此清掉等待态）。 */
-    static StreamEventKind classifyStreamEvent(String event) {
-        String e = event == null ? "" : event.strip();
-        return switch (e) {
-            case "system.start" -> StreamEventKind.START;
-            case "message.start" -> StreamEventKind.TEXT_BLOCK;
-            case "message.delta" -> StreamEventKind.TEXT_DELTA;
-            case "tool.start" -> StreamEventKind.TOOL_USE;
-            case "tool.end" -> StreamEventKind.TOOL_RESULT;
-            case "usage.update" -> StreamEventKind.USAGE;
-            case "run.result" -> StreamEventKind.RESULT;
-            case "run.error" -> StreamEventKind.ERROR;
-            default -> StreamEventKind.IGNORED;
-        };
-    }
-
-    /** 记录一轮内的工具轨迹（上限 100 条，防长会话占内存）。 */
-    private void rememberTool(String entry) {
-        if (state.lastToolTrace().size() >= 100) state.lastToolTrace().remove(0);
-        state.lastToolTrace().add(entry);
-    }
-
-    /** 长分割线：正文/工具块与相邻内容之间的视觉边界。 */
-    private void divider(Terminal terminal) {
-        int width = Math.max(20, TuiMarkdownRenderer.terminalWidth(terminal) - 4);
-        println(terminal, TuiTheme.BORDER + "  " + "─".repeat(width) + R);
-    }
-
-    /** 折叠态的结尾摘要：次数 + 工具分布 + /trace 入口。 */
-    private void printToolSummary(Terminal terminal) {
-        divider(terminal);
-        var b = new AttributedStringBuilder();
-        b.append("  🔧 本轮工具调用 " + state.turnToolCount() + " 次",
-            TuiTheme.fg(TuiTheme.Role.MUTED));
-        var names = new StringBuilder();
-        int shown = 0;
-        for (var e : state.turnToolCounts().entrySet()) {
-            if (shown++ == 6) { names.append(" …"); break; }
-            if (names.length() > 0) names.append("、");
-            names.append(e.getKey()).append(" ×").append(e.getValue());
-        }
-        if (names.length() > 0) b.append("：" + names, TuiTheme.fg(TuiTheme.Role.TEXT));
-        b.append("  · /trace 查看详情", TuiTheme.fg(TuiTheme.Role.MUTED));
-        println(terminal, b.toAnsi());
-    }
-
-    /** 已等待时长：{@code 3.2s} / {@code 59.9s} / {@code 1m12s} / {@code 2m05s}（分钟不补零，秒补两位）。 */
-    static String formatElapsed(long ms) {
-        long tenths = Math.max(0, Math.round(ms / 100.0));
-        if (tenths < 600) return String.format("%.1fs", tenths / 10.0);
-        long sec = tenths / 10;
-        return (sec / 60) + "m" + String.format("%02d", sec % 60) + "s";
-    }
-
-    /**
-     * 等待指示器：原地刷新 {@code \r\033[2K  ⠋ 等待模型响应… 3.2s}，10fps，跑在虚拟线程里。
-     *
-     * <p>安全停止：{@link #stop()} 置位后 interrupt + {@code join} 一小会儿，再在同一把
-     * {@link #OUT_LOCK} 下清行 —— 否则 ticker 会在后续输出里插字、或留下空行残影。
-     */
-    static final class SpinWaiter {
-        private static final String[] FRAMES = {"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"};
-        private static final long FRAME_INTERVAL_MS = 100L;   // 10fps
-
-        private final Terminal t;
-        private Thread thread;
-        private volatile boolean running;
-        private volatile String phase = "";
-        private volatile long startedAtNanos;
-
-        SpinWaiter(Terminal t) { this.t = t; }
-
-        /** 开始（已在跑则只换阶段，计时继续）。 */
-        synchronized void start(String newPhase) {
-            phase = newPhase;
-            if (running) return;
-            running = true;
-            startedAtNanos = System.nanoTime();
-            thread = Thread.ofVirtual().name("tui-spinner").start(this::tick);
-        }
-
-        boolean isRunning() { return running; }
-
-        /** 停止并清掉原地行；返回前确保 ticker 不再写终端。 */
-        synchronized void stop() {
-            if (!running) return;
-            running = false;
-            Thread th = thread;
-            thread = null;
-            if (th != null) {
-                th.interrupt();
-                try {
-                    th.join(200);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-            }
-            synchronized (OUT_LOCK) {
-                t.writer().print("\r\u001b[2K");
-                t.writer().flush();
-            }
-        }
-
-        private void tick() {
-            int frame = 0;
-            while (running) {
-                long ms = (System.nanoTime() - startedAtNanos) / 1_000_000L;
-                String line = "\r\u001b[2K  " + FRAMES[frame % FRAMES.length] + " "
-                    + phase + "… " + formatElapsed(ms);
-                synchronized (OUT_LOCK) {
-                    t.writer().print(line);
-                    t.writer().flush();
-                }
-                frame++;
-                try {
-                    Thread.sleep(FRAME_INTERVAL_MS);
-                } catch (InterruptedException e) {
-                    return;
-                }
-            }
-        }
-    }
-
-    /** 对话 SSE 流读取（块协议 + 旧 delta/tool 协议）。 */
-    private void streamChat(String url, Terminal terminal) throws Exception {
-        var resp = api.openStream(url, Duration.ofMinutes(30));
-        if (resp.statusCode() != 200) {
-            println(terminal, RED + "  HTTP " + resp.statusCode() + R);
-            return;
-        }
-        var waiter = new SpinWaiter(terminal);
-        try {
-            waiter.start("等待模型响应");   // 连 start 事件都还没到时就先给用户反馈
-            readChatStream(resp, terminal, waiter);
-        } finally {
-            waiter.stop();   // 流结束/异常/取消：都别把 spinner 留在线程里
-        }
-    }
-
-    /** 读取并渲染对话 SSE 事件（块协议 + 旧 delta/tool 协议）。 */
-    private void readChatStream(HttpResponse<java.io.InputStream> resp, Terminal terminal,
-                                SpinWaiter waiter) throws Exception {
-        readChatStream(resp, terminal, waiter, false);
-    }
-
-    private Map<String, Object> readChatStream(HttpResponse<java.io.InputStream> resp,
-                                               Terminal terminal, SpinWaiter waiter,
-                                               boolean deferApprovalResult) throws Exception {
-        try (var rdr = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
-            return readChatStream(rdr, terminal, waiter, deferApprovalResult);
-        }
-    }
-
-    /**
-     * 同上，按 data: 行逐条分发（包可见：测试用假 SSE 流钉住协议映射）。
-     *
-     * <p><b>退出前必定停掉等待指示器</b>：工具事件会 {@code waiter.start(...)}，若不在这里
-     * 收尾，spinner 线程会一直往终端写（测试里就是一个永不退出的虚拟线程，跨用例乱写、
-     * 让整个 TUI 测试套件变成薛定谔的失败）。
-     */
-    void readChatStream(BufferedReader rdr, Terminal terminal, SpinWaiter waiter) throws Exception {
-        readChatStream(rdr, terminal, waiter, false);
-    }
-
-    Map<String, Object> readChatStream(BufferedReader rdr, Terminal terminal, SpinWaiter waiter,
-                                       boolean deferApprovalResult) throws Exception {
-        try {
-            return readChatStreamEvents(rdr, terminal, waiter, deferApprovalResult);
-        } finally {
-            waiter.stop();
-        }
-    }
-
-    private Map<String, Object> readChatStreamEvents(BufferedReader rdr, Terminal terminal,
-                                                     SpinWaiter waiter,
-                                                     boolean deferApprovalResult) throws Exception {
-        if (deferApprovalResult) {
-            // 续跑流延续挂起前的本轮计数，最终只打一次合并摘要。
-            state.setTurnToolCount(state.deferredToolCount());
-            state.turnToolCounts().clear();
-            state.turnToolCounts().putAll(state.deferredToolCounts());
-        } else {
-            state.lastToolTrace().clear();
-            state.setTurnToolCount(0);
-            state.turnToolCounts().clear();
-        }
-        tableBuf.clear();
-        inCodeBlock = false;
-        boolean deltaPrinted = false;
-        // 本回答是否流式输出过正文（粘性）+ 已流出的全文：result 时只有当它和
-        // result.data.text 完全一致才跳过重渲——不一致时宁可重复也不能把答案吞掉。
-        // 与 deltaPrinted 分开——工具调用会结束当前段落，但"已流式过"仍然为真。
-        boolean textStreamed = false;
-        var streamedAll = new StringBuilder();
-        Map<String, Object> finalData = null;
-        String line;
-        while ((line = rdr.readLine()) != null) {
-            if (!line.startsWith("data:")) continue;
-            String payload = line.substring(5).strip();
-            if (payload.isEmpty()) continue;
-            var ev = Json.parse(payload);
-            @SuppressWarnings("unchecked")
-            var payloadObj = ev.get("payload") instanceof Map<?, ?> m
-                ? (Map<String, Object>) m : Map.<String, Object>of();
-            switch (classifyStreamEvent(str(ev, "event"))) {
-                case START -> waiter.start("等待模型响应");
-                case TOOL_USE -> {
-                    // 默认折叠：细节进 /trace 缓冲，spinner 只显示"第几次 + 工具名"；
-                    // /trace on 后恢复实时逐条展开。
-                    String tool = str(payloadObj, "name");
-                    String args = str(payloadObj, "args");
-                    String ms = "";
-                    state.addTurnToolCount(1);
-                    if (state.traceExpanded() && state.turnToolCount() == 1) divider(terminal);
-                    state.turnToolCounts().merge(tool, 1, Integer::sum);
-                    rememberTool("→ " + tool + (args.isBlank() ? "" : " " + args)
-                        + (ms.isBlank() ? "" : "  " + ms + "ms"));
-                    waiter.stop();
-                    if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
-                    if (state.traceExpanded()) {
-                        var b = new AttributedStringBuilder();
-                        b.append("  🔧 ").append(tool, TuiTheme.fg(TuiTheme.Role.ACCENT));
-                        if (!args.isBlank()) b.append(" " + args, TuiTheme.fg(TuiTheme.Role.MUTED));
-                        if (!ms.isBlank()) b.append("  " + ms + "ms", TuiTheme.fg(TuiTheme.Role.MUTED));
-                        println(terminal, b.toAnsi());
-                    }
-                    waiter.start("工具执行中：" + tool + "（第 " + state.turnToolCount() + " 次）");
-                }
-                case TOOL_RESULT -> {
-                    waiter.stop();
-                    String summary = str(payloadObj, "result");
-                    String ms = str(payloadObj, "elapsedMs");
-                    String failed = "true".equalsIgnoreCase(str(payloadObj, "isError")) ? "❌ " : "";
-                    String tail = "    ↳ " + failed + summary
-                        + (ms.isBlank() ? "" : "（" + ms + "ms）");
-                    if (!state.lastToolTrace().isEmpty()) {
-                        int i = state.lastToolTrace().size() - 1;
-                        state.lastToolTrace().set(i, state.lastToolTrace().get(i) + "\n" + tail);
-                    }
-                    if (state.traceExpanded()) {
-                        // 展开态：结果摘要用亮灰（此前 238 在深色背景上几乎看不清）
-                        var b = new AttributedStringBuilder();
-                        b.append("  ↳ ", TuiTheme.fg(TuiTheme.Role.MUTED));
-                        if (!failed.isBlank()) b.append(failed, TuiTheme.fg(TuiTheme.Role.ERROR));
-                        if (!summary.isBlank()) b.append(summary, TuiTheme.fg(TuiTheme.Role.TEXT));
-                        if (!ms.isBlank()) b.append("（" + ms + "ms）", TuiTheme.fg(TuiTheme.Role.MUTED));
-                        println(terminal, b.toAnsi());
-                    }
-                    waiter.start("等待模型响应");
-                }
-                case TEXT_BLOCK -> waiter.stop();   // 正文要开始了，等待行让位
-                case TEXT_DELTA -> {
-                    waiter.stop();
-                    String delta = str(payloadObj, "delta");
-                    deltaBuf.append(delta);
-                    streamedAll.append(delta);   // 记住已流出的全文，result 时比对
-                    flushDeltaLines(terminal);
-                    deltaPrinted = true;
-                    textStreamed = true;
-                }
-                case USAGE -> {
-                    waiter.stop();   // 打印前必须先清掉原地行，否则会拼在同行
-                    long prompt = Long.parseLong(str(payloadObj, "prompt").isEmpty()
-                        ? "-1" : str(payloadObj, "prompt"));
-                    long hit = Long.parseLong(str(payloadObj, "cacheHit").isEmpty()
-                        ? "-1" : str(payloadObj, "cacheHit"));
-                    long comp = Long.parseLong(str(payloadObj, "completion").isEmpty()
-                        ? "-1" : str(payloadObj, "completion"));
-                    var b = new AttributedStringBuilder();
-                    b.append("  ⚡ ", TuiTheme.fg(TuiTheme.Role.SUBTLE));
-                    if (hit >= 0 && prompt > 0)
-                        b.append("cache " + Math.round(hit * 100f / prompt) + "%  ",
-                            TuiTheme.fg(TuiTheme.Role.SUCCESS));
-                    b.append(fmtTokens(prompt + comp) + " tok", TuiTheme.fg(TuiTheme.Role.SUBTLE));
-                    println(terminal, b.toAnsi());
-                }
-                case RESULT -> {
-                    waiter.stop();
-                    flushDeltaTail(terminal);
-                    if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
-                    boolean hasTools = state.turnToolCount() > 0;
-                    @SuppressWarnings("unchecked")
-                    var data = (Map<String, Object>) payloadObj.get("data");
-                    finalData = data;
-                    boolean approvalRequest = data != null
-                        && "APPROVAL_REQUEST".equals(str(data, "type"));
-                    if (approvalRequest) {
-                        // 在 renderApproval 触发续跑前保存计数：续跑流会从这里继续累加。
-                        state.setDeferredToolCount(state.turnToolCount());
-                        state.deferredToolCounts().clear();
-                        state.deferredToolCounts().putAll(state.turnToolCounts());
-                    } else {
-                        state.setDeferredToolCount(0);
-                        state.deferredToolCounts().clear();
-                    }
-                    if (data != null) {
-                        boolean deferred = deferApprovalResult && approvalRequest;
-                        if (!deferred) {
-                            // 只有 result 正文与已流式输出完全一致才跳过重渲：
-                            // 不一致（例如正文只在 result 里给）宁可重复一次，也不能把答案吞掉
-                            String finalText = str(data, "text").strip();
-                            boolean alreadyShown = textStreamed && !finalText.isEmpty()
-                                && finalText.equals(streamedAll.toString().strip());
-                            renderChat(data, terminal, alreadyShown);
-                            if (deferApprovalResult) state.setDecisionStreamRendered(true);
-                        }
-                    }
-                    // APPROVAL_REQUEST 不是本轮终点：摘要等续跑流结束后合并打印，
-                    // 否则会在嵌套的续跑流之后再打一次（真机表现为同一条摘要重复两遍）。
-                    if (hasTools && !approvalRequest) {
-                        if (!state.traceExpanded()) printToolSummary(terminal);
-                        else divider(terminal);
-                    }
-                }
-                case ERROR -> {
-                    waiter.stop();
-                    flushDeltaTail(terminal);
-                    if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
-                    String hint = ERROR_CONDITION_TEXT.getOrDefault(
-                        str(payloadObj, "condition"), "请求失败");
-                    println(terminal, RED + "  ❌ " + hint
-                        + (str(payloadObj, "message").isEmpty()
-                            ? "" : "\n  " + str(payloadObj, "message")) + R);
-                }
-                // 未知事件（含未知 blockType）忽略，但不清等待态——否则界面又静止了
-                case IGNORED -> { }
-            }
-        }
-        if (deltaPrinted) println(terminal, R);   // 流未以 result 结束也要收口
-        return finalData;
-    }
-
 
     // ── 轻量 markdown 渲染（TUI ANSI 子集）──────────────────
     // chat 正文是 markdown（**粗体**/标题/`code`）——原样裸露难看。
     // 渲染策略：delta 行缓冲（遇 \n 渲染该行，保留流式渐进感），
     // 非流式 TEXT 整段渲染。只覆盖子集：标题/粗体/行内 code/列表。
 
-    private final StringBuilder deltaBuf = new StringBuilder();
-    /** 当前 TUI 账号；local 为默认本地账号。 */
-
-    /** 缓冲的 delta 按 \n 切行渲染（保留缩进与空行语义）。 */
-    private void flushDeltaLines(Terminal t) {
-        int nl;
-        while ((nl = deltaBuf.indexOf("\n")) >= 0) {
-            String line = deltaBuf.substring(0, nl);
-            deltaBuf.delete(0, nl + 1);
-            emitMarkdownLine(t, line);
-        }
-    }
-
-    /** 冲刷剩余缓冲（result/流结束时调用）。 */
-    private void flushDeltaTail(Terminal t) {
-        if (deltaBuf.length() > 0) {
-            emitMarkdownLine(t, deltaBuf.toString());
-            deltaBuf.setLength(0);
-        }
-        flushTableBlock(t);   // 表格收尾：流结束时最后一整块也要出来
-    }
-
-    /** 单行输出：表格行先入块缓冲；非表格行到来前先把表格整块 flush，再打印本行。
-     *  包可见：流式分组的跨行状态由测试直接驱动（见 TuiTableTest）。 */
-    void emitMarkdownLine(Terminal t, String line) {
-        String trimmed = line.strip();
-        // 代码块：围栏不输出，块内不折行（保持可复制），整体缩进 4 格
-        if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-            inCodeBlock = !inCodeBlock;
-            return;
-        }
-        if (inCodeBlock) { println(t, "    " + line); return; }
-        if (TuiMarkdownRenderer.isTableRow(line)) {
-            tableBuf.add(line);
-            return;
-        }
-        flushTableBlock(t);
-        int width = Math.max(20, TuiMarkdownRenderer.terminalWidth(t) - 2);
-        // 无行内标记的普通行沿用旧路径（少 ANSI、文本可 grep）；有 **/` 才走样式感知换行
-        if (!line.contains("**") && line.indexOf('`') < 0) {
-            for (String part : TuiMarkdownRenderer.wrapProse(line, width)) println(t, "  " + TuiMarkdownRenderer.md(part));
-            return;
-        }
-        boolean heading = line.strip().matches("^#{1,4}\\s+.*");
-        for (String part : TuiMarkdownRenderer.wrapStyledMarkdown(line, width, heading)) {
-            println(t, "  " + part);
-        }
-    }
-
-    /** 表格块整块渲染（列宽按显示宽度对齐；分隔行只用于定对齐，不输出）。 */
-    void flushTableBlock(Terminal t) {
-        if (tableBuf.isEmpty()) return;
-        var rendered = TuiMarkdownRenderer.renderTable(tableBuf, Math.max(24, TuiMarkdownRenderer.terminalWidth(t) - 2));
-        if (rendered.isEmpty()) {
-            // 退化块（只有分隔行/没有表头）：原样输出，别把用户看得见的内容静默吞掉
-            for (String raw : tableBuf) println(t, "  " + TuiMarkdownRenderer.md(raw));
-        } else {
-            for (String line : rendered) println(t, line);
-        }
-        tableBuf.clear();
-    }
-
     // ── markdown 表格（块级）─────────────────────────────────
     // 纯逐行渲染必然把表格打散（表头/分隔行/数据行各自成行），所以连续表格行攒成一块
     // 再整块对齐输出。边框只用 ASCII "|" "-"：East Asian Ambiguous 的制表符（│─┌）
     // 在不同终端占 1 或 2 列，会把对齐打歪。列宽按显示宽度算（CJK/全角 2 列，ANSI 0 列）。
 
-    /** 流式表格块缓冲（跨 flushDeltaLines / flushDeltaTail 调用，必须是实例字段）。 */
-    private final java.util.List<String> tableBuf = new java.util.ArrayList<>();
-    /** 代码块状态：围栏之间不折行、不加 markdown 样式。 */
-    private boolean inCodeBlock;
 
-    private static String fmtTokens(long n) {
+    static String fmtTokens(long n) {
         return n >= 1000 ? (n / 1000.0) >= 10 ? String.valueOf(n / 1000) + "k"
             : String.format("%.1fk", n / 1000.0) : String.valueOf(n);
     }
@@ -1289,8 +904,8 @@ public final class TuiMain {
             + "&accountId=" + java.net.URLEncoder.encode(state.activeAccountId(), StandardCharsets.UTF_8)));
         @SuppressWarnings("unchecked")
         var sessions = (List<Map<String, Object>>) data.get("sessions");
-        if (sessions == null || sessions.isEmpty()) { dim(terminal, "  （无会话——直接输入文字开始）"); return; }
-        header(terminal, "会话 (" + sessions.size() + ")");
+        if (sessions == null || sessions.isEmpty()) { TuiTerminal.dim(terminal, "  （无会话——直接输入文字开始）"); return; }
+        TuiTerminal.header(terminal, "会话 (" + sessions.size() + ")");
         int i = 1;
         for (var ssn : sessions) {
             String sid = str(ssn, "sessionId");
@@ -1304,7 +919,7 @@ public final class TuiMain {
             terminal.writer().println(b.toAnsi());
             i++;
         }
-        dim(terminal, "  /switch <序号> 切换 · /new 新建");
+        TuiTerminal.dim(terminal, "  /switch <序号> 切换 · /new 新建");
     }
 
     private void switchSession(String ref, Terminal terminal) throws Exception {
@@ -1322,22 +937,22 @@ public final class TuiMain {
                     if (str(ssn, "sessionId").startsWith(ref)) { target = str(ssn, "sessionId"); break; }
             }
         }
-        if (target == null) { err(terminal, "会话不存在: " + ref); return; }
+        if (target == null) { TuiTerminal.err(terminal, "会话不存在: " + ref); return; }
         var resp = api.postJson("/api/chat/session/switch?userId=" + ChatAgent.DEFAULT_USER_ID
             + "&accountId=" + java.net.URLEncoder.encode(state.activeAccountId(), StandardCharsets.UTF_8)
             + "&sessionId=" + java.net.URLEncoder.encode(target), Map.of());
         state.setActiveSessionId(str(resp, "sessionId"));
         @SuppressWarnings("unchecked")
         var messages = (List<Map<String, Object>>) resp.get("messages");
-        println(terminal, GREEN + "  ✓ 已切换 " + state.activeSessionId() + "（"
+        TuiTerminal.println(terminal, GREEN + "  ✓ 已切换 " + state.activeSessionId() + "（"
             + (messages != null ? messages.size() : 0) + " 条历史）" + R);
     }
 
     private void attachFile(String path, Terminal terminal) throws Exception {
         var file = java.nio.file.Path.of(path.strip().replaceAll("^[\"]|[\"]$", ""));
-        if (!java.nio.file.Files.isRegularFile(file)) { err(terminal, "文件不存在: " + path); return; }
+        if (!java.nio.file.Files.isRegularFile(file)) { TuiTerminal.err(terminal, "文件不存在: " + path); return; }
         long size = java.nio.file.Files.size(file);
-        if (size > 4_500_000) { err(terminal, "文件过大 " + size + "B（上限 4.5MB）"); return; }
+        if (size > 4_500_000) { TuiTerminal.err(terminal, "文件过大 " + size + "B（上限 4.5MB）"); return; }
         String name = file.getFileName().toString();
         String mime = guessMime(name);
         String b64 = Base64.getEncoder().encodeToString(java.nio.file.Files.readAllBytes(file));
@@ -1372,33 +987,10 @@ public final class TuiMain {
             String current = str(data, "current");
             state.setActiveSessionId(current);
             if (!current.isEmpty()) {
-                dim(terminal, "  会话 " + current.substring(0, Math.min(13, current.length()))
+                TuiTerminal.dim(terminal, "  会话 " + current.substring(0, Math.min(13, current.length()))
                     + " · /sessions 查看 · /new 新建");
             }
         } catch (Exception ignored) { }
-    }
-
-    private void renderChat(Map<String, Object> resp, Terminal terminal) throws Exception {
-        renderChat(resp, terminal, false);
-    }
-
-    /** streamed=true：正文已由 delta 逐字渲染——TEXT/TOOL_TRACE 不重复打印（审批/诊断升级仍处理）。 */
-    private void renderChat(Map<String, Object> resp, Terminal terminal, boolean streamed) throws Exception {
-        String type = str(resp, "type");
-        String text = str(resp, "text");
-        switch (type) {
-            case "APPROVAL_REQUEST" -> renderApproval(resp, terminal);
-            case "DIAGNOSIS_STREAMING" -> {
-                println(terminal, CYAN + "  " + text + R);
-                String streamUrl = str(resp, "streamUrl");
-                if (!streamUrl.isEmpty()) streamSSE(streamUrl, terminal);
-            }
-            case "TEXT", "TOOL_TRACE" -> {
-                if (streamed) break;   // delta 已按行渲染过
-                for (var l : text.split("\n", -1)) emitMarkdownLine(terminal, l);
-                flushTableBlock(terminal);
-            }
-        }
     }
 
     /** 快速回复（弹窗挂起后的回退通道）：y/a/s/n 处理第一张卡，q 取消。 */
@@ -1406,7 +998,7 @@ public final class TuiMain {
         String action = approvalActionOf(input);
         if (action == null || "quit".equals(action)) return;
         if ("view".equals(action)) {
-            dim(terminal, "  输入 /approvals 查看审批卡与完整参数");
+            TuiTerminal.dim(terminal, "  输入 /approvals 查看审批卡与完整参数");
             return;
         }
         String callId = state.pendingCallId();
@@ -1420,7 +1012,7 @@ public final class TuiMain {
         } else {
             state.setPendingCallId(null);
             state.setPendingSessionId(null);
-            if (!state.decisionStreamRendered()) renderChat(resp, terminal, false);
+            if (!state.decisionStreamRendered()) chatView.renderChat(resp, terminal, false);
         }
     }
 
@@ -1475,7 +1067,7 @@ public final class TuiMain {
     private void renderApproval(Map<String, Object> resp, Terminal terminal) throws Exception {
         var cards = approvalCards(resp);
         if (cards.isEmpty()) {
-            dim(terminal, "  审批单为空（可能已被处理）");
+            TuiTerminal.dim(terminal, "  审批单为空（可能已被处理）");
             return;
         }
         approvalFlow(str(resp, "sessionId"), cards, terminal, 0);
@@ -1484,7 +1076,7 @@ public final class TuiMain {
     private void approvalFlow(String sessionId, List<Map<String, Object>> cards,
                               Terminal terminal, int depth) throws Exception {
         if (depth > 4) {
-            dim(terminal, "  审批嵌套过深，已停止自动处理；输入 /approvals 继续");
+            TuiTerminal.dim(terminal, "  审批嵌套过深，已停止自动处理；输入 /approvals 继续");
             markPending(sessionId, cards, terminal);
             return;
         }
@@ -1500,7 +1092,7 @@ public final class TuiMain {
                     return;
                 }
                 String act = approvalActionOf(line);
-                if (act == null) { dim(terminal, "  请输入 Y/A/i/S/N/q"); continue; }
+                if (act == null) { TuiTerminal.dim(terminal, "  请输入 Y/A/i/S/N/q"); continue; }
                 if ("quit".equals(act)) { markPending(sessionId, cards, terminal); return; }
                 if ("view".equals(act)) { printApprovalCards(cards, terminal); continue; }
                 if ("approve".equals(act) || "approve-remember".equals(act)
@@ -1522,7 +1114,7 @@ public final class TuiMain {
         for (var card : cards) {
             boolean remember = "approve-remember".equals(act) && !alwaysAsk(card);
             if ("approve-remember".equals(act) && alwaysAsk(card)) {
-                dim(terminal, "  ⚠ " + toolOf(card) + " 是高风险操作，不支持总是允许（本次按批准执行）");
+                TuiTerminal.dim(terminal, "  ⚠ " + toolOf(card) + " 是高风险操作，不支持总是允许（本次按批准执行）");
             }
             String wire = "approve".equals(act) || "approve-remember".equals(act) ? "approve" : act;
             ack(act, toolOf(card), terminal);
@@ -1543,16 +1135,16 @@ public final class TuiMain {
             while (true) {
                 var edited = modified.get(callOf(card));
                 if (edited != null) {
-                    dim(terminal, "    参数已修改（" + edited.size() + " 个键）；批准将使用修改值");
+                    TuiTerminal.dim(terminal, "    参数已修改（" + edited.size() + " 个键）；批准将使用修改值");
                 }
                 String line = askApproval(
                     "  [y]批准 [a]总是允许 [e]改参数 [s]跳过 [n]拒绝 [v]查看 [q]稍后 > ",
                     terminal);
                 String act = approvalActionOf(line);
-                if (act == null) { dim(terminal, "  请输入 y/a/e/s/n/v/q"); continue; }
+                if (act == null) { TuiTerminal.dim(terminal, "  请输入 y/a/e/s/n/v/q"); continue; }
                 if ("quit".equals(act)) { markPending(sessionId, cards, terminal); return null; }
                 if ("view".equals(act)) {
-                    dim(terminal, "    参数: " + (edited != null
+                    TuiTerminal.dim(terminal, "    参数: " + (edited != null
                         ? Json.write(edited) : str(card, "argsJson")));
                     continue;
                 }
@@ -1562,7 +1154,7 @@ public final class TuiMain {
                 }
                 boolean remember = "approve-remember".equals(act);
                 if (remember && alwaysAsk(card)) {
-                    dim(terminal, "  ⚠ 高风险操作不支持总是允许；本次只按批准执行");
+                    TuiTerminal.dim(terminal, "  ⚠ 高风险操作不支持总是允许；本次只按批准执行");
                     remember = false;
                 }
                 String wire = "approve".equals(act) || "approve-remember".equals(act) ? "approve" : act;
@@ -1587,7 +1179,7 @@ public final class TuiMain {
         String current = modified.containsKey(callId)
             ? Json.write(modified.get(callId)) : str(card, "argsJson");
         if (current.isBlank()) current = "{}";
-        dim(terminal, "  修改参数 JSON（回车保存，空行取消）；未改的键保留原值，置 null 清空该键");
+        TuiTerminal.dim(terminal, "  修改参数 JSON（回车保存，空行取消）；未改的键保留原值，置 null 清空该键");
         String line;
         try {
             line = reader != null ? reader.readLine("  > ", null, current) : null;
@@ -1595,20 +1187,20 @@ public final class TuiMain {
             line = null;
         }
         if (line == null || line.isBlank()) {
-            dim(terminal, "  已取消修改");
+            TuiTerminal.dim(terminal, "  已取消修改");
             return;
         }
         try {
             var parsed = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
             if (parsed == null) {
-                err(terminal, "参数必须是 JSON 对象（示例：{\"code\":\"600519\"}）");
+                TuiTerminal.err(terminal, "参数必须是 JSON 对象（示例：{\"code\":\"600519\"}）");
                 return;
             }
             var obj = parsed.toMap();
             modified.put(callId, obj);
-            dim(terminal, "  ✓ 已修改 " + obj.size() + " 个参数；批准时将使用修改后的值");
+            TuiTerminal.dim(terminal, "  ✓ 已修改 " + obj.size() + " 个参数；批准时将使用修改后的值");
         } catch (Exception e) {
-            err(terminal, "JSON 解析失败: " + e.getMessage());
+            TuiTerminal.err(terminal, "JSON 解析失败: " + e.getMessage());
         }
     }
 
@@ -1618,7 +1210,7 @@ public final class TuiMain {
         if ("APPROVAL_REQUEST".equals(str(last, "type"))) {
             var next = approvalCards(last);
             if (next.isEmpty()) {
-                dim(terminal, "  审批已提交，等待恢复…");
+                TuiTerminal.dim(terminal, "  审批已提交，等待恢复…");
                 return;
             }
             // 新一批（续跑中再次触发）——继续走审批
@@ -1627,7 +1219,7 @@ public final class TuiMain {
         }
         state.setPendingCallId(null);
         state.setPendingSessionId(null);
-        if (!state.decisionStreamRendered()) renderChat(last, terminal, false);
+        if (!state.decisionStreamRendered()) chatView.renderChat(last, terminal, false);
     }
 
     /**
@@ -1677,10 +1269,10 @@ public final class TuiMain {
             }
             return parsed;
         }
-        var waiter = new SpinWaiter(terminal);
+        var waiter = new TuiChatView.SpinWaiter(terminal);
         try {
             waiter.start("等待审批恢复");
-            Map<String, Object> result = readChatStream(resp, terminal, waiter, true);
+            Map<String, Object> result = chatView.readChatStream(resp, terminal, waiter, true);
             return result != null ? result : Map.of("type", "");
         } finally {
             waiter.stop();
@@ -1717,10 +1309,10 @@ public final class TuiMain {
         b.append(DIM + " · " + toolOf(card) + R);
         terminal.writer().println(b.toAnsi());
         String summary = str(card, "summary");
-        if (!summary.isBlank()) dim(terminal, "    参数: " + summary);
+        if (!summary.isBlank()) TuiTerminal.dim(terminal, "    参数: " + summary);
         String reason = str(card, "reason");
-        if (!reason.isBlank()) dim(terminal, "    原因: " + reason);
-        if (alwaysAsk(card)) dim(terminal, "    ⚠ 高风险操作：每次都需要确认");
+        if (!reason.isBlank()) TuiTerminal.dim(terminal, "    原因: " + reason);
+        if (alwaysAsk(card)) TuiTerminal.dim(terminal, "    ⚠ 高风险操作：每次都需要确认");
     }
 
     private void markPending(String sessionId, List<Map<String, Object>> cards, Terminal terminal) {
@@ -1728,7 +1320,7 @@ public final class TuiMain {
             state.setPendingCallId(callOf(cards.get(0)));
             state.setPendingSessionId(sessionId);
         }
-        dim(terminal, "  审批已挂起：输入 y/a/s/n 快速处理，或 /approvals 重新打开");
+        TuiTerminal.dim(terminal, "  审批已挂起：输入 y/a/s/n 快速处理，或 /approvals 重新打开");
     }
 
     static String callOf(Map<String, Object> card) {
@@ -1760,157 +1352,20 @@ public final class TuiMain {
     // ── 诊股 SSE 流（live-line 进度条 + 阶段摘要保留）──
 
     /** 当前原地刷新行（非空 = 下一个永久行打印前要先换行结束它）。 */
-    private String liveLine = "";
-    private int liveToolCount = 0;
-
-    /** 原地刷新单行（\r + ANSI 清行，不换行）——进度条/工具活动。 */
-    private void live(Terminal t, String content) {
-        liveLine = content;
-        print(t, "\r\033[2K" + content);
-    }
-
-    /** 结束当前 live 行（换行落定），后续输出从新行开始。 */
-    private void sealLive(Terminal t) {
-        if (!liveLine.isEmpty()) { println(t, R); liveLine = ""; }
-    }
-
-    /** 进度条：▓▓▓░░░ 8 格。 */
-    private static String bar(int pct) {
-        int w = 8, fill = Math.max(0, Math.min(8, Math.round(pct / 12.5f)));
-        return "▓".repeat(fill) + "░".repeat(w - fill);
-    }
-
-    private void streamSSE(String pathAndQuery, Terminal terminal) throws Exception {
-        var resp = api.openStream(api.baseUrl() + pathAndQuery, Duration.ofMinutes(40));
-        if (resp.statusCode() != 200) {
-            println(terminal, RED + "  HTTP " + resp.statusCode() + R);
-            return;
-        }
-        try (var rdr = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = rdr.readLine()) != null) {
-                if (!line.startsWith("data:")) continue;
-                String payload = line.substring(5).strip();
-                if (payload.isEmpty()) continue;
-                var ev = Json.parse(payload);
-                String node = str(ev, "node");
-                String status = str(ev, "status");
-                if ("result".equals(status)) { sealLive(terminal); renderResult(ev, terminal); continue; }
-
-                boolean ask = node.startsWith("ask_");
-                boolean isError = "error".equals(status);
-                String progress = str(ev, "progress");
-                String label = str(ev, "label");
-                int pct = progress.isEmpty() ? -1 : parseIntOr(progress, -1);
-
-                // ── 分类渲染 ──
-                // quick PM loop 的工具事件：node=tool（无 progress 语义）→ 单行活动指示
-                if ("tool".equals(node)) {
-                    if ("running".equals(status)) {
-                        liveToolCount++;
-                        live(terminal, CYAN + "  ⏳ 工具调用 " + liveToolCount + DIM
-                            + " · " + str(ev, "tool") + " " + str(ev, "argsSummary") + R);
-                    }
-                    continue;
-                }
-                // 空 label + 无 progress 的路由节点（fork/join/mode_gate）→ 跳过
-                if (label.isBlank() && progress.isBlank()) continue;
-
-                // DAG 节点事件：有 progress → 进度条单行刷新；done → 落定
-                if ("done".equals(status)) {
-                    sealLive(terminal);
-                    var b = new AttributedStringBuilder();
-                    b.append("  ").append(bar(pct < 0 ? 100 : pct), TuiTheme.fg(TuiTheme.Role.SUCCESS));
-                    b.append(" ").append(String.valueOf(pct < 0 ? 100 : pct) + "%", TuiTheme.fg(TuiTheme.Role.SUBTLE));
-                    b.append(" ✓ ").append(label, TuiTheme.fg(TuiTheme.Role.TEXT));
-                    terminal.writer().println(b.toAnsi());
-                    // manager/ask 完成时保留摘要
-                    if ("manager".equals(node) || ask) {
-                        @SuppressWarnings("unchecked")
-                        var extra = ev.get("extra") != null ? (Map<String, Object>) ev.get("extra") : Map.<String, Object>of();
-                        Object summary = extra.get("summary");
-                        if (summary != null && !String.valueOf(summary).isBlank())
-                            println(terminal, DIM + "    " + String.valueOf(summary).replace("\n", "\n    ") + R);
-                    }
-                } else if (isError) {
-                    sealLive(terminal);
-                    println(terminal, RED + "  ✗ " + label + " — " + str(ev, "message") + R);
-                } else {
-                    // start/running → 进度条单行
-                    int shown = pct < 0 ? 0 : pct;
-                    live(terminal, CYAN + "  " + bar(shown) + " " + shown + "% " + label + R);
-                }
-            }
-        }
-        sealLive(terminal);
-    }
-
-    private static int parseIntOr(String s, int def) {
-        try { return Integer.parseInt(s.strip()); } catch (Exception e) { return def; }
-    }
-
-    private void renderResult(Map<String, Object> ev, Terminal terminal) {
-        @SuppressWarnings("unchecked")
-        var extra = ev.get("extra") != null ? (Map<String, Object>) ev.get("extra") : Map.<String, Object>of();
-        println(terminal, "");
-        var b = new AttributedStringBuilder();
-        b.append("  ══ 诊断完成 ══", TuiTheme.bold(TuiTheme.Role.SUCCESS));
-        boolean degraded = "true".equalsIgnoreCase(str(extra, "degraded"));
-        if (degraded) b.append("  ⚠ 降级", TuiTheme.bold(TuiTheme.Role.ERROR));
-        terminal.writer().println(b.toAnsi());
-        b = new AttributedStringBuilder();
-        String diagName = str(extra, "tickerName");
-        if (!diagName.isBlank())
-            b.append("  ").append(diagName, TuiTheme.fg(TuiTheme.Role.TEXT));
-        b.append("  决策=", TuiTheme.fg(TuiTheme.Role.MUTED));
-        b.append(str(extra, "decision"), TuiTheme.bold(TuiTheme.Role.SUCCESS));
-        b.append("  置信=", TuiTheme.fg(TuiTheme.Role.MUTED));
-        b.append(str(extra, "confidence") + "%", TuiTheme.fg(TuiTheme.Role.TEXT));
-        b.append("  仓位=", TuiTheme.fg(TuiTheme.Role.MUTED));
-        b.append(str(extra, "position") + "%", TuiTheme.fg(TuiTheme.Role.TEXT));
-        terminal.writer().println(b.toAnsi());
-
-        String keyFactor = str(extra, "keyFactor");
-        if (!keyFactor.isBlank()) {
-            var kb = new AttributedStringBuilder();
-            kb.append("  ★ ", TuiTheme.fg(TuiTheme.Role.WARNING));
-            kb.append(keyFactor, TuiTheme.fg(TuiTheme.Role.TEXT));
-            terminal.writer().println(kb.toAnsi());
-        }
-        Object reasoning = extra.get("reasoning");
-        if (reasoning != null && !String.valueOf(reasoning).isBlank())
-            println(terminal, "\u001b[38;5;250m  "
-                + String.valueOf(reasoning).replace("\n", "\n  ") + R);
-        String plan = str(extra, "investmentPlan");
-        if (!plan.isBlank()) {
-            header(terminal, "执行计划");
-            println(terminal, DIM + "  " + plan.replace("\n", "\n  ") + R);
-        }
-        String inv = str(extra, "invalidation");
-        if (!inv.isBlank()) {
-            header(terminal, "失效条件（可证伪）");
-            println(terminal, DIM + "  " + inv.replace("\n", "\n  ") + R);
-        }
-        String basis = str(extra, "confidenceBasis");
-        if (!basis.isBlank()) {
-            header(terminal, "置信度依据");
-            println(terminal, DIM + "  " + basis.replace("\n", "\n  ") + R);
-        }
-    }
 
     /** GET /api/tools 按 ability 分组渲染（替代 raw JSON dump）。 */
     private void toolsFace(Terminal terminal) throws Exception {
         var data = Json.parse(api.getRaw("/api/tools"));
         @SuppressWarnings("unchecked")
         var abilities = (List<Map<String, Object>>) data.get("abilities");
-        if (abilities == null || abilities.isEmpty()) { dim(terminal, "  工具面为空"); return; }
-        header(terminal, "agent 工具面（" + abilities.size() + " abilities）");
+        if (abilities == null || abilities.isEmpty()) { TuiTerminal.dim(terminal, "  工具面为空"); return; }
+        TuiTerminal.header(terminal, "agent 工具面（" + abilities.size() + " abilities）");
         for (var a : abilities) {
             var b = new AttributedStringBuilder();
             b.append("  ").append(str(a, "title"), TuiTheme.fg(TuiTheme.Role.TEXT));
             b.append(DIM + " (" + str(a, "id") + ")" + R);
             terminal.writer().println(b.toAnsi());
-            dim(terminal, "    " + str(a, "whenToUse"));
+            TuiTerminal.dim(terminal, "    " + str(a, "whenToUse"));
             if (a.get("tools") instanceof List<?> tools)
                 for (var t : tools) {
                     String tn = String.valueOf((t instanceof Map<?, ?> tm) ? tm.get("name") : t);
@@ -1931,14 +1386,14 @@ public final class TuiMain {
         var data = Json.parse(api.getRaw("/api/roles"));
         @SuppressWarnings("unchecked")
         var roles = (List<Map<String, Object>>) data.get("roles");
-        if (roles == null || roles.isEmpty()) { dim(terminal, "  角色目录为空"); return; }
-        header(terminal, "诊断角色（" + roles.size() + "）— id / prompt 身份 / 职责 / 权限");
+        if (roles == null || roles.isEmpty()) { TuiTerminal.dim(terminal, "  角色目录为空"); return; }
+        TuiTerminal.header(terminal, "诊断角色（" + roles.size() + "）— id / prompt 身份 / 职责 / 权限");
         String lastRight = "";
         for (var r : roles) {
             String right = str(r, "right");
             String rightKey = right.contains("：") ? right.substring(0, right.indexOf("：")) : right;
             if (!rightKey.equals(lastRight)) {
-                dim(terminal, "  ── " + right + " ──");
+                TuiTerminal.dim(terminal, "  ── " + right + " ──");
                 lastRight = rightKey;
             }
             var b = new AttributedStringBuilder();
@@ -1946,15 +1401,15 @@ public final class TuiMain {
             b.append("  ").append(str(r, "displayName"), TuiTheme.fg(TuiTheme.Role.TEXT));
             b.append(DIM + " (" + str(r, "identity") + ")" + R);
             terminal.writer().println(b.toAnsi());
-            dim(terminal, "      " + str(r, "duty"));
+            TuiTerminal.dim(terminal, "      " + str(r, "duty"));
         }
-        dim(terminal, "  铁律：manager 质询无决策 · PM 决策无工具");
+        TuiTerminal.dim(terminal, "  铁律：manager 质询无决策 · PM 决策无工具");
     }
 
     /** GET /api/metrics — LLM 观测（缓存命中率/token/成本）。 */
     private void metrics(Terminal terminal) throws Exception {
         var data = Json.parse(api.getRaw("/api/metrics"));
-        header(terminal, "运行观测");
+        TuiTerminal.header(terminal, "运行观测");
         @SuppressWarnings("unchecked")
         var llm = (Map<String, Object>) data.get("llm");
         if (llm != null) {
@@ -1965,14 +1420,14 @@ public final class TuiMain {
                 int pct = ((Number) hitPct).intValue();
                 b.append(pct + "%", TuiTheme.fg(pct >= 80 ? TuiTheme.Role.SUCCESS : pct >= 50 ? TuiTheme.Role.WARNING : TuiTheme.Role.ERROR));
                 terminal.writer().println(b.toAnsi());
-                dim(terminal, "    基准：直连官方 ≥80%——显著回落即 prompt 前缀被改动破坏");
+                TuiTerminal.dim(terminal, "    基准：直连官方 ≥80%——显著回落即 prompt 前缀被改动破坏");
             }
-            metric(terminal, "cache tokens", str(llm, "cacheHitTokens"));
-            metric(terminal, "prompt tokens", str(llm, "promptTokens"));
-            metric(terminal, "估算成本", str(llm, "estimatedCost"));
+            TuiTerminal.metric(terminal, "cache tokens", str(llm, "cacheHitTokens"));
+            TuiTerminal.metric(terminal, "prompt tokens", str(llm, "promptTokens"));
+            TuiTerminal.metric(terminal, "估算成本", str(llm, "estimatedCost"));
         }
         Object hitRate = data.get("llmCacheHitRate");
-        if (hitRate != null) metric(terminal, "llmCacheHitRate", String.valueOf(hitRate));
+        if (hitRate != null) TuiTerminal.metric(terminal, "llmCacheHitRate", String.valueOf(hitRate));
     }
 
     // ── 回测 ──
@@ -1982,7 +1437,7 @@ public final class TuiMain {
         Map<String, Object> resp = api.postJson("/api/backtest/jobs",
             Map.of("strategy", strategy, "start", start, "end", end));
         String id = str(resp, "id");
-        println(terminal, DIM + "  回测 job: " + id + " — 轮询中…" + R);
+        TuiTerminal.println(terminal, DIM + "  回测 job: " + id + " — 轮询中…" + R);
         for (int i = 0; i < 120; i++) {
             Thread.sleep(10_000);
             var job = Json.parse(api.getRaw("/api/backtest/jobs/" + id));
@@ -1992,92 +1447,28 @@ public final class TuiMain {
                 var result = job.get("result") != null ? (Map<String, Object>) job.get("result") : Map.<String, Object>of();
                 @SuppressWarnings("unchecked")
                 var metrics = result.get("metrics") != null ? (Map<String, Object>) result.get("metrics") : Map.<String, Object>of();
-                header(terminal, "回测完成: " + strategy + " " + start + "→" + end);
-                metric(terminal, "收益", str(metrics, "totalReturn"));
-                metric(terminal, "年化", str(metrics, "annualizedReturn"));
-                metric(terminal, "回撤", str(metrics, "maxDrawdown"));
-                metric(terminal, "夏普", str(metrics, "sharpe"));
-                metric(terminal, "胜率", str(metrics, "winRate"));
-                metric(terminal, "交易数", str(metrics, "totalTrades"));
+                TuiTerminal.header(terminal, "回测完成: " + strategy + " " + start + "→" + end);
+                TuiTerminal.metric(terminal, "收益", str(metrics, "totalReturn"));
+                TuiTerminal.metric(terminal, "年化", str(metrics, "annualizedReturn"));
+                TuiTerminal.metric(terminal, "回撤", str(metrics, "maxDrawdown"));
+                TuiTerminal.metric(terminal, "夏普", str(metrics, "sharpe"));
+                TuiTerminal.metric(terminal, "胜率", str(metrics, "winRate"));
+                TuiTerminal.metric(terminal, "交易数", str(metrics, "totalTrades"));
                 return;
             }
             if ("failed".equals(status)) {
-                println(terminal, RED + "  回测失败: " + str(job, "error") + R);
+                TuiTerminal.println(terminal, RED + "  回测失败: " + str(job, "error") + R);
                 return;
             }
-            print(terminal, DIM + "." + R);
+            TuiTerminal.print(terminal, DIM + "." + R);
         }
-        println(terminal, YELLOW + "  轮询超时 — job " + id + " 仍在后台" + R);
+        TuiTerminal.println(terminal, YELLOW + "  轮询超时 — job " + id + " 仍在后台" + R);
     }
 
     // ── 布局 ──
 
-    private static void header(Terminal t, String title) {
-        int cols = TuiMarkdownRenderer.terminalWidth(t);
-        // 窄终端：标题本身先按显示宽度换行，避免标题+分隔线硬折行
-        if (TuiMarkdownRenderer.displayWidth(title) > Math.max(12, cols - 8)) {
-            for (String part : TuiMarkdownRenderer.wrapProse(title, Math.max(8, cols - 4))) {
-                println(t, new AttributedStringBuilder()
-                    .append("  " + part, TuiTheme.bold(TuiTheme.Role.PRIMARY)).toAnsi());
-            }
-            println(t, new AttributedStringBuilder()
-                .append("  " + "─".repeat(Math.max(4, cols - 4)),
-                    TuiTheme.fg(TuiTheme.Role.SUBTLE)).toAnsi());
-            return;
-        }
-        println(t, "");
-        var b = new AttributedStringBuilder();
-        b.append("  " + title, TuiTheme.bold(TuiTheme.Role.PRIMARY));
-        int lineWidth = Math.max(4, Math.min(50, cols - 4) - TuiMarkdownRenderer.displayWidth(title));
-        b.append("  " + "─".repeat(lineWidth), TuiTheme.fg(TuiTheme.Role.SUBTLE));
-        t.writer().println(b.toAnsi());
-    }
-
-    private static void row(Terminal t, String label, String count, int total) {
-        int n = 0;
-        try { n = Integer.parseInt(count.strip()); } catch (Exception ignored) { }
-        double pct = total > 0 ? n * 100.0 / total : 0;
-        var b = new AttributedStringBuilder();
-        b.append("  ").append(pct >= 95 ? "✓" : pct >= 60 ? "◐" : "✗",
-            TuiTheme.fg(pct >= 95 ? TuiTheme.Role.SUCCESS : pct >= 60 ? TuiTheme.Role.WARNING : TuiTheme.Role.ERROR));
-        b.append(" ").append(label, TuiTheme.fg(TuiTheme.Role.TEXT));
-        b.append("  " + n + "/" + total + " (" + String.format("%.1f", pct) + "%)",
-            TuiTheme.fg(pct >= 95 ? TuiTheme.Role.MUTED : TuiTheme.Role.WARNING));
-        t.writer().println(b.toAnsi());
-    }
-
-    private static void metric(Terminal t, String label, String value) {
-        var b = new AttributedStringBuilder();
-        b.append("  " + label + ": ", TuiTheme.fg(TuiTheme.Role.MUTED));
-        b.append(value, TuiTheme.bold(TuiTheme.Role.STRONG));
-        t.writer().println(b.toAnsi());
-    }
-
-    /**
-     * 终端写入互斥锁：等待指示器的 ticker 线程与主线程（流式正文/工具行）都会写终端，
-     * 不加锁会出现"一行被竖着劈开两半"。所有输出都走这把锁。
-     */
-    private static final Object OUT_LOCK = new Object();
-
-    private static void println(Terminal t, String s) {
-        synchronized (OUT_LOCK) { t.writer().println(s); t.flush(); }
-    }
-
-    private static void print(Terminal t, String s) {
-        synchronized (OUT_LOCK) { t.writer().print(s); t.flush(); }
-    }
-
-    private static void dim(Terminal t, String s) { println(t, DIM + s + R); }
-    private static void hint(Terminal t, String s) { println(t, YELLOW + "  " + s + R); }
-
-    private void section(Terminal t, String title, String rawJson) {
-        header(t, title);
-        println(t, DIM + "  " + rawJson.replace(",", ",\n  ").replace("{", "")
-            .replace("}", "").replace("[", "").replace("]", "").strip() + R);
-    }
-
     private void help(Terminal t) {
-        header(t, "命令");
+        TuiTerminal.header(t, "命令");
         record Item(String group, String cmd, String desc) {}
         var items = java.util.List.of(
             new Item("研究", "/diag <代码|名称> [quick|light|full]",
@@ -2125,8 +1516,8 @@ public final class TuiMain {
         for (var it : items) {
             if (!it.group().equals(group)) {
                 group = it.group();
-                println(t, "");
-                println(t, new AttributedStringBuilder().append("  " + group,
+                TuiTerminal.println(t, "");
+                TuiTerminal.println(t, new AttributedStringBuilder().append("  " + group,
                     TuiTheme.fg(TuiTheme.Role.MUTED)).toAnsi());
             }
             var b = new AttributedStringBuilder();
@@ -2135,23 +1526,18 @@ public final class TuiMain {
             b.append(" ".repeat(pad) + it.desc(), TuiTheme.fg(TuiTheme.Role.MUTED));
             t.writer().println(b.toAnsi());
         }
-        dim(t, "\n  直接输入文字 = 对话（工具循环 + 审批）");
-        dim(t, "  Ctrl-J 换行 · Enter 发送 · ↑/↓ 历史 · Tab 补全\n");
+        TuiTerminal.dim(t, "\n  直接输入文字 = 对话（工具循环 + 审批）");
+        TuiTerminal.dim(t, "  Ctrl-J 换行 · Enter 发送 · ↑/↓ 历史 · Tab 补全\n");
     }
 
     private static void banner(Terminal t) {
         int width = Math.max(28, Math.min(52, TuiMarkdownRenderer.terminalWidth(t) - 4));
-        println(t, "");
+        TuiTerminal.println(t, "");
         var b = new AttributedStringBuilder();
         b.append("  free-harness", TuiTheme.bold(TuiTheme.Role.TEXT));
         b.append("  ·  agent terminal\n", TuiTheme.fg(TuiTheme.Role.MUTED));
         b.append("  " + "─".repeat(width), TuiTheme.fg(TuiTheme.Role.SUBTLE));
         t.writer().println(b.toAnsi());
-    }
-
-    private static void err(Terminal t, String msg) {
-        t.writer().println(new AttributedStringBuilder()
-            .append("  ✗ " + msg, TuiTheme.fg(TuiTheme.Role.ERROR)).toAnsi());
     }
 
     // ── 首启（/setup，幂等）─────────────────────────────────
@@ -2171,13 +1557,13 @@ public final class TuiMain {
                 String on = reader.readLine("  启用联网搜索？(y/N): ");
                 if (on != null && on.strip().toLowerCase().startsWith("y")) {
                     api.postJson("/api/setup/search", Map.of("enabled", true));
-                    println(terminal, GREEN + "  ✓ 联网已开启" + R);
+                    TuiTerminal.println(terminal, GREEN + "  ✓ 联网已开启" + R);
                 }
                 String sk = readSecret(terminal,
                     "  搜索 API Key（可选，回车跳过；配置后走 DeepSeek 搜索）: ");
                 if (sk != null && !sk.isBlank()) {
                     api.postJson("/api/setup/search", Map.of("apiKey", sk.strip()));
-                    println(terminal, GREEN + "  ✓ 搜索 Key 已保存" + R);
+                    TuiTerminal.println(terminal, GREEN + "  ✓ 搜索 Key 已保存" + R);
                 }
             } catch (Exception ignored) {
                 // 联网步骤失败不阻断准备流程
@@ -2190,18 +1576,18 @@ public final class TuiMain {
             terminal.writer().println(new AttributedStringBuilder()
                 .append("  ✅ 数据已就绪（无需初始化）", TuiTheme.fg(TuiTheme.Role.SUCCESS)).toAnsi());
             if ("running".equals(backgroundStage(status))) {
-                dim(terminal, "  后台全市场补数仍在进行（不影响使用）");
+                TuiTerminal.dim(terminal, "  后台全市场补数仍在进行（不影响使用）");
             }
             return;
         }
         if ("collecting".equals(str(status, "stage"))) {
-            dim(terminal, "  初始化已在运行，等待进度…");
+            TuiTerminal.dim(terminal, "  初始化已在运行，等待进度…");
         } else {
-            dim(terminal, "  启动快速初始化：自选 × 近 1 年（已采数据不会重拉）…");
+            TuiTerminal.dim(terminal, "  启动快速初始化：自选 × 近 1 年（已采数据不会重拉）…");
             try {
                 api.postJson("/api/boot/start", Map.of());
             } catch (Exception e) {
-                err(terminal, "启动失败：" + e.getMessage());
+                TuiTerminal.err(terminal, "启动失败：" + e.getMessage());
                 return;
             }
         }
@@ -2219,7 +1605,7 @@ public final class TuiMain {
                     // 单次轮询失败不终止等待：连续 3 次才放弃并提示
                     if (++consecutiveFailures >= 3) {
                         clearLine(terminal);
-                        hint(terminal, "状态轮询连续失败 3 次（" + pollError.getMessage() + "）——稍后再 /setup");
+                        TuiTerminal.hint(terminal, "状态轮询连续失败 3 次（" + pollError.getMessage() + "）——稍后再 /setup");
                         return;
                     }
                     continue;
@@ -2235,15 +1621,15 @@ public final class TuiMain {
                 if ("failed".equals(str(st, "stage"))) {
                     clearLine(terminal);
                     terminal.writer().println(RED + "  ✗ " + statusLine(st, barWidth(terminal, 4), "") + R);
-                    err(terminal, "初始化未完成：" + str(st, "error"));
-                    hint(terminal, "可重试 /setup（已采数据不会重拉）");
+                    TuiTerminal.err(terminal, "初始化未完成：" + str(st, "error"));
+                    TuiTerminal.hint(terminal, "可重试 /setup（已采数据不会重拉）");
                     return;
                 }
                 if ("completed".equals(phaseStatus(st))) {
                     clearLine(terminal);
-                    println(terminal, statusLine(st, barWidth(terminal, 4), "  "));
+                    TuiTerminal.println(terminal, statusLine(st, barWidth(terminal, 4), "  "));
                     printReadinessIssues(terminal, st);
-                    hint(terminal, "采集已完成，但仍有股票未就绪 — 按上方原因补数或跳过");
+                    TuiTerminal.hint(terminal, "采集已完成，但仍有股票未就绪 — 按上方原因补数或跳过");
                     return;
                 }
             }
@@ -2253,7 +1639,7 @@ public final class TuiMain {
             deferPreparation();
             throw e;
         }
-        hint(terminal, "等待超时 — 后台仍在继续，稍后再 /setup 查看");
+        TuiTerminal.hint(terminal, "等待超时 — 后台仍在继续，稍后再 /setup 查看");
         deferPreparation();
     }
 
@@ -2280,12 +1666,12 @@ public final class TuiMain {
             if (st == null) return;
         }
         if (Boolean.TRUE.equals(st.get("ready"))) {
-            println(terminal, GREEN + "  ✓ 数据就绪" + R);
+            TuiTerminal.println(terminal, GREEN + "  ✓ 数据就绪" + R);
             return;
         }
-        println(terminal, statusLine(st, barWidth(terminal, 4), "  "));
+        TuiTerminal.println(terminal, statusLine(st, barWidth(terminal, 4), "  "));
         printReadinessIssues(terminal, st);
-        hint(terminal, "数据仍在准备 — 输入 /setup 查看进度或配置密钥");
+        TuiTerminal.hint(terminal, "数据仍在准备 — 输入 /setup 查看进度或配置密钥");
     }
 
     record ReadinessIssue(String code, String name, String reason) {}
@@ -2330,7 +1716,7 @@ public final class TuiMain {
             terminal.writer().println(b.toAnsi());
         }
         if (issues.size() > shown) {
-            dim(terminal, "  … 另有 " + (issues.size() - shown) + " 只未就绪");
+            TuiTerminal.dim(terminal, "  … 另有 " + (issues.size() - shown) + " 只未就绪");
         }
     }
 
@@ -2373,9 +1759,9 @@ public final class TuiMain {
     /** `/key llm|search` — 掩码输入，保存即热生效；输出永不含完整 key。 */
     private void keyCommand(String which, Terminal terminal) throws Exception {
         String target = which == null ? "" : which.strip().toLowerCase();
-        if (target.isEmpty()) { hint(terminal, "/key llm | /key search"); return; }
+        if (target.isEmpty()) { TuiTerminal.hint(terminal, "/key llm | /key search"); return; }
         if (!"llm".equals(target) && !"search".equals(target)) {
-            hint(terminal, "未知目标 " + target + " — 可选 llm / search");
+            TuiTerminal.hint(terminal, "未知目标 " + target + " — 可选 llm / search");
             return;
         }
         String prompt = "  " + (target.equals("llm") ? "LLM" : "搜索") + " API Key（输入不回显，回车跳过）: ";
@@ -2385,16 +1771,16 @@ public final class TuiMain {
         } catch (Exception e) {
             return;
         }
-        if (key == null || key.isBlank()) { dim(terminal, "  已跳过"); return; }
+        if (key == null || key.isBlank()) { TuiTerminal.dim(terminal, "  已跳过"); return; }
         try {
             if ("llm".equals(target)) {
                 api.postJson("/api/setup/llm", Map.of("apiKey", key.strip()));
             } else {
                 api.postJson("/api/setup/search", Map.of("apiKey", key.strip()));
             }
-            println(terminal, GREEN + "  ✓ 已保存并热生效" + R);
+            TuiTerminal.println(terminal, GREEN + "  ✓ 已保存并热生效" + R);
         } catch (Exception e) {
-            err(terminal, "保存失败：" + e.getMessage());
+            TuiTerminal.err(terminal, "保存失败：" + e.getMessage());
         }
     }
 
@@ -2405,12 +1791,12 @@ public final class TuiMain {
     private void backfillCommand(String[] parts, Terminal terminal) throws Exception {
         String code = parts.length > 1 ? parts[1].strip() : "";
         if (!code.matches("(?<!\\d)\\d{6}(?!\\d)")) {
-            hint(terminal, "用法: /backfill <6 位代码> [since YYYY-MM-DD]");
+            TuiTerminal.hint(terminal, "用法: /backfill <6 位代码> [since YYYY-MM-DD]");
             return;
         }
         String since = parts.length > 2 ? parts[2].strip() : "";
         if (!since.isEmpty() && !since.matches("\\d{4}-\\d{2}-\\d{2}")) {
-            hint(terminal, "since 需为 YYYY-MM-DD（例如 2015-01-01）");
+            TuiTerminal.hint(terminal, "since 需为 YYYY-MM-DD（例如 2015-01-01）");
             return;
         }
         String path = "/api/data/backfill?codes=" + code + "&phases=kline_daily,fundamentals"
@@ -2418,14 +1804,14 @@ public final class TuiMain {
         try {
             var resp = api.postJsonRaw(path);
             if (resp.statusCode() != 200) {
-                err(terminal, "补数启动失败: HTTP " + resp.statusCode() + " " + brief(resp.body()));
+                TuiTerminal.err(terminal, "补数启动失败: HTTP " + resp.statusCode() + " " + brief(resp.body()));
                 return;
             }
-            println(terminal, GREEN + "  ✓ 补数任务已启动（" + code
+            TuiTerminal.println(terminal, GREEN + "  ✓ 补数任务已启动（" + code
                 + (since.isEmpty() ? "，since 用默认窗口" : "，since " + since) + "）" + R);
-            dim(terminal, "  异步执行；进度: /coverage " + code + "　或 GET /api/data/backfill/progress");
+            TuiTerminal.dim(terminal, "  异步执行；进度: /coverage " + code + "　或 GET /api/data/backfill/progress");
         } catch (Exception e) {
-            err(terminal, "补数启动失败: " + e.getMessage());
+            TuiTerminal.err(terminal, "补数启动失败: " + e.getMessage());
         }
     }
 
@@ -2435,7 +1821,7 @@ public final class TuiMain {
         String path = "/api/data/coverage" + (code.isEmpty() ? "" : "?code=" + code);
         try {
             var data = Json.parse(api.getRaw(path, 20));
-            header(terminal, code.isEmpty() ? "全市场数据覆盖" : "数据覆盖 " + code);
+            TuiTerminal.header(terminal, code.isEmpty() ? "全市场数据覆盖" : "数据覆盖 " + code);
             for (String topic : List.of("kline", "fundamentals", "news", "fundflow", "announcements")) {
                 if (!(data.get(topic) instanceof Map<?, ?> m)) continue;
                 var sb = new StringBuilder("  ").append(pad(topic, 14)).append(": ");
@@ -2448,21 +1834,21 @@ public final class TuiMain {
                     sb.append(" · 缺口 ").append(g.get("total"));
                 }
                 if (m.get("note") != null) sb.append("（").append(m.get("note")).append("）");
-                println(terminal, sb.toString());
+                TuiTerminal.println(terminal, sb.toString());
             }
             // 单码时把缺口段也列出来（最多 5 段）
             if (!code.isEmpty() && data.get("kline") instanceof Map<?, ?> k
                 && k.get("gaps") instanceof Map<?, ?> g && g.get("segments") instanceof List<?> segs) {
                 for (Object o : segs.stream().limit(5).toList()) {
                     if (o instanceof Map<?, ?> seg && seg.get("from") != null) {
-                        dim(terminal, "  缺口段: " + seg.get("from") + " → " + seg.get("to"));
+                        TuiTerminal.dim(terminal, "  缺口段: " + seg.get("from") + " → " + seg.get("to"));
                     } else if (o instanceof Map<?, ?> seg && seg.get("note") != null) {
-                        dim(terminal, "  " + seg.get("note"));
+                        TuiTerminal.dim(terminal, "  " + seg.get("note"));
                     }
                 }
             }
         } catch (Exception e) {
-            err(terminal, "覆盖查询失败：" + e.getMessage());
+            TuiTerminal.err(terminal, "覆盖查询失败：" + e.getMessage());
         }
     }
 
@@ -2487,14 +1873,14 @@ public final class TuiMain {
             webProbe(terminal, q);
             return;
         }
-        if (!a.equals("on") && !a.equals("off")) { hint(terminal, "/web on | /web off | /web test [query]"); return; }
+        if (!a.equals("on") && !a.equals("off")) { TuiTerminal.hint(terminal, "/web on | /web off | /web test [query]"); return; }
         try {
             api.postJson("/api/setup/search",
                 Map.of("enabled", a.equals("on")));
-            println(terminal, GREEN + "  ✓ 联网已" + (a.equals("on") ? "开启" : "关闭") + R);
+            TuiTerminal.println(terminal, GREEN + "  ✓ 联网已" + (a.equals("on") ? "开启" : "关闭") + R);
             statusCommand(terminal);
         } catch (Exception e) {
-            err(terminal, "切换失败：" + e.getMessage());
+            TuiTerminal.err(terminal, "切换失败：" + e.getMessage());
         }
     }
 
@@ -2506,19 +1892,19 @@ public final class TuiMain {
                 + java.net.URLEncoder.encode(q, StandardCharsets.UTF_8), 30));
             boolean enabled = Boolean.TRUE.equals(d.get("enabled"));
             boolean ok = Boolean.TRUE.equals(d.get("ok"));
-            println(terminal, (ok ? GREEN + "  ✓ " : YELLOW + "  ! ")
+            TuiTerminal.println(terminal, (ok ? GREEN + "  ✓ " : YELLOW + "  ! ")
                 + "联网=" + (enabled ? "开" : "关")
                 + " · 后端=" + (d.get("backend") != null ? d.get("backend") : "—")
                 + " · " + d.get("detail") + R);
             if (d.get("results") instanceof List<?> rs) {
                 for (Object o : rs.stream().limit(5).toList()) {
                     if (o instanceof Map<?, ?> r) {
-                        dim(terminal, "    - " + r.get("title") + "　" + r.get("url"));
+                        TuiTerminal.dim(terminal, "    - " + r.get("title") + "　" + r.get("url"));
                     }
                 }
             }
         } catch (Exception e) {
-            err(terminal, "联网自检失败：" + e.getMessage());
+            TuiTerminal.err(terminal, "联网自检失败：" + e.getMessage());
         }
     }
 
@@ -2537,7 +1923,7 @@ public final class TuiMain {
         String currentProvider = strMap(llm, "providerId");
         String currentBase = strMap(llm, "baseUrl");
         if (configured) {
-            println(terminal, "  LLM    : " + currentProvider + " · "
+            TuiTerminal.println(terminal, "  LLM    : " + currentProvider + " · "
                 + strMap(llm, "masked") + " · " + strMap(llm, "fastModel")
                 + " / " + strMap(llm, "deepModel"));
             String again = reader.readLine("  重新配置 LLM？(y/N): ");
@@ -2545,11 +1931,11 @@ public final class TuiMain {
         }
 
         List<Map<String, Object>> providers = fetchProviders();
-        if (providers.isEmpty()) { err(terminal, "provider 列表不可用（后端 /api/setup/providers 无响应）"); return; }
-        println(terminal, "  选择供应商:");
+        if (providers.isEmpty()) { TuiTerminal.err(terminal, "provider 列表不可用（后端 /api/setup/providers 无响应）"); return; }
+        TuiTerminal.println(terminal, "  选择供应商:");
         for (int i = 0; i < providers.size(); i++) {
             var p = providers.get(i);
-            println(terminal, "   " + (i + 1) + ") " + str(p, "label")
+            TuiTerminal.println(terminal, "   " + (i + 1) + ") " + str(p, "label")
                 + (str(p, "id").equals(currentProvider) ? "  ← 当前" : ""));
         }
         String pick = reader.readLine("  序号或 id [1]: ");
@@ -2570,7 +1956,7 @@ public final class TuiMain {
         String base = reader.readLine("  Base URL"
             + (baseDef.isBlank() ? "" : " [" + baseDef + "]") + ": ");
         if (base == null || base.isBlank()) base = baseDef;
-        if (base.isBlank()) { err(terminal, "Base URL 不能为空"); return; }
+        if (base.isBlank()) { TuiTerminal.err(terminal, "Base URL 不能为空"); return; }
 
         String key;
         try { key = readSecret(terminal, "  API Key（输入不回显，回车保留现值）: "); }
@@ -2578,18 +1964,18 @@ public final class TuiMain {
         boolean keyOptional = Boolean.TRUE.equals(provider.get("keyOptional"));
         boolean providerChanged = !pid.equals(currentProvider) || !base.equals(currentBase);
         if ((key == null || key.isBlank()) && !configured && !keyOptional) {
-            dim(terminal, "  未输入 key，跳过 LLM 配置（可稍后 /setup 重来）");
+            TuiTerminal.dim(terminal, "  未输入 key，跳过 LLM 配置（可稍后 /setup 重来）");
             return;
         }
         if ((key == null || key.isBlank()) && configured && providerChanged && !keyOptional) {
-            err(terminal, "切换供应商/网关需要输入新 API Key（避免把旧 key 发到新网关）");
+            TuiTerminal.err(terminal, "切换供应商/网关需要输入新 API Key（避免把旧 key 发到新网关）");
             return;
         }
 
         List<String> models = probeModels(terminal, base, key);
         String fastDef = str(provider, "fastModel");
         String fast = chooseModel(terminal, models, fastDef, "fast");
-        if (fast.isBlank()) { dim(terminal, "  未选择模型，跳过"); return; }
+        if (fast.isBlank()) { TuiTerminal.dim(terminal, "  未选择模型，跳过"); return; }
         String deepDef = str(provider, "deepModel");
         if (deepDef.isBlank()) deepDef = fast;
         String deep = chooseModel(terminal, models, deepDef, "deep");
@@ -2604,20 +1990,20 @@ public final class TuiMain {
         try {
             api.postJson("/api/setup/llm", body);
         } catch (Exception e) {
-            err(terminal, "LLM 配置保存失败：" + e.getMessage());
+            TuiTerminal.err(terminal, "LLM 配置保存失败：" + e.getMessage());
             return;
         }
         try {
             var check = api.postJson("/api/setup/test", Map.of("target", "llm"));
             if (Boolean.TRUE.equals(check.get("ok"))) {
-                println(terminal, GREEN + "  ✓ LLM 已配置并通过真实 chat 校验（"
+                TuiTerminal.println(terminal, GREEN + "  ✓ LLM 已配置并通过真实 chat 校验（"
                     + check.get("detail") + "）" + R);
             } else {
-                err(terminal, "LLM 已保存，但连通性校验失败：" + check.get("detail"));
-                dim(terminal, "  可重新 /setup 覆盖；手工改 config.toml/config.json 约 1s 内自动生效");
+                TuiTerminal.err(terminal, "LLM 已保存，但连通性校验失败：" + check.get("detail"));
+                TuiTerminal.dim(terminal, "  可重新 /setup 覆盖；手工改 config.toml/config.json 约 1s 内自动生效");
             }
         } catch (Exception e) {
-            dim(terminal, "  LLM 已保存；连通性校验请求失败：" + e.getMessage());
+            TuiTerminal.dim(terminal, "  LLM 已保存；连通性校验请求失败：" + e.getMessage());
         }
     }
 
@@ -2653,10 +2039,10 @@ public final class TuiMain {
                 }
             }
             String err = str(r, "error");
-            if (!err.isBlank()) dim(terminal, "  模型列表探测失败（可手输）: " + err);
+            if (!err.isBlank()) TuiTerminal.dim(terminal, "  模型列表探测失败（可手输）: " + err);
             return out;
         } catch (Exception e) {
-            dim(terminal, "  模型列表探测失败（可手输）: " + e.getMessage());
+            TuiTerminal.dim(terminal, "  模型列表探测失败（可手输）: " + e.getMessage());
             return List.of();
         }
     }
@@ -2669,15 +2055,15 @@ public final class TuiMain {
                     + (def.isBlank() ? "" : " [" + def + "]") + ": ");
                 if (v == null || v.isBlank()) {
                     if (!def.isBlank()) return def;
-                    dim(terminal, "  模型名不能为空");
+                    TuiTerminal.dim(terminal, "  模型名不能为空");
                     continue;
                 }
                 return v.strip();
             }
             int show = Math.min(models.size(), 20);
-            println(terminal, "  可选模型（" + label + "）:");
+            TuiTerminal.println(terminal, "  可选模型（" + label + "）:");
             for (int i = 0; i < show; i++) {
-                println(terminal, "   " + (i + 1) + ") " + models.get(i));
+                TuiTerminal.println(terminal, "   " + (i + 1) + ") " + models.get(i));
             }
             String pick = reader.readLine("  选择 " + label + " 模型（序号/模型名"
                 + (def.isBlank() ? "" : "，回车用 " + def) + "）: ");
@@ -2689,7 +2075,7 @@ public final class TuiMain {
             if (pick.matches("\\d+")) {
                 int idx = Integer.parseInt(pick);
                 if (idx >= 1 && idx <= models.size()) return models.get(idx - 1);
-                dim(terminal, "  序号超出范围");
+                TuiTerminal.dim(terminal, "  序号超出范围");
                 continue;
             }
             return pick;
@@ -2710,23 +2096,23 @@ public final class TuiMain {
             state.setTraceExpanded(arg.equals("on"));
             try {
                 api.postJson("/api/settings/tui", Map.of("traceExpanded", state.traceExpanded()));
-                println(terminal, GREEN + "  ✓ 工具调用实时展开："
+                TuiTerminal.println(terminal, GREEN + "  ✓ 工具调用实时展开："
                     + (state.traceExpanded() ? "开" : "关（默认折叠）") + " · 已记住" + R);
             } catch (Exception e) {
-                println(terminal, GREEN + "  ✓ 工具调用实时展开："
+                TuiTerminal.println(terminal, GREEN + "  ✓ 工具调用实时展开："
                     + (state.traceExpanded() ? "开" : "关（默认折叠）") + R);
-                dim(terminal, "  偏好保存失败（本次会话仍生效）: " + e.getMessage());
+                TuiTerminal.dim(terminal, "  偏好保存失败（本次会话仍生效）: " + e.getMessage());
             }
             return;
         }
-        if (!arg.isEmpty()) { hint(terminal, "/trace | /trace on|off"); return; }
-        println(terminal, "  当前：工具轨迹" + (state.traceExpanded() ? "实时展开" : "默认折叠"));
-        if (state.lastToolTrace().isEmpty()) { dim(terminal, "  上一轮没有工具调用"); return; }
-        header(terminal, "上一轮工具轨迹（" + state.turnToolCount() + " 次）");
+        if (!arg.isEmpty()) { TuiTerminal.hint(terminal, "/trace | /trace on|off"); return; }
+        TuiTerminal.println(terminal, "  当前：工具轨迹" + (state.traceExpanded() ? "实时展开" : "默认折叠"));
+        if (state.lastToolTrace().isEmpty()) { TuiTerminal.dim(terminal, "  上一轮没有工具调用"); return; }
+        TuiTerminal.header(terminal, "上一轮工具轨迹（" + state.turnToolCount() + " 次）");
         for (String entry : state.lastToolTrace()) {
-            println(terminal, TuiTheme.BODY + "  " + entry.replace("\n", "\n  ") + R);
+            TuiTerminal.println(terminal, TuiTheme.BODY + "  " + entry.replace("\n", "\n  ") + R);
         }
-        dim(terminal, "  提示: /trace on 可让之后的工具调用实时展开");
+        TuiTerminal.dim(terminal, "  提示: /trace on 可让之后的工具调用实时展开");
     }
 
     /** `/margin [N] [code]` — 两融余额/融资净买入趋势（市场级，或个股明细）。 */
@@ -2742,11 +2128,11 @@ public final class TuiMain {
             + (code != null && code.matches("\\d{6}") ? "&code=" + code : "");
         Map<String, Object> st;
         try { st = Json.parse(api.getRaw(url)); }
-        catch (Exception e) { err(terminal, "两融数据不可读：" + e.getMessage()); return; }
-        if (st.get("error") != null) { err(terminal, "两融数据不可用：" + st.get("error")); return; }
-        header(terminal, code == null ? "两融 · 沪深两市（T+1）" : "两融 · " + code);
+        catch (Exception e) { TuiTerminal.err(terminal, "两融数据不可读：" + e.getMessage()); return; }
+        if (st.get("error") != null) { TuiTerminal.err(terminal, "两融数据不可用：" + st.get("error")); return; }
+        TuiTerminal.header(terminal, code == null ? "两融 · 沪深两市（T+1）" : "两融 · " + code);
         Map<?, ?> latest = st.get("latest") instanceof Map<?, ?> m ? m : Map.of();
-        if (latest.isEmpty()) { dim(terminal, "  源端暂无两融数据"); return; }
+        if (latest.isEmpty()) { TuiTerminal.dim(terminal, "  源端暂无两融数据"); return; }
         int W = TuiMarkdownRenderer.terminalWidth(terminal);
         String balance = fmtYi(dbl(latest.get("financingBalanceYi")));
         String total = fmtYi(dbl(latest.get("totalBalanceYi")));
@@ -2762,7 +2148,7 @@ public final class TuiMain {
             b1.append(" 亿   两融余额 ", TuiTheme.fg(TuiTheme.Role.MUTED));
             b1.append(total, TuiTheme.fg(TuiTheme.Role.TEXT));
             b1.append(" 亿", TuiTheme.fg(TuiTheme.Role.MUTED));
-            println(terminal, b1.toAnsi());
+            TuiTerminal.println(terminal, b1.toAnsi());
             var b2 = new AttributedStringBuilder();
             if (pct != null) {
                 b2.append("  占流通 " + pct + " · ", TuiTheme.fg(TuiTheme.Role.MUTED));
@@ -2770,18 +2156,18 @@ public final class TuiMain {
             b2.append("当日净买入 ", TuiTheme.fg(TuiTheme.Role.MUTED));
             b2.append(net, TuiTheme.bold(dbl(latest.get("financingNetYi")) >= 0 ? TuiTheme.Role.SUCCESS : TuiTheme.Role.ERROR));
             b2.append(" 亿 · " + date, TuiTheme.fg(TuiTheme.Role.MUTED));
-            println(terminal, b2.toAnsi());
+            TuiTerminal.println(terminal, b2.toAnsi());
         } else {
-            println(terminal, metricLine("融资余额", balance, "亿", TuiTheme.Role.STRONG, true));
-            println(terminal, metricLine("两融余额", total, "亿", TuiTheme.Role.TEXT, false));
-            if (pct != null) println(terminal, metricLine("占流通", pct, null, TuiTheme.Role.TEXT, false));
+            TuiTerminal.println(terminal, metricLine("融资余额", balance, "亿", TuiTheme.Role.STRONG, true));
+            TuiTerminal.println(terminal, metricLine("两融余额", total, "亿", TuiTheme.Role.TEXT, false));
+            if (pct != null) TuiTerminal.println(terminal, metricLine("占流通", pct, null, TuiTheme.Role.TEXT, false));
             TuiTheme.Role netColor = dbl(latest.get("financingNetYi")) >= 0
             ? TuiTheme.Role.SUCCESS : TuiTheme.Role.ERROR;
             if (W >= 40) {
-                println(terminal, metricLine("当日净买入", net, "亿 · " + date, netColor, true));
+                TuiTerminal.println(terminal, metricLine("当日净买入", net, "亿 · " + date, netColor, true));
             } else {
-                println(terminal, metricLine("当日净买入", net, "亿", netColor, true));
-                println(terminal, metricLine("日期", date, null, TuiTheme.Role.MUTED, false));
+                TuiTerminal.println(terminal, metricLine("当日净买入", net, "亿", netColor, true));
+                TuiTerminal.println(terminal, metricLine("日期", date, null, TuiTheme.Role.MUTED, false));
             }
         }
 
@@ -2794,19 +2180,19 @@ public final class TuiMain {
                 var c = new AttributedStringBuilder();
                 c.append("  1日 " + d1 + " 亿 · 5日净买入 " + d5 + " 亿 · 10日净买入 " + d10 + " 亿",
                     TuiTheme.fg(TuiTheme.Role.TEXT));
-                println(terminal, c.toAnsi());
+                TuiTerminal.println(terminal, c.toAnsi());
             } else if (W >= 40) {
-                println(terminal, new AttributedStringBuilder()
+                TuiTerminal.println(terminal, new AttributedStringBuilder()
                     .append("  1日 " + d1 + " 亿 · 5日 " + d5 + " 亿",
                         TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
-                println(terminal, new AttributedStringBuilder()
+                TuiTerminal.println(terminal, new AttributedStringBuilder()
                     .append("  10日 " + d10 + " 亿", TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
             } else {
-                println(terminal, new AttributedStringBuilder()
+                TuiTerminal.println(terminal, new AttributedStringBuilder()
                     .append("  1日 " + d1 + " 亿", TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
-                println(terminal, new AttributedStringBuilder()
+                TuiTerminal.println(terminal, new AttributedStringBuilder()
                     .append("  5日 " + d5 + " 亿", TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
-                println(terminal, new AttributedStringBuilder()
+                TuiTerminal.println(terminal, new AttributedStringBuilder()
                     .append("  10日 " + d10 + " 亿", TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
             }
         }
@@ -2818,8 +2204,8 @@ public final class TuiMain {
         java.util.Collections.reverse(points);   // 左旧右新
         int shown = Math.min(points.size(), 12);
         if (shown > 0) {
-            println(terminal, "");
-            println(terminal, new AttributedStringBuilder()
+            TuiTerminal.println(terminal, "");
+            TuiTerminal.println(terminal, new AttributedStringBuilder()
                 .append("  融资净买入（亿，左旧右新）", TuiTheme.fg(TuiTheme.Role.MUTED)).toAnsi());
             double maxAbs = 0;
             for (int i = points.size() - shown; i < points.size(); i++) {
@@ -2838,7 +2224,7 @@ public final class TuiMain {
                     row.append("█".repeat(Math.max(v == 0 ? 0 : 1, len)),
                         TuiTheme.fg(v >= 0 ? TuiTheme.Role.SUCCESS : TuiTheme.Role.ERROR));
                 }
-                println(terminal, row.toAnsi());
+                TuiTerminal.println(terminal, row.toAnsi());
             }
             if (points.size() >= 2) {
                 var spark = new java.util.ArrayList<Double>();
@@ -2848,12 +2234,12 @@ public final class TuiMain {
                 if (W >= 34) {
                     int maxSpark = Math.max(4, Math.min(spark.size(), W - 22));
                     var tail = spark.subList(spark.size() - maxSpark, spark.size());
-                    println(terminal, new AttributedStringBuilder()
+                    TuiTerminal.println(terminal, new AttributedStringBuilder()
                         .append("  余额趋势 " + sparkline(tail) + "  ", TuiTheme.fg(TuiTheme.Role.TEXT))
                         .append(String.format("%.0f–%.0f 亿", min, max),
                             TuiTheme.fg(TuiTheme.Role.MUTED)).toAnsi());
                 } else {
-                    println(terminal, new AttributedStringBuilder()
+                    TuiTerminal.println(terminal, new AttributedStringBuilder()
                         .append(String.format("  余额 %.0f→%.0f 亿", spark.get(0), spark.get(spark.size() - 1)),
                             TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
                 }
@@ -2861,7 +2247,7 @@ public final class TuiMain {
             for (String line : TuiMarkdownRenderer.wrapStyledMarkdown(
                 "口径：交易所 T+1 汇总；净买入=融资买入-融资偿还，余额变化含其他调整。",
                 Math.max(16, W - 2), false)) {
-                println(terminal, "  " + line);
+                TuiTerminal.println(terminal, "  " + line);
             }
         }
     }
@@ -2884,14 +2270,14 @@ public final class TuiMain {
         top = Math.max(3, Math.min(20, top));
         Map<String, Object> st;
         try { st = Json.parse(api.getRaw("/api/northbound?top=" + top)); }
-        catch (Exception e) { err(terminal, "北向数据不可读：" + e.getMessage()); return; }
-        if (st.get("error") != null) { err(terminal, "北向数据不可用：" + st.get("error")); return; }
+        catch (Exception e) { TuiTerminal.err(terminal, "北向数据不可读：" + e.getMessage()); return; }
+        if (st.get("error") != null) { TuiTerminal.err(terminal, "北向数据不可用：" + st.get("error")); return; }
         int W = TuiMarkdownRenderer.terminalWidth(terminal);
-        header(terminal, "北向 · 成交口径（沪股通+深股通）");
+        TuiTerminal.header(terminal, "北向 · 成交口径（沪股通+深股通）");
         String note = str(st, "note");
         var noteLines = TuiMarkdownRenderer.wrapStyledMarkdown(note, Math.max(16, W - 6), false);
         for (int i = 0; i < noteLines.size(); i++) {
-            println(terminal, i == 0
+            TuiTerminal.println(terminal, i == 0
                 ? "  ⚠ " + noteLines.get(i) : "    " + noteLines.get(i));
         }
 
@@ -2908,31 +2294,31 @@ public final class TuiMain {
                 b.append(total + " 亿", TuiTheme.bold(TuiTheme.Role.STRONG));
                 b.append("   沪 " + sh + " / 深 " + sz + " 亿", TuiTheme.fg(TuiTheme.Role.TEXT));
                 b.append("   " + deals + " 笔", TuiTheme.fg(TuiTheme.Role.MUTED));
-                println(terminal, b.toAnsi());
+                TuiTerminal.println(terminal, b.toAnsi());
             } else if (W >= 50) {
-                println(terminal, new AttributedStringBuilder()
+                TuiTerminal.println(terminal, new AttributedStringBuilder()
                     .append("  " + date + " 成交 ", TuiTheme.fg(TuiTheme.Role.MUTED))
                     .append(total + " 亿", TuiTheme.bold(TuiTheme.Role.STRONG)).toAnsi());
-                println(terminal, new AttributedStringBuilder()
+                TuiTerminal.println(terminal, new AttributedStringBuilder()
                     .append("  沪 " + sh + " / 深 " + sz + " 亿 · " + deals + " 笔",
                         TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
             } else {
-                println(terminal, new AttributedStringBuilder()
+                TuiTerminal.println(terminal, new AttributedStringBuilder()
                     .append("  " + date + " 成交 " + total + " 亿",
                         TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
-                println(terminal, new AttributedStringBuilder()
+                TuiTerminal.println(terminal, new AttributedStringBuilder()
                     .append("  沪 " + sh + " 亿", TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
-                println(terminal, new AttributedStringBuilder()
+                TuiTerminal.println(terminal, new AttributedStringBuilder()
                     .append("  深 " + sz + " 亿", TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
-                println(terminal, new AttributedStringBuilder()
+                TuiTerminal.println(terminal, new AttributedStringBuilder()
                     .append("  " + deals + " 笔", TuiTheme.fg(TuiTheme.Role.MUTED)).toAnsi());
             }
         }
         @SuppressWarnings("unchecked")
         var rows = st.get("top") instanceof List<?> l ? l : List.of();
         if (!rows.isEmpty()) {
-            println(terminal, "");
-            println(terminal, new AttributedStringBuilder()
+            TuiTerminal.println(terminal, "");
+            TuiTerminal.println(terminal, new AttributedStringBuilder()
                 .append("  活跃股（按成交额，亿）", TuiTheme.fg(TuiTheme.Role.MUTED)).toAnsi());
             double max = 0;
             for (Object o : rows) if (o instanceof Map<?, ?> m) max = Math.max(max, dbl(m.get("turnoverYi")));
@@ -2959,7 +2345,7 @@ public final class TuiMain {
                     }
                     b.append(String.format("  %+.2f%%", ch),
                         TuiTheme.fg(ch >= 0 ? TuiTheme.Role.SUCCESS : TuiTheme.Role.ERROR));
-                    println(terminal, b.toAnsi());
+                    TuiTerminal.println(terminal, b.toAnsi());
                 } else if (W >= 40) {
                     var b1 = new AttributedStringBuilder();
                     b1.append(String.format("  %2d ", i++), TuiTheme.fg(TuiTheme.Role.MUTED));
@@ -2968,7 +2354,7 @@ public final class TuiMain {
                         TuiTheme.fg(TuiTheme.Role.MUTED));
                     b1.append(String.format("  %+.2f%%", ch),
                         TuiTheme.fg(ch >= 0 ? TuiTheme.Role.SUCCESS : TuiTheme.Role.ERROR));
-                    println(terminal, b1.toAnsi());
+                    TuiTerminal.println(terminal, b1.toAnsi());
                     int barWidth = Math.max(4, Math.min(16, W - 24));
                     var b2 = new AttributedStringBuilder();
                     int len = max <= 0 ? 0 : (int) Math.round(amt / max * barWidth);
@@ -2978,12 +2364,12 @@ public final class TuiMain {
                         b2.append(String.format("  占比 %.1f%%", dbl(m.get("mutualRatio"))),
                             TuiTheme.fg(TuiTheme.Role.MUTED));
                     }
-                    println(terminal, b2.toAnsi());
+                    TuiTerminal.println(terminal, b2.toAnsi());
                 } else {
-                    println(terminal, new AttributedStringBuilder()
+                    TuiTerminal.println(terminal, new AttributedStringBuilder()
                         .append(String.format("  %2d ", i++) + name + " " + channel,
                             TuiTheme.fg(TuiTheme.Role.TEXT)).toAnsi());
-                    println(terminal, new AttributedStringBuilder()
+                    TuiTerminal.println(terminal, new AttributedStringBuilder()
                         .append("     " + String.format("%.2f", amt) + " 亿",
                             TuiTheme.fg(TuiTheme.Role.TEXT))
                         .append(String.format("  %+.2f%%", ch),
@@ -2997,7 +2383,7 @@ public final class TuiMain {
                         b3.append(String.format("  占比 %.1f%%", dbl(m.get("mutualRatio"))),
                             TuiTheme.fg(TuiTheme.Role.MUTED));
                     }
-                    println(terminal, b3.toAnsi());
+                    TuiTerminal.println(terminal, b3.toAnsi());
                 }
             }
         }
@@ -3041,12 +2427,12 @@ public final class TuiMain {
         try {
             st = Json.parse(api.getRaw("/api/setup"));
         } catch (Exception e) {
-            err(terminal, "设置状态不可读：" + e.getMessage());
+            TuiTerminal.err(terminal, "设置状态不可读：" + e.getMessage());
             return;
         }
-        header(terminal, "配置状态");
+        TuiTerminal.header(terminal, "配置状态");
         Map<?, ?> llm = st.get("llm") instanceof Map<?, ?> m ? m : Map.of();
-        println(terminal, "  LLM    : " + (Boolean.TRUE.equals(llm.get("configured"))
+        TuiTerminal.println(terminal, "  LLM    : " + (Boolean.TRUE.equals(llm.get("configured"))
             ? "已配置 " + llm.get("masked") + " · provider " + llm.get("providerId")
                 + " · " + llm.get("fastModel") + " / " + llm.get("deepModel")
                 + " · 网关 " + llm.get("baseUrl")
@@ -3055,7 +2441,7 @@ public final class TuiMain {
         Map<?, ?> search = st.get("search") instanceof Map<?, ?> m ? m : Map.of();
         Map<?, ?> web = st.get("webTools") instanceof Map<?, ?> m ? m : Map.of();
         Object effective = search.get("effective");
-        println(terminal, "  联网   : " + (Boolean.TRUE.equals(web.get("enabled")) ? "开" : "关")
+        TuiTerminal.println(terminal, "  联网   : " + (Boolean.TRUE.equals(web.get("enabled")) ? "开" : "关")
             + " · 后端链 " + search.get("backends")
             + " · 生效 " + effective
             + (Boolean.TRUE.equals(search.get("configured"))
@@ -3063,10 +2449,10 @@ public final class TuiMain {
 
         try {
             var boot = Json.parse(api.getRaw("/api/boot/status"));
-            println(terminal, "  数据   : " + statusLine(boot, barWidth(terminal, 8), ""));
+            TuiTerminal.println(terminal, "  数据   : " + statusLine(boot, barWidth(terminal, 8), ""));
             printReadinessIssues(terminal, boot);
         } catch (Exception e) {
-            println(terminal, "  数据   : 状态不可读（" + e.getMessage() + "）");
+            TuiTerminal.println(terminal, "  数据   : 状态不可读（" + e.getMessage() + "）");
         }
     }
 
@@ -3083,7 +2469,7 @@ public final class TuiMain {
                     String code = String.valueOf(e.get("code"));
                     boolean failed = "diagnosis.failed".equals(String.valueOf(e.get("type")));
                     if (failed) {
-                        err(terminal, "✗ " + code + " 诊断失败"
+                        TuiTerminal.err(terminal, "✗ " + code + " 诊断失败"
                             + (e.get("error") != null ? "：" + e.get("error") : ""));
                         continue;
                     }
@@ -3298,7 +2684,7 @@ public final class TuiMain {
         }
     }
 
-    private static String str(Map<String, Object> m, String k) {
+    static String str(Map<String, Object> m, String k) {
         Object v = m != null ? m.get(k) : null;
         return v != null ? String.valueOf(v) : "";
     }

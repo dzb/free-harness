@@ -1,10 +1,10 @@
 package com.jujin.harness.app.tui;
 
-import com.jujin.harness.app.tui.TuiMain.StreamEventKind;
+import com.jujin.harness.app.tui.TuiChatView.StreamEventKind;
 import org.junit.jupiter.api.Test;
 
-import static com.jujin.harness.app.tui.TuiMain.classifyStreamEvent;
-import static com.jujin.harness.app.tui.TuiMain.formatElapsed;
+import static com.jujin.harness.app.tui.TuiChatView.classifyStreamEvent;
+import static com.jujin.harness.app.tui.TuiChatView.formatElapsed;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** TUI 直接消费 SAEP 事件；旧 status 协议已移除。 */
@@ -12,6 +12,18 @@ class TuiStreamEventTest {
 
     private static String ev(String event, String payloadJson) {
         return "{\"event\":\"" + event + "\",\"payload\":" + payloadJson + "}";
+    }
+
+    /** 测试视图：结果走 ChatView.renderChat（同 TuiMain 回调），审批卡回调空实现。 */
+    private static TuiChatView view(boolean traceExpanded) {
+        var state = new TuiSessionState();
+        state.setTraceExpanded(traceExpanded);
+        var holder = new TuiChatView[1];
+        var chatView = new TuiChatView(new TuiApiClient("http://localhost"), state,
+            (data, terminal, streamed) -> holder[0].renderChat(data, terminal, streamed),
+            (data, terminal) -> { });
+        holder[0] = chatView;
+        return chatView;
     }
 
     @Test
@@ -42,7 +54,7 @@ class TuiStreamEventTest {
         var term = new org.jline.terminal.impl.DumbTerminal("test", "dumb",
             new java.io.ByteArrayInputStream(new byte[0]), out,
             java.nio.charset.StandardCharsets.UTF_8);
-        var waiter = new TuiMain.SpinWaiter(term);
+        var waiter = new TuiChatView.SpinWaiter(term);
         try {
             waiter.start("等待模型响应");
             Thread.sleep(260);
@@ -67,12 +79,11 @@ class TuiStreamEventTest {
             new java.io.ByteArrayInputStream(new byte[0]), out,
             java.nio.charset.StandardCharsets.UTF_8);
         try {
-            var tui = new TuiMain("http://localhost");
-            tui.setTraceExpanded(traceExpanded);
+            var tui = view(traceExpanded);
             var body = new StringBuilder();
             for (String e : events) body.append("data: ").append(e).append('\n');
             tui.readChatStream(new java.io.BufferedReader(new java.io.StringReader(body.toString())),
-                term, new TuiMain.SpinWaiter(term));
+                term, new TuiChatView.SpinWaiter(term));
         } finally {
             term.close();
         }
@@ -106,14 +117,14 @@ class TuiStreamEventTest {
             java.nio.charset.StandardCharsets.UTF_8);
         java.util.Map<String, Object> result;
         try {
-            var tui = new TuiMain("http://localhost");
+            var tui = view(false);
             var body = "data: " + ev("system.reset", "{}") + "\n"
                 + "data: " + ev("system.start", "{}") + "\n"
                 + "data: " + ev("run.result",
                     "{\"data\":{\"type\":\"APPROVAL_REQUEST\",\"cards\":[]}}") + "\n"
                 + "data: " + ev("system.done", "{}") + "\n";
             result = tui.readChatStream(new java.io.BufferedReader(new java.io.StringReader(body)),
-                term, new TuiMain.SpinWaiter(term), true);
+                term, new TuiChatView.SpinWaiter(term), true);
         } finally {
             term.close();
         }
@@ -191,14 +202,14 @@ class TuiStreamEventTest {
             new java.io.ByteArrayInputStream(new byte[0]), out,
             java.nio.charset.StandardCharsets.UTF_8);
         try {
-            var tui = new TuiMain("http://localhost");
+            var tui = view(false);
             String first = "data: " + ev("system.start", "{}") + "\n"
                 + "data: " + ev("tool.start",
                     "{\"index\":0,\"callId\":\"c0\",\"name\":\"memory_search\",\"args\":\"profile\"}") + "\n"
                 + "data: " + ev("run.result",
                     "{\"data\":{\"type\":\"APPROVAL_REQUEST\",\"cards\":[]}}") + "\n";
             tui.readChatStream(new java.io.BufferedReader(new java.io.StringReader(first)),
-                term, new TuiMain.SpinWaiter(term));
+                term, new TuiChatView.SpinWaiter(term));
 
             String resumed = "data: " + ev("system.start", "{}") + "\n"
                 + "data: " + ev("tool.start",
@@ -207,7 +218,7 @@ class TuiStreamEventTest {
                 + "data: " + ev("message.delta", "{\"index\":1,\"delta\":\"已保存\"}") + "\n"
                 + "data: " + ev("run.result", "{\"data\":{\"type\":\"TEXT\",\"text\":\"已保存\"}}") + "\n";
             tui.readChatStream(new java.io.BufferedReader(new java.io.StringReader(resumed)),
-                term, new TuiMain.SpinWaiter(term), true);
+                term, new TuiChatView.SpinWaiter(term), true);
         } finally {
             term.close();
         }
