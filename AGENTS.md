@@ -221,7 +221,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 
 存量旧布局由启动迁移自动收编（VACUUM INTO 快照 → 逐表复制 → 行数校验 → 旧库 `.bak` 留档），先于目录初始化执行。
 
-**研究时点边界：** `fin_data` 自 2019-12、`factor_daily` 自 2021-05-31、`universe_history` 自 2026-12-03；更早区间不能宣称 PIT 完整或无幸存者偏差（详见 `docs/personal-investment-data-audit-2026-12-08.md`）。
+**研究时点边界：** `fin_data` 自 2019-12、`factor_daily` 自 2021-05-31、`universe_history` 自 2026-12-03；更早区间不能宣称 PIT 完整或无幸存者偏差（数据边界以 `STORAGE.md` 与代码为准）。
 
 ## Conventions
 
@@ -335,8 +335,5 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 
 **历史审计与研究记录（按需）**
 
-- `AUDIT-2026-11-19-R4.md` / `docs/agent-harness-prompt-audit-2026-12-07.md`
-- `docs/personal-research-agent-audit-2026-12-05.md` / `docs/personal-investment-data-audit-2026-12-08.md`
-- `docs/storage-backtest-factor-audit-2026-12-06.md` / `docs/factor-alpha-research.md` / `docs/alt-data-coverage.md`
+- `docs/factor-alpha-research.md` / `docs/alt-data-coverage.md`
 - `docs/backtest-panel-performance.md` / `docs/aigu-ablation-2026-12-03.md`
-- `docs/audit-replay-2026-12-05.py` / `docs/audit-evidence/`

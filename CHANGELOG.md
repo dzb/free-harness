@@ -17,6 +17,15 @@
   journal 清理不能阻止重启复活旧内容；后续已改为只有落盘成功才清理
   （见「truncate 落盘结果驱动 journal 清理」）。
 
+## Unreleased — 历史裁剪
+
+- 从全部 Git 历史移除审计/个人数据/证据文档：`AUDIT-*`、`EXCEPTION_AUDIT*`、
+  `docs/agent-harness-prompt-audit-*`、`docs/personal-*-audit-*`、
+  `docs/storage-backtest-factor-audit-*`、`docs/audit-replay-*`、`docs/audit-evidence/`。
+- 测试假密钥替换为 `dummy-key-9876`；裁剪前 mirror 备份见仓库外
+  `/Users/dzb/Projects/free-harness-pre-trim-20261210.git`。
+- 说明：历史重写只影响 Git 对象；已公开期间的克隆/缓存/派生仓库无法由本操作撤回。
+
 ## Unreleased — 已知债务归档
 
 - 新增 `docs/known-debt.md`，归档测试环境/CI、journal 恢复、truncate/HTTP 与本地认证的
