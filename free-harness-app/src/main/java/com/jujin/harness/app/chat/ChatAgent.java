@@ -72,8 +72,8 @@ public final class ChatAgent {
     private final DocumentChunkStore documentChunks;
     /** sessions 根（运行旁路日志/附件/块 sidecar 共用；null = 不落盘）。 */
     private final java.nio.file.Path sessionsDir;
-    /** 本进程内已 abandon 的 journal：消息未落盘时先不恢复，等下次进程启动再恢复。 */
-    private final AbandonedJournalSeal abandonedJournals = new AbandonedJournalSeal();
+    /** 运行旁路 journal 生命周期（B3b 抽出；sessionsDir=null 时全部 no-op）。 */
+    private final ChatJournalService journals;
     /** 读路径 sidecar 对账的独立标记；不得占用协调器的运行槽位。 */
     private final java.util.Set<String> sidecarReconciling =
         java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -155,6 +155,7 @@ public final class ChatAgent {
         this.documentChunks = documentChunks;
         this.sessionsDir = sessionPersist
             ? com.jujin.harness.kernel.DataLayout.sessionsDir() : null;
+        this.journals = new ChatJournalService(sessionsDir);
         this.attachments = new ChatAttachments(sessionsDir);
         this.blockStore = new ChatBlockStore(sessionsDir);
     }
@@ -267,8 +268,8 @@ public final class ChatAgent {
             userId, sessionId, userMessage, attachments.size());
 
         // 运行旁路日志：流式增量/工具轨迹落 NDJSON；崩溃后可恢复部分回答
-        journal = ChatRunJournal.start(sessionsDir, sessionId, userId, userMessage);
-        if (journal != null) listener = journal.wrap(listener);
+        journal = journals.start(sessionId, userId, userMessage);
+        listener = journals.wrap(journal, listener);
 
         // 保存用户消息到历史（可见消息带 📎 名称行；附件内容本身不落盘）
         String displayMessage = userMessage
@@ -345,13 +346,7 @@ public final class ChatAgent {
                     com.jujin.harness.diagnosis.LlmErrors.classify(e)));
         }
         } finally {
-            if (journal != null) {
-                if (run.lastAppendPersisted()) journal.finish("closed");
-                else {
-                    abandonedJournals.register(sessionId, journal.runId(), journal.file());
-                    journal.abandon("final message not persisted");
-                }
-            }
+            journals.finish(journal, sessionId, run.lastAppendPersisted());
             Thread.interrupted();   // 清掉 stop() 留下的中断位，避免污染复用的服务线程
             coordinator.clearCurrent();
             run.close();
@@ -1057,7 +1052,7 @@ public final class ChatAgent {
         if (active != null) active.setLastAppendPersisted(result.persisted());
         if (result.persisted()) {
             cleanupSidecars(blockStore, sessionId, result.evicted());
-            abandonedJournals.seal(sessionId);
+            journals.seal(sessionId);
         }
     }
 
@@ -1154,8 +1149,8 @@ public final class ChatAgent {
     private void recoverIncompleteRuns(String sessionId) {
         if (sessionsDir == null || sessionId == null || sessionId.isBlank()) return;
         if (coordinator.active(sessionId) != null) return;
-        ChatRunJournal.recover(sessionsDir, sessionId, r -> {
-            if (abandonedJournals.skipped(sessionId, r.runId())) return false;
+        // 服务内部过滤本进程已 abandon 的 run（保留无 end 的 journal 给下次进程）
+        journals.recover(sessionId, r -> {
             String head = "⚠️ 上次运行在生成中中断"
                 + (r.startedAt().isBlank() ? "" : "（开始于 " + r.startedAt() + "）")
                 + "。以下为已生成的部分内容：\n\n";
@@ -1193,8 +1188,8 @@ public final class ChatAgent {
         return chatMemory.sessionAccount(sessionId);
     }
 
-    /** 测试/同包恢复流程：abandon journal 登记。 */
-    AbandonedJournalSeal abandonedJournals() { return abandonedJournals; }
+    /** 测试/同包流程：journal 生命周期服务（含 abandon 登记）。 */
+    ChatJournalService journals() { return journals; }
 
     /** 测试用：运行控制协调器（不改公开 API）。 */
     ChatRunCoordinator coordinator() { return coordinator; }
@@ -1221,7 +1216,7 @@ public final class ChatAgent {
             var truncated = chatMemory.truncateFromWithResult(sessionId, index);
             if (truncated.persisted()) {
                 for (var message : truncated.removed()) cleanupSidecars(blockStore, sessionId, message);
-                if (!truncated.removed().isEmpty()) abandonedJournals.seal(sessionId);
+                if (!truncated.removed().isEmpty()) journals.seal(sessionId);
             }
             return new TruncateOutcome(truncated.removed().size(), truncated.persisted());
         } finally {
@@ -1264,7 +1259,7 @@ public final class ChatAgent {
             var truncated = chatMemory.truncateFromWithResult(sessionId, userIdx);
             if (truncated.persisted()) {
                 for (var message : truncated.removed()) cleanupSidecars(blockStore, sessionId, message);
-                if (!truncated.removed().isEmpty()) abandonedJournals.seal(sessionId);
+                if (!truncated.removed().isEmpty()) journals.seal(sessionId);
             }
             return new Regenerated(prompt, attachments, truncated.persisted());
         } finally {
@@ -1324,7 +1319,7 @@ public final class ChatAgent {
             var truncated = chatMemory.truncateFromWithResult(sessionId, userIdx);
             if (truncated.persisted()) {
                 for (var message : truncated.removed()) cleanupSidecars(blockStore, sessionId, message);
-                if (!truncated.removed().isEmpty()) abandonedJournals.seal(sessionId);
+                if (!truncated.removed().isEmpty()) journals.seal(sessionId);
             }
             return new EditOutcome(true, truncated.persisted());
         } finally {
@@ -1361,8 +1356,7 @@ public final class ChatAgent {
                 LOG.warn("Session consolidation dispatch failed: {}", e.getMessage());
             }
             coordinator.clearSessionQueue(sessionId);
-            ChatRunJournal.clear(sessionsDir, sessionId);
-            abandonedJournals.drop(sessionId);
+            journals.clear(sessionId);
             goals.clear(sessionId);
             chatMemory.clearSession(sessionId);
             if (blockStore != null) blockStore.deleteSession(sessionId);   // 工具结果 sidecar
@@ -1545,18 +1539,12 @@ public final class ChatAgent {
             run.bind(Thread.currentThread());
             // 续跑也是生成中的一轮：崩溃时靠旁路日志恢复已流出的部分回答。
             String resumeUser = chatMemory.userIdOf(peek.sessionId());
-            journal = ChatRunJournal.start(sessionsDir, peek.sessionId(),
+            journal = journals.start(peek.sessionId(),
                 resumeUser == null ? DEFAULT_USER_ID : resumeUser, "[审批恢复]");
-            if (journal != null) listener = journal.wrap(listener);
+            listener = journals.wrap(journal, listener);
             return resumeAdmitted(toolCallId, decision, sessionId, listener);
         } finally {
-            if (journal != null) {
-                if (run.lastAppendPersisted()) journal.finish("closed");
-                else {
-                    abandonedJournals.register(sessionId, journal.runId(), journal.file());
-                    journal.abandon("final message not persisted");
-                }
-            }
+            journals.finish(journal, sessionId, run.lastAppendPersisted());
             Thread.interrupted();
             coordinator.clearCurrent();
             run.close();

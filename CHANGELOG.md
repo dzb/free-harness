@@ -3,6 +3,18 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — B3b ChatJournalService
+
+- 新增 `ChatJournalService`：从 `ChatAgent` 抽出 journal 的开启/包装 listener/
+  收尾/abandon/恢复/封存/清理；`sessionsDir=null` 时全部 no-op。
+- `ChatAgent` 删除 `abandonedJournals` 字段，chat/resume 的 journal 生命周期、
+  `recoverIncompleteRuns` 的 skipped 过滤、truncate 后 seal、clearSession 的
+  journal 清理全部委托 service；`ChatRunJournal` 文件格式与恢复语义不变。
+- `finish(persisted)` 保持“成功写 end:closed / 未落盘登记 abandon”分支；
+  `ChatTruncateSealTest` 改走 service accessor。
+- `ChatJournalService` 对 null/blank session 做显式 no-op，避免 `clear("")`
+  误删 runs 根目录。
+
 ## Unreleased — B3a ChatApprovalService
 
 - 新增 `ChatApprovalService`：从 `ChatAgent` 抽出 HITL 挂起单、会话审批模式/记忆

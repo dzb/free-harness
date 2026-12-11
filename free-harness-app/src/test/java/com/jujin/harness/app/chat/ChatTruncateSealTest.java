@@ -41,7 +41,7 @@ class ChatTruncateSealTest {
         sessions.addMessage(sid, ChatMessage.assistant("旧回答"));
 
         var chat = agent(sessions);
-        var seal = chat.abandonedJournals();
+        var seal = chat.journals().abandoned();
         Path journal = dir.resolve("journal.jsonl");
         Files.writeString(journal, "{}\n");
         seal.register(sid, "r1", journal);

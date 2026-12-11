@@ -39,8 +39,8 @@ Track B  Session & Run Infra
   B1 ChatSessionRepository                                  ✅
   B2 ChatRunCoordinator（准入/队列/插话/停止）             ✅
   B3a ChatApprovalService（挂起单/模式/审计）               ✅
-  B3b ChatJournalService（journal 生命周期/恢复）            ⏳ 下一刀
-  B3c ChatResumeCoordinator（续跑编排）                      ⏳
+  B3b ChatJournalService（journal 生命周期/恢复）            ✅
+  B3c ChatResumeCoordinator（续跑编排）                      ⏳ 下一刀
   B4 ChatHandlers 拆路由组                                  ⏳
   B5 TUI 只留渲染                                           ⏳
 

@@ -50,7 +50,8 @@
 
 ## 运行旁路日志
 
-`ChatRunJournal` 写 `sessions/runs/{sessionId}/{runId}.jsonl`：
+`ChatRunJournal` 写 `sessions/runs/{sessionId}/{runId}.jsonl`；生命周期（开启/收尾/
+恢复/封存/清理）由 `ChatJournalService` 管理：
 
 ```json
 {"t":"start","runId":"r-...","userId":"local","message":"...","ts":"..."}
