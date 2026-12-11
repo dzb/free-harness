@@ -64,20 +64,16 @@ public final class ChatAgent {
     private final AbilityRegistry abilities;
     private final ToolRuntime toolRuntime;
     private final com.jujin.harness.market.store.CachedDataReader localDataStore;
-    private final ChatHitlStore hitlStore = new ChatHitlStore();
     /** 会话运行控制：准入/停止/插话/排队（Phase 4 抽出，行为与内联版一致）。 */
     private final ChatRunCoordinator coordinator = new ChatRunCoordinator();
+    /** 审批侧状态：挂起单/模式与记忆/决策审计（B3a 抽出，行为与内联版一致）。 */
+    private final ChatApprovalService approvals = new ChatApprovalService();
     private final GoalStore goals;
     private final DocumentChunkStore documentChunks;
     /** sessions 根（运行旁路日志/附件/块 sidecar 共用；null = 不落盘）。 */
     private final java.nio.file.Path sessionsDir;
     /** 本进程内已 abandon 的 journal：消息未落盘时先不恢复，等下次进程启动再恢复。 */
     private final AbandonedJournalSeal abandonedJournals = new AbandonedJournalSeal();
-    /** 审批决策审计（append-only JSONL；不参与权限判定，写失败不阻断审批）。 */
-    private final ApprovalAudit approvalAudit = new ApprovalAudit();
-    /** 会话级审批上下文：模式 + 「总是允许」记忆。重启丢失（宁可多问一次）。 */
-    private final java.util.concurrent.ConcurrentHashMap<String, ApprovalScope> approvalScopes =
-        new java.util.concurrent.ConcurrentHashMap<>();
     /** 读路径 sidecar 对账的独立标记；不得占用协调器的运行槽位。 */
     private final java.util.Set<String> sidecarReconciling =
         java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -232,7 +228,7 @@ public final class ChatAgent {
         }
 
         // 会话受理：有未决审批或已有运行流时拒绝新输入——避免两个 run 共享同一 history/工具状态。
-        var pending = hitlStore.list(sessionId);
+        var pending = approvals.pending(sessionId);
         if (!pending.isEmpty()) {
             int waitCards = pending.stream().mapToInt(x -> x.undecided().size()).sum();
             return ChatResponse.busy(sessionId, waitCards,
@@ -1140,7 +1136,7 @@ public final class ChatAgent {
         if (blockStore != null && coordinator.active(sessionId) == null
             && sidecarReconciling.add(sessionId)) {
             try {
-                if (coordinator.active(sessionId) == null && hitlStore.list(sessionId).isEmpty()) {
+                if (coordinator.active(sessionId) == null && approvals.pending(sessionId).isEmpty()) {
                     // 快照必须在标记内重取：不要用进入前的旧视图删新 sidecar。
                     blockStore.reconcile(sessionId, chatMemory.getMessages(sessionId));
                 }
@@ -1219,7 +1215,7 @@ public final class ChatAgent {
         var run = coordinator.tryAcquire(sessionId);
         if (run == null) throw new SessionBusyException(status(sessionId));
         try {
-            if (!hitlStore.list(sessionId).isEmpty()) {
+            if (!approvals.pending(sessionId).isEmpty()) {
                 throw new SessionBusyException(status(sessionId));
             }
             var truncated = chatMemory.truncateFromWithResult(sessionId, index);
@@ -1246,7 +1242,7 @@ public final class ChatAgent {
         var run = coordinator.tryAcquire(sessionId);
         if (run == null) throw new SessionBusyException(status(sessionId));
         try {
-            if (!hitlStore.list(sessionId).isEmpty()) {
+            if (!approvals.pending(sessionId).isEmpty()) {
                 throw new SessionBusyException(status(sessionId));
             }
             var messages = chatMemory.getMessages(sessionId);
@@ -1302,7 +1298,7 @@ public final class ChatAgent {
         var run = coordinator.tryAcquire(sessionId);
         if (run == null) throw new SessionBusyException(status(sessionId));
         try {
-            if (!hitlStore.list(sessionId).isEmpty()) {
+            if (!approvals.pending(sessionId).isEmpty()) {
                 throw new SessionBusyException(status(sessionId));
             }
             var messages = chatMemory.getMessages(sessionId);
@@ -1350,13 +1346,13 @@ public final class ChatAgent {
             throw new SessionBusyException(status(sessionId));
         }
         try {
-            var pending = hitlStore.list(sessionId);
+            var pending = approvals.pending(sessionId);
             if (!pending.isEmpty()) {
                 int cards = pending.stream().mapToInt(x -> x.undecided().size()).sum();
                 throw new SessionBusyException(new ChatSessionStatus(sessionId,
                     false, false, cards, 0, null, 0L, false, true, false));
             }
-            hitlStore.removeSession(sessionId);
+            approvals.removeSession(sessionId);
             // 会话收尾巩固（memory-design §3 M2 L1）：同步快照（删文件前最后机会）+ 异步提炼——
             // 同步 fast model 会拖住 DELETE 线程数分钟（审计 P1-3）
             try {
@@ -1369,7 +1365,6 @@ public final class ChatAgent {
             abandonedJournals.drop(sessionId);
             goals.clear(sessionId);
             chatMemory.clearSession(sessionId);
-            approvalScopes.remove(sessionId);
             if (blockStore != null) blockStore.deleteSession(sessionId);   // 工具结果 sidecar
         } finally {
             run.close();
@@ -1378,12 +1373,11 @@ public final class ChatAgent {
 
     /** 会话级审批上下文（模式 + 总是允许记忆）。 */
     public ApprovalScope approvalScope(String sessionId) {
-        String key = sessionId == null || sessionId.isBlank() ? "__default" : sessionId;
-        return approvalScopes.computeIfAbsent(key, k -> ApprovalScope.ask());
+        return approvals.scope(sessionId);
     }
 
     public ApprovalMode approvalMode(String sessionId) {
-        return approvalScope(sessionId).mode();
+        return approvals.mode(sessionId);
     }
 
     /** 当前线程是否已收到停止请求（供 AgentRunner/工具循环检查）。 */
@@ -1398,7 +1392,7 @@ public final class ChatAgent {
             return new ChatSessionStatus("", false, false, 0, 0, null, 0L, false, false, true);
         }
         var run = coordinator.status(sessionId);
-        var pending = hitlStore.list(sessionId);
+        var pending = approvals.pending(sessionId);
         int pendingCards = pending.stream().mapToInt(p -> p.undecided().size()).sum();
         boolean occupied = run.busy() || !pending.isEmpty();
         return new ChatSessionStatus(sessionId, run.busy(), false, pendingCards,
@@ -1454,7 +1448,7 @@ public final class ChatAgent {
     /** 当前 run 收尾后启动下一条排队消息（虚拟线程，不占 HTTP 线程）。 */
     private void maybeStartQueued(String sessionId) {
         // 还有未决审批时先不启动：等最后一张卡续跑完再触发，避免队列线程空转 15 分钟。
-        if (!hitlStore.list(sessionId).isEmpty()) return;
+        if (!approvals.pending(sessionId).isEmpty()) return;
         var item = coordinator.claimQueued(sessionId);
         if (item == null) return;
         try {
@@ -1503,12 +1497,12 @@ public final class ChatAgent {
     }
 
     public void setApprovalMode(String sessionId, ApprovalMode mode) {
-        approvalScope(sessionId).setMode(mode);
+        approvals.setMode(sessionId, mode);
     }
 
     /** 当前会话所有未决批次（TUI / 刷新页面后恢复审批卡）。 */
     public List<ChatHitlStore.Pending> pendingApprovals(String sessionId) {
-        return hitlStore.list(sessionId);
+        return approvals.pending(sessionId);
     }
 
     /**
@@ -1537,7 +1531,7 @@ public final class ChatAgent {
     /** 流式恢复入口：listener 只在本批最后一张卡真正续跑时收到增量。 */
     public ChatResponse resume(String toolCallId, ApprovalDecision decision, String sessionId,
                                ChatListener listener) {
-        var peek = hitlStore.get(toolCallId);
+        var peek = approvals.get(toolCallId);
         if (peek == null) return null;
         if (sessionId == null || !sessionId.equals(peek.sessionId())) return null;
         var run = coordinator.tryAcquire(peek.sessionId());
@@ -1574,7 +1568,11 @@ public final class ChatAgent {
 
     private ChatResponse resumeAdmitted(String toolCallId, ApprovalDecision decision,
                                         String sessionId, ChatListener listener) {
-        var result = hitlStore.decide(sessionId, toolCallId, decision);
+        // 审计归属必须是决策前的会话/运行绑定（decision 后 complete 批次已移出内存）
+        var auditUser = chatMemory.userIdOf(sessionId);
+        var beforeDecision = approvals.get(toolCallId);
+        var auditAccount = accountOfRun(beforeDecision != null ? beforeDecision.run() : null);
+        var result = approvals.decide(sessionId, toolCallId, decision, auditUser, auditAccount);
         if (result == null) return null;   // 不存在/过期/跨会话
         var pend = result.pending();
         var scope = approvalScope(pend.sessionId());
@@ -1584,20 +1582,9 @@ public final class ChatAgent {
             return ChatResponse.text("该审批已提交，正在恢复对话。");
         }
 
-        var auditUser = chatMemory.userIdOf(pend.sessionId());
-        var auditAccount = accountOfRun(pend.run());
-        var auditCall = pend.call(toolCallId);
-        if (auditCall != null) {
-            approvalAudit.decision(pend.sessionId(), auditUser, auditAccount, pend,
-                auditCall, decision, pend.degraded());
-        }
-        if (result.complete()) {
-            approvalAudit.batchComplete(pend.sessionId(), auditUser, auditAccount, pend);
-        }
-
         if (!result.complete()) {
             // 并发决策竞态：另一请求可能已补齐本批并移出；这时不能再展示已失效的卡。
-            if (hitlStore.getBatch(pend.batchId()) == null) {
+            if (approvals.getBatch(pend.batchId()) == null) {
                 return ChatResponse.text("该审批已由另一请求完成，正在恢复对话。");
             }
             LOG.info("HITL decision recorded: {} (session {}) — {} card(s) remaining",
@@ -1702,18 +1689,8 @@ public final class ChatAgent {
     /** 把一次挂起登记为批次并落盘（元数据可恢复，suspension/run 仅内存）。 */
     private ChatHitlStore.Pending storePending(String sessionId,
             com.jujin.harness.agent.runner.AgentRunner.Suspended e, Map<String, Object> run) {
-        String batchId = "b-" + java.util.UUID.randomUUID().toString()
-            .replace("-", "").substring(0, 16);
-        var calls = e.pendingApprovals.stream()
-            .map(p -> new ChatHitlStore.Call(p.callId(), p.toolName(), p.argsJson(),
-                p.reason(), p.readOnly(), p.alwaysAsk()))
-            .toList();
-        var pending = new ChatHitlStore.Pending(sessionId, batchId, calls, Map.of(), e,
-            ChatRunState.serialize(run), java.time.Instant.now().toString());
-        hitlStore.put(pending);
-        approvalAudit.batchOpen(sessionId, chatMemory.userIdOf(sessionId), accountOfRun(run),
-            pending);
-        return pending;
+        return approvals.register(sessionId, e, run,
+            chatMemory.userIdOf(sessionId), accountOfRun(run));
     }
 
     private static String accountOfRun(Map<String, Object> run) {

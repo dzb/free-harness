@@ -3,6 +3,16 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — B3a ChatApprovalService
+
+- 新增 `ChatApprovalService`：从 `ChatAgent` 抽出 HITL 挂起单、会话审批模式/记忆
+  与 `ApprovalAudit` 决策审计；`register/decide/removeSession` 保持批次覆盖、逐卡
+  决策、complete 后原子移除、degraded/重复/跨会话语义。
+- `ChatAgent` 删除 `hitlStore` / `approvalScopes` / `approvalAudit` 字段，公开
+  `approvalScope/approvalMode/setApprovalMode/pendingApprovals` 委托 service；
+  resume 引擎编排与 journal 仍在 ChatAgent（B3b/B3c）。
+- 审计行为不变：batch_open / decision / batch_complete；重复决策不重复写审计。
+
 ## Unreleased — 只读子代理（Phase 6）
 
 - 新增 `SubagentAbility.task`：把一段独立只读研究委托给子代理；子代理有独立
