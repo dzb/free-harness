@@ -76,7 +76,7 @@ final class TuiStatusController {
         if (state.pendingCallId() == null) pending = 0;
         state.setStatusSnapshot(new TuiStatusLine.Snapshot(s.online(), s.account(),
             state.activeSessionId(), false, pending, s.queuedChat(), s.queuedSteers(),
-            s.queueState()));
+            s.queueState(), s.unreadNotices()));
     }
     TuiStatusLine.Snapshot fetchSnapshot() {
         long now = System.currentTimeMillis();
@@ -94,6 +94,8 @@ final class TuiStatusController {
         int steers = 0;
         int queued = 0;
         String queueState = "";
+        var previous = state.statusSnapshot();
+        int unreadNotices = previous == null ? 0 : previous.unreadNotices();
         try {
             String path = "/api/chat/status?userId=" + ChatAgent.DEFAULT_USER_ID
                 + "&accountId=" + java.net.URLEncoder.encode(state.activeAccountId(), StandardCharsets.UTF_8);
@@ -121,9 +123,29 @@ final class TuiStatusController {
             // 队列接口失败不影响状态行主体
         }
 
+        if (state.activeSessionId() != null && !state.activeSessionId().isBlank()) {
+            try {
+                String path = "/api/program/notices?sessionId="
+                    + java.net.URLEncoder.encode(state.activeSessionId(), StandardCharsets.UTF_8)
+                    + "&userId=" + ChatAgent.DEFAULT_USER_ID
+                    + "&accountId=" + java.net.URLEncoder.encode(
+                        state.activeAccountId(), StandardCharsets.UTF_8)
+                    + "&unreadOnly=true";
+                var inbox = TuiJson.Json.parse(api.getRaw(path, 2));
+                // TuiJson 会把非法 JSON 回落空 map；缺 unread 视为失败，保留旧值。
+                if (!(inbox.get("unread") instanceof Number n)) {
+                    throw new IllegalStateException("notices response missing unread");
+                }
+                unreadNotices = Math.max(0, n.intValue());
+            } catch (Exception ignored) {
+                // 通知接口失败/解析失败：保留上一快照值（首次 0），不打断状态行
+            }
+        }
+
         state.setStatusSnapshot(new TuiStatusLine.Snapshot(online,
             "default".equals(state.activeAccountId()) ? "local" : state.activeAccountId(),
-            state.activeSessionId(), busy, pending, queued, steers, queueState));
+            state.activeSessionId(), busy, pending, queued, steers, queueState,
+            unreadNotices));
         state.setStatusFetchedAt(now);
         state.setStatusSession(state.activeSessionId());
         state.setStatusAccount(state.activeAccountId());

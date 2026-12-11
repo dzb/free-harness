@@ -57,6 +57,7 @@ class TuiCommandRouterTest {
             "/help", "/h"));
         m.put("settings", new Recorder("/setup", "/key", "/web", "/status", "/theme"));
         m.put("data", new Recorder("/backfill", "/coverage", "/margin", "/north"));
+        m.put("program", new Recorder("/notices"));
         return m;
     }
 

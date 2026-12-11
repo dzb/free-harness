@@ -27,6 +27,9 @@ class TuiStatusControllerTest {
     private String baseUrl;
     private TuiSessionState state;
     private TuiStatusController status;
+    private final java.util.concurrent.atomic.AtomicInteger noticesUnread =
+        new java.util.concurrent.atomic.AtomicInteger();
+    private volatile boolean noticesFail;
 
     @BeforeEach
     void start() throws Exception {
@@ -37,6 +40,16 @@ class TuiStatusControllerTest {
         server.createContext("/api/chat/status", ex -> respond(ex,
             "{\"busy\":true,\"pendingHitl\":2,\"queuedSteers\":1}"));
         server.createContext("/api/chat/queue", ex -> respond(ex, "{\"state\":\"queued\"}"));
+        server.createContext("/api/program/notices", ex -> {
+            if (noticesFail) {
+                byte[] body = "boom".getBytes(StandardCharsets.UTF_8);
+                ex.sendResponseHeaders(500, body.length);
+                ex.getResponseBody().write(body);
+                ex.close();
+                return;
+            }
+            respond(ex, "{\"unread\":" + noticesUnread.get() + "}");
+        });
         server.createContext("/api/tools", ex -> respond(ex,
             "{\"abilities\":[{\"tools\":[1,2,3]},{\"tools\":[4]}]}"));
         server.createContext("/api/diagnosis/events", ex -> respond(ex,
@@ -156,5 +169,35 @@ class TuiStatusControllerTest {
         String text = out.toString(StandardCharsets.UTF_8);
         assertTrue(text.contains("connected · 2 abilities · 4 tools"), text);
         assertEquals(4, state.toolCount());
+    }
+
+    @Test
+    void snapshotIncludesUnreadNotices() {
+        noticesUnread.set(3);
+
+        var snap = status.fetchSnapshot();
+
+        assertEquals(3, snap.unreadNotices());
+    }
+
+    @Test
+    void noticesFailureKeepsPreviousUnread() {
+        noticesUnread.set(2);
+        status.fetchSnapshot();
+        assertEquals(2, state.statusSnapshot().unreadNotices());
+
+        noticesFail = true;
+        var snap = status.fetchSnapshot();
+
+        assertEquals(2, snap.unreadNotices(), "通知接口失败保留上一快照值");
+    }
+
+    @Test
+    void noSessionKeepsPreviousUnread() {
+        noticesUnread.set(4);
+        status.fetchSnapshot();
+        state.setActiveSessionId("");
+        var snap = status.fetchSnapshot();
+        assertEquals(4, snap.unreadNotices(), "无会话不发请求，保留上一值");
     }
 }

@@ -54,6 +54,17 @@ public final class TuiApiClient {
     }
 
     /** POST 但保留原始响应（补数端点会把 400 的地板拒绝文案回给用户，不能吞成异常）。 */
+    /** DELETE（无 body）；返回响应体文本。 */
+    public String deleteRaw(String path, int timeoutSeconds) throws Exception {
+        var resp = http.send(auth(HttpRequest.newBuilder(URI.create(baseUrl + path)))
+            .timeout(java.time.Duration.ofSeconds(timeoutSeconds))
+            .DELETE().build(), HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() / 100 != 2) {
+            throw new IllegalStateException("HTTP " + resp.statusCode() + ": " + resp.body());
+        }
+        return resp.body();
+    }
+
     public HttpResponse<String> postJsonRaw(String path) throws Exception {
         var req = auth(HttpRequest.newBuilder(URI.create(baseUrl + path)))
             .timeout(Duration.ofSeconds(30))

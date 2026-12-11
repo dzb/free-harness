@@ -24,7 +24,7 @@ import org.slf4j.LoggerFactory;
  * 同一 (source,taskId) 合并，完全相同的重复通知保留已读，内容/状态变化重置未读。
  * 写入走 {@link AtomicWrite}；失败回滚缓存并返回错误。无持久化（测试/内存模式）时只驻内存。
  */
-public final class ProgramInboxStore {
+public final class ProgramInboxStore implements ProgramNoticeSink {
 
     private static final Logger LOG = LoggerFactory.getLogger(ProgramInboxStore.class);
 
@@ -69,6 +69,21 @@ public final class ProgramInboxStore {
         out.sort(Comparator.comparingLong(ProgramNotice::createdAt)
             .thenComparing(ProgramNotice::id).reversed());
         return List.copyOf(out);
+    }
+
+    /** ProgramNoticeSink：写失败只告警，绝不影响生产者。 */
+    @Override
+    public void emit(ProgramNotice notice) {
+        if (notice == null) return;
+        try {
+            var out = record(notice.sessionId(), notice);
+            if (!out.ok()) {
+                LOG.warn("[program-inbox] {} 通知落盘失败: {}", notice.sessionId(), out.error());
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("[program-inbox] {} 通知写入异常（忽略）: {}", notice.sessionId(),
+                e.getMessage());
+        }
     }
 
     public synchronized int unread(String sessionId) {

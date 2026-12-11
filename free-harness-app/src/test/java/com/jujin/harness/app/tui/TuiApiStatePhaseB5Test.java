@@ -200,13 +200,13 @@ class TuiApiStatePhaseB5Test {
         s.setStatusAccount("acc-1");
         s.setStatusFetchedAt(123L);
         var first = new TuiStatusLine.Snapshot(true, "default", "sess-1", false,
-            0, 0, 0, "idle");
+            0, 0, 0, "idle", 0);
         s.setStatusSnapshot(first);
         assertSame(first, s.statusSnapshot());
         assertTrue(s.statusPollerRunning());
 
         var second = new TuiStatusLine.Snapshot(false, "default", "sess-1", true,
-            1, 1, 1, "running");
+            1, 1, 1, "running", 0);
         s.setStatusSnapshot(second);
         assertSame(second, s.statusSnapshot(), "快照整体覆盖，不合并");
         s.setStatusPollerRunning(false);

@@ -32,7 +32,7 @@ class TuiCommandRouterPhaseB5Test {
         "/memory", "/roles", "/metrics", "/health", "/tools", "/trace", "/margin",
         "/north", "/setup", "/key", "/web", "/status", "/theme", "/accounts",
         "/account", "/approvals", "/mode", "/backfill", "/coverage", "/new", "/sessions", "/switch",
-        "/attach", "/stop", "/help", "/quit");
+        "/attach", "/notices", "/stop", "/help", "/quit");
 
     private static String strip(String s) {
         return s.replaceAll("\u001b\\[[0-9;]*m", "");
@@ -97,8 +97,9 @@ class TuiCommandRouterPhaseB5Test {
             var settings = new TuiSettingsCommands(api, state, chatView, approvals);
             settings.setSystem(system);
             var data = new TuiDataCommands(api, state, chatView, approvals);
+            var program = new TuiProgramCommands(api, state);
             return new TuiCommandRouter(
-                List.of(chat, research, account, system, settings, data), ORDER);
+                List.of(chat, research, account, system, settings, data, program), ORDER);
         }
 
         void route(TuiCommandRouter router, String line) throws Exception {
@@ -127,7 +128,8 @@ class TuiCommandRouterPhaseB5Test {
             var system = new TuiSystemCommands(f.api, f.state, f.chatView, f.approvals);
             var settings = new TuiSettingsCommands(f.api, f.state, f.chatView, f.approvals);
             var data = new TuiDataCommands(f.api, f.state, f.chatView, f.approvals);
-            var groups = List.of(chat, research, account, system, settings, data);
+            var program = new TuiProgramCommands(f.api, f.state);
+            var groups = List.of(chat, research, account, system, settings, data, program);
 
             int total = 0;
             var union = new java.util.HashSet<String>();

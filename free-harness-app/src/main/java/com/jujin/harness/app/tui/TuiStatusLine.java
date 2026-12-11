@@ -17,9 +17,11 @@ final class TuiStatusLine {
      * @param queuedChat    0/1：是否有排队消息
      * @param queuedSteers  运行中插话邮箱条数
      * @param queueState    queued/running/其他
+     * @param unreadNotices 未读程序通知数（0 不显示）
      */
     record Snapshot(boolean online, String account, String sessionId, boolean busy,
-                    int pendingHitl, int queuedChat, int queuedSteers, String queueState) {}
+                    int pendingHitl, int queuedChat, int queuedSteers, String queueState,
+                    int unreadNotices) {}
 
     private TuiStatusLine() {}
 
@@ -35,6 +37,7 @@ final class TuiStatusLine {
         sb.append(" · 排队 ").append(Math.max(0, s.queuedChat()));
         if ("running".equals(s.queueState())) sb.append("（执行中）");
         if (s.queuedSteers() > 0) sb.append(" · 插话 ").append(s.queuedSteers());
+        if (s.unreadNotices() > 0) sb.append(" · 通知 ").append(s.unreadNotices());
         sb.append(" · /help");
         return sb.toString();
     }

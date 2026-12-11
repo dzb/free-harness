@@ -76,14 +76,16 @@ public final class TuiMain {
         this.settingsCommands = new TuiSettingsCommands(api, state, chatView, approvals);
         this.settingsCommands.setSystem(systemCommands);
         var data = new TuiDataCommands(api, state, chatView, approvals);
+        var program = new TuiProgramCommands(api, state);
         this.status = new TuiStatusController(api, state);
         this.router = new TuiCommandRouter(
-            java.util.List.of(chatCommands, research, account, systemCommands, settingsCommands, data),
+            java.util.List.of(chatCommands, research, account, systemCommands, settingsCommands,
+                data, program),
             java.util.List.of("/diag", "/val", "/inv", "/bt", "/search", "/alerts", "/pf",
                 "/memory", "/roles", "/metrics", "/health", "/tools", "/trace", "/margin",
                 "/north", "/setup", "/key", "/web", "/status", "/theme", "/accounts",
                 "/account", "/approvals", "/mode", "/backfill", "/coverage", "/new", "/sessions", "/switch",
-                "/attach", "/stop", "/help", "/quit"));
+                "/attach", "/notices", "/stop", "/help", "/quit"));
     }
 
     /** 渲染结果 data（ChatView 回调）：类型分发与审批卡都走 ChatView。 */

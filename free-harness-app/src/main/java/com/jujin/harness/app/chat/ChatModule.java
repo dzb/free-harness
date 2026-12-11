@@ -94,7 +94,8 @@ public final class ChatModule implements ModuleEx {
         // 异步任务不绑定父 run：runner 走 detached（父取消/轮次结束不影响后台任务）。
         binder.bind(SubagentTaskManager.class).to(c -> new SubagentTaskManager(
             (prompt, sessionId, accountId) -> c.get(ChatAgent.class)
-                .runSubagentDetached(prompt, sessionId, accountId)));
+                .runSubagentDetached(prompt, sessionId, accountId),
+            c.get(com.jujin.harness.app.chat.program.ProgramInboxStore.class)));
         binder.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(SubagentAbility.class);
 

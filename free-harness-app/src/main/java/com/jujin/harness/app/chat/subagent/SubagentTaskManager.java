@@ -1,5 +1,9 @@
 package com.jujin.harness.app.chat.subagent;
 
+import com.jujin.harness.app.chat.program.ProgramNotice;
+import com.jujin.harness.app.chat.program.ProgramNoticeSink;
+import com.jujin.harness.app.chat.program.ProgramSource;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -72,15 +76,25 @@ public final class SubagentTaskManager {
     }
 
     private final SubagentRunner runner;
+    /** 终态通知出口（可空）；异常绝不影响任务终态。 */
+    private final ProgramNoticeSink noticeSink;
     private final Map<String, Task> tasks = new ConcurrentHashMap<>();
+    /** 已清空会话：cancelSession 后到达的终态通知不得再写回收件箱。 */
+    private final java.util.Set<String> closedSessions = ConcurrentHashMap.newKeySet();
+    private final Object emitLock = new Object();
     private final Map<String, Semaphore> permits = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> activeCounts = new ConcurrentHashMap<>();
     private final java.util.concurrent.ExecutorService executor =
         java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
 
-    @com.jujin.freeway.ioc.annotation.Inject
     public SubagentTaskManager(SubagentRunner runner) {
+        this(runner, null);
+    }
+
+    @com.jujin.freeway.ioc.annotation.Inject
+    public SubagentTaskManager(SubagentRunner runner, ProgramNoticeSink noticeSink) {
         this.runner = Objects.requireNonNull(runner, "runner");
+        this.noticeSink = noticeSink;
     }
 
     /** 登记并异步启动；每会话上限内立即返回 queued。 */
@@ -90,6 +104,9 @@ public final class SubagentTaskManager {
             return new StartResult(null, "", "缺少会话上下文");
         }
         pruneExpired();
+        synchronized (emitLock) {
+            closedSessions.remove(sessionId);
+        }
         synchronized (this) {
             var active = activeCounts.computeIfAbsent(sessionId, k -> new AtomicInteger());
             if (active.get() >= MAX_TASKS_PER_SESSION) {
@@ -136,25 +153,37 @@ public final class SubagentTaskManager {
         if (sessionId == null || !task.sessionId.equals(sessionId)) {
             return new TaskResult(taskId, wire(task.status), null, "任务不属于当前会话: " + taskId);
         }
+        ProgramNotice notice;
         synchronized (task) {
             if (task.terminal()) return new TaskResult(taskId, wire(task.status), task.result, null);
-            finishCancelled(task, "用户取消");
+            notice = finishCancelled(task, "用户取消");
             var f = task.future;
             if (f != null) f.cancel(true);
         }
+        emit(notice);
         return new TaskResult(taskId, wire(task.status), task.result, null);
     }
 
     /** 取消某会话全部未终态任务（会话删除/清空时用）。 */
     public void cancelSession(String sessionId) {
         if (sessionId == null || sessionId.isBlank()) return;
+        var notices = new ArrayList<ProgramNotice>();
         for (Task task : tasks.values()) {
             if (!task.sessionId.equals(sessionId)) continue;
             synchronized (task) {
-                if (!task.terminal()) finishCancelled(task, "会话已取消");
+                if (!task.terminal()) {
+                    var notice = finishCancelled(task, "会话已取消");
+                    if (notice != null) notices.add(notice);
+                }
                 var f = task.future;
                 if (f != null) f.cancel(true);
             }
+        }
+        // 取消通知先发（clearSession 随后会清空收件箱）；发完再闭锁会话，
+        // 此后迟到的正常终态通知不得再写回。
+        notices.forEach(this::emitDirect);
+        synchronized (emitLock) {
+            closedSessions.add(sessionId);
         }
     }
 
@@ -184,21 +213,22 @@ public final class SubagentTaskManager {
                 task.startedAt = System.currentTimeMillis();
             }
             SubagentResult result = runner.run(task.prompt, task.sessionId, task.accountId);
-            finish(task, result == null
-                ? SubagentResult.failure("子代理没有返回结果") : result);
+            emit(finish(task, result == null
+                ? SubagentResult.failure("子代理没有返回结果") : result));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            finish(task, SubagentResult.cancelled("任务被中止"));
+            emit(finish(task, SubagentResult.cancelled("任务被中止")));
         } catch (Throwable t) {
-            finish(task, SubagentResult.failure(messageOf(t)));
+            emit(finish(task, SubagentResult.failure(messageOf(t))));
         } finally {
             if (acquired) semaphore.release();
         }
     }
 
-    private void finish(Task task, SubagentResult result) {
+    /** 落终态并完成 future；返回终态通知（已终态则 null）。必须在 task 锁内调用。 */
+    private ProgramNotice finish(Task task, SubagentResult result) {
         synchronized (task) {
-            if (task.terminal()) return;   // stop 已先落终态：不覆盖
+            if (task.terminal()) return null;   // stop 已先落终态：不覆盖
             task.result = result;
             task.status = switch (result.status()) {
                 case SUCCESS -> Status.SUCCESS;
@@ -208,16 +238,63 @@ public final class SubagentTaskManager {
             };
             task.finishedAt = System.currentTimeMillis();
             releaseActive(task);
+            task.done.complete(task.result);
+            return noticeOf(task, result);
         }
-        task.done.complete(task.result);
     }
 
-    private void finishCancelled(Task task, String reason) {
-        task.result = SubagentResult.cancelled(reason);
-        task.status = Status.CANCELLED;
-        task.finishedAt = System.currentTimeMillis();
-        releaseActive(task);
-        task.done.complete(task.result);
+    /** 取消终态；返回通知（已终态则 null）。必须在 task 锁内调用。 */
+    private ProgramNotice finishCancelled(Task task, String reason) {
+        synchronized (task) {
+            if (task.terminal()) return null;
+            task.result = SubagentResult.cancelled(reason);
+            task.status = Status.CANCELLED;
+            task.finishedAt = System.currentTimeMillis();
+            releaseActive(task);
+            task.done.complete(task.result);
+            return noticeOf(task, task.result);
+        }
+    }
+
+    private void emit(ProgramNotice notice) {
+        if (notice == null || noticeSink == null) return;
+        synchronized (emitLock) {
+            // 与 cancelSession 串行：清会话后迟到的终态通知直接丢弃，避免写回已删收件箱。
+            if (closedSessions.contains(notice.sessionId())) return;
+            emitDirect(notice);
+        }
+    }
+
+    /** 取消通知走这里：允许在 closedSessions 标记前发出，随后 clearSession 清空。 */
+    private void emitDirect(ProgramNotice notice) {
+        if (notice == null || noticeSink == null) return;
+        try {
+            noticeSink.emit(notice);   // 异常绝不影响终态/等待结果
+        } catch (Throwable ignored) {
+            // sink 是旁路通知：失败不影响任务
+        }
+    }
+
+    private static ProgramNotice noticeOf(Task task, SubagentResult result) {
+        ProgramNotice.Status status = switch (task.status) {
+            case SUCCESS -> ProgramNotice.Status.SUCCESS;
+            case CANCELLED -> ProgramNotice.Status.CANCELLED;
+            default -> ProgramNotice.Status.FAILED;
+        };
+        String title = switch (task.status) {
+            case SUCCESS -> "子代理任务完成";
+            case CANCELLED -> "子代理任务已取消";
+            case TIMEOUT -> "子代理任务超时";
+            default -> "子代理任务失败";
+        };
+        String body = result == null || result.answer().isBlank()
+            ? (result == null ? "" : result.error()) : result.answer();
+        if (result != null && result.ok()) {
+            String tools = result.tools().isEmpty() ? "-" : String.join(",", result.tools());
+            body = body + " · turns=" + result.turns() + " · tools=" + tools;
+        }
+        return new ProgramNotice("pn-" + task.taskId, task.sessionId, ProgramSource.SUBAGENT,
+            task.taskId, status, title, body, task.finishedAt, 0L);
     }
 
     private void releaseActive(Task task) {

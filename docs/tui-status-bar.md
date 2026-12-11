@@ -6,7 +6,7 @@
 ## 显示
 
 ```text
-● local · 会话 sess_ab12cd34 · 待审批 2 · 排队 1（执行中） · 插话 1 · /help
+● local · 会话 sess_ab12cd34 · 待审批 2 · 排队 1（执行中） · 插话 1 · 通知 3 · /help
 ```
 
 | 段 | 来源 | 说明 |
@@ -18,6 +18,7 @@
 | 待审批 | status.pendingHitl | 未决审批卡数 |
 | 排队 | `/api/chat/queue` | `queued`/`running` 记为 1；running 标“执行中” |
 | 插话 | status.queuedSteers | 只有 >0 时出现 |
+| 通知 | `/api/program/notices` 的 `unread` | 只有 >0 时出现；接口失败保留上一快照值（首次 0）；无会话不发请求 |
 | `/help` | 固定提示 | 命令入口 |
 
 ## 刷新策略
@@ -32,11 +33,18 @@
 
 ## 实现
 
-- `TuiStatusLine`：纯函数 `Snapshot → 一行文本`，单测覆盖在线/离线/计数/会话缩写；
-- `TuiMain.fetchStatusSnapshot`：两个轻量 GET（status + queue）+ 本地账户/会话；
-- `TuiMain.startStatusPoller`：启动时同步一次，之后虚拟线程每 1.5s 更新；
-- `TuiMain.printStatusBar`：只读快照 + `DIM` 输出，不在对话结束路径发请求；
-- `TuiMain.markChatFinished`：对话结束本地清 busy。
+- `TuiStatusLine`：纯函数 `Snapshot → 一行文本`，单测覆盖在线/离线/计数/通知/会话缩写；
+- `TuiStatusController.fetchSnapshot`：轻量 GET（status + queue + program notices）+ 本地账户/会话；
+- `TuiStatusController.startPoller`：启动时同步一次，之后虚拟线程每 1.5s 更新；
+- `TuiStatusController.printStatusBar`：只读快照 + `DIM` 输出，不在对话结束路径发请求；
+- `TuiStatusController.markChatFinished`：对话结束本地清 busy。
+
+## /notices（C7b）
+
+- `/notices`：列表（不自动已读）；显示未读/总数、状态图标/颜色、标题、相对时间、摘要首行（≤120）
+- `/notices read`：全部已读；`/notices read <id>`：单条已读
+- `/notices clear`：清空
+- HTTP 失败只打印错误，不打断 REPL；无会话提示“尚未建立会话”
 
 ## 边界
 

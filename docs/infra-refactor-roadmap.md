@@ -56,6 +56,7 @@ Track C  Program Runtime
   C5 异步子代理 task_start/task_wait/task_stop              ✅
   C6 Goal validator（命令/测试通过闸门）                    ✅
   C7a ProgramInbox 核心 + 通知 API（存储/HTTP/会话级联）    ✅
+  C7b 子代理终态通知 + TUI /notices 与未读状态             ✅
 
 Track D  Protocol & Isolation
   D1 ACP 宿主协议                                           ⏳

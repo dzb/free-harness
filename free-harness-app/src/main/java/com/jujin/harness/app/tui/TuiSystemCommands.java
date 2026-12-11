@@ -230,6 +230,7 @@ final class TuiSystemCommands implements TuiCommandGroup {
             new Item("会话", "/switch <序号|id前缀>", "切换会话"),
             new Item("会话", "/attach <路径>", "上传附件（报告/截图，随下一条消息发出）"),
             new Item("会话", "/stop", "停止当前会话的运行（服务端真正中断，不只是关闭流）"),
+            new Item("会话", "/notices", "程序通知：列表 / read [id] / clear（列表不自动已读）"),
             new Item("设置", "/help, /h", "命令与参数帮助"),
             new Item("会话", "/quit", "退出"));
 

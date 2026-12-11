@@ -3,6 +3,15 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — C7b 子代理终态通知 + TUI 未读/`/notices`
+
+- `SubagentTaskManager` 在任务终态（锁外、每任务一次）经 `ProgramNoticeSink` 发布通知：
+  success/失败/超时/取消按约定映射；source=subagent、id=pn-{taskId}；sink 异常不影响任务与 `task_wait`。
+- `ProgramInboxStore` 实现 `ProgramNoticeSink`；ChatModule 的 manager 注入收件箱。
+- TUI 状态行新增未读通知数（>0 显示 `· 通知 N`；离线/无会话不显示；接口失败保留上一值）。
+- 新增 `/notices`：列表（不自动已读）、`read [id]`、`clear`；状态图标/颜色、相对时间、摘要首行；
+  HTTP 错误不打断 REPL。工具面仍 81。
+
 ## Unreleased — C7a ProgramInbox 核心与通知 API
 
 - 新增 `ProgramNotice`（source=loop/goal/subagent，status=success/failed/cancelled/waiting/blocked，
