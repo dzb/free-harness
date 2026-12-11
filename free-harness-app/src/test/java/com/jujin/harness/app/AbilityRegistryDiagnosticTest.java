@@ -91,7 +91,7 @@ class AbilityRegistryDiagnosticTest {
                 + " names = " + face.tools().stream().map(t -> t.name()).sorted().toList());
             // 文档（AGENTS.md / ChatAgent 注释）写死的核心工具数以此为准：
             // 含默认开启的 web_search/web_fetch；runner 注入的 tool_search/tool_invoke 不计入。
-            assertEquals(76, face.tools().size(),
+            assertEquals(77, face.tools().size(),
                 "chat 核心工具面数量变化了——同步 AGENTS.md 与 ChatAgent 注释: "
                     + face.tools().stream().map(t -> t.name()).sorted().toList());
             var chatNames = face.tools().stream().map(t -> t.name()).toList();
@@ -110,6 +110,22 @@ class AbilityRegistryDiagnosticTest {
             assertTrue(chatNames.contains("loop_update"), "Loop 修改必须进对话面");
             assertTrue(chatNames.contains("loop_delete"), "Loop 删除必须进对话面");
             assertTrue(chatNames.contains("goal_auto"), "目标自动推进必须进对话面");
+            assertTrue(chatNames.contains("task"), "只读子代理 task 必须进对话面");
+
+            // 子代理工具面：只读、无递归委派、写工具被 deny
+            var subFace = registry.resolve(
+                com.jujin.harness.app.chat.subagent.SubagentProfile.SPEC,
+                Ability.Bindings.of(java.util.Map.of("market",
+                    com.jujin.harness.market.Market.CN, "account", "default",
+                    "userId", "sub-face", "sessionId", "sub-face")));
+            assertTrue(!subFace.tools().isEmpty(), "子代理工具面不能为空");
+            for (var tool : subFace.tools()) {
+                assertTrue(tool.readOnly(), "子代理不得暴露写工具: " + tool.name());
+            }
+            assertTrue(subFace.tools().stream().noneMatch(t -> t.name().equals("task")),
+                "子代理不得递归委派");
+            assertTrue(subFace.tools().stream().noneMatch(t -> t.name().equals("backfill_data")),
+                "写工具必须被 deniedTools 剔除");
         } catch (Exception e) {
             throw new RuntimeException(e);
         } finally {

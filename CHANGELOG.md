@@ -3,6 +3,16 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — 只读子代理（Phase 6）
+
+- 新增 `SubagentAbility.task`：把一段独立只读研究委托给子代理；子代理有独立
+  system/历史/工具循环，不写父会话历史，不支持递归委派。
+- `SubagentProfile.SPEC` 只选只读能力组并再剔除写工具；子代理运行使用
+  `ApprovalScope(READONLY)` 第二道闸，4 轮 / 12 万字符 / 180 秒预算。
+- 父 run 取消按 session 查 `ChatRunCoordinator.active` 透传；子代理在独立虚拟线程
+  跑，父线程 `ToolRuntime` 守卫 ThreadLocal 不被污染。
+- chat 核心工具面 76 → 77；同步 `task_start/task_wait/task_stop` 留 Phase 6b。
+
 ## Unreleased — 目标自动推进（Phase 5）
 
 - 新增 `GoalAutoState`（随目标 JSON 的 `auto` 字段持久化，默认 disabled）与

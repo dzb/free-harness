@@ -452,7 +452,7 @@ class GoalAutoPhase5Test {
     }
 
     @Test
-    void chatFaceHas76ToolsAndGoalAuto(@TempDir Path dir) throws Exception {
+    void chatFaceHas77ToolsAndGoalAuto(@TempDir Path dir) throws Exception {
         List<String> managed = List.of("harness.data.dir", "harness.app.dir", "freeway.db.url",
             "freeway.db.username", "freeway.db.password",
             "freeway.data.warmup.skip", "freeway.data.catchup.skip",
@@ -491,8 +491,9 @@ class GoalAutoPhase5Test {
                     com.jujin.harness.market.Market.CN, "account", "default",
                     "userId", "face-test")));
             var names = face.tools().stream().map(t -> t.name()).toList();
-            assertEquals(76, names.size(), "chat 核心工具面应为 76: " + names);
+            assertEquals(77, names.size(), "chat 核心工具面应为 77: " + names);
             assertTrue(names.contains("goal_auto"));
+            assertTrue(names.contains("task"), "只读子代理 task 必须与普通工具并存");
         } finally {
             if (appDbs != null) appDbs.close();
             if (accounts != null) accounts.closeAccountDbs();

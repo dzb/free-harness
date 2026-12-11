@@ -2,6 +2,8 @@ package com.jujin.harness.app.chat;
 import com.jujin.harness.app.diagnosis.DiagnosisRunService;
 import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
 import com.jujin.harness.app.chat.session.ChatSessionRepository;
+import com.jujin.harness.app.chat.subagent.SubagentProfile;
+import com.jujin.harness.app.chat.subagent.SubagentResult;
 
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.diagnosis.DiagnosisResult;
@@ -94,7 +96,7 @@ public final class ChatAgent {
     private ChatBlockStore blockStore;
 
     /**
-     * Chat = 核心研究面：76 个核心工具（含默认开启的 web_search/web_fetch；开关走
+     * Chat = 核心研究面：77 个核心工具（含默认开启的 web_search/web_fetch；开关走
      * /api/settings/web）+ MCP 元工具。
      *
      * <p>长尾能力（回测标定、数据补采/重建、系统自检、艾古专项、反思/记忆列表）不常驻
@@ -105,7 +107,7 @@ public final class ChatAgent {
     public static final AgentSpec SPEC = new AgentSpec("chat", "对话助手",
         List.of("quotes", "market-data", "fundamentals", "web-research", "diagnosis-history", "diagnosis-run",
             "batch-analyze", "portfolio", "research", "brief", "research-reports", "macro", "moneyflow",
-            "research-schedule", "memory", "goal", "loop", "profile",
+            "research-schedule", "memory", "goal", "loop", "subagent", "profile",
             "data-router", "invalidation", "screen", "fundamental-screen",
             "aigu-framework", "strategy-screen", "tui-commands",
             "ops-status", "mcp-external"),
@@ -834,6 +836,12 @@ public final class ChatAgent {
     static final long CHAT_DEADLINE_MS = 15 * 60_000L;
     /** chat 历史体量预算（首跑与续跑共用）。 */
     static final int CHAT_MAX_CHARS = 300_000;
+    /** 只读子代理：轮次 / 历史体量 / 墙钟预算（docs/subagent.md）。 */
+    static final int SUBAGENT_MAX_TURNS = 4;
+    static final int SUBAGENT_MAX_CHARS = 120_000;
+    static final long SUBAGENT_DEADLINE_MS = 180_000L;
+    /** 父线程等待子代理的上限（与 task 工具 timeout 同档）。 */
+    static final long SUBAGENT_JOIN_MS = 200_000L;
     /** 对话升级到正式 DAG 时使用的投资风格（与 streamUrl 共用，避免两处漂移）。 */
     static final String DEEP_DIAGNOSIS_STYLE = "momentum";
     /** 超时后续跑给最终收尾的最小窗口（不再用 1ms 的假窗口）。 */
@@ -857,6 +865,85 @@ public final class ChatAgent {
             new com.jujin.harness.agent.runner.ReviewGate(
                 (v, ev, sp) -> com.jujin.harness.agent.runner.ReviewPolicy.Review.fp()),
             budget, true);
+    }
+
+    /**
+     * 只读子代理：虚拟线程里跑一次独立 AgentRunner（4 轮 / 18 万字符 / 3 分钟）。
+     *
+     * <p>不传父历史、不写会话历史/journal；工具面只选只读能力，且
+     * {@code ApprovalScope(READONLY)} 兜底拒绝写操作。父 run 的取消信号透传；
+     * 子线程有独立的 ToolRuntime ThreadLocal，不污染父线程守卫状态。
+     */
+    public SubagentResult runSubagent(String prompt, String sessionId, String accountId) {
+        if (prompt == null || prompt.isBlank()) return SubagentResult.failure("任务不能为空");
+        if (sessionId == null || sessionId.isBlank()) return SubagentResult.failure("缺少会话上下文");
+
+        String userId = chatMemory.userIdOf(sessionId);
+        if (userId == null || userId.isBlank()) userId = DEFAULT_USER_ID;
+        String account = accountId == null || accountId.isBlank()
+            ? SessionConsolidator.accountOf(userId) : accountId;
+
+        var run = new java.util.LinkedHashMap<String, Object>();
+        run.put("market", Market.CN);
+        run.put("sessionId", sessionId);
+        run.put("userId", userId);
+        run.put("account", account);
+        String code = extractCode(prompt);
+        if (code != null) run.put("code", code);
+        var bindings = Ability.Bindings.of(run);
+
+        // 本方法由 ToolRuntime 的 tool-* worker 调用，current() 是父 chat 线程的
+        // ThreadLocal，取不到；按 session 查同一 coordinator 的活跃父 run。
+        var parent = coordinator.active(sessionId);
+        var opts = new com.jujin.harness.agent.runner.AgentRunner.Options(
+            SubagentProfile.PREAMBLE, null, false, null, null, "subagent")
+            .withApprovalScope(new ApprovalScope(ApprovalMode.READONLY))
+            .withCancellation(() -> parent != null && parent.cancelled());
+
+        var holder = new java.util.concurrent.atomic.AtomicReference<SubagentResult>();
+        Thread worker = Thread.ofVirtual().name("subagent-" + sessionId).unstarted(() -> {
+            try {
+                toolRuntime.resetRun();   // 子线程独立 ThreadLocal：不继承父 run 的守卫状态
+                var report = chatRunner(new com.jujin.harness.agent.runner.AgentRunner.RunBudget(
+                    SUBAGENT_MAX_TURNS, SUBAGENT_MAX_CHARS, SUBAGENT_DEADLINE_MS))
+                    .run(SubagentProfile.SPEC, bindings, prompt, opts);
+                holder.set(toSubagentResult(report));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                holder.set(SubagentResult.cancelled("已取消"));
+            } catch (Throwable t) {
+                holder.set(SubagentResult.failure("子代理运行失败："
+                    + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage())));
+            } finally {
+                Thread.interrupted();   // 清中断位（虚拟线程即弃）
+            }
+        });
+        worker.start();
+        try {
+            worker.join(SUBAGENT_JOIN_MS);
+        } catch (InterruptedException e) {
+            worker.interrupt();
+            Thread.currentThread().interrupt();
+            return SubagentResult.cancelled("已取消");
+        }
+        if (worker.isAlive()) {
+            worker.interrupt();
+            return SubagentResult.timeout("子代理超时（> " + (SUBAGENT_JOIN_MS / 1000) + " 秒）");
+        }
+        var result = holder.get();
+        return result != null ? result : SubagentResult.failure("子代理没有返回结果");
+    }
+
+    /** AgentRunner 报告 → 子代理结果（取消原样保留，无结论记失败）。 */
+    private static SubagentResult toSubagentResult(
+            com.jujin.harness.agent.runner.AgentRunner.RunReport r) {
+        if (r.reason() == com.jujin.harness.agent.runner.AgentRunner.StopReason.CANCELLED) {
+            return SubagentResult.cancelled("已取消");
+        }
+        if (r.answer() == null) {
+            return SubagentResult.failure("子代理未给出结论（" + r.reason() + "）");
+        }
+        return SubagentResult.success(r.answer(), r.turns(), r.toolsUsed());
     }
 
     /** 链式挂起：把本段消耗累加到上一段，保住单次 run 的预算不变量。 */
@@ -1112,6 +1199,9 @@ public final class ChatAgent {
 
     /** 测试/同包恢复流程：abandon journal 登记。 */
     AbandonedJournalSeal abandonedJournals() { return abandonedJournals; }
+
+    /** 测试用：运行控制协调器（不改公开 API）。 */
+    ChatRunCoordinator coordinator() { return coordinator; }
 
     /** 会话归属用户（缺失/未知 null）；删除/改名前的归属校验用。 */
     public String sessionOwner(String sessionId) {

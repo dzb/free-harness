@@ -12,6 +12,8 @@ import com.jujin.harness.app.chat.loop.LoopTaskStore;
 import com.jujin.harness.app.chat.program.ProgramExecutor;
 import com.jujin.harness.app.chat.program.ProgramScheduler;
 import com.jujin.harness.app.chat.program.SessionProgramScheduler;
+import com.jujin.harness.app.chat.subagent.SubagentAbility;
+import com.jujin.harness.app.chat.subagent.SubagentRunner;
 import com.jujin.harness.app.goal.GoalAutoService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -72,6 +74,15 @@ public final class ChatModule implements ModuleEx {
         // ── 目标自动推进（Phase 5）────────────────────────────────────
         // 独立调度器（自己 new SessionProgramScheduler），不与 LoopService 共用，
         // 否则两边 claimDue 会互相抢任务。
+        // ── 只读子代理（Phase 6）────────────────────────────────────
+        // ChatAgent → AbilityRegistry → SubagentAbility → SubagentRunner → ChatAgent
+        // 是构造环：runner 用容器 provider 延迟取 ChatAgent（只在 task 真正执行时解析）。
+        binder.bind(SubagentRunner.class).to(c ->
+            (prompt, sessionId, accountId) ->
+                c.get(ChatAgent.class).runSubagent(prompt, sessionId, accountId));
+        binder.contribute(com.jujin.harness.agent.ability.Ability.class)
+            .addDeferred(SubagentAbility.class);
+
         binder.bind(GoalAutoService.class).to(GoalAutoService.class);
         binder.contribute(RuntimeHook.class).add("goal-auto", new RuntimeHook() {
             private ScheduledExecutorService exec;
