@@ -18,6 +18,8 @@ public final class ChatModule implements ModuleEx {
         // ── Chat Agent v2 (LLM absence is answered 503 per-request via LlmReadiness) ────
         binder.bind(IntentClassifier.class).to(IntentClassifier.class);
         binder.bind(ChatSessionStore.class).to(ChatSessionStore.class);
+        binder.bind(com.jujin.harness.app.chat.session.ChatSessionRepository.class)
+            .to(c -> c.get(ChatSessionStore.class));
         binder.bind(ChatAgent.class).to(ChatAgent.class);
         binder.bind(SessionConsolidator.class).to(SessionConsolidator.class);
         binder.bind(com.jujin.harness.app.goal.GoalStore.class)

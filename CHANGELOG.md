@@ -17,15 +17,22 @@
   journal 清理不能阻止重启复活旧内容；后续已改为只有落盘成功才清理
   （见「truncate 落盘结果驱动 journal 清理」）。
 
+## Unreleased — SAEP Phase 1 / Infra 接缝
+
+- SAEP-only：移除 SSE 旧 `status/index/text` 字段；TUI 直接按 `event/payload` 分发。
+- 初始流与续流共用 `ChatBlockEmitter`；WebUI 本阶段不维护。
+- 新增 `ChatSessionRepository` 端口，`ChatAgent` 只依赖接口，`ChatSessionStore` 为当前实现；
+  `ChatModule` 将接口绑定到同一个 store 实例。
+- 新增 `docs/chat-infra.md`；后续按 coordinator → program scheduler → transport 抽。
+
 ## Unreleased — SAEP Phase 0
 
 - 新增聊天事件信封 `ChatEvent` / `ChatEvents` / `ChatEventSink` / `SseChatEventSink`；
-  SSE 同时输出 `event/payload/runId/reasonId` 与旧版 `status/index/text`。
-- 初始流与 HITL 续流共用事件工厂；前端解析器优先消费 SAEP，缺 `event` 时回退旧字段。
+  SSE 只输出 `event/payload/runId/reasonId`，旧 `status/index/text` 已移除。
+- 初始流与 HITL 续流共用 `ChatBlockEmitter`；TUI 改为 SAEP-only，WebUI 暂不维护。
 - 工具事件 `isError/toolStatus` 反映真实状态；初始流补 `system.done`；`taskId` 不再占用
   工具 callId；已有会话自动补 `sessionId`。
-- 初始流与续流抽 `ChatBlockEmitter`；前端工具卡显示失败态；docs 补 payload schema 与
-  旧字段回退。
+- 初始流与续流抽 `ChatBlockEmitter`；docs 补 payload schema。
 - 新增 `docs/chat-events.md`；TUI/ACP 适配器留 Phase 1。
 
 ## Unreleased — 历史裁剪

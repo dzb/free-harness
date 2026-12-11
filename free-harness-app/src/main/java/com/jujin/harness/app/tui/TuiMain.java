@@ -921,31 +921,23 @@ public final class TuiMain {
         }
     }
 
-    // ── 对话流事件语义（块协议 + 旧协议）──────────────────────
-    // 后端 /api/chat/stream 发的是块协议：start / block_start(tool_use|tool_result|text) /
-    // block_delta / usage / result / error。旧版逐字协议（delta/tool）继续兼容。
-    // 语义映射抽成纯函数：TUI 曾因只认 delta/tool 而把 block_* 全部 default 丢弃，
-    // 表现为"发完消息界面静止，最后整段答案突然出现"——这里单测直接钉住它。
+    // ── 对话流事件语义（SAEP）──────────────────────────────
+    // 后端只发 SAEP envelope；TUI 直接消费 event + payload，不再兼容旧 status 字段。
 
     enum StreamEventKind { START, TOOL_USE, TOOL_RESULT, TEXT_BLOCK, TEXT_DELTA, USAGE, RESULT, ERROR, IGNORED }
 
-    /** status(/blockType) → 语义。未知一律 IGNORED（调用方不得因此清掉等待态）。 */
-    static StreamEventKind classifyStreamEvent(String status, String blockType) {
-        String s = status == null ? "" : status.strip();
-        String t = blockType == null ? "" : blockType.strip();
-        return switch (s) {
-            case "start" -> StreamEventKind.START;
-            case "delta", "block_delta" -> StreamEventKind.TEXT_DELTA;
-            case "tool" -> StreamEventKind.TOOL_USE;        // 旧协议：tool + argsSummary + elapsedMs
-            case "block_start" -> switch (t) {
-                case "tool_use" -> StreamEventKind.TOOL_USE;
-                case "tool_result" -> StreamEventKind.TOOL_RESULT;
-                case "text" -> StreamEventKind.TEXT_BLOCK;
-                default -> StreamEventKind.IGNORED;
-            };
-            case "usage" -> StreamEventKind.USAGE;
-            case "result" -> StreamEventKind.RESULT;
-            case "error" -> StreamEventKind.ERROR;
+    /** SAEP event → 语义。未知一律 IGNORED（调用方不得因此清掉等待态）。 */
+    static StreamEventKind classifyStreamEvent(String event) {
+        String e = event == null ? "" : event.strip();
+        return switch (e) {
+            case "system.start" -> StreamEventKind.START;
+            case "message.start" -> StreamEventKind.TEXT_BLOCK;
+            case "message.delta" -> StreamEventKind.TEXT_DELTA;
+            case "tool.start" -> StreamEventKind.TOOL_USE;
+            case "tool.end" -> StreamEventKind.TOOL_RESULT;
+            case "usage.update" -> StreamEventKind.USAGE;
+            case "run.result" -> StreamEventKind.RESULT;
+            case "run.error" -> StreamEventKind.ERROR;
             default -> StreamEventKind.IGNORED;
         };
     }
@@ -1137,14 +1129,17 @@ public final class TuiMain {
             String payload = line.substring(5).strip();
             if (payload.isEmpty()) continue;
             var ev = Json.parse(payload);
-            switch (classifyStreamEvent(str(ev, "status"), str(ev, "blockType"))) {
+            @SuppressWarnings("unchecked")
+            var payloadObj = ev.get("payload") instanceof Map<?, ?> m
+                ? (Map<String, Object>) m : Map.<String, Object>of();
+            switch (classifyStreamEvent(str(ev, "event"))) {
                 case START -> waiter.start("等待模型响应");
                 case TOOL_USE -> {
                     // 默认折叠：细节进 /trace 缓冲，spinner 只显示"第几次 + 工具名"；
                     // /trace on 后恢复实时逐条展开。
-                    String tool = str(ev, "tool");
-                    String args = str(ev, "argsSummary");
-                    String ms = str(ev, "elapsedMs");   // 旧协议才有耗时
+                    String tool = str(payloadObj, "name");
+                    String args = str(payloadObj, "args");
+                    String ms = "";
                     turnToolCount++;
                     if (traceExpanded && turnToolCount == 1) divider(terminal);
                     turnToolCounts.merge(tool, 1, Integer::sum);
@@ -1163,9 +1158,10 @@ public final class TuiMain {
                 }
                 case TOOL_RESULT -> {
                     waiter.stop();
-                    String summary = str(ev, "summary");
-                    String ms = str(ev, "elapsedMs");
-                    String tail = "    ↳ " + summary
+                    String summary = str(payloadObj, "result");
+                    String ms = str(payloadObj, "elapsedMs");
+                    String failed = "true".equalsIgnoreCase(str(payloadObj, "isError")) ? "❌ " : "";
+                    String tail = "    ↳ " + failed + summary
                         + (ms.isBlank() ? "" : "（" + ms + "ms）");
                     if (!lastToolTrace.isEmpty()) {
                         int i = lastToolTrace.size() - 1;
@@ -1175,6 +1171,7 @@ public final class TuiMain {
                         // 展开态：结果摘要用亮灰（此前 238 在深色背景上几乎看不清）
                         var b = new AttributedStringBuilder();
                         b.append("  ↳ ", TuiTheme.fg(TuiTheme.Role.MUTED));
+                        if (!failed.isBlank()) b.append(failed, TuiTheme.fg(TuiTheme.Role.ERROR));
                         if (!summary.isBlank()) b.append(summary, TuiTheme.fg(TuiTheme.Role.TEXT));
                         if (!ms.isBlank()) b.append("（" + ms + "ms）", TuiTheme.fg(TuiTheme.Role.MUTED));
                         println(terminal, b.toAnsi());
@@ -1184,7 +1181,7 @@ public final class TuiMain {
                 case TEXT_BLOCK -> waiter.stop();   // 正文要开始了，等待行让位
                 case TEXT_DELTA -> {
                     waiter.stop();
-                    String delta = str(ev, "text");
+                    String delta = str(payloadObj, "delta");
                     deltaBuf.append(delta);
                     streamedAll.append(delta);   // 记住已流出的全文，result 时比对
                     flushDeltaLines(terminal);
@@ -1193,9 +1190,12 @@ public final class TuiMain {
                 }
                 case USAGE -> {
                     waiter.stop();   // 打印前必须先清掉原地行，否则会拼在同行
-                    long prompt = Long.parseLong(str(ev, "prompt").isEmpty() ? "-1" : str(ev, "prompt"));
-                    long hit = Long.parseLong(str(ev, "cacheHit").isEmpty() ? "-1" : str(ev, "cacheHit"));
-                    long comp = Long.parseLong(str(ev, "completion").isEmpty() ? "-1" : str(ev, "completion"));
+                    long prompt = Long.parseLong(str(payloadObj, "prompt").isEmpty()
+                        ? "-1" : str(payloadObj, "prompt"));
+                    long hit = Long.parseLong(str(payloadObj, "cacheHit").isEmpty()
+                        ? "-1" : str(payloadObj, "cacheHit"));
+                    long comp = Long.parseLong(str(payloadObj, "completion").isEmpty()
+                        ? "-1" : str(payloadObj, "completion"));
                     var b = new AttributedStringBuilder();
                     b.append("  ⚡ ", TuiTheme.fg(TuiTheme.Role.SUBTLE));
                     if (hit >= 0 && prompt > 0)
@@ -1210,7 +1210,7 @@ public final class TuiMain {
                     if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
                     boolean hasTools = turnToolCount > 0;
                     @SuppressWarnings("unchecked")
-                    var data = (Map<String, Object>) ev.get("data");
+                    var data = (Map<String, Object>) payloadObj.get("data");
                     finalData = data;
                     boolean approvalRequest = data != null
                         && "APPROVAL_REQUEST".equals(str(data, "type"));
@@ -1246,9 +1246,11 @@ public final class TuiMain {
                     waiter.stop();
                     flushDeltaTail(terminal);
                     if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
-                    String hint = ERROR_CONDITION_TEXT.getOrDefault(str(ev, "condition"), "请求失败");
+                    String hint = ERROR_CONDITION_TEXT.getOrDefault(
+                        str(payloadObj, "condition"), "请求失败");
                     println(terminal, RED + "  ❌ " + hint
-                        + (str(ev, "message").isEmpty() ? "" : "\n  " + str(ev, "message")) + R);
+                        + (str(payloadObj, "message").isEmpty()
+                            ? "" : "\n  " + str(payloadObj, "message")) + R);
                 }
                 // 未知事件（含未知 blockType）忽略，但不清等待态——否则界面又静止了
                 case IGNORED -> { }

@@ -1,6 +1,7 @@
 package com.jujin.harness.app.chat;
 import com.jujin.harness.app.diagnosis.DiagnosisRunService;
 import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
+import com.jujin.harness.app.chat.session.ChatSessionRepository;
 
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.diagnosis.DiagnosisResult;
@@ -51,7 +52,7 @@ public final class ChatAgent {
     private final ProfileGuidanceAgent profileGuidanceAgent;
     private final StyleBasedStockPicker stockPicker;
     private final UserProfileStore profileStore;
-    private final ChatSessionStore chatMemory;
+    private final ChatSessionRepository chatMemory;
     private final ChatAttachments attachments;
     private final com.jujin.harness.infra.memory.MemoryStore memoryStore;
     private final SessionConsolidator consolidator;
@@ -129,7 +130,7 @@ public final class ChatAgent {
         ProfileGuidanceAgent profileGuidanceAgent,
         StyleBasedStockPicker stockPicker,
         UserProfileStore profileStore,
-        ChatSessionStore chatMemory,
+        ChatSessionRepository chatMemory,
         com.jujin.harness.infra.memory.MemoryStore memoryStore,
         SessionConsolidator consolidator,
         JsonlDiagnosisStore diagnosisStore,

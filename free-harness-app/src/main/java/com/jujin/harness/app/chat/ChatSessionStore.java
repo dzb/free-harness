@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.concurrent.ConcurrentHashMap;
+import com.jujin.harness.app.chat.session.ChatSessionRepository;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -18,7 +19,7 @@ import org.slf4j.LoggerFactory;
  * 这里存的是逐条消息历史，2026-11-07 审计后由 ChatMemory 更名以免
  * "memory" 一词三义（另两义：MemoryStore / DiagnosisMemory）。
  */
-public final class ChatSessionStore {
+public final class ChatSessionStore implements ChatSessionRepository {
 
     private static final Logger LOG = LoggerFactory.getLogger(ChatSessionStore.class);
 
@@ -184,8 +185,8 @@ public final class ChatSessionStore {
         return addMessageWithResult(sessionId, message, true);
     }
 
-    AddResult addMessageWithResult(String sessionId, ChatMessage message,
-                                   boolean rollbackOnFailure) {
+    public AddResult addMessageWithResult(String sessionId, ChatMessage message,
+                                          boolean rollbackOnFailure) {
         loadIfPersisted(sessionId);
         List<ChatMessage> messages = sessionMessages.get(sessionId);
         if (messages == null) {

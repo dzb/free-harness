@@ -7,60 +7,45 @@ import static com.jujin.harness.app.tui.TuiMain.classifyStreamEvent;
 import static com.jujin.harness.app.tui.TuiMain.formatElapsed;
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * 对话 SSE 事件语义 — 钉住 2026-11-21 的回归：TUI 只认 delta/tool，把后端的
- * block_delta / block_start 全部落到 default 丢弃，导致"发完消息界面静止、
- * 答案最后整段突然出现"。
- */
+/** TUI 直接消费 SAEP 事件；旧 status 协议已移除。 */
 class TuiStreamEventTest {
 
-    @Test
-    void blockDeltaIsNotDropped() {
-        // 本次事故的回归钉：块协议的正文增量必须被识别
-        assertEquals(StreamEventKind.TEXT_DELTA, classifyStreamEvent("block_delta", null));
+    private static String ev(String event, String payloadJson) {
+        return "{\"event\":\"" + event + "\",\"payload\":" + payloadJson + "}";
     }
 
     @Test
-    void blockStartMapsByBlockType() {
-        assertEquals(StreamEventKind.TOOL_USE, classifyStreamEvent("block_start", "tool_use"));
-        assertEquals(StreamEventKind.TOOL_RESULT, classifyStreamEvent("block_start", "tool_result"));
-        assertEquals(StreamEventKind.TEXT_BLOCK, classifyStreamEvent("block_start", "text"));
-    }
-
-    @Test
-    void startAndLegacyEventsStillMap() {
-        assertEquals(StreamEventKind.START, classifyStreamEvent("start", null));
-        // 旧协议兼容：delta / tool 不能被新协议挤掉
-        assertEquals(StreamEventKind.TEXT_DELTA, classifyStreamEvent("delta", null));
-        assertEquals(StreamEventKind.TOOL_USE, classifyStreamEvent("tool", null));
-        assertEquals(StreamEventKind.USAGE, classifyStreamEvent("usage", null));
-        assertEquals(StreamEventKind.RESULT, classifyStreamEvent("result", null));
-        assertEquals(StreamEventKind.ERROR, classifyStreamEvent("error", null));
+    void saepEventsMapToSemantics() {
+        assertEquals(StreamEventKind.START, classifyStreamEvent("system.start"));
+        assertEquals(StreamEventKind.TEXT_BLOCK, classifyStreamEvent("message.start"));
+        assertEquals(StreamEventKind.TEXT_DELTA, classifyStreamEvent("message.delta"));
+        assertEquals(StreamEventKind.TOOL_USE, classifyStreamEvent("tool.start"));
+        assertEquals(StreamEventKind.TOOL_RESULT, classifyStreamEvent("tool.end"));
+        assertEquals(StreamEventKind.USAGE, classifyStreamEvent("usage.update"));
+        assertEquals(StreamEventKind.RESULT, classifyStreamEvent("run.result"));
+        assertEquals(StreamEventKind.ERROR, classifyStreamEvent("run.error"));
     }
 
     @Test
     void unknownEventsAreIgnoredNotThrown() {
-        assertEquals(StreamEventKind.IGNORED, classifyStreamEvent("mystery", null));
-        assertEquals(StreamEventKind.IGNORED, classifyStreamEvent("block_start", "mystery_block"));
-        assertEquals(StreamEventKind.IGNORED, classifyStreamEvent(null, null));
-        assertEquals(StreamEventKind.IGNORED, classifyStreamEvent("", ""));
-        // 空白与大小写不该改变语义（SSE 字段偶有前导空白）
-        assertEquals(StreamEventKind.TEXT_DELTA, classifyStreamEvent(" block_delta ", null));
+        assertEquals(StreamEventKind.IGNORED, classifyStreamEvent("mystery"));
+        assertEquals(StreamEventKind.IGNORED, classifyStreamEvent("system.reset"));
+        assertEquals(StreamEventKind.IGNORED, classifyStreamEvent("system.done"));
+        assertEquals(StreamEventKind.IGNORED, classifyStreamEvent(null));
+        assertEquals(StreamEventKind.IGNORED, classifyStreamEvent(""));
+        assertEquals(StreamEventKind.TEXT_DELTA, classifyStreamEvent(" message.delta "));
     }
 
     @Test
     void spinWaiterDrawsInPlaceAndClearsOnStop() throws Exception {
         var out = new java.io.ByteArrayOutputStream();
-        // 直接构造 DumbTerminal：走 TerminalBuilder 时 JLine 可能挑到 PosixPtyTerminal
-        // （输出写进 pty 而不是我们给的 ByteArrayOutputStream，用例随机拿到空字符串；
-        //   实测捕获到 system-err 的 "Stream Closed at PosixPtyTerminal.pumpOut"）
         var term = new org.jline.terminal.impl.DumbTerminal("test", "dumb",
             new java.io.ByteArrayInputStream(new byte[0]), out,
             java.nio.charset.StandardCharsets.UTF_8);
         var waiter = new TuiMain.SpinWaiter(term);
         try {
             waiter.start("等待模型响应");
-            Thread.sleep(260);              // 约 2–3 帧
+            Thread.sleep(260);
             waiter.stop();
             assertFalse(waiter.isRunning());
         } finally {
@@ -72,17 +57,12 @@ class TuiStreamEventTest {
         assertTrue(text.endsWith("\r\u001b[2K"), "stop 后必须清干净、不留残影");
     }
 
-    // ── 假 SSE 流端到端（钉住"正文逐字出现 + 不重复渲染"）───────
-
     private static String runFakeStream(String... events) throws Exception {
         return runFakeStream(false, events);
     }
 
     private static String runFakeStream(boolean traceExpanded, String... events) throws Exception {
         var out = new java.io.ByteArrayOutputStream();
-        // 直接构造 DumbTerminal：走 TerminalBuilder 时 JLine 可能挑到 PosixPtyTerminal
-        // （输出写进 pty 而不是我们给的 ByteArrayOutputStream，用例随机拿到空字符串；
-        //   实测捕获到 system-err 的 "Stream Closed at PosixPtyTerminal.pumpOut"）
         var term = new org.jline.terminal.impl.DumbTerminal("test", "dumb",
             new java.io.ByteArrayInputStream(new byte[0]), out,
             java.nio.charset.StandardCharsets.UTF_8);
@@ -107,15 +87,15 @@ class TuiStreamEventTest {
     }
 
     @Test
-    void blockDeltaStreamsAnswerAndResultDoesNotDuplicateIt() throws Exception {
+    void messageDeltaStreamsAnswerAndResultDoesNotDuplicateIt() throws Exception {
         String text = runFakeStream(
-            "{\"status\":\"start\"}",
-            "{\"status\":\"block_start\",\"index\":0,\"blockType\":\"text\"}",
-            "{\"status\":\"block_delta\",\"index\":0,\"text\":\"你好\"}",
-            "{\"status\":\"block_delta\",\"index\":0,\"text\":\"，世界\"}",
-            "{\"status\":\"result\",\"data\":{\"type\":\"TEXT\",\"text\":\"你好，世界\"}}");
+            ev("system.start", "{}"),
+            ev("message.start", "{\"index\":0}"),
+            ev("message.delta", "{\"index\":0,\"delta\":\"你好\"}"),
+            ev("message.delta", "{\"index\":0,\"delta\":\"，世界\"}"),
+            ev("run.result", "{\"data\":{\"type\":\"TEXT\",\"text\":\"你好，世界\"}}"));
 
-        assertEquals(1, count(text, "你好，世界"), "答案只出现一次（流式渲染过就不再整段重渲）: " + text);
+        assertEquals(1, count(text, "你好，世界"), "答案只出现一次: " + text);
     }
 
     @Test
@@ -127,11 +107,11 @@ class TuiStreamEventTest {
         java.util.Map<String, Object> result;
         try {
             var tui = new TuiMain("http://localhost");
-            var body = "data: {\"status\":\"reset\",\"runId\":\"r1\"}\n"
-                + "data: {\"status\":\"start\",\"runId\":\"r1\"}\n"
-                + "data: {\"status\":\"result\",\"runId\":\"r1\","
-                + "\"data\":{\"type\":\"APPROVAL_REQUEST\",\"cards\":[]}}\n"
-                + "data: {\"status\":\"done\",\"runId\":\"r1\"}\n";
+            var body = "data: " + ev("system.reset", "{}") + "\n"
+                + "data: " + ev("system.start", "{}") + "\n"
+                + "data: " + ev("run.result",
+                    "{\"data\":{\"type\":\"APPROVAL_REQUEST\",\"cards\":[]}}") + "\n"
+                + "data: " + ev("system.done", "{}") + "\n";
             result = tui.readChatStream(new java.io.BufferedReader(new java.io.StringReader(body)),
                 term, new TuiMain.SpinWaiter(term), true);
         } finally {
@@ -139,21 +119,20 @@ class TuiStreamEventTest {
         }
         assertNotNull(result);
         assertEquals("APPROVAL_REQUEST", result.get("type"));
-        assertFalse(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("需要批准"),
-            "HITL 流遇到下一批卡时应交给 approvalFlow，而不是在流读取器里递归渲染");
+        assertFalse(out.toString(java.nio.charset.StandardCharsets.UTF_8).contains("需要批准"));
     }
 
     @Test
     void toolBlocksCollapsedByDefaultWithSummary() throws Exception {
         String text = runFakeStream(
-            "{\"status\":\"start\"}",
-            "{\"status\":\"block_start\",\"index\":0,\"blockType\":\"tool_use\","
-                + "\"tool\":\"quote_kline\",\"argsSummary\":\"600519\"}",
-            "{\"status\":\"block_start\",\"index\":1,\"blockType\":\"tool_result\","
-                + "\"tool\":\"quote_kline\",\"summary\":\"+1.01%\",\"elapsedMs\":42}",
-            "{\"status\":\"block_start\",\"index\":2,\"blockType\":\"text\"}",
-            "{\"status\":\"block_delta\",\"index\":2,\"text\":\"答\"}",
-            "{\"status\":\"result\",\"data\":{\"type\":\"TEXT\",\"text\":\"答\"}}");
+            ev("system.start", "{}"),
+            ev("tool.start",
+                "{\"index\":0,\"callId\":\"c0\",\"name\":\"quote_kline\",\"args\":\"600519\"}"),
+            ev("tool.end",
+                "{\"index\":1,\"callId\":\"c0\",\"name\":\"quote_kline\",\"result\":\"+1.01%\",\"elapsedMs\":42,\"isError\":false,\"toolStatus\":\"OK\"}"),
+            ev("message.start", "{\"index\":2}"),
+            ev("message.delta", "{\"index\":2,\"delta\":\"答\"}"),
+            ev("run.result", "{\"data\":{\"type\":\"TEXT\",\"text\":\"答\"}}"));
 
         assertTrue(text.contains("本轮工具调用 1 次"), "折叠后仍有摘要: " + text);
         assertTrue(text.contains("quote_kline ×1"), "摘要含工具分布: " + text);
@@ -166,14 +145,14 @@ class TuiStreamEventTest {
     @Test
     void toolBlocksExpandWhenTraceOn() throws Exception {
         String text = runFakeStream(true,
-            "{\"status\":\"start\"}",
-            "{\"status\":\"block_start\",\"index\":0,\"blockType\":\"tool_use\","
-                + "\"tool\":\"quote_kline\",\"argsSummary\":\"600519\"}",
-            "{\"status\":\"block_start\",\"index\":1,\"blockType\":\"tool_result\","
-                + "\"tool\":\"quote_kline\",\"summary\":\"+1.01%\",\"elapsedMs\":42}",
-            "{\"status\":\"block_start\",\"index\":2,\"blockType\":\"text\"}",
-            "{\"status\":\"block_delta\",\"index\":2,\"text\":\"答\"}",
-            "{\"status\":\"result\",\"data\":{\"type\":\"TEXT\",\"text\":\"答\"}}");
+            ev("system.start", "{}"),
+            ev("tool.start",
+                "{\"index\":0,\"callId\":\"c0\",\"name\":\"quote_kline\",\"args\":\"600519\"}"),
+            ev("tool.end",
+                "{\"index\":1,\"callId\":\"c0\",\"name\":\"quote_kline\",\"result\":\"+1.01%\",\"elapsedMs\":42,\"isError\":false,\"toolStatus\":\"OK\"}"),
+            ev("message.start", "{\"index\":2}"),
+            ev("message.delta", "{\"index\":2,\"delta\":\"答\"}"),
+            ev("run.result", "{\"data\":{\"type\":\"TEXT\",\"text\":\"答\"}}"));
 
         assertTrue(text.contains("🔧 quote_kline 600519"), "展开后调用可见: " + text);
         assertTrue(text.contains("↳ +1.01%（42ms）"), "展开后结果与耗时可见: " + text);
@@ -182,58 +161,51 @@ class TuiStreamEventTest {
     }
 
     @Test
+    void failedToolIsMarkedInTrace() throws Exception {
+        String text = runFakeStream(true,
+            ev("tool.start",
+                "{\"index\":0,\"callId\":\"c0\",\"name\":\"web_search\",\"args\":\"x\"}"),
+            ev("tool.end",
+                "{\"index\":1,\"callId\":\"c0\",\"name\":\"web_search\",\"result\":\"timeout\",\"elapsedMs\":10,\"isError\":true,\"toolStatus\":\"TIMEOUT\"}"));
+
+        assertTrue(text.contains("❌ timeout"), text);
+    }
+
+    @Test
     void finalAnswerInResultIsRenderedWhenItWasNotStreamed() throws Exception {
-        // 流式过一段前导正文、又调了工具，最终答案只在 result.data.text 里给：
-        // 不能因为"流式过"就把 result 的正文吞掉（宁可重复，不可丢失）
         String text = runFakeStream(
-            "{\"status\":\"block_delta\",\"index\":0,\"text\":\"先查一下行情\"}",
-            "{\"status\":\"block_start\",\"index\":1,\"blockType\":\"tool_use\","
-                + "\"tool\":\"quote_kline\",\"argsSummary\":\"600519\"}",
-            "{\"status\":\"block_start\",\"index\":2,\"blockType\":\"tool_result\","
-                + "\"tool\":\"quote_kline\",\"summary\":\"+1.01%\",\"elapsedMs\":42}",
-            "{\"status\":\"result\",\"data\":{\"type\":\"TEXT\",\"text\":\"最终结论：继续持有\"}}");
+            ev("message.delta", "{\"index\":0,\"delta\":\"先查一下行情\"}"),
+            ev("tool.start",
+                "{\"index\":1,\"callId\":\"c1\",\"name\":\"quote_kline\",\"args\":\"600519\"}"),
+            ev("tool.end",
+                "{\"index\":2,\"callId\":\"c1\",\"name\":\"quote_kline\",\"result\":\"+1.01%\",\"elapsedMs\":42}"),
+            ev("run.result", "{\"data\":{\"type\":\"TEXT\",\"text\":\"最终结论：继续持有\"}}"));
 
         assertTrue(text.contains("最终结论：继续持有"), "结果正文不得被吞: " + text);
     }
 
     @Test
-    void legacyDeltaToolEventsStillWork() throws Exception {
-        String text = runFakeStream(
-            "{\"status\":\"delta\",\"text\":\"旧协议正文\"}",
-            "{\"status\":\"tool\",\"tool\":\"search\",\"argsSummary\":\"茅台\",\"elapsedMs\":7}",
-            "{\"status\":\"result\",\"data\":{\"type\":\"TEXT\",\"text\":\"旧协议正文\"}}");
-
-        assertEquals(1, count(text, "旧协议正文"), "旧 delta 仍逐字渲染且不重复: " + text);
-        assertTrue(text.contains("search ×1"), "旧 tool 事件也进入折叠摘要: " + text);
-        assertFalse(text.contains("🔧 search 茅台"), "默认折叠不打印旧协议参数: " + text);
-    }
-
-    @Test
     void approvalResumeMergesToolSummaryIntoOneLine() throws Exception {
-        // 真机回归（2026-12-09）：审批挂起前后的两段 SSE 各自打摘要，同一条
-        // “本轮工具调用 1 次: memory_write x1”在终端出现两遍。续跑流必须接着
-        // 挂起前的计数，并在最终 result 只打一次合并摘要。
         var out = new java.io.ByteArrayOutputStream();
         var term = new org.jline.terminal.impl.DumbTerminal("test", "dumb",
             new java.io.ByteArrayInputStream(new byte[0]), out,
             java.nio.charset.StandardCharsets.UTF_8);
         try {
             var tui = new TuiMain("http://localhost");
-            String first = "data: {\"status\":\"start\"}\n"
-                + "data: {\"status\":\"block_start\",\"index\":0,\"blockType\":\"tool_use\","
-                + "\"tool\":\"memory_search\",\"argsSummary\":\"profile\"}\n"
-                + "data: {\"status\":\"result\",\"data\":{\"type\":\"APPROVAL_REQUEST\","
-                + "\"cards\":[]}}\n";
+            String first = "data: " + ev("system.start", "{}") + "\n"
+                + "data: " + ev("tool.start",
+                    "{\"index\":0,\"callId\":\"c0\",\"name\":\"memory_search\",\"args\":\"profile\"}") + "\n"
+                + "data: " + ev("run.result",
+                    "{\"data\":{\"type\":\"APPROVAL_REQUEST\",\"cards\":[]}}") + "\n";
             tui.readChatStream(new java.io.BufferedReader(new java.io.StringReader(first)),
                 term, new TuiMain.SpinWaiter(term));
 
-            String resumed = "data: {\"status\":\"start\"}\n"
-                + "data: {\"status\":\"block_start\",\"index\":0,\"blockType\":\"tool_use\","
-                + "\"tool\":\"memory_write\",\"argsSummary\":\"profile\"}\n"
-                + "data: {\"status\":\"block_start\",\"index\":1,\"blockType\":\"text\"}\n"
-                + "data: {\"status\":\"block_delta\",\"index\":1,\"text\":\"已保存\"}\n"
-                + "data: {\"status\":\"result\",\"data\":{\"type\":\"TEXT\","
-                + "\"text\":\"已保存\"}}\n";
+            String resumed = "data: " + ev("system.start", "{}") + "\n"
+                + "data: " + ev("tool.start",
+                    "{\"index\":0,\"callId\":\"c0\",\"name\":\"memory_write\",\"args\":\"profile\"}") + "\n"
+                + "data: " + ev("message.start", "{\"index\":1}") + "\n"
+                + "data: " + ev("message.delta", "{\"index\":1,\"delta\":\"已保存\"}") + "\n"
+                + "data: " + ev("run.result", "{\"data\":{\"type\":\"TEXT\",\"text\":\"已保存\"}}") + "\n";
             tui.readChatStream(new java.io.BufferedReader(new java.io.StringReader(resumed)),
                 term, new TuiMain.SpinWaiter(term), true);
         } finally {
@@ -243,8 +215,7 @@ class TuiStreamEventTest {
             .replaceAll("\u001b\\[[0-9;]*m", "");
         assertEquals(1, count(text, "本轮工具调用"), "续跑前后只能有一条摘要: " + text);
         assertTrue(text.contains("本轮工具调用 2 次"), "摘要应合并两段调用: " + text);
-        assertTrue(text.contains("memory_search ×1") && text.contains("memory_write ×1"),
-            "两段工具都应计入: " + text);
+        assertTrue(text.contains("memory_search ×1") && text.contains("memory_write ×1"));
         assertEquals(1, count(text, "已保存"));
     }
 

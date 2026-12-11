@@ -6,8 +6,8 @@ import java.util.Map;
 /**
  * 聊天运行事件 — SAEP 风格信封 + 旧版扁平字段。
  *
- * <p>{@link #toWire()} 同时输出 {@code event/payload/runId/reasonId} 和旧
- * {@code status/text/index...}，让旧 TUI/Web 客户端在迁移期继续工作。
+ * <p>{@link #toWire()} 只输出 SAEP 信封；TUI 与后续 ACP 直接消费，不再维护旧
+ * {@code status/text/index...} 兼容字段。
  */
 public record ChatEvent(
     String event,
@@ -17,12 +17,10 @@ public record ChatEvent(
     String taskId,
     String agentName,
     long timestamp,
-    Map<String, Object> payload,
-    Map<String, Object> legacy
+    Map<String, Object> payload
 ) {
     public ChatEvent {
         payload = payload == null ? Map.of() : Map.copyOf(payload);
-        legacy = legacy == null ? Map.of() : Map.copyOf(legacy);
     }
 
     public Map<String, Object> toWire() {
@@ -35,8 +33,6 @@ public record ChatEvent(
         if (agentName != null && !agentName.isBlank()) out.put("agentName", agentName);
         out.put("timestamp", timestamp);
         out.put("payload", payload);
-        // 兼容旧客户端：status/index/text 等扁平字段保留到迁移结束。
-        out.putAll(legacy);
         return out;
     }
 }

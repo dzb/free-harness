@@ -29,7 +29,6 @@ class ChatBlockEmitterTest {
         assertEquals("tool.end", events.get(4).event());
         var toolEnd = events.get(4);
         assertEquals(true, toolEnd.payload().get("isError"));
-        assertEquals("TIMEOUT", toolEnd.legacy().get("toolStatus"));
         assertEquals("usage.update", events.get(5).event());
         assertEquals("run", events.get(0).reasonId());
     }

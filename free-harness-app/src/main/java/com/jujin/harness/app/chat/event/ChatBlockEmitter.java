@@ -32,8 +32,7 @@ public final class ChatBlockEmitter implements ChatAgent.ChatListener {
                 use.tool(), use.argsSummary()));
             sink.emit(ChatEvents.toolEnd(sessionId, runId, resultIdx, callId,
                 use.tool(), use.resultSummary(), use.elapsedMs(),
-                use.status() != AgentRunner.ToolUse.Status.OK,
-                use.status() == null ? "" : use.status().name()));
+                use.status() != AgentRunner.ToolUse.Status.OK));
         } catch (Exception ignored) {
             // 传输断开不影响 agent 主流程；最终结果仍会落历史。
         }
