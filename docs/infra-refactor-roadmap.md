@@ -22,7 +22,7 @@
 | 文件 | 当前规模 | 目标 |
 |---|---:|---|
 | `ChatAgent.java` | 2104 行 | 运行控制/审批/journal 逐层外移 |
-| `ChatHandlers.java` | 1219 行 | 按路由组拆分 |
+| `ChatHandlers.java` | 已拆分 | 按路由组拆成 10 个类 |
 | `TuiMain.java` | 3911 行 | 只留渲染，协议/状态外移 |
 
 原则：**纵向切片、行为不变、每刀先补 characterization test**。
@@ -41,7 +41,7 @@ Track B  Session & Run Infra
   B3a ChatApprovalService（挂起单/模式/审计）               ✅
   B3b ChatJournalService（journal 生命周期/恢复）            ✅
   B3c ChatResumeCoordinator（续跑编排）                      ✅
-  B4 ChatHandlers 拆路由组                                  ⏳
+  B4 ChatHandlers 拆路由组                                  ✅
   B5 TUI 只留渲染                                           ⏳
 
 Track C  Program Runtime
@@ -75,8 +75,8 @@ Track D  Protocol & Isolation
 
 1. **B3 HITL + Journal**：把 `ChatHitlStore`、审批模式、`ChatRunJournal` 从
    `ChatAgent` 外移；ChatRunCoordinator 接管运行生命周期。
-2. **B4 ChatHandlers**：按 `send / stream / session / queue / hitl / approval / attachment`
-   拆路由组，handler 只做 HTTP 映射。
+2. **B4 ChatHandlers**：已按 `send / stream / session / queue / hitl / approval / attachment`
+   拆成 10 个类，handler 只做 HTTP 映射。
 3. **B5 TUI**：TUI 只消费 SAEP + coordinator 状态，不再持有 chat 运行逻辑。
 4. **C5 异步子代理**：`task_start/task_wait/task_stop`，任务队列、结果通知、并发上限。
 5. **C6 Goal validator**：命令/测试通过闸门，默认关闭。

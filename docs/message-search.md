@@ -42,7 +42,7 @@ GET /api/chat/search?q=茅台&userId=local&accountId=default&limit=30
 
 - `ChatSessionStore.search`：遍历 `getUserSessions`，`getMessages` 懒加载磁盘会话，
   线性扫描并构造 snippet；
-- `ChatHandlers.SearchMessages`：参数校验 + JSON 映射；`ChatModule` 注册路由；
+- `ChatHistoryHandlers.SearchMessages`：参数校验 + JSON 映射；`ChatModule` 注册路由；
 - `ChatPanel`：🔍 按钮 / 全局事件 `fh-message-search`；`ShortcutHost` 拦截
   `⌘/Ctrl Shift F` 后派发；
 - 结果点击复用 `onSessionSwitch`，时间戳定位，避免 index 因空消息过滤漂移。

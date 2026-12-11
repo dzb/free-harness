@@ -42,6 +42,7 @@ ChatAgent → ChatSessionRepository ← ChatSessionStore
 - `ChatRunCoordinator`：准入、队列、steer、停止（已抽出）
 - `ChatApprovalService` / `ChatJournalService`：HITL 状态与 journal 生命周期（已抽出）
 - `ChatResumeCoordinator`：审批续跑入口（已抽出；AgentRunner 续跑仍由 ChatAgent 回调）
+- `ChatHandlers`：已按路由组拆成 10 个 handler 类（B4）
 - `ProgramScheduler`：已接入 Loop（`claimDue` + `LoopService`），Goal/子代理复用待后续
 - `TransportAdapter`：SSE / TUI / ACP
 

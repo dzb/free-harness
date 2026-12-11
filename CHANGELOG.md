@@ -3,6 +3,16 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — B4 ChatHandlers 路由组拆分
+
+- 删除 1219 行的 `ChatHandlers`，按路由组拆成 `ChatSendHandlers` /
+  `ChatHistoryHandlers` / `ChatSessionHandlers` / `ChatDiagnosisHandlers` /
+  `ChatRunHandlers` / `ChatApprovalHandlers` / `ChatAttachmentHandlers`；
+  公共逻辑拆到 `ChatHandlerSupport` / `ChatResponseJson` / `ChatSse`。
+- 路由 path/method/注册顺序、HTTP 状态码、错误文案、JSON 字段与 SSE 事件顺序不变；
+  旧 `ChatHandlers` 兼容壳已删除。
+- 新增 `ChatRouteContractTest` 与 `ChatResponseJsonContractTest` 钉住路由/响应契约。
+
 ## Unreleased — B3c ChatResumeCoordinator
 
 - 新增 `ChatResumeCoordinator`：审批续跑的会话占位、journal 开启/收尾、决策消费与
