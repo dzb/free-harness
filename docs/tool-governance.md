@@ -1,8 +1,8 @@
 # 工具治理元数据（D2a）
 
-`ToolDef` 在既有 `readOnly/alwaysAsk/timeoutMs` 之外增加四个**纯元数据**字段，
-供后续限流/沙箱/观测消费；本切片**不接** ToolRuntime / PermissionEngine / autoAllow，
-审批与执行行为不变。
+`ToolDef` 在既有 `readOnly/alwaysAsk/timeoutMs` 之外增加四个治理字段。
+D2a-1 只做元数据/观测；D2a-2 已把 `HEAVY`/`TRADE` 接入 `ToolRuntime.preflight`，
+限流/输出上限/沙箱仍是后续切片。
 
 ## 字段
 
@@ -45,7 +45,26 @@ Builder：`.resource(...)` `.sideEffect(...)` `.heavy()` `.network()` `.financia
 `resourceClass`（小写）/`sideEffect`（小写）/`maxConcurrent`/`maxOutputChars`；
 旧字段、顺序与值不变。
 
+## 审批策略（D2a-2 落地）
+
+`ToolRuntime.preflight` 判定顺序：
+
+1. 用户规则 DENY/ASK（permissions.json，永远最高）
+2. READONLY 模式 + 非只读 → DENY
+3. `sideEffect=TRADE` → ASK（AUTO/用户显式 ALLOW/remembered 都不能绕过；READONLY 先 DENY）
+4. 用户显式 ALLOW → ALLOW（heavy/write 可由用户规则显式放行）
+5. `alwaysAsk` → ASK
+6. `resourceClass=HEAVY` → ASK（即使只读；owner autoAllow/AUTO/记忆都不能绕过）
+7. owner autoAllow → ALLOW
+8. AUTO + 非只读 + owner 已知 → ALLOW
+9. 会话 remembered → ALLOW
+10. 其余 ASK
+
+长尾 `tool_invoke` 也走同一 `preflight(ApprovalScope.ask())`：只有 ALLOW 才执行，
+heavy/trade/需要审批的工具返回明确错误，不能经目录绕过。
+
 ## 边界
 
-- 仅是元数据：不改变审批、不改变执行、不限流；限流/沙箱接线属后续切片（D2b+）。
+- 治理元数据本身不改审批；D2a-2 只把 heavy/trade 接入审批顺序。
+- 限流/输出上限/沙箱接线仍属后续切片（D2b+）。
 - 分类以工具定义处声明为准；`refresh_data` 仅在 session 绑定时展开。

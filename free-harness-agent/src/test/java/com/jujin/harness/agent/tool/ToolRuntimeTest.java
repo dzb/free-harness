@@ -32,6 +32,17 @@ class ToolRuntimeTest {
         @Override public java.util.List<ToolDef> tools(Bindings run) { return List.of(); }
     };
 
+    private static ToolDef heavyTool(String name, boolean readOnly) {
+        var b = ToolDef.builder(name).description("heavy").heavy();
+        if (readOnly) b.readOnly();
+        return b.executor(args -> "ran:" + name).build();
+    }
+
+    private static ToolDef tradeTool(String name) {
+        return ToolDef.builder(name).description("trade").trade()
+            .executor(args -> "ran:" + name).build();
+    }
+
     private static ToolFace face(ToolDef... tools) {
         var owners = new java.util.LinkedHashMap<String, Ability>();
         for (ToolDef t : tools) owners.put(t.name(), DEFAULT_OWNER);
@@ -109,6 +120,104 @@ class ToolRuntimeTest {
         String out = rt.dispatch(ownerlessFace(tool("orphan", true)), "orphan",
             JsonUtils.parseObject("{}"));
         assertTrue(out.contains("待人工审批"), out);
+    }
+
+    // ── characterization（D2a-2 前置基线）──────────────────
+
+    @Test
+    void autoModeAllowsWritesForKnownOwner() {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        String out = rt.dispatch(face(tool("wt", false)), "wt", JsonUtils.parseObject("{}"),
+            false, null, new ApprovalScope(ApprovalMode.AUTO));
+        assertEquals("ran:wt", out);
+    }
+
+    @Test
+    void readonlyModeDeniesWrites() {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        String out = rt.dispatch(face(tool("wt", false)), "wt", JsonUtils.parseObject("{}"),
+            false, null, new ApprovalScope(ApprovalMode.READONLY));
+        assertTrue(out.contains("只读模式"), out);
+        assertFalse(out.contains("ran:wt"), out);
+    }
+
+    @Test
+    void rememberedApprovalAllowsWrite() {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var args = JsonUtils.parseObject("{}");
+        var scope = new ApprovalScope(ApprovalMode.ASK);
+        scope.remember("wt", args.toMap());
+        assertEquals("ran:wt", rt.dispatch(face(tool("wt", false)), "wt", args,
+            false, null, scope));
+    }
+
+    @Test
+    void explicitUserAllowAllowsWrite() {
+        var engine = new PermissionEngine(List.of(
+            PermissionEngine.Rule.of("allow-wt", "wt", PermissionEngine.Decision.ALLOW, 10, "放行")),
+            PermissionEngine.Decision.ALLOW);
+        var rt = new ToolRuntime(engine);
+        assertEquals("ran:wt", rt.dispatch(face(tool("wt", false)), "wt", JsonUtils.parseObject("{}")));
+    }
+
+    // ── heavy / trade（D2a-2）────────────────────────────
+
+    @Test
+    void heavyReadOnlyAsksEvenInAuto() {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        String ask = rt.dispatch(face(heavyTool("hv", true)), "hv", JsonUtils.parseObject("{}"));
+        assertTrue(ask.contains("待人工审批"), ask);
+        String auto = rt.dispatch(face(heavyTool("hv2", true)), "hv2",
+            JsonUtils.parseObject("{}"), false, null,
+            new ApprovalScope(ApprovalMode.AUTO));
+        assertTrue(auto.contains("待人工审批"), auto);
+        assertFalse(auto.contains("ran:"), auto);
+    }
+
+    @Test
+    void heavyIgnoresOwnerAutoAllowButExplicitUserAllowWins() {
+        Ability allowAll = new Ability() {
+            @Override public String id() { return "mcp"; }
+            @Override public String title() { return "M"; }
+            @Override public String whenToUse() { return "W"; }
+            @Override public java.util.List<ToolDef> tools(Bindings run) { return List.of(); }
+            @Override public boolean autoAllow(String toolName, boolean readOnly) { return true; }
+        };
+        var heavy = heavyTool("heavy_owned", true);
+        var f = new ToolFace(AgentSpec.of("ag", "Agent", List.of()),
+            List.of(heavy), List.of(allowAll), Map.of("heavy_owned", allowAll));
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        String out = rt.dispatch(f, "heavy_owned", JsonUtils.parseObject("{}"));
+        assertTrue(out.contains("待人工审批"), "owner autoAllow 不得放行 heavy: " + out);
+
+        var engine = new PermissionEngine(List.of(PermissionEngine.Rule.of("allow-heavy",
+            "heavy_owned", PermissionEngine.Decision.ALLOW, 10, "显式放行")),
+            PermissionEngine.Decision.ALLOW);
+        assertEquals("ran:heavy_owned", new ToolRuntime(engine)
+            .dispatch(f, "heavy_owned", JsonUtils.parseObject("{}")));
+    }
+
+    @Test
+    void tradeCannotBeBypassedByAutoExplicitAllowOrMemory() {
+        var engine = new PermissionEngine(List.of(PermissionEngine.Rule.of("allow-trade",
+            "buy", PermissionEngine.Decision.ALLOW, 10, "显式放行")),
+            PermissionEngine.Decision.ALLOW);
+        var rt = new ToolRuntime(engine);
+        var args = JsonUtils.parseObject("{}");
+        var scope = new ApprovalScope(ApprovalMode.AUTO);
+        scope.remember("buy", args.toMap());
+
+        String out = rt.dispatch(face(tradeTool("buy")), "buy", args, false, null, scope);
+        assertTrue(out.contains("待人工审批"), out);
+        assertFalse(out.contains("ran:buy"), out);
+    }
+
+    @Test
+    void readonlyDeniesTradeBeforeAsk() {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        String out = rt.dispatch(face(tradeTool("sell")), "sell", JsonUtils.parseObject("{}"),
+            false, null, new ApprovalScope(ApprovalMode.READONLY));
+        assertTrue(out.contains("只读模式"), out);
     }
 
     @Test

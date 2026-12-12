@@ -1008,7 +1008,7 @@ public final class AgentRunner {
                         && call.args().get("args") instanceof String s && !s.isBlank()) {
                         try { innerArgs = JsonUtils.parseObject(s); } catch (Exception ignored) { }
                     }
-                    var inv = invokeDirectory(directoryFace, target, innerArgs);
+                    var inv = invokeDirectory(directoryFace, target, innerArgs, scope);
                     out = inv.output();
                     reply = inv.reply();
                     recordedName = inv.toolName();
@@ -1420,7 +1420,7 @@ public final class AgentRunner {
 
     /** 调用长尾工具 — 审批策略仍是单一真源：不允许自动放行的工具不在此路径执行。 */
     private DirectoryInvoke invokeDirectory(AbilityRegistry.ToolFace directory, String target,
-                                            JsonObject toolArgs) {
+                                            JsonObject toolArgs, ApprovalScope scope) {
         if (target == null || target.isBlank()) {
             String msg = "tool 参数缺失（先用 " + TOOL_SEARCH + " 查工具名）";
             return new DirectoryInvoke(TOOL_INVOKE, msg, ToolReply.error(msg));
@@ -1431,18 +1431,22 @@ public final class AgentRunner {
             String msg = "未知工具: " + name + "（先用 " + TOOL_SEARCH + " 确认名称）";
             return new DirectoryInvoke(TOOL_INVOKE, msg, ToolReply.error(msg));
         }
-        var owner = directory.ownerOf(name);
-        boolean autoAllowed = owner != null && owner.autoAllow(name, def.readOnly());
-        if (!autoAllowed) {
-            String msg = "工具 " + name + " 需要显式审批（readOnly=" + def.readOnly()
+        // 长尾入口必须走同一 preflight：heavy/trade/alwaysAsk 都不能经 tool_invoke 绕过。
+        var effectiveScope = scope != null ? scope : ApprovalScope.ask();
+        var pf = toolRuntime.preflight(directory, name, toolArgs, effectiveScope);
+        if (pf.decision() != PermissionEngine.Decision.ALLOW) {
+            String msg = "工具 " + name + " 需要审批或被拒绝（"
+                + pf.decision().name().toLowerCase(java.util.Locale.ROOT)
+                + (pf.reason() != null ? ": " + pf.reason() : "")
                 + "），不能经 " + TOOL_INVOKE + " 执行。请在对应界面/专用 Agent 中操作；"
-                + "只读工具可直接调用。";
+                + "只读且非重型的工具可直接调用。";
             return new DirectoryInvoke(TOOL_INVOKE, msg, ToolReply.error(msg));
         }
         try {
             // 内层固定 suspendOnAsk=false：待审批工具会在上面被拒绝，这里只可能是
             // 用户规则层的 DENY/ASK —— 以文本返回，避免把挂起语义套在 tool_invoke 上。
-            var dr = toolRuntime.dispatchWithVerdict(directory, name, toolArgs, false);
+            var dr = toolRuntime.dispatchWithVerdict(directory, name, toolArgs, false,
+                effectiveScope);
             String out = "[" + name + "] " + dr.output();
             return new DirectoryInvoke(name, out, dr.reply());
         } catch (ToolRuntime.AbortedException e) {

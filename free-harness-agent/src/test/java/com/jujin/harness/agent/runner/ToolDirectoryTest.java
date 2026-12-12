@@ -71,9 +71,25 @@ class ToolDirectoryTest {
         var r = run(c);
 
         var result = lastToolMessage(c, 1);
-        assertTrue(result.contains("需要显式审批"), () -> "写工具不得被绕过: " + result);
+        assertTrue(result.contains("需要审批或被拒绝"), () -> "写工具不得被绕过: " + result);
         assertFalse(EXECUTED.contains("dangerous_write"), "写工具根本没被执行");
         assertFalse(r.toolsUsed().contains("dangerous_write"));
+    }
+
+    @Test
+    void invokeRefusesHeavyReadOnlyAndTradeLongTailTools() throws Exception {
+        var c = new ScriptedChat();
+        c.turns.add(toolTurn("h1", "tool_invoke", "{\"tool\":\"heavy_read\"}"));
+        c.turns.add(toolTurn("t1", "tool_invoke", "{\"tool\":\"trade_like\"}"));
+        c.turns.add(reply("done"));
+        run(c);
+
+        String heavy = lastToolMessage(c, 1);
+        assertTrue(heavy.contains("需要审批或被拒绝"), heavy);
+        assertFalse(EXECUTED.contains("heavy_read"), "重型工具不得经 tool_invoke 执行");
+        String trade = lastToolMessage(c, 2);
+        assertTrue(trade.contains("需要审批或被拒绝"), trade);
+        assertFalse(EXECUTED.contains("trade_like"), "交易工具不得经 tool_invoke 执行");
     }
 
     @Test
@@ -119,6 +135,12 @@ class ToolDirectoryTest {
                 .build(),
             ToolDef.builder("dangerous_write").description("写操作（需审批）")
                 .executor(args -> { EXECUTED.add("dangerous_write"); return "ran:dangerous_write"; })
+                .build(),
+            ToolDef.builder("heavy_read").description("重型只读（长尾）").readOnly().heavy()
+                .executor(args -> { EXECUTED.add("heavy_read"); return "ran:heavy_read"; })
+                .build(),
+            ToolDef.builder("trade_like").description("交易类（长尾）").trade()
+                .executor(args -> { EXECUTED.add("trade_like"); return "ran:trade_like"; })
                 .build()));
         return new AbilityRegistry(List.of(core, longTail));
     }

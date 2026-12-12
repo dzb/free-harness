@@ -225,16 +225,32 @@ public final class ToolRuntime {
                 "当前会话为只读模式（/mode ask 恢复写入审批）", null, def, face.ownerOf(toolName));
         }
 
-        // 显式用户 ALLOW：压过 owner 缺省、AUTO 门槛与 alwaysAsk 硬闸（用户明确写的规则优先）
-        if (user.decision() == PermissionEngine.Decision.ALLOW && user.ruleName() != null) {
-            return new Preflight(PermissionEngine.Decision.ALLOW, user.reason(), user.ruleName(),
-                def, face.ownerOf(toolName));
+        Ability owner = face.ownerOf(toolName);
+
+        // 资金交易：任何模式/记忆/显式 ALLOW 之外都不能静默放行——永远逐次确认。
+        if (def.sideEffect() == ToolDef.SideEffect.TRADE) {
+            return new Preflight(PermissionEngine.Decision.ASK,
+                "交易类工具必须逐次确认" + (owner != null ? " · owner=" + owner.id() : ""),
+                null, def, owner);
         }
 
-        Ability owner = face.ownerOf(toolName);
+        // 显式用户 ALLOW：压过 owner 缺省、AUTO 门槛与 alwaysAsk 硬闸（用户明确写的规则优先；
+        // heavy 工具也允许用户显式放行）。
+        if (user.decision() == PermissionEngine.Decision.ALLOW && user.ruleName() != null) {
+            return new Preflight(PermissionEngine.Decision.ALLOW, user.reason(), user.ruleName(),
+                def, owner);
+        }
+
         if (def.alwaysAsk()) {
             return new Preflight(PermissionEngine.Decision.ASK,
                 "高风险操作（必须逐次确认）" + (owner != null ? " · owner=" + owner.id() : ""),
+                null, def, owner);
+        }
+
+        // HEAVY：owner.autoAllow / AUTO / remembered 都不能绕过；只有显式用户 ALLOW（上方）可以。
+        if (def.resourceClass() == ToolDef.ResourceClass.HEAVY) {
+            return new Preflight(PermissionEngine.Decision.ASK,
+                "重型资源工具需要逐次确认" + (owner != null ? " · owner=" + owner.id() : ""),
                 null, def, owner);
         }
 

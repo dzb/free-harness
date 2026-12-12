@@ -62,6 +62,7 @@ Track C  Program Runtime
 Track D  Protocol & Isolation
   D1a/D1b ACP v1 只读 stdio 宿主（initialize/new/prompt/cancel/close） ✅
   D2a 工具治理元数据 + /api/tools 暴露                      ✅
+  D2a-2 治理策略落地审批（heavy/trade + 长尾 preflight）    ✅
   D2 Sandbox 执行隔离                                       ⏳
 ```
 

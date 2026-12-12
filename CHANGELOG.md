@@ -3,6 +3,15 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — D2a-2 治理元数据落地审批
+
+- `ToolRuntime.preflight` 顺序扩展：TRADE 强制 ASK（AUTO/显式 ALLOW/记忆不可绕过，READONLY 先 DENY）；
+  HEAVY 默认 ASK（owner autoAllow/AUTO/记忆不可绕过，仅用户显式 ALLOW 可放行）；
+  原有用户 DENY/ASK、readOnly、alwaysAsk、AUTO、remembered 语义保留。
+- 长尾 `tool_invoke` 改为走同一 preflight（ApprovalScope.ask），heavy/trade/需审批工具
+  不再能经目录执行。
+- 保留低风险写的 owner autoAllow 例外；工具面仍 81；元数据字段未改动。
+
 ## Unreleased — D2a 工具治理元数据 + /api/tools
 
 - `ToolDef` 新增 `resourceClass(LIGHT/NETWORK/HEAVY/FINANCIAL)`、`sideEffect(READ/WRITE/TRADE)`、
