@@ -3,6 +3,14 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — D2c-1 工具审计 seam
+
+- agent 新增 `ToolAuditEvent`（状态 DENIED/APPROVAL_REQUIRED/RESOURCE_BUSY/OK/FAILED/TIMEOUT/CANCELLED）
+  与 `ToolAuditSink`（默认 NOOP）；`ToolRuntime.setAuditSink` 注入，每次调用恰好一条：
+  未知工具、preDecision/preflight DENY、ASK、执行结果、取消均覆盖；重试只记最终一条。
+- 事件只带 `ApprovalScope.fingerprint` 与 outputChars/degraded/legacy/reason，不含参数/结果原文；
+  sink 异常被吞掉，不改变审批/资源/返回值。仅内存 seam，不落盘、无 API。
+
 ## Unreleased — D2b-2 后台任务配额与资源指标
 
 - kernel 新增 `BackgroundTaskMetrics`（进程级 submitted/started/completed/failed/rejected/active）

@@ -113,6 +113,7 @@ public final class ToolRuntime {
         new java.util.concurrent.ConcurrentHashMap<>();
     private final ThreadLocal<String> sessionId = new ThreadLocal<>();
     private final long resourceWaitMs;
+    private volatile ToolAuditSink auditSink = ToolAuditSink.NOOP;
 
     public ToolRuntime(PermissionEngine userRules) {
         this(userRules, 30_000L);
@@ -133,6 +134,11 @@ public final class ToolRuntime {
     }
 
     public void clearSessionId() { sessionId.remove(); }
+
+    /** 审计出口（默认 NOOP）；异常在发送处吞掉，不影响工具执行。 */
+    public void setAuditSink(ToolAuditSink sink) {
+        this.auditSink = sink != null ? sink : ToolAuditSink.NOOP;
+    }
 
     /** 资源计数快照：acquired/busy/active/abandoned。 */
     public Map<String, Object> snapshot() {
@@ -334,12 +340,16 @@ public final class ToolRuntime {
                                         boolean suspendOnAsk, PermissionEngine.Decision preDecision,
                                         ApprovalScope scope) {
         if (aborted.get()) {
+            audit(toolName, face != null ? face.tool(toolName) : null, args,
+                ToolAuditEvent.Status.CANCELLED, null, 0L, null, "guard_aborted");
             return raw("工具循环已被守卫终止（先前触发死循环判定）— 请直接给出结论");
         }
         ToolDef def = face.tool(toolName);
         if (def == null) {
             var reply = ToolReply.error("Unknown tool: " + toolName,
                 ToolErrorKind.INVALID_ARGUMENT);
+            audit(toolName, null, args, ToolAuditEvent.Status.FAILED,
+                ToolErrorKind.INVALID_ARGUMENT.wire(), 0L, reply, "未知工具");
             return new DispatchResult(reply.text(), ToolLoopGuard.Verdict.OK, reply);
         }
 
@@ -349,6 +359,8 @@ public final class ToolRuntime {
         if (preDeny) {
             // 用户显式拒绝 — 即便只读也拦（预决策压过 owner 与用户规则层）
             LOG.info("Tool {} denied by HITL pre-decision DENY", toolName);
+            audit(toolName, def, args, ToolAuditEvent.Status.DENIED, null, 0L, null,
+                "pre_decision_deny");
             return raw("用户拒绝执行该工具: " + toolName);
         }
 
@@ -362,9 +374,13 @@ public final class ToolRuntime {
                 case DENY -> {
                     LOG.info("Tool {} denied by [{}]: {}", toolName, pf.ruleName(), pf.reason());
                     String label = pf.ruleName() != null ? pf.ruleName() : "权限策略";
+                    audit(toolName, def, args, ToolAuditEvent.Status.DENIED, null, 0L, null,
+                        pf.reason() != null ? pf.reason() : label);
                     return raw("工具调用被拒绝（" + label + "）: " + pf.reason());
                 }
                 case ASK -> {
+                    audit(toolName, def, args, ToolAuditEvent.Status.APPROVAL_REQUIRED, null,
+                        0L, null, pf.reason());
                     return raw(awaitApproval(face, toolName, args, pf.reason(), suspendOnAsk));
                 }
                 default -> {
@@ -382,6 +398,8 @@ public final class ToolRuntime {
         try {
             reply = executeWithRetry(def, args);
         } catch (CancelledException e) {
+            audit(toolName, def, args, ToolAuditEvent.Status.CANCELLED, null,
+                System.currentTimeMillis() - t0, null, "cancelled");
             throw e;
         } catch (Exception e) {
             reply = ToolReply.error("Error: " + e.getMessage(), ToolErrorClassifier.classify(e));
@@ -404,6 +422,7 @@ public final class ToolRuntime {
             LOG.warn("[tool-degraded] {} ({}ms): {}", toolName, elapsed,
                 reason != null ? reason : preview(reply.text()));
         }
+        auditExecution(toolName, def, args, reply, elapsed);
 
         var verdict = guard.get().onResult(new ToolLoopGuard.Call(
             toolName, CanonicalJson.of(argsMap), reply.text(),
@@ -424,6 +443,52 @@ public final class ToolRuntime {
         if (text == null) return "";
         String s = text.replace('\n', ' ').strip();
         return s.length() <= 160 ? s : s.substring(0, 160) + "…";
+    }
+
+    // ── 审计（D2c-1）──────────────────────────────────────
+
+    private void auditExecution(String toolName, ToolDef def, JsonObject args,
+                                ToolReply reply, long elapsedMs) {
+        ToolAuditEvent.Status status;
+        String kind = reply.errorKind() == null ? null : reply.errorKind().wire();
+        if (reply.ok()) {
+            status = ToolAuditEvent.Status.OK;
+        } else if (reply.errorKind() == ToolErrorKind.TIMEOUT) {
+            status = ToolAuditEvent.Status.TIMEOUT;
+        } else if (reply.errorKind() == ToolErrorKind.RESOURCE_BUSY) {
+            status = ToolAuditEvent.Status.RESOURCE_BUSY;
+        } else {
+            status = ToolAuditEvent.Status.FAILED;
+        }
+        audit(toolName, def, args, status, kind, elapsedMs, reply, kind);
+    }
+
+    private void audit(String tool, ToolDef def, JsonObject args, ToolAuditEvent.Status status,
+                       String errorKind, long elapsedMs, ToolReply reply, String reason) {
+        var sink = auditSink;
+        if (sink == null) return;
+        try {
+            Map<String, Object> argsMap = args != null ? args.toMap() : Map.of();
+            String sid = sessionId.get();
+            String fingerprint = ApprovalScope.fingerprint(tool, argsMap);
+            sink.emit(new ToolAuditEvent(
+                "ta-" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 12),
+                System.currentTimeMillis(),
+                sid == null ? "" : sid,
+                tool,
+                fingerprint,
+                def != null ? def.resourceClass() : null,
+                def != null ? def.sideEffect() : null,
+                status,
+                errorKind,
+                elapsedMs,
+                reply != null ? reply.text().length() : 0,
+                reply != null && reply.degraded(),
+                reply != null && reply.legacy(),
+                reason == null ? "" : reason));
+        } catch (Throwable ignored) {
+            // 审计是旁路：异常绝不改变工具结果
+        }
     }
 
     private DispatchResult raw(String output) {

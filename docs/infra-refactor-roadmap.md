@@ -65,6 +65,7 @@ Track D  Protocol & Isolation
   D2a-2 治理策略落地审批（heavy/trade + 长尾 preflight）    ✅
   D2b-1 工具资源预算（并发/排队/输出上限）                  ✅
   D2b-2 后台任务配额 + 资源指标                              ✅
+  D2c-1 工具审计事件 seam（内存）                            ✅
   D2 Sandbox 执行隔离                                       ⏳
 ```
 

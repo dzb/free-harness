@@ -78,6 +78,17 @@ heavy/trade/需要审批的工具返回明确错误，不能经目录绕过。
 - 输出上限：`maxOutputChars>0` 用它，否则沿用 20000；成功结果截断标记 degraded
   （原因写明上限），错误结果截断仍保持失败状态，不伪装成成功。
 
+## 审计 seam（D2c-1）
+
+- `ToolAuditEvent`（auditId/timestamp/sessionId/tool/argsFingerprint/resourceClass/
+  sideEffect/status/errorKind/elapsedMs/outputChars/degraded/legacy/reason）与
+  `ToolAuditSink`（默认 `NOOP`）；`ToolRuntime.setAuditSink` 注入。
+- 每次工具调用恰好一条：DENIED（用户/preDecision/preflight）、APPROVAL_REQUIRED、
+  OK/FAILED/TIMEOUT/RESOURCE_BUSY（执行结果）、CANCELLED（中断）、未知工具 FAILED。
+  重试只记最终一条；sink 异常被吞掉，不影响执行/审批/返回值。
+- `argsFingerprint = ApprovalScope.fingerprint(tool,args)`；**不记录参数/结果原文**，
+  reason 只放策略原因/errorKind。当前仅内存 seam：不落盘、无 API、无 MetricsCollector 接线。
+
 ## 边界
 
 - 治理元数据本身不改审批；D2a-2 只把 heavy/trade 接入审批顺序。
