@@ -132,4 +132,35 @@ class MetricsCollectorTest {
         assertTrue(totals.containsKey("budgetExhausted"));
         assertTrue(totals.containsKey("budgetExhaustedRate"));
     }
+
+    @Test
+    void reportIncludesBackgroundTasksAndToolResourceWithoutBreakingOldKeys() {
+        var bus = createEventBus();
+        var collector = new MetricsCollector(bus);
+
+        var report = collector.report();
+
+        assertTrue(report.containsKey("backgroundTasks"), report.keySet().toString());
+        assertTrue(report.containsKey("toolResource"), report.keySet().toString());
+        assertTrue(report.get("toolResource") instanceof Map<?, ?>);
+        // 旧字段仍在
+        assertTrue(report.containsKey("llmCacheHitRate"), report.keySet().toString());
+        assertTrue(report.containsKey("diagnosis"), report.keySet().toString());
+    }
+
+    @Test
+    void reportUsesToolRuntimeSnapshotWhenPresent() {
+        var bus = createEventBus();
+        var runtime = new com.jujin.harness.agent.tool.ToolRuntime(
+            new com.jujin.harness.agent.tool.PermissionEngine(
+                java.util.List.of(), com.jujin.harness.agent.tool.PermissionEngine.Decision.ALLOW));
+        var collector = new MetricsCollector(bus, runtime);
+
+        var resource = (Map<?, ?>) collector.report().get("toolResource");
+
+        assertTrue(resource.containsKey("acquired"), resource.toString());
+        assertTrue(resource.containsKey("busy"), resource.toString());
+        assertTrue(resource.containsKey("active"), resource.toString());
+        assertTrue(resource.containsKey("abandoned"), resource.toString());
+    }
 }

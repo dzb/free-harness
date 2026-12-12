@@ -59,6 +59,11 @@ import org.slf4j.LoggerFactory;
  */
 public final class DataBackfillService {
 
+    /** 后台补数配额（单飞 + 最小提交间隔；可观测拒绝；不替代 running 互斥）。 */
+    private final com.jujin.harness.kernel.BackgroundTaskQuota backfillQuota =
+        com.jujin.harness.kernel.BackgroundTaskQuota.forKind(
+            com.jujin.harness.kernel.BackgroundTaskMetrics.BACKFILL);
+
     private static final Logger LOG = LoggerFactory.getLogger(DataBackfillService.class);
 
     private static final long API_DELAY_MS = 200;
@@ -669,8 +674,31 @@ public final class DataBackfillService {
         }
     }
 
+    /** 测试/观测：后台补数配额。 */
+    com.jujin.harness.kernel.BackgroundTaskQuota backgroundQuota() { return backfillQuota; }
+
+    /** 记录一次补数终态（completed → completed；其余非成功终态 → failed）。 */
+    void recordBackfillOutcome(BackfillProgress p) {
+        if (p != null && "completed".equals(p.status)) {
+            com.jujin.harness.kernel.BackgroundTaskMetrics.completed(
+                com.jujin.harness.kernel.BackgroundTaskMetrics.BACKFILL);
+        } else {
+            com.jujin.harness.kernel.BackgroundTaskMetrics.failed(
+                com.jujin.harness.kernel.BackgroundTaskMetrics.BACKFILL);
+        }
+    }
+
     /** 深补续跑（保留 sinceDate 语义——普通 {@link #resume} 会把 sinceDate 清成 null）。 */
     public BackfillProgress resumeDeep() {
+        if (running.get()) {
+            com.jujin.harness.kernel.BackgroundTaskMetrics.rejected(
+                com.jujin.harness.kernel.BackgroundTaskMetrics.BACKFILL);
+            return loadProgress();
+        }
+        var __lease = backfillQuota.tryAcquire();
+        if (!__lease.acquired()) return loadProgress();
+        try {
+
         if (!running.compareAndSet(false, true)) {
             LOG.warn("Backfill already running — auto resume skipped");
             return loadProgress();
@@ -684,7 +712,12 @@ public final class DataBackfillService {
             this.sinceDate = null;
             running.set(false);
         }
-    }
+
+        } finally {
+            recordBackfillOutcome(loadProgress());
+            __lease.close();
+        }
+}
 
     /**
      * 启动回填。
@@ -695,10 +728,21 @@ public final class DataBackfillService {
      *                  已有足够数据则跳过。同时重置进度状态使阶段重新运行。
      */
     public BackfillProgress backfill(Set<String> phases, List<String> codes, LocalDate sinceDate) {
+        if (running.get()) {
+            com.jujin.harness.kernel.BackgroundTaskMetrics.rejected(
+                com.jujin.harness.kernel.BackgroundTaskMetrics.BACKFILL);
+            return loadProgress();
+        }
+        var __lease = backfillQuota.tryAcquire();
+        if (!__lease.acquired()) return loadProgress();
+        try {
+
         if (!running.compareAndSet(false, true)) {
             LOG.warn("Backfill already running");
             return loadProgress();
         }
+        com.jujin.harness.kernel.BackgroundTaskMetrics.started(
+            com.jujin.harness.kernel.BackgroundTaskMetrics.BACKFILL);
         cancelled = false;
         this.sinceDate = sinceDate;
         try {
@@ -707,17 +751,33 @@ public final class DataBackfillService {
             this.sinceDate = null;
             running.set(false);
         }
-    }
+
+        } finally {
+            recordBackfillOutcome(loadProgress());
+            __lease.close();
+        }
+}
 
     /**
      * 续跑回填（启动自愈用）— **不重置 phase**，让持久化的 doneCodes 生效，
      * 跳过已完成的代码。与 {@link #backfill} 的区别仅在于不清 phase 状态。
      */
     public BackfillProgress resume(Set<String> phases, List<String> codes) {
+        if (running.get()) {
+            com.jujin.harness.kernel.BackgroundTaskMetrics.rejected(
+                com.jujin.harness.kernel.BackgroundTaskMetrics.BACKFILL);
+            return loadProgress();
+        }
+        var __lease = backfillQuota.tryAcquire();
+        if (!__lease.acquired()) return loadProgress();
+        try {
+
         if (!running.compareAndSet(false, true)) {
             LOG.warn("Backfill already running — resume skipped");
             return loadProgress();
         }
+        com.jujin.harness.kernel.BackgroundTaskMetrics.started(
+            com.jujin.harness.kernel.BackgroundTaskMetrics.BACKFILL);
         cancelled = false;
         this.sinceDate = null;
         try {
@@ -726,7 +786,12 @@ public final class DataBackfillService {
             this.sinceDate = null;
             running.set(false);
         }
-    }
+
+        } finally {
+            recordBackfillOutcome(loadProgress());
+            __lease.close();
+        }
+}
 
     /** 向后兼容 — 不带 sinceDate。 */
     public BackfillProgress backfill(Set<String> phases, List<String> codes) {

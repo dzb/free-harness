@@ -51,8 +51,17 @@ public final class MetricsCollector {
     // ── Startup time ───────────────────────────────────────────
     private final Instant startTime = Instant.now();
 
-    @Inject
+    private final com.jujin.harness.agent.tool.ToolRuntime toolRuntime;
+
+    /** 兼容旧测试/嵌入（无 ToolRuntime）。 */
     public MetricsCollector(EventBus bus) {
+        this(bus, null);
+    }
+
+    @Inject
+    public MetricsCollector(EventBus bus,
+                            com.jujin.harness.agent.tool.ToolRuntime toolRuntime) {
+        this.toolRuntime = toolRuntime;
         LOG.info("MetricsCollector initializing, subscribing to MetricEvent");
 
         // Subscribe to all metric events
@@ -179,6 +188,9 @@ public final class MetricsCollector {
             coll.put("durationMs", lastCollectionDurationMs.get());
             m.put("dataCollection", coll);
         }
+
+        m.put("backgroundTasks", com.jujin.harness.kernel.BackgroundTaskMetrics.snapshot());
+        m.put("toolResource", toolRuntime == null ? Map.of() : toolRuntime.snapshot());
 
         return m;
     }

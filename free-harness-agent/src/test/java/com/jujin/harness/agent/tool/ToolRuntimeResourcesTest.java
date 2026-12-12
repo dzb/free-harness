@@ -302,4 +302,54 @@ class ToolRuntimeResourcesTest {
             Thread.currentThread().interrupt();
         }
     }
+
+    @Test
+    void snapshotCountsAcquiredBusyAndAbandoned() {
+        var release = new CountDownLatch(1);
+        var def = blockingHeavy("heavy_h", 1, release, new AtomicInteger(),
+            new AtomicInteger());
+        var rt = runtime(100, "heavy_h");
+        rt.resetResourceCounters();
+        var out = new java.util.concurrent.atomic.AtomicReference<String>();
+        var t = dispatchAsync(rt, face(def), "heavy_h", out);
+        waitUntil(() -> ((Number) rt.snapshot().get("acquired")).longValue() >= 1);
+
+        String busy = rt.dispatch(face(def), "heavy_h", JsonUtils.parseObject("{}"));
+        assertTrue(busy.contains("工具资源繁忙"), busy);
+        var snap = rt.snapshot();
+        assertEquals(1L, ((Number) snap.get("acquired")).longValue());
+        assertEquals(1L, ((Number) snap.get("busy")).longValue());
+        assertEquals(1L, ((Number) snap.get("active")).longValue());
+
+        release.countDown();
+        join(t);
+        waitUntil(() -> ((Number) rt.snapshot().get("active")).longValue() == 0);
+        assertEquals(0L, ((Number) rt.snapshot().get("active")).longValue());
+    }
+
+    @Test
+    void abandonedCounterSurvivesWorkerExit() {
+        var release = new CountDownLatch(1);
+        var def = ToolDef.builder("heavy_i").description("d").readOnly().heavy()
+            .maxConcurrent(1).timeoutMs(100)
+            .executor(args -> {
+                try {
+                    release.await(3, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return "late";
+            })
+            .build();
+        var rt = runtime(100, "heavy_i");
+        rt.resetResourceCounters();
+
+        rt.dispatch(face(def), "heavy_i", JsonUtils.parseObject("{}"));
+        assertEquals(1L, ((Number) rt.snapshot().get("abandoned")).longValue());
+
+        release.countDown();
+        waitUntil(() -> ((Number) rt.snapshot().get("active")).longValue() == 0);
+        assertEquals(1L, ((Number) rt.snapshot().get("abandoned")).longValue(),
+            "累计 abandoned 不随 worker 结束清零");
+    }
 }

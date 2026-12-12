@@ -97,6 +97,14 @@ public final class ToolRuntime {
     private static final int ABANDONED_MAX = 32;
     private final java.util.concurrent.atomic.AtomicInteger abandonedCount =
         new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.atomic.LongAdder acquiredCount =
+        new java.util.concurrent.atomic.LongAdder();
+    private final java.util.concurrent.atomic.LongAdder busyCount =
+        new java.util.concurrent.atomic.LongAdder();
+    private final java.util.concurrent.atomic.LongAdder abandonedTotal =
+        new java.util.concurrent.atomic.LongAdder();
+    private final java.util.concurrent.atomic.AtomicInteger activePermits =
+        new java.util.concurrent.atomic.AtomicInteger();
 
     /** 资源预算：tool → 全局信号量；session → tool → 会话信号量。 */
     private final Map<String, java.util.concurrent.Semaphore> globalByTool =
@@ -125,6 +133,23 @@ public final class ToolRuntime {
     }
 
     public void clearSessionId() { sessionId.remove(); }
+
+    /** 资源计数快照：acquired/busy/active/abandoned。 */
+    public Map<String, Object> snapshot() {
+        var m = new java.util.LinkedHashMap<String, Object>();
+        m.put("acquired", acquiredCount.sum());
+        m.put("busy", busyCount.sum());
+        m.put("active", activePermits.get());
+        m.put("abandoned", abandonedTotal.sum());
+        return m;
+    }
+
+    /** 测试/运维：清零累计计数（不影响在途许可）。 */
+    public void resetResourceCounters() {
+        acquiredCount.reset();
+        busyCount.reset();
+        abandonedTotal.reset();
+    }
 
     /** 清除某会话的工具许可表（clearSession；不影响正在执行的租约释放）。 */
     public void clearSessionPermissions(String sid) {
@@ -472,6 +497,7 @@ public final class ToolRuntime {
                     ToolErrorKind.UPSTREAM);
             }
             ABANDONED.add(worker);
+            abandonedTotal.increment();
             LOG.warn("Tool {} exceeded budget {}ms — abandoning worker ({} in flight)",
                 def.name(), budget, abandonedCount.get());
             return ToolReply.error("工具执行超时（" + budget + "ms）— 请改用其他数据源或稍后重试",
@@ -500,6 +526,7 @@ public final class ToolRuntime {
         boolean globalHeld = false;
         try {
             if (!global.tryAcquire(resourceWaitMs, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                busyCount.increment();
                 return Permit.busy(def.name(), sid, start, max, "全局");
             }
             globalHeld = true;
@@ -508,15 +535,16 @@ public final class ToolRuntime {
                 if (!sessionSem.tryAcquire(remaining, java.util.concurrent.TimeUnit.MILLISECONDS)) {
                     global.release();
                     globalHeld = false;
+                    busyCount.increment();
                     return Permit.busy(def.name(), sid, start, max, "会话");
                 }
                 LOG.info("[tool-resource] tool={} session={} waitedMs={} permits={}/session",
                     def.name(), sid, System.currentTimeMillis() - start, max);
-                return new Permit(global, sessionSem, null);
+                return acquired(global, sessionSem);
             }
             LOG.info("[tool-resource] tool={} session={} waitedMs={} permits={}",
                 def.name(), sid == null ? "-" : sid, System.currentTimeMillis() - start, max);
-            return new Permit(global, null, null);
+            return acquired(global, null);
         } catch (InterruptedException e) {
             if (globalHeld) global.release();
             Thread.currentThread().interrupt();
@@ -527,21 +555,35 @@ public final class ToolRuntime {
     /** 租约：worker finally 释放（超时弃置的 worker 也必须持有到真正结束）。 */
     private record Permit(java.util.concurrent.Semaphore global,
                           java.util.concurrent.Semaphore session,
-                          ToolReply error) {
-        static final Permit NONE = new Permit(null, null, null);
+                          ToolReply error,
+                          Runnable onRelease) {
+        static final Permit NONE = new Permit(null, null, null, null);
+
+        static Permit busy(String tool, String sid, long start, int max, String level,
+                           ToolReply error) {
+            return new Permit(null, null, error, null);
+        }
 
         static Permit busy(String tool, String sid, long start, int max, String level) {
             LOG.warn("[tool-resource] tool={} session={} waitedMs={} permits={} — {} 信号量排队超时",
                 tool, sid == null ? "-" : sid, System.currentTimeMillis() - start, max, level);
             return new Permit(null, null, ToolReply.error(
                 "工具资源繁忙（" + tool + " 排队超时 " + (System.currentTimeMillis() - start)
-                    + "ms）— 请稍后重试或减少并发", ToolErrorKind.RESOURCE_BUSY));
+                    + "ms）— 请稍后重试或减少并发", ToolErrorKind.RESOURCE_BUSY), null);
         }
 
         void release() {
             if (session != null) session.release();
             if (global != null) global.release();
+            if (onRelease != null) onRelease.run();
         }
+    }
+
+    private Permit acquired(java.util.concurrent.Semaphore global,
+                            java.util.concurrent.Semaphore session) {
+        acquiredCount.increment();
+        activePermits.incrementAndGet();
+        return new Permit(global, session, null, () -> activePermits.decrementAndGet());
     }
 
     /**

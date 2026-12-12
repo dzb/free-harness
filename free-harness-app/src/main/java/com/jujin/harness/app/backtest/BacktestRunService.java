@@ -78,6 +78,7 @@ public final class BacktestRunService {
     private final com.jujin.harness.market.store.FundamentalsStore fundamentals;
     private final ConcurrentHashMap<String, Job> jobs = new ConcurrentHashMap<>();
     private final int keepJobs;
+    private final com.jujin.harness.kernel.BackgroundTaskQuota quota;
 
     @Inject
     public BacktestRunService(BacktestEngine engine, KLineMarketDataAccess marketData,
@@ -93,6 +94,8 @@ public final class BacktestRunService {
         this.serializer = serializer;
         this.eventBus = eventBus;
         this.keepJobs = keepJobs > 0 ? keepJobs : 20;
+        this.quota = com.jujin.harness.kernel.BackgroundTaskQuota.forKind(
+            com.jujin.harness.kernel.BackgroundTaskMetrics.BACKTEST);
         this.registry = registry;
         this.runStore = runStore;
         this.universe = universe;
@@ -246,6 +249,12 @@ public final class BacktestRunService {
             throw new IllegalStateException(
                 "系统维护中（" + com.jujin.harness.app.ops.MaintenanceGuard.reason() + "），请稍后重试");
         }
+        var lease = quota.tryAcquire();
+        if (!lease.acquired()) {
+            throw new IllegalStateException("too_fast".equals(lease.reason())
+                ? "回测提交过快 — 请稍后重试（最小提交间隔限制）"
+                : "已有回测正在运行中 — 组合回测串行执行，请等待完成");
+        }
         String id = "bt-" + Long.toHexString(System.currentTimeMillis()) + "-"
             + java.util.UUID.randomUUID().toString().substring(0, 6);
         String strategyId = str(p, "strategy", "momentum");
@@ -253,15 +262,48 @@ public final class BacktestRunService {
             str(p, "start", "2025-01-01"), str(p, "end", com.jujin.harness.market.TimeUtils.nowCn().toString()),
             dbl(p, "capital", 1_000_000),
             "queued", java.time.Instant.now().toString(), null, null, null);
-        jobs.put(id, queued);
-        runStore.upsert(id, strategyId, queued.start(), queued.end(), queued.capital(),
-            "queued", queued.submittedAt(), null, null, null, null);
-        LOG.info("Backtest job {} submitted: {} {}→{}", id, strategyId, queued.start(), queued.end());
-        Thread.ofVirtual().name("backtest-" + id).start(() -> runJob(id, p));
-        return queued;
+        try {
+            jobs.put(id, queued);
+            runStore.upsert(id, strategyId, queued.start(), queued.end(), queued.capital(),
+                "queued", queued.submittedAt(), null, null, null, null);
+            LOG.info("Backtest job {} submitted: {} {}→{}", id, strategyId, queued.start(), queued.end());
+            Thread.ofVirtual().name("backtest-" + id).start(() -> runJob(id, p, lease));
+            return queued;
+        } catch (RuntimeException e) {
+            // 提交失败（落库/线程启动）必须归还配额，避免后续回测永久被拒。
+            jobs.remove(id);
+            lease.close();
+            throw e;
+        }
     }
 
-    private void runJob(String id, Map<String, Object> p) {
+    private void runJob(String id, Map<String, Object> p,
+                        com.jujin.harness.kernel.BackgroundTaskQuota.Lease lease) {
+        com.jujin.harness.kernel.BackgroundTaskMetrics.started(
+            com.jujin.harness.kernel.BackgroundTaskMetrics.BACKTEST);
+        try {
+            runJobInner(id, p);
+        } finally {
+            var job = jobs.get(id);
+            boolean completed = job != null && "completed".equals(job.status());
+            if (completed) {
+                com.jujin.harness.kernel.BackgroundTaskMetrics.completed(
+                    com.jujin.harness.kernel.BackgroundTaskMetrics.BACKTEST);
+            } else {
+                com.jujin.harness.kernel.BackgroundTaskMetrics.failed(
+                    com.jujin.harness.kernel.BackgroundTaskMetrics.BACKTEST);
+            }
+            lease.close();
+        }
+    }
+
+    /** 测试/观测：后台回测配额。 */
+    com.jujin.harness.kernel.BackgroundTaskQuota quota() { return quota; }
+
+    /** 兼容旧反射测试：直接跑 job 体（无配额租约）。 */
+    void runJob(String id, Map<String, Object> p) { runJobInner(id, p); }
+
+    private void runJobInner(String id, Map<String, Object> p) {
         // 轮次 3 修复 H3：queued 窗口内被取消的 job 此前照常执行并把 cancelled
         // 状态覆盖回 running/completed，取消按钮实际无效且占满 BacktestGuard
         var current = jobs.get(id);

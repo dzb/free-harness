@@ -3,6 +3,18 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — D2b-2 后台任务配额与资源指标
+
+- kernel 新增 `BackgroundTaskMetrics`（进程级 submitted/started/completed/failed/rejected/active）
+  与 `BackgroundTaskQuota`（按 kind 单飞 + 最小提交间隔，默认各 1 并发/5s；Lease 幂等释放）。
+- `BacktestRunService.submit` 接入配额：拒绝抛明确错误；runJob 计 started，finally 按终态计
+  completed/failed 并释放；保留旧反射 runJob 签名。
+- `DataBackfillService.backfill/resume/resumeDeep` 接入配额：拒绝返回现有 progress 并计 rejected；
+  finally 按 progress.status 计 completed/failed。
+- `ToolRuntime.snapshot()` 增加 acquired/busy/active/abandoned；`MetricsCollector` 可选注入
+  ToolRuntime，`/api/metrics` 追加 `backgroundTasks` 与 `toolResource`（旧键不变）。
+- 工具面仍 81；审批/工具治理语义不变。
+
 ## Unreleased — D2b-1 工具资源预算
 
 - `ToolDef` 构建时 HEAVY 未声明并发上限默认 1；其余不限。
