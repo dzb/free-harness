@@ -1,4 +1,4 @@
-# 工具治理元数据（D2a）
+# 工具治理与资源预算（D2a/D2b）
 
 `ToolDef` 在既有 `readOnly/alwaysAsk/timeoutMs` 之外增加四个治理字段。
 D2a-1 只做元数据/观测；D2a-2 已把 `HEAVY`/`TRADE` 接入 `ToolRuntime.preflight`，
@@ -63,8 +63,23 @@ Builder：`.resource(...)` `.sideEffect(...)` `.heavy()` `.network()` `.financia
 长尾 `tool_invoke` 也走同一 `preflight(ApprovalScope.ask())`：只有 ALLOW 才执行，
 heavy/trade/需要审批的工具返回明确错误，不能经目录绕过。
 
+## 资源预算（D2b-1）
+
+- HEAVY 且未声明 `maxConcurrent` → 构建时默认 **1**；其余 0 = 不限。
+- `ToolRuntime` 按工具维护**全局**公平 Semaphore（容量 = `maxConcurrent`），并按
+  `sessionId + tool` 维护会话级 Semaphore（容量 1，同会话同工具串行）。
+- 获取顺序：全局 → 会话；等待上限 `tool.resource.waitMs`（默认 30000）。
+  超时返回“工具资源繁忙（排队超时）”并带 `RESOURCE_BUSY`（不重试）；中断抛 `CancelledException`。
+- 许可由执行 worker 在 finally 释放：工具超时被弃置时 worker 仍持有许可直到真正结束；
+  worker 启动失败立即释放。
+- `[tool-resource] tool/session/waitedMs/permits` 日志（不打印参数）。
+- `ChatAgent.chatInternal` / `runSubagentInternal` 设置当前会话，结束清理；
+  `clearSession` 清理该会话许可表。
+- 输出上限：`maxOutputChars>0` 用它，否则沿用 20000；成功结果截断标记 degraded
+  （原因写明上限），错误结果截断仍保持失败状态，不伪装成成功。
+
 ## 边界
 
 - 治理元数据本身不改审批；D2a-2 只把 heavy/trade 接入审批顺序。
-- 限流/输出上限/沙箱接线仍属后续切片（D2b+）。
+- D2b-1 只做并发/输出预算，不改变审批；沙箱隔离仍属后续切片。
 - 分类以工具定义处声明为准；`refresh_data` 仅在 session 绑定时展开。

@@ -33,6 +33,8 @@ public enum ToolErrorKind {
     UPSTREAM,
     /** 权限拒绝（不重试） */
     PERMISSION,
+    /** 工具资源繁忙/排队超时（不重试；并发预算耗尽） */
+    RESOURCE_BUSY,
     /** 认不出的错误（不参与契约熔断、不自动重试） */
     OTHER;
 

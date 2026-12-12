@@ -76,7 +76,9 @@ public final class ToolDef {
             b.maxConcurrent, b.maxOutputChars);
         this.resourceClass = rc;
         this.sideEffect = se;
-        this.maxConcurrent = b.maxConcurrent;
+        // HEAVY 未显式声明并发上限 → 默认 1（串行）；其余 0 = 不限。
+        this.maxConcurrent = b.maxConcurrent > 0 ? b.maxConcurrent
+            : (rc == ResourceClass.HEAVY ? 1 : 0);
         this.maxOutputChars = b.maxOutputChars;
         this.executor = b.executor;
     }
@@ -155,7 +157,8 @@ public final class ToolDef {
         return new ToolDef(name, description != null ? description.strip() : "",
             rawSchema, readOnly, false, 0,
             readOnly ? ResourceClass.LIGHT : ResourceClass.HEAVY,
-            readOnly ? SideEffect.READ : SideEffect.WRITE, 0, 0, executor);
+            readOnly ? SideEffect.READ : SideEffect.WRITE,
+            readOnly ? 0 : 1, 0, executor);
     }
 
     public String name() { return name; }

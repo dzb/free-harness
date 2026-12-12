@@ -98,9 +98,37 @@ public final class ToolRuntime {
     private final java.util.concurrent.atomic.AtomicInteger abandonedCount =
         new java.util.concurrent.atomic.AtomicInteger();
 
-    @Inject
+    /** 资源预算：tool → 全局信号量；session → tool → 会话信号量。 */
+    private final Map<String, java.util.concurrent.Semaphore> globalByTool =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, Map<String, java.util.concurrent.Semaphore>> sessionByTool =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private final ThreadLocal<String> sessionId = new ThreadLocal<>();
+    private final long resourceWaitMs;
+
     public ToolRuntime(PermissionEngine userRules) {
+        this(userRules, 30_000L);
+    }
+
+    @Inject
+    public ToolRuntime(PermissionEngine userRules,
+        @com.jujin.freeway.ioc.annotation.Symbol("${tool.resource.waitMs:30000}")
+        long resourceWaitMs) {
         this.userRules = userRules;
+        this.resourceWaitMs = Math.max(0L, resourceWaitMs);
+    }
+
+    /** 绑定当前运行线程的会话（工具调用排队/隔离用）；由 ChatAgent 在 run 开始/结束设置。 */
+    public void setSessionId(String sid) {
+        if (sid == null || sid.isBlank()) sessionId.remove();
+        else sessionId.set(sid);
+    }
+
+    public void clearSessionId() { sessionId.remove(); }
+
+    /** 清除某会话的工具许可表（clearSession；不影响正在执行的租约释放）。 */
+    public void clearSessionPermissions(String sid) {
+        if (sid != null) sessionByTool.remove(sid);
     }
 
     /** 分发一次工具调用（不可挂起语义 — 诊断循环等无恢复能力的调用方）。 */
@@ -408,14 +436,24 @@ public final class ToolRuntime {
     /** 预算内执行 — 超时放弃等待并返回错误文本（虚拟线程继续跑完但结果被弃）。 */
     private ToolReply executeWithBudget(ToolDef def, JsonObject args) throws Exception {
         long budget = def.timeoutMs() > 0 ? def.timeoutMs() : DEFAULT_TIMEOUT_MS;
+        var permit = acquirePermits(def);
+        if (permit.error() != null) return permit.error();
         var ref = new AtomicReference<ToolReply>();
-        var worker = Thread.ofVirtual().name("tool-" + def.name()).start(() -> {
-            try { ref.set(def.executeReply(args)); }
-            catch (Exception e) {
-                ref.set(ToolReply.error("Error: " + e.getMessage(),
-                    ToolErrorClassifier.classify(e)));
-            }
-        });
+        Thread worker;
+        try {
+            worker = Thread.ofVirtual().name("tool-" + def.name()).start(() -> {
+                try { ref.set(def.executeReply(args)); }
+                catch (Exception e) {
+                    ref.set(ToolReply.error("Error: " + e.getMessage(),
+                        ToolErrorClassifier.classify(e)));
+                } finally {
+                    permit.release();
+                }
+            });
+        } catch (Throwable startFail) {
+            permit.release();   // worker 启动失败：许可立即归还
+            throw startFail;
+        }
         try {
             worker.join(budget);
         } catch (InterruptedException e) {
@@ -442,7 +480,68 @@ public final class ToolRuntime {
         if (!ABANDONED.isEmpty() && ABANDONED.contains(worker)) ABANDONED.remove(worker);
         ToolReply r = ref.get();
         if (r == null) return ToolReply.error("Error: 工具无返回", ToolErrorKind.UPSTREAM);
-        return degradeLargeResult(def.name(), r);
+        return degradeLargeResult(def, r);
+    }
+
+    /** 资源许可：全局（工具级）→ 会话（会话+工具级）；0 = 不限制。 */
+    private Permit acquirePermits(ToolDef def) throws CancelledException {
+        int max = def.maxConcurrent();
+        if (max <= 0) return Permit.NONE;
+        long start = System.currentTimeMillis();
+        String sid = sessionId.get();
+        var global = globalByTool.computeIfAbsent(def.name(),
+            k -> new java.util.concurrent.Semaphore(max, true));
+        java.util.concurrent.Semaphore sessionSem = null;
+        if (sid != null && !sid.isBlank()) {
+            sessionSem = sessionByTool
+                .computeIfAbsent(sid, k -> new java.util.concurrent.ConcurrentHashMap<>())
+                .computeIfAbsent(def.name(), k -> new java.util.concurrent.Semaphore(1, true));
+        }
+        boolean globalHeld = false;
+        try {
+            if (!global.tryAcquire(resourceWaitMs, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                return Permit.busy(def.name(), sid, start, max, "全局");
+            }
+            globalHeld = true;
+            if (sessionSem != null) {
+                long remaining = Math.max(1L, resourceWaitMs - (System.currentTimeMillis() - start));
+                if (!sessionSem.tryAcquire(remaining, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                    global.release();
+                    globalHeld = false;
+                    return Permit.busy(def.name(), sid, start, max, "会话");
+                }
+                LOG.info("[tool-resource] tool={} session={} waitedMs={} permits={}/session",
+                    def.name(), sid, System.currentTimeMillis() - start, max);
+                return new Permit(global, sessionSem, null);
+            }
+            LOG.info("[tool-resource] tool={} session={} waitedMs={} permits={}",
+                def.name(), sid == null ? "-" : sid, System.currentTimeMillis() - start, max);
+            return new Permit(global, null, null);
+        } catch (InterruptedException e) {
+            if (globalHeld) global.release();
+            Thread.currentThread().interrupt();
+            throw new CancelledException("工具资源等待被停止: " + def.name());
+        }
+    }
+
+    /** 租约：worker finally 释放（超时弃置的 worker 也必须持有到真正结束）。 */
+    private record Permit(java.util.concurrent.Semaphore global,
+                          java.util.concurrent.Semaphore session,
+                          ToolReply error) {
+        static final Permit NONE = new Permit(null, null, null);
+
+        static Permit busy(String tool, String sid, long start, int max, String level) {
+            LOG.warn("[tool-resource] tool={} session={} waitedMs={} permits={} — {} 信号量排队超时",
+                tool, sid == null ? "-" : sid, System.currentTimeMillis() - start, max, level);
+            return new Permit(null, null, ToolReply.error(
+                "工具资源繁忙（" + tool + " 排队超时 " + (System.currentTimeMillis() - start)
+                    + "ms）— 请稍后重试或减少并发", ToolErrorKind.RESOURCE_BUSY));
+        }
+
+        void release() {
+            if (session != null) session.release();
+            if (global != null) global.release();
+        }
     }
 
     /**
@@ -451,15 +550,22 @@ public final class ToolRuntime {
      * <p>此前文案还承诺可用 {@code {"tool":"X","_detail":seq,"offset":M}} 分段取回，但读取端
      * 从未接线、无任何调用方——已随之删除，也不再向模型承诺不存在的取回通道。
      */
-    private ToolReply degradeLargeResult(String toolName, ToolReply reply) {
+    private ToolReply degradeLargeResult(ToolDef def, ToolReply reply) {
         String result = reply.text();
-        if (result.length() <= RESULT_TRUNCATE_CHARS) return reply;
-        String preview = result.substring(0, RESULT_TRUNCATE_CHARS);
-        LOG.info("Tool {} result {} chars → truncated at {}", toolName, result.length(),
-            RESULT_TRUNCATE_CHARS);
+        int cap = def.maxOutputChars() > 0 ? def.maxOutputChars() : RESULT_TRUNCATE_CHARS;
+        if (result.length() <= cap) return reply;
+        String preview = result.substring(0, cap);
+        LOG.info("Tool {} result {} chars → truncated at {}", def.name(), result.length(), cap);
         String text = preview + "\n\n⚠️ [结果降级] 全文共 " + result.length()
-            + " 字符，已截断为前 " + RESULT_TRUNCATE_CHARS + " 字符。";
-        return reply.withText(text);
+            + " 字符，已截断为前 " + cap + " 字符（输出上限 " + cap + "）。";
+        if (!reply.ok()) {
+            // 错误结果截断仍必须是错误：不能把大错误文本伪装成 degraded 成功。
+            return reply.withText(text);
+        }
+        var meta = new java.util.LinkedHashMap<String, Object>(reply.meta());
+        meta.put("degradedReason", "输出超上限截断（上限 " + cap + " 字符，全文 "
+            + result.length() + "）");
+        return new ToolReply(text, true, true, reply.legacy(), meta);
     }
 
     /** 待审批出口：可挂起调用方抛异常走恢复流；其余返回待审批文本（原语义）。 */

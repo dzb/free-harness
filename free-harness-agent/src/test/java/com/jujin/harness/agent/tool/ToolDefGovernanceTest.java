@@ -43,6 +43,9 @@ class ToolDefGovernanceTest {
             .resourceClass());
         assertEquals(ToolDef.ResourceClass.FINANCIAL, base("fin").financial().build()
             .resourceClass());
+        assertEquals(1, base("heavy_default").heavy().build().maxConcurrent(),
+            "HEAVY 未声明并发时默认 1");
+        assertEquals(0, base("light_default").build().maxConcurrent(), "非 HEAVY 默认不限");
         assertEquals(ToolDef.ResourceClass.HEAVY, base("explicit").resource(
             ToolDef.ResourceClass.HEAVY).build().resourceClass());
         assertEquals(ToolDef.SideEffect.WRITE, base("explicit2").sideEffect(

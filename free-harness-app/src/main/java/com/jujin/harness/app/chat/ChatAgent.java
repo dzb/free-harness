@@ -309,6 +309,8 @@ public final class ChatAgent {
             sessionId = chatMemory.getOrCreateSession(userId, account);
         }
         if (programInbox != null) programInbox.openSession(sessionId);   // 重新活跃：恢复通知
+        if (toolRuntime != null) toolRuntime.setSessionId(sessionId);
+        try {
 
         // 会话受理：有未决审批或已有运行流时拒绝新输入——避免两个 run 共享同一 history/工具状态。
         var pending = approvals.pending(sessionId);
@@ -440,6 +442,9 @@ public final class ChatAgent {
             coordinator.clearCurrent();
             run.close();
             maybeStartQueued(sessionId);
+        }
+        } finally {
+            if (toolRuntime != null) toolRuntime.clearSessionId();
         }
     }
 
@@ -998,6 +1003,7 @@ public final class ChatAgent {
         var holder = new java.util.concurrent.atomic.AtomicReference<SubagentResult>();
         Thread worker = Thread.ofVirtual().name("subagent-" + sessionId).unstarted(() -> {
             try {
+                if (toolRuntime != null) toolRuntime.setSessionId(sessionId);
                 toolRuntime.resetRun();   // 子线程独立 ThreadLocal：不继承父 run 的守卫状态
                 var report = chatRunner(new com.jujin.harness.agent.runner.AgentRunner.RunBudget(
                     SUBAGENT_MAX_TURNS, SUBAGENT_MAX_CHARS, SUBAGENT_DEADLINE_MS))
@@ -1010,6 +1016,7 @@ public final class ChatAgent {
                 holder.set(SubagentResult.failure("子代理运行失败："
                     + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage())));
             } finally {
+                if (toolRuntime != null) toolRuntime.clearSessionId();
                 Thread.interrupted();   // 清中断位（虚拟线程即弃）
             }
         });
@@ -1465,6 +1472,7 @@ public final class ChatAgent {
             journals.clear(sessionId);
             goals.clear(sessionId);
             if (subagentTasks != null) subagentTasks.cancelSession(sessionId);
+            if (toolRuntime != null) toolRuntime.clearSessionPermissions(sessionId);
             if (programInbox != null) {
                 programInbox.closeSession(sessionId);   // 先关：执行中任务的迟到通知直接丢弃
                 programInbox.clear(sessionId);
@@ -1647,6 +1655,16 @@ public final class ChatAgent {
      */
     private ChatResponse resumeEngine(ChatHitlStore.Pending pend, ApprovalDecision decision,
                                       ChatListener listener) {
+        if (toolRuntime != null) toolRuntime.setSessionId(pend.sessionId());
+        try {
+            return resumeEngineInner(pend, decision, listener);
+        } finally {
+            if (toolRuntime != null) toolRuntime.clearSessionId();
+        }
+    }
+
+    private ChatResponse resumeEngineInner(ChatHitlStore.Pending pend, ApprovalDecision decision,
+                                           ChatListener listener) {
         var scope = approvalScope(pend.sessionId());
         LOG.info("HITL batch complete: {} call(s), decisions={} (session {})",
             pend.calls().size(),

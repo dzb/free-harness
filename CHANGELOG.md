@@ -3,6 +3,17 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — D2b-1 工具资源预算
+
+- `ToolDef` 构建时 HEAVY 未声明并发上限默认 1；其余不限。
+- `ToolRuntime` 增加按工具全局 Semaphore + 按会话+工具 Semaphore（公平，会话内同工具串行）；
+  等待上限 `tool.resource.waitMs`（默认 30000）；超时返回 `RESOURCE_BUSY`（不重试），
+  中断抛 CancelledException；许可由 worker finally 释放（超时弃置 worker 不提前释放，
+  启动失败立即释放）。
+- `ChatAgent` 在 chatInternal/子代理运行设置/清理 ToolRuntime 会话；clearSession 清理许可表。
+- 输出上限：`maxOutputChars>0` 截断并标记 degraded（原因写上上限），否则沿用 20000。
+- 审批/工具面不变（81）。
+
 ## Unreleased — D2a-2 治理元数据落地审批
 
 - `ToolRuntime.preflight` 顺序扩展：TRADE 强制 ASK（AUTO/显式 ALLOW/记忆不可绕过，READONLY 先 DENY）；
