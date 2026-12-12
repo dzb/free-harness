@@ -61,6 +61,7 @@ Track C  Program Runtime
 
 Track D  Protocol & Isolation
   D1a/D1b ACP v1 只读 stdio 宿主（initialize/new/prompt/cancel/close） ✅
+  D2a 工具治理元数据 + /api/tools 暴露                      ✅
   D2 Sandbox 执行隔离                                       ⏳
 ```
 
@@ -86,7 +87,7 @@ B1–B5、C5、C6、C7a 已完成。下一步：
 2. **C7b**：子代理终态发布 + TUI 未读/`/notices`。
 3. **C7c**：Loop / Goal 终态接入 + 文档收口。
 4. **D1 ACP 宿主协议**：先做只读/事件适配，再考虑控制面。
-5. **D2 Sandbox 执行隔离**：命令执行边界与审批联动。
+5. **D2b+ Sandbox/限流接线**：治理元数据 → 并发/输出/执行边界（见 `docs/tool-governance.md`）。
 6. **债务清理**：`docs/known-debt.md` D1–D13 按触发条件逐项收口。
 
 ## 约束

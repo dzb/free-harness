@@ -35,8 +35,21 @@ public final class ToolHandlers {
             for (Ability a : abilities.all()) {
                 var tools = new ArrayList<Map<String, Object>>();
                 for (var t : a.tools(Ability.Bindings.NONE)) {
-                    tools.add(Map.of("name", t.name(), "description", t.description(),
-                        "readOnly", t.readOnly(), "alwaysAsk", t.alwaysAsk()));
+                    var tm = new java.util.LinkedHashMap<String, Object>();
+                    // 保留旧 JSON 字段的实际序列化顺序（历史 Map.of 迭代顺序）；
+                    // 新治理字段只追加在尾部。
+                    tm.put("alwaysAsk", t.alwaysAsk());
+                    tm.put("description", t.description());
+                    tm.put("name", t.name());
+                    tm.put("readOnly", t.readOnly());
+                    // 治理元数据（D2a）：保留旧字段/顺序，新字段追加在后。
+                    tm.put("resourceClass",
+                        t.resourceClass().name().toLowerCase(java.util.Locale.ROOT));
+                    tm.put("sideEffect",
+                        t.sideEffect().name().toLowerCase(java.util.Locale.ROOT));
+                    tm.put("maxConcurrent", t.maxConcurrent());
+                    tm.put("maxOutputChars", t.maxOutputChars());
+                    tools.add(tm);
                 }
                 var g = new LinkedHashMap<String, Object>();
                 g.put("abilityId", a.id());

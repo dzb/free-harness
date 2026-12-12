@@ -149,7 +149,7 @@ public final class MarketDataAbility implements Ability {
         DataFetchSnapshot session = run.get("session", DataFetchSnapshot.class);
 
         var out = new java.util.ArrayList<ToolDef>();
-        out.add(ToolDef.builder("search_news")
+        out.add(ToolDef.builder("search_news").network()
             .description("检索财经新闻（按关键词）：核验事件与因果链；返回标题/来源/日期/摘要，"
                 + "并带 source/asOf/degraded 口径。")
             .param("query", "检索关键词（公司名/事件/主题）")
@@ -257,7 +257,7 @@ public final class MarketDataAbility implements Ability {
             })
             .build());
         if (session != null) {
-            out.add(ToolDef.builder("refresh_data")
+            out.add(ToolDef.builder("refresh_data").heavy()
                 .description("按更严格的新鲜度重新拉取某一类数据（FINANCIALS/NEWS/SENTIMENT/FUND_FLOW/SIGNALS），"
                     + "仅在分析师报告明显过时或关键结论需要最新数据时使用。")
                 .param("topic", "要刷新的话题：FINANCIALS|NEWS|SENTIMENT|FUND_FLOW|SIGNALS")

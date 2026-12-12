@@ -69,7 +69,7 @@ public final class ResearchReportAbility implements Ability {
     }
 
     private ToolDef searchTool() {
-        return ToolDef.builder("search_research_reports")
+        return ToolDef.builder("search_research_reports").network()
             .description("**查个股卖方研报时用**（只读）：最近 N 天的研报元数据——标题、机构、"
                 + "分析师、评级/变动、预测 EPS/PE、发布日期与 PDF 链接。只存元数据，不读全文；"
                 + "同一代码 24h 内不重复拉取，接口失败时回退本地缓存。")

@@ -79,7 +79,7 @@ public final class RunDiagnosisAbility implements Ability {
     public List<ToolDef> tools(Bindings run) {
         var out = new java.util.ArrayList<ToolDef>();
         if (compare != null) out.addAll(compare.tools(run));
-        out.add(ToolDef.builder("run_diagnosis")
+        out.add(ToolDef.builder("run_diagnosis").heavy()
             .description("**用户说「诊断/分析/看看某只股票」时使用**（发起新诊断，不是读缓存）。"
                 + "只给名称也可以（如「茅台」会自动解析成代码）。"
                 + "**发起后立即返回 running**（诊断要 2–5 分钟），完成后用 get_latest_diagnosis 查结果；"

@@ -3,6 +3,17 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — D2a 工具治理元数据 + /api/tools
+
+- `ToolDef` 新增 `resourceClass(LIGHT/NETWORK/HEAVY/FINANCIAL)`、`sideEffect(READ/WRITE/TRADE)`、
+  `maxConcurrent`、`maxOutputChars`；Builder 提供 `.resource/.sideEffect/.heavy/.network/.financial/.trade`
+  与上限 setter；构建期校验（只读↔READ、非只读≠READ、TRADE 必须 alwaysAsk、上限非负）。
+- `fromRawSchema` 只读→LIGHT/READ、非只读→HEAVY/WRITE；`degraded()` 保留治理字段；
+  原 `readOnly/alwaysAsk/timeoutMs` 语义不变，不接审批/运行时。
+- 第一批分类：11 个 HEAVY、4 个 NETWORK（见 `docs/tool-governance.md`）；其余非只读默认 WRITE/LIGHT。
+- `/api/tools` 每工具追加 `resourceClass/sideEffect/maxConcurrent/maxOutputChars`，旧字段/顺序/值不变；
+  工具面仍 81。
+
 ## Unreleased — D1a/D1b ACP v1 只读 stdio 宿主
 
 - `AgentApp.main` 首参 `acp` → `AcpMain`：保存协议 stdout、`System.setOut(System.err)`，

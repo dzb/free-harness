@@ -43,7 +43,7 @@ public final class WebResearchAbility implements Ability {
             .map(t -> {
                 // LlmTool.parameters 是手写 Map schema → fromLegacy 桥接
                 // （2026-11-07 修复：此前丢 schema 导致模型不知 url 参数）
-                var b = ToolDef.builder(t.name()).description(t.description()).readOnly();
+                var b = ToolDef.builder(t.name()).network().description(t.description()).readOnly();
                 b.fromLegacy(t.description(), t.parameters(), args -> web.execute(t.name(), args));
                 return b.build();
             })

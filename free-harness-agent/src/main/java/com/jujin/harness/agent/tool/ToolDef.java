@@ -29,6 +29,12 @@ import java.util.Map;
 
 public final class ToolDef {
 
+    /** 资源类别（治理元数据；不改变权限/审批行为）。 */
+    public enum ResourceClass { LIGHT, NETWORK, HEAVY, FINANCIAL }
+
+    /** 副作用类别：READ 只读、WRITE 写、TRADE 真实资金交易。 */
+    public enum SideEffect { READ, WRITE, TRADE }
+
     private final String name;
     private final String description;
     /** JSON Schema（object 形态）的字符串表示 — 直接序列化进 LLM function 定义。 */
@@ -41,6 +47,11 @@ public final class ToolDef {
     private final boolean alwaysAsk;
     /** 执行预算（毫秒）；0 = 不限（由底层客户端自身超时兜底）。 */
     private final long timeoutMs;
+    /** 治理元数据：资源类别/副作用/并发上限/输出上限（0 = 未声明/不限）。 */
+    private final ResourceClass resourceClass;
+    private final SideEffect sideEffect;
+    private final int maxConcurrent;
+    private final int maxOutputChars;
 
     private final Executor executor;
 
@@ -58,18 +69,55 @@ public final class ToolDef {
         this.readOnly = b.readOnly;
         this.alwaysAsk = b.alwaysAsk;
         this.timeoutMs = b.timeoutMs;
+        ResourceClass rc = b.resourceClass != null ? b.resourceClass : ResourceClass.LIGHT;
+        SideEffect se = b.sideEffect != null ? b.sideEffect
+            : (b.readOnly ? SideEffect.READ : SideEffect.WRITE);
+        validateGovernance(name, b.readOnly, b.alwaysAsk, rc, se,
+            b.maxConcurrent, b.maxOutputChars);
+        this.resourceClass = rc;
+        this.sideEffect = se;
+        this.maxConcurrent = b.maxConcurrent;
+        this.maxOutputChars = b.maxOutputChars;
         this.executor = b.executor;
+    }
+
+    private static void validateGovernance(String name, boolean readOnly, boolean alwaysAsk,
+                                          ResourceClass resourceClass, SideEffect sideEffect,
+                                          int maxConcurrent, int maxOutputChars) {
+        if (readOnly && sideEffect != SideEffect.READ) {
+            throw new IllegalArgumentException("工具 " + name + " 只读但 sideEffect=" + sideEffect);
+        }
+        if (!readOnly && sideEffect == SideEffect.READ) {
+            throw new IllegalArgumentException("工具 " + name + " 非只读但 sideEffect=READ");
+        }
+        if (sideEffect == SideEffect.TRADE && !alwaysAsk) {
+            throw new IllegalArgumentException("工具 " + name + " TRADE 必须 alwaysAsk");
+        }
+        if (maxConcurrent < 0) {
+            throw new IllegalArgumentException("工具 " + name + " maxConcurrent 不能为负");
+        }
+        if (maxOutputChars < 0) {
+            throw new IllegalArgumentException("工具 " + name + " maxOutputChars 不能为负");
+        }
     }
 
     /** fromRawSchema / degraded 专用（绕过 Builder 的 schema 累积）。 */
     private ToolDef(String name, String description, String rawSchema, boolean readOnly,
-                    boolean alwaysAsk, long timeoutMs, Executor executor) {
+                    boolean alwaysAsk, long timeoutMs, ResourceClass resourceClass,
+                    SideEffect sideEffect, int maxConcurrent, int maxOutputChars,
+                    Executor executor) {
         this.name = name;
         this.description = description;
         this.inputSchema = rawSchema;
         this.readOnly = readOnly;
         this.alwaysAsk = alwaysAsk;
         this.timeoutMs = timeoutMs;
+        validateGovernance(name, readOnly, alwaysAsk, resourceClass, sideEffect,
+            maxConcurrent, maxOutputChars);
+        this.resourceClass = resourceClass;
+        this.sideEffect = sideEffect;
+        this.maxConcurrent = maxConcurrent;
+        this.maxOutputChars = maxOutputChars;
         this.executor = executor;
     }
 
@@ -105,7 +153,9 @@ public final class ToolDef {
         JsonObject parsed = JsonUtils.parseObject(rawSchema);
         if (parsed == null) throw new IllegalArgumentException("rawSchema 不是合法 JSON 对象");
         return new ToolDef(name, description != null ? description.strip() : "",
-            rawSchema, readOnly, false, 0, executor);
+            rawSchema, readOnly, false, 0,
+            readOnly ? ResourceClass.LIGHT : ResourceClass.HEAVY,
+            readOnly ? SideEffect.READ : SideEffect.WRITE, 0, 0, executor);
     }
 
     public String name() { return name; }
@@ -119,6 +169,18 @@ public final class ToolDef {
     }
     /** 只读工具 = 无副作用（供权限层自动放行的静态证据）。 */
     public boolean readOnly() { return readOnly; }
+
+    /** 治理元数据：资源类别（LIGHT/NETWORK/HEAVY/FINANCIAL）。 */
+    public ResourceClass resourceClass() { return resourceClass; }
+
+    /** 治理元数据：副作用（READ/WRITE/TRADE）。 */
+    public SideEffect sideEffect() { return sideEffect; }
+
+    /** 治理元数据：并发上限；0 = 未声明（限流接线在后续切片）。 */
+    public int maxConcurrent() { return maxConcurrent; }
+
+    /** 治理元数据：输出上限字符；0 = 未声明。 */
+    public int maxOutputChars() { return maxOutputChars; }
 
     /** 硬审批闸：AUTO 模式与「总是允许」记忆都不能绕过。 */
     public boolean alwaysAsk() { return alwaysAsk; }
@@ -144,7 +206,8 @@ public final class ToolDef {
      * 阶段 2 把完整 schema 换成空对象桩以省 token，细节经 {@code mcp_tool_detail} 取回。
      */
     public ToolDef degraded(String newDescription, String stubSchema) {
-        return new ToolDef(name, newDescription, stubSchema, readOnly, alwaysAsk, timeoutMs, executor);
+        return new ToolDef(name, newDescription, stubSchema, readOnly, alwaysAsk, timeoutMs,
+            resourceClass, sideEffect, maxConcurrent, maxOutputChars, executor);
     }
 
     // ── Builder ─────────────────────────────────────────────
@@ -157,6 +220,10 @@ public final class ToolDef {
         private boolean readOnly;
         private boolean alwaysAsk;
         private long timeoutMs;
+        private ResourceClass resourceClass;
+        private SideEffect sideEffect;
+        private int maxConcurrent;
+        private int maxOutputChars;
         private Executor executor;
         /** 属性名 → (type, required, description) 的有序累积，用于惰性拼 JSON Schema。 */
         private final Map<String, Prop> props = new LinkedHashMap<>();
@@ -208,6 +275,21 @@ public final class ToolDef {
         public Builder timeoutMs(long ms) { this.timeoutMs = Math.max(0, ms); return this; }
 
         public Builder executor(Executor e) { this.executor = e; return this; }
+
+        // ── 治理元数据（不改变 readOnly/alwaysAsk/timeoutMs 语义） ──
+        public Builder resource(ResourceClass rc) { this.resourceClass = rc; return this; }
+        public Builder sideEffect(SideEffect se) { this.sideEffect = se; return this; }
+        public Builder heavy() { this.resourceClass = ResourceClass.HEAVY; return this; }
+        public Builder network() { this.resourceClass = ResourceClass.NETWORK; return this; }
+        public Builder financial() { this.resourceClass = ResourceClass.FINANCIAL; return this; }
+        /** 真实资金操作：TRADE + 硬审批闸（构建期仍会校验 alwaysAsk）。 */
+        public Builder trade() {
+            this.sideEffect = SideEffect.TRADE;
+            this.alwaysAsk = true;
+            return this;
+        }
+        public Builder maxConcurrent(int n) { this.maxConcurrent = n; return this; }
+        public Builder maxOutputChars(int n) { this.maxOutputChars = n; return this; }
 
         /** 从既有 LLM 工具定义形状迁移（手写 Map schema 的桥接）。 */
         public Builder fromLegacy(String description, Map<String, Object> parameters, Executor e) {

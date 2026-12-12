@@ -59,7 +59,7 @@ public final class BacktestAbility implements Ability {
     @Override
     public List<ToolDef> tools(Bindings run) {
         var out = new java.util.ArrayList<ToolDef>();
-        out.add(ToolDef.builder("submit_backtest")
+        out.add(ToolDef.builder("submit_backtest").heavy()
             .description("提交一轮组合回测（异步，分钟级）。返回 job id，稍后用 get_backtest_job 查结果。"
                 + "策略: value(逆向价值)|momentum(动量)|garp|aigu。"
                 + "同一配置不要重复提交。")
@@ -114,7 +114,7 @@ public final class BacktestAbility implements Ability {
                 return sb.toString();
             })
             .build());
-        out.add(ToolDef.builder("submit_calibration")
+        out.add(ToolDef.builder("submit_calibration").heavy()
             .description("提交权重网格标定（异步，格数=各旋钮取值数之积，单格=一次完整回测）。"
                 + "grid 为 旋钮名→取值数组，如 {\"value.entryValueMin\":[\"45\",\"55\"]}。")
             .param("strategy", "策略 id，缺省 value")

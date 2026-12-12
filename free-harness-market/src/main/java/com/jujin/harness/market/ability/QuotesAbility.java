@@ -195,7 +195,7 @@ public final class QuotesAbility implements Ability {
                     : ToolReply.ok(text);
             })
             .build());
-        out.add(ToolDef.builder("batch_valuations")
+        out.add(ToolDef.builder("batch_valuations").heavy()
             .description("**用户要在多只候选股之间比较贵不贵时用这个**（2–20 只，不要循环 get_valuation_history）。"
                 + "一次返回每只 PE(TTM)/PB 的当前值与近 N 年分位、股息率、样本点与数据说明；"
                 + "用于低估值/价值/逆向/估值分位/股息率筛选后的核实。")

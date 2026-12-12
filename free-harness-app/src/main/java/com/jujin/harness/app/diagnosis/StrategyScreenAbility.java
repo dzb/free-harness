@@ -38,7 +38,7 @@ public final class StrategyScreenAbility implements Ability {
     }
 
     @Override public List<ToolDef> tools(Bindings run) {
-        return List.of(ToolDef.builder("screen_strategy")
+        return List.of(ToolDef.builder("screen_strategy").heavy()
             .description("**按批量策略评分筛全市场：动量 momentum / 艾古 aigu**。"
                 + "自动选择最近一个有评分文件的日期（跳过空日期/失败批次），按 score 与 coverage 过滤；"
                 + "AIGU 结果必须再对候选调用 aigu_diagnose 确认。输出评分日期、staleDays、"

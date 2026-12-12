@@ -202,7 +202,7 @@ public final class BatchAnalyzeAbility implements Ability {
     @Override
     public List<ToolDef> tools(Bindings run) {
         return List.of(
-        ToolDef.builder("batch_analyze")
+        ToolDef.builder("batch_analyze").heavy()
             .description("**用户说「把自选都分析一遍/批量诊断」时用这个**（**异步**，立即返回 running）。"
                 + "模式：`quick`（PM loop，约 light 的 1/5 token）| `light`（默认）| `full`（正式 DAG，最贵）——"
                 + "批量默认 light；只有用户明确要「快速过一遍」才用 quick、要正式完整结论才用 full。"

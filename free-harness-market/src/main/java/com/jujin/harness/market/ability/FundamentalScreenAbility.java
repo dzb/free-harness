@@ -49,7 +49,7 @@ public final class FundamentalScreenAbility implements Ability {
     }
 
     @Override public List<ToolDef> tools(Bindings run) {
-        return List.of(ToolDef.builder("screen_fundamentals")
+        return List.of(ToolDef.builder("screen_fundamentals").heavy()
             .description("**找低估值/成长/高 ROE/基本面选股/筛选器时用这个**；支持 PE/PB 上限、"
                 + "市值、营收/净利同比；基于本地财报与最新收盘价，"
                 + "不触网、毫秒到秒级。支持 PE/PB 上限、营收/净利同比下限、ROE 下限、"

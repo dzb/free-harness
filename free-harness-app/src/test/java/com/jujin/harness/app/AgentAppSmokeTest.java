@@ -93,6 +93,17 @@ class AgentAppSmokeTest {
             assertTrue(routes.body().contains("/api/chat"), "chat 路由应注册");
             assertTrue(routes.body().contains("/api/backtest/run"), "回测路由应注册");
 
+            // /api/tools 治理元数据（D2a）：旧字段仍在，新字段追加
+            HttpResponse<String> tools = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/api/tools")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, tools.statusCode(), tools.body());
+            assertTrue(tools.body().contains("\"readOnly\""), tools.body());
+            assertTrue(tools.body().contains("\"resourceClass\""), tools.body());
+            assertTrue(tools.body().contains("\"sideEffect\""), tools.body());
+            assertTrue(tools.body().contains("\"maxConcurrent\""), tools.body());
+            assertTrue(tools.body().contains("\"maxOutputChars\""), tools.body());
+
             // 未命中的 /api/** 必须回 JSON 404，不能落到 SPA fallback 的 200 + index.html
             // （2026-11-21 实机：诊断历史接口少注册，前端拿到 HTML 后静默显示空数据）
             HttpResponse<String> unknown = client.send(

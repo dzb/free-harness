@@ -48,7 +48,7 @@ public final class AiguDiagnosisAbility implements Ability {
 
     @Override
     public List<ToolDef> tools(Bindings run) {
-        return List.of(ToolDef.builder("aigu_diagnose")
+        return List.of(ToolDef.builder("aigu_diagnose").heavy()
             .description("按艾古框架诊断一只 A 股：结论（建仓/观察/回避）、基元（P/上方筹码/量比/RSI/"
                 + "52周位置/ATR）、最近上方 HVN、箱体、波浪、仓位系数、离场信号，以及触发/否决/"
                 + "黄牌/空头镜像/观察项。默认 framework 预设；需要历史日期时传 asOf。")

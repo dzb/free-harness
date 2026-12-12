@@ -14,6 +14,7 @@ import com.jujin.harness.app.portfolio.PortfolioModule;
 import com.jujin.harness.app.scheduler.SchedulerModule;
 import com.jujin.harness.market.DataModule;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Path;
 import java.util.List;
@@ -115,6 +116,41 @@ class AbilityRegistryDiagnosticTest {
             assertTrue(chatNames.contains("task_wait"), "异步子代理等待必须进对话面");
             assertTrue(chatNames.contains("task_stop"), "异步子代理停止必须进对话面");
             assertTrue(chatNames.contains("goal_validate"), "目标达成验证必须进对话面");
+
+            // D2a：chat 81 工具必须有治理分类；list 中重型/联网工具分类正确。
+            var faceByName = face.tools().stream().collect(java.util.stream.Collectors.toMap(
+                t -> t.name(), t -> t, (a, b) -> a));
+            for (var t : face.tools()) {
+                assertNotNull(t.resourceClass(), "缺少 resourceClass: " + t.name());
+                assertNotNull(t.sideEffect(), "缺少 sideEffect: " + t.name());
+            }
+            for (String heavy : List.of("backfill_data", "ensure_data", "refresh_data",
+                "batch_analyze", "run_diagnosis", "screen_strategy", "screen_fundamentals",
+                "batch_valuations", "aigu_diagnose", "submit_backtest", "submit_calibration")) {
+                var found = faceByName.get(heavy);
+                if (found == null) {
+                    // 不在 chat 面（如 submit_backtest）→ 能力池里必须有且分类正确
+                    var pooled = registry.all().stream()
+                        .flatMap(a -> a.tools(Ability.Bindings.NONE).stream())
+                        .filter(t -> t.name().equals(heavy)).findFirst().orElse(null);
+                    if (pooled == null && "refresh_data".equals(heavy)) {
+                        continue;   // session 绑定的数据刷新工具：不进 chat 面，Bindings.NONE 不展开
+                    }
+                    assertNotNull(pooled, "缺少重型工具: " + heavy);
+                    assertEquals(com.jujin.harness.agent.tool.ToolDef.ResourceClass.HEAVY,
+                        pooled.resourceClass(), heavy);
+                } else {
+                    assertEquals(com.jujin.harness.agent.tool.ToolDef.ResourceClass.HEAVY,
+                        found.resourceClass(), heavy);
+                }
+            }
+            for (String net : List.of("web_search", "web_fetch",
+                "search_news", "search_research_reports")) {
+                var found = faceByName.get(net);
+                assertNotNull(found, "联网工具必须进对话面: " + net);
+                assertEquals(com.jujin.harness.agent.tool.ToolDef.ResourceClass.NETWORK,
+                    found.resourceClass(), net);
+            }
 
             // 子代理工具面：只读、无递归委派、写工具被 deny
             var subFace = registry.resolve(

@@ -124,7 +124,7 @@ public final class DataRouterAbility implements Ability {
 
     /** 执行式路由：STALE/MISSING → 采集 → 复核，一次调用闭环（data-router-design §1.2）。 */
     private ToolDef ensureDataTool() {
-        return ToolDef.builder("ensure_data")
+        return ToolDef.builder("ensure_data").heavy()
             .description("数据就绪保障——对指定数据类（kline|fundamentals|news|fund_flow，缺省 kline+fundamentals）"
                 + "执行「缺失/陈旧 → 采集 → 复核」闭环，返回 before→after 决策对比。"
                 + "回测前、深度诊断前、指标计算前的标准动作。")
@@ -308,7 +308,7 @@ public final class DataRouterAbility implements Ability {
 
     /** 显式深补（走窗口外层 + 水位线引擎；since 早于地板明确拒绝）。 */
     private ToolDef backfillDataTool() {
-        return ToolDef.builder("backfill_data")
+        return ToolDef.builder("backfill_data").heavy()
             .description("**用户说「补数据 / 回填 / 补到某年 / 补齐 / 数据覆盖到什么时候」时用这个**。"
                 + "深度补数（异步启动，立即返回）——按窗口从近到远补到 since，支持断点续补；"
                 + "只补 kline_daily 与 fundamentals（周/月线用 periods/rebuild 派生）。"
