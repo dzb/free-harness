@@ -3,6 +3,18 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — D1a/D1b ACP v1 只读 stdio 宿主
+
+- `AgentApp.main` 首参 `acp` → `AcpMain`：保存协议 stdout、`System.setOut(System.err)`，
+  以 `AgentApp.start(args, http=false)` 启动容器（不装 HttpModule、不写端口文件）；EOF 后关闭容器。
+- 新增 `AcpServer/AcpJsonRpc/AcpProtocol/AcpSessionRegistry/AcpEventWriter`：
+  initialize（protocolVersion=1，image/audio/embedded/mcp 均不广告，session close）、
+  session/new（绝对 cwd）、session/prompt（仅 text block、同会话并发 -32000、流式 session/update）、
+  session/cancel、session/close；错误码 -32700/-32600/-32602/-32601/-32003/-32002/-32001/-32000。
+- 新增 `AcpAgentPort` + `ChatAgentAcpBridge`：会话以 READONLY 创建（写工具直接拒绝、不接 HITL），
+  cancel/close 调 ChatAgent.stop，close 不删历史；delta/tool/final 去重。
+- 文档 `docs/acp.md`、`dist/bin/free-acp.sh`；工具面不变（81）。
+
 ## Unreleased — C7c Loop / Goal 终态接入通知收件箱
 
 - `LoopService` 注入可选 `ProgramNoticeSink`：一次性任务 success/failed/cancelled 与 WAITING 发通知；

@@ -274,16 +274,30 @@ public final class ChatAgent {
     public ChatResponse chat(String userId, String userMessage, ChatListener listener,
                              String sessionIdOverride, java.util.List<String> attachmentIds,
                              String accountId) {
+        return chat(userId, userMessage, listener, sessionIdOverride, attachmentIds, accountId,
+            () -> false);
+    }
+
+    /**
+     * 带外部取消令牌的入口（ACP 等宿主用）：在抢到运行位后、执行前再检查一次，
+     * 覆盖“调用方检查取消 → 抢运行位”之间的窗口。
+     */
+    public ChatResponse chat(String userId, String userMessage, ChatListener listener,
+                             String sessionIdOverride, java.util.List<String> attachmentIds,
+                             String accountId,
+                             java.util.function.BooleanSupplier cancelled) {
         requestAccount.set(accountId == null || accountId.isBlank() ? null : accountId.strip());
         try {
-            return chatInternal(userId, userMessage, listener, sessionIdOverride, attachmentIds);
+            return chatInternal(userId, userMessage, listener, sessionIdOverride, attachmentIds,
+                cancelled == null ? () -> false : cancelled);
         } finally {
             requestAccount.remove();
         }
     }
 
     private ChatResponse chatInternal(String userId, String userMessage, ChatListener listener,
-                                      String sessionIdOverride, java.util.List<String> attachmentIds) {
+                                      String sessionIdOverride, java.util.List<String> attachmentIds,
+                                      java.util.function.BooleanSupplier cancelled) {
         String account = effectiveAccount(userId);
         String sessionId;
         if (sessionIdOverride != null && !sessionIdOverride.isBlank()) {
@@ -309,6 +323,13 @@ public final class ChatAgent {
                 "上一条消息还在处理中，请稍候，或先停止本次任务。");
         }
         coordinator.setCurrent(run);
+        if (cancelled.getAsBoolean()) {
+            run.cancel();
+            coordinator.clearCurrent();
+            run.close();
+            maybeStartQueued(sessionId);
+            return ChatResponse.error("已取消", "cancelled");
+        }
         ChatRunJournal journal = null;
         try {
             run.bind(Thread.currentThread());

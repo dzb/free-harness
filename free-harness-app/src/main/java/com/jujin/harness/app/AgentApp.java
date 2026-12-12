@@ -10,7 +10,9 @@ import com.jujin.harness.app.portfolio.PortfolioModule;
 import com.jujin.harness.kernel.DataLayout;
 import com.jujin.harness.market.DataModule;
 import com.jujin.harness.app.scheduler.SchedulerModule;
+import com.jujin.freeway.boot.AppRuntime;
 import com.jujin.freeway.boot.FreewayApp;
+import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.db.DbModule;
 import com.jujin.freeway.flow.FlowModule;
 import com.jujin.freeway.http.HttpModule;
@@ -23,6 +25,16 @@ import java.nio.file.Path;
 public final class AgentApp {
 
     public static void main(String[] args) throws Exception {
+        if (args.length > 0 && "acp".equals(args[0])) {
+            com.jujin.harness.app.acp.AcpMain.run(
+                java.util.Arrays.copyOfRange(args, 1, args.length));
+            return;
+        }
+        start(args, true);
+    }
+
+    /** 启动容器；http=false 时跳过 HTTP 模块、端口文件与启动打印（ACP stdio 用）。 */
+    public static AppRuntime start(String[] args, boolean http) throws Exception {
         var dl = DataLayout.class;
 
         // ── 存量迁移（freeway.db → harness.db → 拆库 → registry 吸收）──
@@ -49,31 +61,37 @@ public final class AgentApp {
         // 同进程后续容器/测试继承污染）——改由 AppConfigLoader 的最低优先级
         // AppDefaultsProvider tier 兜底（sysprop/env/文件/config.json 全未配置时生效）。
 
-        var app = FreewayApp.create(
-            // 门面（错误映射/健康/静态前端/metrics）+ 按域拆分的装配单元（S1）
-            new AppModule(),
-            new com.jujin.harness.app.chat.ChatModule(),
-            new com.jujin.harness.app.profile.ProfileModule(),
-            new com.jujin.harness.app.web.EventStreamModule(),
-            new DbModule(),
-            new DataModule(),
-            // 基础设施（web 检索 / MCP 外部工具 / 长期记忆）——与行情无关，独立模块
-            new com.jujin.harness.infra.InfraModule(),
-            // 分析域按关注点拆三块：诊断编排 / 回测评分 / 账户组合 / 运维观测
-            new DiagnosisModule(),
-            new BacktestModule(),
-            new PortfolioModule(),
-            new OpsModule(),
-            // 首启引导：/api/boot/* + 预置自选 seed（docs/first-run.md）
-            new com.jujin.harness.app.boot.BootModule(),
-            new SchedulerModule(),
-            new FlowModule(),
-            new HttpModule()
-        )
+        var modules = new java.util.ArrayList<ModuleEx>();
+        // 门面（错误映射/健康/静态前端/metrics）+ 按域拆分的装配单元（S1）
+        modules.add(new AppModule());
+        modules.add(new com.jujin.harness.app.chat.ChatModule());
+        modules.add(new com.jujin.harness.app.profile.ProfileModule());
+        modules.add(new com.jujin.harness.app.web.EventStreamModule());
+        modules.add(new DbModule());
+        modules.add(new DataModule());
+        // 基础设施（web 检索 / MCP 外部工具 / 长期记忆）——与行情无关，独立模块
+        modules.add(new com.jujin.harness.infra.InfraModule());
+        // 分析域按关注点拆三块：诊断编排 / 回测评分 / 账户组合 / 运维观测
+        modules.add(new DiagnosisModule());
+        modules.add(new BacktestModule());
+        modules.add(new PortfolioModule());
+        modules.add(new OpsModule());
+        // 首启引导：/api/boot/* + 预置自选 seed（docs/first-run.md）
+        modules.add(new com.jujin.harness.app.boot.BootModule());
+        modules.add(new SchedulerModule());
+        modules.add(new FlowModule());
+        if (http) modules.add(new HttpModule());
+
+        var app = FreewayApp.create(modules.toArray(new ModuleEx[0]))
             .config(AppConfigLoader.load(AgentApp.class.getClassLoader(), args))
             .autoDiscovery(false)
             .start();
 
+        if (!http) {
+            // ACP stdio：不起 HTTP、不写端口文件；目录仍确保存在。
+            DataLayout.ensureLayoutDirs();
+            return app;
+        }
         int port = app.get(HttpServer.class).port();
         // A16：非 loopback 绑定必须被看见——管理端点（DataPack / MCP）能换市场库、
         // 能登记会启动外部进程的 server；默认绑定 127.0.0.1，一旦显式改 host 就告警。
@@ -107,6 +125,7 @@ public final class AgentApp {
         var llmKey = app.get(SymbolSource.class).resolve("LLM_API_KEY", null);
         System.out.println("  LLM: " +
             (llmKey != null && !llmKey.isBlank() ? "enabled" : "disabled"));
+        return app;
     }
 
     /** boot.json 是否已完成首启（缺失/损坏一律视为未完成 → 让路）。 */

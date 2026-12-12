@@ -60,7 +60,7 @@ Track C  Program Runtime
   C7c Loop / Goal 终态接入 ProgramInbox                    ✅
 
 Track D  Protocol & Isolation
-  D1 ACP 宿主协议                                           ⏳
+  D1a/D1b ACP v1 只读 stdio 宿主（initialize/new/prompt/cancel/close） ✅
   D2 Sandbox 执行隔离                                       ⏳
 ```
 

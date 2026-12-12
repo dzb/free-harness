@@ -10,7 +10,8 @@
 
 - **Owner:** `com.jujin8.freeway:free-harness-parent:0.1.11` (jeno multi-module)
 - **Backend entry:** `free-harness-app/.../AgentApp.main()` — 显式装配 15 个模块：App / Chat / Profile / EventStream / Db / Data / Infra / Diagnosis / Backtest / Portfolio / Ops / Boot / Scheduler / Flow / Http。
-- **Frontend entry:** `free-harness-frontend/` — Vue 3 + Vite 8 + naive-ui + Pinia + vue-router；首启 `/setup` 准备页（见 `docs/first-run.md`）。
+- **ACP entry:** `java -jar free-harness.jar acp`（或 `dist/bin/free-acp.sh`）— ACP v1 只读 stdio 宿主：stdout 只出 JSON-RPC，日志 stderr，不装 HttpModule；见 `docs/acp.md`。
+**Frontend entry:** `free-harness-frontend/` — Vue 3 + Vite 8 + naive-ui + Pinia + vue-router；首启 `/setup` 准备页（见 `docs/first-run.md`）。
 - **Config:** `~/.free-harness/config.toml`（优先）或 `config.json`（经 `AppConfigLoader` 装配，`HARNESS_DATA_DIR` 可重定向）；LLM 供应商/模型可在 Web/TUI `/setup` 向导中热更新。
 
 ## Config
