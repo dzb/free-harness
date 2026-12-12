@@ -1,5 +1,9 @@
 package com.jujin.harness.app.goal;
 
+import com.jujin.harness.app.chat.program.ProgramNotice;
+import com.jujin.harness.app.chat.program.ProgramNoticeSink;
+import com.jujin.harness.app.chat.program.ProgramSource;
+
 import com.jujin.harness.app.chat.program.ProgramExecutor;
 import com.jujin.harness.app.chat.program.ProgramResult;
 import com.jujin.harness.app.chat.program.ProgramSource;
@@ -47,20 +51,32 @@ public final class GoalAutoService {
     private final LongSupplier clock;
     private final ExecutorService dispatch;
     private final SessionProgramScheduler scheduler;
+    /** 终态通知出口（可空）；异常只告警。 */
+    private final ProgramNoticeSink noticeSink;
+    /** 去重键：同一 stopped 状态（startedAt+status）只通知一次。 */
+    private final java.util.Map<String, String> lastNotified = new java.util.concurrent.ConcurrentHashMap<>();
     private volatile boolean stopped;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public GoalAutoService(GoalStore goals, ProgramExecutor executor,
                            ChatSessionRepository sessions,
                            @com.jujin.freeway.ioc.annotation.Symbol("${goal.auto.enabled:true}")
-                           boolean enabled) {
+                           boolean enabled, ProgramNoticeSink noticeSink) {
         this(goals, executor, sessionId -> sessions.userIdOf(sessionId) != null, enabled,
-            System::currentTimeMillis, Executors.newVirtualThreadPerTaskExecutor());
+            System::currentTimeMillis, Executors.newVirtualThreadPerTaskExecutor(), noticeSink);
     }
 
     /** 测试/嵌入用：可控时钟、派发器与会话存在性判定。 */
     GoalAutoService(GoalStore goals, ProgramExecutor executor, Predicate<String> sessionExists,
                     boolean enabled, LongSupplier clock, ExecutorService dispatch) {
+        this(goals, executor, sessionExists, enabled, clock, dispatch, null);
+    }
+
+    /** 测试/嵌入用：带通知出口。 */
+    GoalAutoService(GoalStore goals, ProgramExecutor executor, Predicate<String> sessionExists,
+                    boolean enabled, LongSupplier clock, ExecutorService dispatch,
+                    ProgramNoticeSink noticeSink) {
+        this.noticeSink = noticeSink;
         this.goals = Objects.requireNonNull(goals, "goals");
         this.executor = Objects.requireNonNull(executor, "executor");
         this.sessionExists = Objects.requireNonNull(sessionExists, "sessionExists");
@@ -165,6 +181,12 @@ public final class GoalAutoService {
         GoalAutoState auto = goals.getAuto(sessionId);
         if (goal == null || !goal.active() || !auto.enabled()
             || !sessionExists.test(sessionId)) {
+            // 自动轮待执行期间目标已被手动达成：停止自动并补一条终态通知。
+            // 用户手动停止 auto（enabled=false）不走这里。
+            if (goal != null && auto.enabled() && goal.status() == GoalStatus.ACHIEVED
+                    && sessionExists.test(sessionId) && !stopped) {
+                notifyStop(sessionId, goal, auto, ProgramResult.success(""), "", false);
+            }
             goals.updateAuto(sessionId, cur -> cur.stopped(now));
             return;
         }
@@ -200,9 +222,15 @@ public final class GoalAutoService {
         String status = wire(result.status());
         String error = result.status() == ProgramResult.Status.SUCCESS ? "" : result.error();
         boolean alive = sessionExists.test(sessionId);
-
+        var blockReasonRef = new java.util.concurrent.atomic.AtomicReference<String>();
+        // 本次是否由 enabled→disabled 停止；用户运行中已停用时不得再发通知。
+        boolean wasEnabled = goals.getAuto(sessionId).enabled();
+        var userDisabledRef = new java.util.concurrent.atomic.AtomicBoolean();
         var saved = goals.updateAuto(sessionId, cur -> {
-            if (!cur.enabled()) return cur;                    // 用户已停用
+            if (!cur.enabled()) {                              // 用户已停用
+                userDisabledRef.set(true);
+                return cur;
+            }
             Goal latest = goals.get(sessionId);
             if (latest == null) return cur.stopped(now);       // 目标被删除
             if (!latest.active()) return cur.stopped(now);     // 已达成/暂停/受阻
@@ -249,6 +277,7 @@ public final class GoalAutoService {
                 blockReason = "连续 " + stagnant + " 轮无进展（goal 未更新），自动推进已停用";
             }
             if (blockReason != null) {
+                blockReasonRef.set(blockReason);
                 blockGoal(sessionId, blockReason);
             }
             boolean keep = blockReason == null;
@@ -262,6 +291,16 @@ public final class GoalAutoService {
         }
         if (stopped) return; // 容器/服务已停：结果已落盘，不再登记下一轮
         GoalAutoState auto = saved.auto();
+        if (auto.enabled()) {
+            lastNotified.remove(sessionId);   // 继续下一轮：不重置历史，仅允许下次停止再通知
+        } else if (wasEnabled && !userDisabledRef.get()) {
+            Goal latestForNotify = goals.get(sessionId);
+            if (alive && latestForNotify != null) {
+                notifyStop(sessionId, latestForNotify, auto, result, error,
+                    blockReasonRef.get() != null
+                        || GoalAutoState.STATUS_BUDGET_EXHAUSTED.equals(auto.lastStatus()));
+            }
+        }
         if (auto.enabled() && auto.nextRunAt() > 0) {
             Goal latest = goals.get(sessionId);
             if (latest != null && latest.active()) {
@@ -296,8 +335,56 @@ public final class GoalAutoService {
             cur.lastGoalVersion()));
         if (!saved.ok()) {
             LOG.warn("[goal-auto] {} 预算停用落盘失败: {}", sessionId, saved.error());
+            scheduler.cancel(sessionId, TASK_ID);
+            return;
+        }
+        Goal latest = goals.get(sessionId);
+        if (latest != null) {
+            notifyStop(sessionId, latest, saved.auto(),
+                new ProgramResult(ProgramResult.Status.FAILED, "", reason), reason, true);
         }
         scheduler.cancel(sessionId, TASK_ID);
+    }
+
+    /** 自动推进停止/终态通知：按最新 goal + auto 停止原因，同一状态只发一次。 */
+    private void notifyStop(String sessionId, Goal goal, GoalAutoState auto,
+                            ProgramResult result, String error,
+                            boolean autoStoppedForLimit) {
+        if (noticeSink == null) return;
+        ProgramNotice.Status status;
+        String title;
+        String summary;
+        if (result.status() == ProgramResult.Status.WAITING
+                || GoalAutoState.STATUS_WAITING.equals(auto.lastStatus())) {
+            status = ProgramNotice.Status.WAITING;
+            title = "目标自动推进等待中";
+            summary = error;
+        } else if (result.status() == ProgramResult.Status.CANCELLED) {
+            status = ProgramNotice.Status.CANCELLED;
+            title = "目标自动推进已取消";
+            summary = result.error().isBlank() ? error : result.error();
+        } else if (goal.status() == GoalStatus.ACHIEVED) {
+            status = ProgramNotice.Status.SUCCESS;
+            title = "目标已达成";
+            summary = goal.statusReason().isBlank() ? goal.lastResult() : goal.statusReason();
+        } else if (goal.status() == GoalStatus.BLOCKED) {
+            if (!autoStoppedForLimit) return;   // 普通对话手动置 blocked：不通知
+            status = ProgramNotice.Status.BLOCKED;
+            title = "目标自动推进受阻";
+            summary = goal.statusReason().isBlank() ? error : goal.statusReason();
+        } else {
+            return;   // 用户手动停用/目标删除等：不通知
+        }
+        String key = auto.startedAt() + "|" + status.wire();
+        if (key.equals(lastNotified.get(sessionId))) return;
+        lastNotified.put(sessionId, key);
+        try {
+            noticeSink.emit(new ProgramNotice("pn-goal-" + goal.id(), sessionId,
+                ProgramSource.GOAL, goal.id(), status, title,
+                summary == null ? "" : summary, System.currentTimeMillis(), 0L));
+        } catch (Throwable t) {
+            LOG.warn("[goal-auto] {} 通知发送失败（忽略）: {}", sessionId, t.getMessage());
+        }
     }
 
     /** 预算/熔断停止自动时尽力把目标置 blocked（终态/已非 pursuing 不动）。 */

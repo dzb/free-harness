@@ -294,6 +294,7 @@ public final class ChatAgent {
         } else {
             sessionId = chatMemory.getOrCreateSession(userId, account);
         }
+        if (programInbox != null) programInbox.openSession(sessionId);   // 重新活跃：恢复通知
 
         // 会话受理：有未决审批或已有运行流时拒绝新输入——避免两个 run 共享同一 history/工具状态。
         var pending = approvals.pending(sessionId);
@@ -1248,7 +1249,9 @@ public final class ChatAgent {
     }
 
     public String createSession(String userId, String accountId) {
-        return chatMemory.createSession(userId, accountId);
+        String sessionId = chatMemory.createSession(userId, accountId);
+        if (programInbox != null) programInbox.openSession(sessionId);
+        return sessionId;
     }
 
     /** 切换当前会话（多会话切换器）；null = 不存在或归属不符。 */
@@ -1441,7 +1444,10 @@ public final class ChatAgent {
             journals.clear(sessionId);
             goals.clear(sessionId);
             if (subagentTasks != null) subagentTasks.cancelSession(sessionId);
-            if (programInbox != null) programInbox.clear(sessionId);
+            if (programInbox != null) {
+                programInbox.closeSession(sessionId);   // 先关：执行中任务的迟到通知直接丢弃
+                programInbox.clear(sessionId);
+            }
             chatMemory.clearSession(sessionId);
             if (blockStore != null) blockStore.deleteSession(sessionId);   // 工具结果 sidecar
         } finally {

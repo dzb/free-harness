@@ -167,4 +167,30 @@ class ProgramInboxStoreTest {
         assertEquals(1, s.list("s1", false).size());
         assertNotNull(s.list("s1", false).get(0));
     }
+
+    @Test
+    void closedSessionDropsLateEmitsUntilReopened() {
+        var s = store();
+        long now = System.currentTimeMillis();
+        s.record("s1", n("s1", "a", ProgramNotice.Status.SUCCESS, "A", now));
+        s.closeSession("s1");
+        s.emit(n("s1", "late", ProgramNotice.Status.SUCCESS, "迟到", now + 1));
+        assertTrue(s.list("s1", true).stream().noneMatch(x -> x.title().equals("迟到")),
+            "closed 会话的迟到通知必须丢弃");
+
+        s.openSession("s1");
+        s.emit(n("s1", "again", ProgramNotice.Status.SUCCESS, "恢复", now + 2));
+        assertTrue(s.list("s1", true).stream().anyMatch(x -> x.title().equals("恢复")));
+    }
+
+    @Test
+    void clearStillDeletesFileAfterClose() throws Exception {
+        var s = store();
+        s.record("s1", n("s1", "a", ProgramNotice.Status.SUCCESS, "A",
+            System.currentTimeMillis()));
+        assertTrue(Files.exists(dir.resolve("s1.json")));
+        s.closeSession("s1");
+        assertTrue(s.clear("s1"));
+        assertFalse(Files.exists(dir.resolve("s1.json")));
+    }
 }

@@ -1,5 +1,9 @@
 package com.jujin.harness.app.chat.loop;
 
+import com.jujin.harness.app.chat.program.ProgramNotice;
+import com.jujin.harness.app.chat.program.ProgramNoticeSink;
+import com.jujin.harness.app.chat.program.ProgramSource;
+
 import com.jujin.harness.app.chat.program.ProgramExecutor;
 import com.jujin.harness.app.chat.program.ProgramResult;
 import com.jujin.harness.app.chat.program.ProgramScheduler;
@@ -46,6 +50,8 @@ public final class LoopService {
     private final boolean enabled;
     private final LongSupplier clock;
     private final ExecutorService dispatch;
+    /** 终态通知出口（可空）；异常只告警，不影响调度。 */
+    private final ProgramNoticeSink noticeSink;
     private volatile boolean stopped;
 
     /** 更新补丁：null = 不修改；{@code runNow} 覆盖下一次执行时间。 */
@@ -55,10 +61,20 @@ public final class LoopService {
     public LoopService(LoopTaskStore store, ProgramScheduler scheduler,
                        ProgramExecutor executor, ChatSessionRepository sessions,
                        @com.jujin.freeway.ioc.annotation.Symbol("${chat.loop.enabled:true}")
-                       boolean enabled) {
+                       boolean enabled, ProgramNoticeSink noticeSink) {
         this(store, scheduler, executor,
             sessionId -> sessions.userIdOf(sessionId) != null,
-            enabled, System::currentTimeMillis, Executors.newVirtualThreadPerTaskExecutor());
+            enabled, System::currentTimeMillis, Executors.newVirtualThreadPerTaskExecutor(),
+            noticeSink);
+    }
+
+    /** 兼容旧调用（无通知出口）。 */
+    public LoopService(LoopTaskStore store, ProgramScheduler scheduler, ProgramExecutor executor,
+                ChatSessionRepository sessions, boolean enabled) {
+        this(store, scheduler, executor,
+            sessionId -> sessions.userIdOf(sessionId) != null,
+            enabled, System::currentTimeMillis, Executors.newVirtualThreadPerTaskExecutor(),
+            null);
     }
 
     /**
@@ -68,13 +84,21 @@ public final class LoopService {
     LoopService(LoopTaskStore store, ProgramScheduler scheduler, ProgramExecutor executor,
                 boolean enabled, LongSupplier clock, java.util.concurrent.Executor dispatch) {
         this(store, scheduler, executor, sessionId -> true, enabled, clock,
-            asExecutorService(dispatch));
+            asExecutorService(dispatch), null);
     }
 
     /** 测试/嵌入用：可控时钟、派发器与会话存在性判定。 */
     LoopService(LoopTaskStore store, ProgramScheduler scheduler, ProgramExecutor executor,
                 Predicate<String> sessionExists, boolean enabled,
                 LongSupplier clock, ExecutorService dispatch) {
+        this(store, scheduler, executor, sessionExists, enabled, clock, dispatch, null);
+    }
+
+    /** 测试/嵌入用：带通知出口。 */
+    LoopService(LoopTaskStore store, ProgramScheduler scheduler, ProgramExecutor executor,
+                Predicate<String> sessionExists, boolean enabled,
+                LongSupplier clock, ExecutorService dispatch, ProgramNoticeSink noticeSink) {
+        this.noticeSink = noticeSink;
         this.store = Objects.requireNonNull(store, "store");
         this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
         this.executor = Objects.requireNonNull(executor, "executor");
@@ -182,8 +206,10 @@ public final class LoopService {
         String status = wire(result.status());
         String error = result.status() == ProgramResult.Status.SUCCESS ? "" : result.error();
         boolean sessionAlive = sessionExists.test(sessionId);
+        var userDisabledRef = new java.util.concurrent.atomic.AtomicBoolean();
         var saved = store.apply(sessionId, taskId, cur -> {
             if (!cur.enabled()) {
+                userDisabledRef.set(true);   // 运行中被用户停用：不发终态通知
                 return cur.withRun(now, status, error, 0, false, now);
             }
             long next;
@@ -216,11 +242,43 @@ public final class LoopService {
             // 容器关闭中：结果已落盘，但不再登记下一轮；重启后由 start() 接管
             return;
         }
+        if (!userDisabledRef.get()) notifyIfNeeded(result, saved.task(), sessionAlive);
         if (saved.task().enabled() && saved.task().nextRunAt() > 0) {
             scheduler.schedule(toProgramTask(saved.task(), saved.task().nextRunAt()));
         } else {
             // WAITING/停用/一次性结束：撤销执行期间由 update 可能排下的新条目
             scheduler.cancel(sessionId, taskId);
+        }
+    }
+
+    /** Loop 终态通知：一次性任务终态 / WAITING；周期任务的普通成功/失败不通知。 */
+    private void notifyIfNeeded(ProgramResult result, LoopTask saved, boolean sessionAlive) {
+        if (noticeSink == null || !sessionAlive) return;
+        boolean waiting = result.status() == ProgramResult.Status.WAITING;
+        boolean oneShotTerminal = saved.oneShot()
+            && result.status() != ProgramResult.Status.SKIPPED
+            && result.status() != ProgramResult.Status.WAITING;
+        if (!waiting && !oneShotTerminal) return;
+        ProgramNotice.Status status = switch (result.status()) {
+            case SUCCESS -> ProgramNotice.Status.SUCCESS;
+            case WAITING -> ProgramNotice.Status.WAITING;
+            case CANCELLED -> ProgramNotice.Status.CANCELLED;
+            default -> ProgramNotice.Status.FAILED;
+        };
+        String title = switch (result.status()) {
+            case SUCCESS -> "循环任务完成";
+            case WAITING -> "循环任务等待处理";
+            case CANCELLED -> "循环任务已取消";
+            default -> "循环任务失败";
+        };
+        String summary = result.error().isBlank() ? result.text() : result.error();
+        try {
+            noticeSink.emit(new ProgramNotice("pn-loop-" + saved.id(), saved.sessionId(),
+                ProgramSource.LOOP, saved.id(), status, title, summary,
+                System.currentTimeMillis(), 0L));
+        } catch (Throwable t) {
+            LOG.warn("[loop] {}/{} 通知发送失败（忽略）: {}", saved.sessionId(), saved.id(),
+                t.getMessage());
         }
     }
 

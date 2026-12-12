@@ -3,6 +3,16 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — C7c Loop / Goal 终态接入通知收件箱
+
+- `LoopService` 注入可选 `ProgramNoticeSink`：一次性任务 success/failed/cancelled 与 WAITING 发通知；
+  周期任务普通成功/失败、用户停用/删除、会话删除不通知；sink 异常只告警。
+- `GoalAutoService` 注入可选 Sink：自动推进停止/终态发通知（ACHIEVED/BLOCKED/WAITING/CANCELLED），
+  继续下一轮与手动 goal_update 不通知；startedAt+status 去重，sink 异常隔离。
+- `ProgramInboxStore` 增加 `closeSession/openSession`：clearSession 先关闭（迟到 emit 丢弃）
+  再清文件；createSession/首次活跃会话重新打开。
+- 通知 id：`pn-loop-{id}` / `pn-goal-{id}`；任务/工具面/API/TUI 行为不变。
+
 ## Unreleased — C7b 子代理终态通知 + TUI 未读/`/notices`
 
 - `SubagentTaskManager` 在任务终态（锁外、每任务一次）经 `ProgramNoticeSink` 发布通知：

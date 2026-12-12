@@ -39,6 +39,10 @@ public final class ProgramInboxStore implements ProgramNoticeSink {
 
     private final Path dir;
     private final Map<String, List<ProgramNotice>> cache = new ConcurrentHashMap<>();
+    /** closeSession 与 emit 共用：避免 check-then-record 之间被 clear 插入。 */
+    private final Object sessionGate = new Object();
+    /** 已关闭（删除中/删除后）的会话：迟到的 emit 直接丢弃，避免复活文件。 */
+    private final java.util.Set<String> closedSessions = ConcurrentHashMap.newKeySet();
 
     public ProgramInboxStore() {
         this.dir = null;
@@ -71,18 +75,39 @@ public final class ProgramInboxStore implements ProgramNoticeSink {
         return List.copyOf(out);
     }
 
-    /** ProgramNoticeSink：写失败只告警，绝不影响生产者。 */
+    /** 会话关闭（clearSession）：此后迟到的 emit 一律丢弃；文件由 clear 删除。 */
+    public void closeSession(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) return;
+        synchronized (sessionGate) {
+            closedSessions.add(sessionId);
+        }
+    }
+
+    /** 会话重新建立（createSession）：恢复接收通知。 */
+    public void openSession(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) return;
+        synchronized (sessionGate) {
+            closedSessions.remove(sessionId);
+        }
+    }
+
+    /** ProgramNoticeSink：写失败只告警，绝不影响生产者；closed 会话直接丢弃。 */
     @Override
     public void emit(ProgramNotice notice) {
         if (notice == null) return;
-        try {
-            var out = record(notice.sessionId(), notice);
-            if (!out.ok()) {
-                LOG.warn("[program-inbox] {} 通知落盘失败: {}", notice.sessionId(), out.error());
+        synchronized (sessionGate) {
+            // 与 closeSession 串行：关闭后（以及 clear 前）到达的通知不得再写。
+            if (closedSessions.contains(notice.sessionId())) return;
+            try {
+                var out = record(notice.sessionId(), notice);
+                if (!out.ok()) {
+                    LOG.warn("[program-inbox] {} 通知落盘失败: {}", notice.sessionId(),
+                        out.error());
+                }
+            } catch (RuntimeException e) {
+                LOG.warn("[program-inbox] {} 通知写入异常（忽略）: {}", notice.sessionId(),
+                    e.getMessage());
             }
-        } catch (RuntimeException e) {
-            LOG.warn("[program-inbox] {} 通知写入异常（忽略）: {}", notice.sessionId(),
-                e.getMessage());
         }
     }
 

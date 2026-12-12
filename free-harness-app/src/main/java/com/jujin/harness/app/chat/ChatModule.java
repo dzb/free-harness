@@ -56,6 +56,8 @@ public final class ChatModule implements ModuleEx {
         // 程序通知收件箱（C7a）：会话级 JSON，随 clearSession 级联。
         binder.bind(com.jujin.harness.app.chat.program.ProgramInboxStore.class)
             .to(com.jujin.harness.app.chat.program.ProgramInboxStore.class);
+        binder.bind(com.jujin.harness.app.chat.program.ProgramNoticeSink.class)
+            .to(c -> c.get(com.jujin.harness.app.chat.program.ProgramInboxStore.class));
         binder.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.app.tui.TuiCommandAbility.class);
         binder.contribute(com.jujin.harness.agent.ability.Ability.class)

@@ -188,5 +188,10 @@ class SubagentRunTest {
         chat.clearSession(sid);
 
         assertTrue(inbox.list(sid, false).isEmpty(), "清会话必须级联清空程序通知");
+        inbox.emit(new com.jujin.harness.app.chat.program.ProgramNotice(
+            "pn-late", sid, com.jujin.harness.app.chat.program.ProgramSource.LOOP, "t2",
+            com.jujin.harness.app.chat.program.ProgramNotice.Status.SUCCESS,
+            "迟到", "摘要", System.currentTimeMillis(), 0L));
+        assertTrue(inbox.list(sid, false).isEmpty(), "清会话后迟到通知必须丢弃");
     }
 }

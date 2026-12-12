@@ -1,8 +1,8 @@
-# 程序通知收件箱（C7a/C7b）
+# 程序通知收件箱（C7a/C7b/C7c）
 
 > 会话级通知收件箱：保存后台任务终态（Loop / Goal / 异步子代理）的可读通知。
-> C7a：模型、存储、HTTP 与会话级联。C7b：子代理终态生产者 + TUI `/notices`；
-> Loop/Goal 接入（C7c）留后续切片。
+> C7a：模型、存储、HTTP 与会话级联。C7b：子代理终态生产者 + TUI `/notices`。
+> C7c：Loop / Goal 自动推进终态接入。
 
 ## 模型
 
@@ -37,6 +37,29 @@ id, sessionId, source, taskId, status, title, summary, createdAt, readAt
 - `summary` = answer 或 error + `turns/tools` 摘要（≤2000）
 - sink 异常被吞掉，不影响任务终态与 `task_wait`
 - `cancelSession` 的取消通知随后由 `clearSession` 清空收件箱
+
+## Loop / Goal 接入（C7c）
+
+**Loop**（`LoopService`，注入可选 Sink）：
+
+- 一次性任务（`intervalMs=0`）的 SUCCESS/FAILED/CANCELLED → success/failed/cancelled
+- WAITING（审批挂起等）→ waiting
+- 周期任务的普通成功/失败不按轮通知；用户手动停用/删除、会话删除不通知
+- `id=pn-loop-{loopId}`、`taskId=loopId`、summary=结果文本或错误
+
+**Goal**（`GoalAutoService`，注入可选 Sink）：
+
+- 自动推进停止/终态才通知：目标 ACHIEVED→success；BLOCKED（预算/连续失败/停滞）→blocked；
+  `lastStatus=waiting`→waiting；CANCELLED→cancelled
+- 自动继续下一轮不通知；普通对话手动 `goal_update`、目标/会话删除不通知
+- `id=pn-goal-{goalId}`、`taskId=goalId`、summary=reason/lastResult
+- 同一停止状态（startedAt+status）只发一次；sink 异常只告警
+
+## 会话关闭竞态
+
+- `ChatAgent.clearSession` 先 `closeSession`（迟到 emit 直接丢弃）再 `clear`（删文件）
+- `createSession` / 首次活跃 `getOrCreate` 调 `openSession` 恢复接收
+- `ProgramInboxStore.clear` 仍删除文件；closed 状态不影响显式 API 读写
 
 ## 存储
 

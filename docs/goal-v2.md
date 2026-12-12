@@ -65,3 +65,9 @@ maxDuration 0（不限）–10080 分钟。
 - 不新增 WebUI；`GET /api/goals` 可带 `auto` 字段供后续 UI 使用
 - 自动推进使用正常 `ChatAgent.chat`，因此仍受单飞、审批、停止、历史与工具权限约束
 - 自动策略与目标同文件，clearSession/GoalStore.clear 一起清理
+
+## 停止通知（C7c）
+
+自动推进停止/终态时写入程序通知：目标 ACHIEVED→success、预算/连续失败/停滞 BLOCKED→blocked、
+WAITING→waiting、CANCELLED→cancelled；继续下一轮、普通对话手动 goal_update、目标/会话删除不通知。
+同一停止状态只发一次（startedAt+status 去重）。见 `docs/program-inbox.md`。

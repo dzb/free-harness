@@ -96,3 +96,8 @@ createdAt, updatedAt, lastRunAt, lastStatus, lastError
 - 并发：任务 claim 后异步执行；同一任务不会重复 claim；最多由 store 上限约束
 - 落盘失败不静默：create/update/delete/mark 都回滚内存并以 error 返回，
   调用方（工具）把错误原样报给用户
+
+## 终态通知（C7c）
+
+一次性任务终态（成功/失败/取消）与 WAITING 会写入会话程序通知收件箱（`pn-loop-{id}`），
+周期任务的普通成功/失败不逐轮通知；用户停用/删除、会话删除不通知。见 `docs/program-inbox.md`。

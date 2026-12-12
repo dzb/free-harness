@@ -193,8 +193,10 @@ class SubagentNoticePhaseC7bTest {
             assertEquals(0L, n.readAt());
             assertTrue(n.createdAt() > 0);
         }
-        assertEquals("s1", sink.notices.get(0).sessionId());
-        assertEquals("s2", sink.notices.get(1).sessionId());
+        // 两个任务并发完成：不假设通知顺序，只校验会话归属与 id 唯一。
+        assertEquals(java.util.Set.of("s1", "s2"),
+            sink.notices.stream().map(ProgramNotice::sessionId)
+                .collect(java.util.stream.Collectors.toSet()));
         assertNotEquals(sink.notices.get(0).id(), sink.notices.get(1).id());
     }
 
