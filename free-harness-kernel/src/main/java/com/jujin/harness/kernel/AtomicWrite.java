@@ -40,6 +40,44 @@ public final class AtomicWrite {
         moveInto(tmp, target);
     }
 
+    /**
+     * 私密原子写：临时文件先收紧到 0600（POSIX），再写入并 rename，避免宽权限窗口。
+     */
+    public static void writePrivate(Path target, String content) throws IOException {
+        Files.createDirectories(target.getParent());
+        Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
+        // 防预置 tmp symlink 指向外部：先删链接，再 NOFOLLOW + CREATE_NEW。
+        Files.deleteIfExists(tmp);
+        try (var ch = openTmpWithRetry(tmp)) {
+            try {
+                Files.setPosixFilePermissions(tmp, java.util.Set.of(
+                    java.nio.file.attribute.PosixFilePermission.OWNER_READ,
+                    java.nio.file.attribute.PosixFilePermission.OWNER_WRITE));
+            } catch (UnsupportedOperationException ignored) {
+                // 非 POSIX：保持默认
+            }
+            ch.write(StandardCharsets.UTF_8.encode(content));
+            ch.force(true);
+        }
+        moveInto(tmp, target);
+    }
+
+    private static java.nio.channels.FileChannel openTmpWithRetry(Path tmp) throws IOException {
+        try {
+            return openPrivateTmp(tmp);
+        } catch (java.nio.file.FileAlreadyExistsException race) {
+            Files.deleteIfExists(tmp);   // 竞态重建的链接/文件：再删一次
+            return openPrivateTmp(tmp);
+        }
+    }
+
+    private static java.nio.channels.FileChannel openPrivateTmp(Path tmp) throws IOException {
+        return java.nio.channels.FileChannel.open(tmp,
+            java.nio.file.StandardOpenOption.WRITE,
+            java.nio.file.StandardOpenOption.CREATE_NEW,
+            java.nio.file.LinkOption.NOFOLLOW_LINKS);
+    }
+
     /** 原子写字节到文件（tmp + ATOMIC_MOVE；附件等二进制内容）。 */
     public static void writeBytes(Path target, byte[] content) throws IOException {
         Files.createDirectories(target.getParent());

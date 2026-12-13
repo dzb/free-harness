@@ -3,6 +3,18 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — D2d-3 文件与密钥边界
+
+- 附件目录/文件经 realpath + NOFOLLOW 校验，拒绝 symlink 读/写逃逸；`extractText`/`imageDataUrl`
+  同样拒绝 symlink。
+- MCP add server 响应只回白名单（name/type/url/enabled），不再回传 headers/env；`mcp.json`
+  落盘后收紧 0600。
+- 新增 kernel `SecretRedactor`（Bearer/token/api_key/password/sk-、日志 URL 去 query/userinfo）；
+  `ToolAudit` reason 写入与查询两侧脱敏，旧行也不吐 secret。
+- `WebFetchService` / `DocumentKnowledgeIndex` 日志不再打印完整带 query 的 URL。
+- 新增 `FileSecretBoundaryPhaseD2d3Test`/`SecretRedactorTest`/`AtomicWriteTest`；
+  文档 `docs/file-secret-boundary.md`。
+
 ## Unreleased — D2d-2 账户/会话边界 characterization
 
 - 新增 `AccountBoundaryPhaseD2d2Test`：会话按 userId+account 隔离、跨账户 HTTP 404、

@@ -51,8 +51,8 @@ class ChatAttachmentsTest {
         // Windows 反斜杠路径注入：剥成纯文件名，且不得逃出 user 目录
         var win = s.save("userA", "..\\..\\windows\\system32\\evil.md", "text/markdown", b64("# x"));
         assertEquals("evil.md", win.name());
-        assertEquals(dir.resolve("sessions").resolve("attachments").resolve("userA"),
-            win.path().getParent(), "附件必须落在该用户目录内");
+        assertEquals(dir.resolve("sessions").resolve("attachments").resolve("userA").toRealPath(),
+            win.path().getParent(), "附件必须落在该用户目录内（realpath）");
 
         var loaded = s.load("userA", a.id());
         assertNotNull(loaded);

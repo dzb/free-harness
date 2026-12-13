@@ -224,7 +224,19 @@ public final class ToolHandlers {
             if (body == null) { ctx.sendJson(400, Map.of("error", "JSON body required")); return; }
             try {
                 var cfg = mcp.addServer(body.toMap());
-                ctx.sendJson(200, Map.of("added", true, "server", cfg.toMap()));
+                // 响应只返回白名单，绝不回传 headers/env/args/command（凭据/命令注入面）
+                var safe = new java.util.LinkedHashMap<String, Object>();
+                safe.put("name", cfg.name());
+                safe.put("type", cfg.transport() == null ? ""
+                    : cfg.transport().name().toLowerCase(java.util.Locale.ROOT));
+                safe.put("url", cfg.url() == null ? "" :
+                    com.jujin.harness.kernel.SecretRedactor.urlForLog(cfg.url()));
+                safe.put("enabled", cfg.enabled());
+                var resp = new java.util.LinkedHashMap<String, Object>();
+                resp.put("added", true);
+                resp.put("name", cfg.name());
+                resp.put("server", safe);
+                ctx.sendJson(200, resp);
             } catch (IllegalArgumentException e) {
                 ctx.sendJson(400, Map.of("error", e.getMessage()));
             } catch (IllegalStateException e) {

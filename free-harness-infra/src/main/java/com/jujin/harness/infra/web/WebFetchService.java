@@ -59,7 +59,9 @@ public final class WebFetchService {
             } catch (Exception e) {
                 // 服务端抓取被目标站拒绝(403)/无内容(404)时落穿本地直连——
                 // 轮次 3 修复 H4：落穿可接受但必须留痕（key 失效/配额耗尽时此前零日志）
-                LOG.warn("deepseek fetch failed, falling back to direct: {} ({})", e.getMessage(), url);
+                LOG.warn("deepseek fetch failed, falling back to direct: {} ({})",
+                    com.jujin.harness.kernel.SecretRedactor.redact(e.getMessage()),
+                    com.jujin.harness.kernel.SecretRedactor.urlForLog(url));
             }
         }
         return fetchDirect(target, timeoutMs);
@@ -113,11 +115,13 @@ public final class WebFetchService {
                 truncate(stripTrailingReplacement(text)), rawBytes.length, "direct-json", false);
         }
         var decoded = decodeText(rawBytes, contentType);
-        LOG.info("web_fetch {} charset={} (来源={}, gzip={})", url, decoded.charset(),
+        LOG.info("web_fetch {} charset={} (来源={}, gzip={})",
+            com.jujin.harness.kernel.SecretRedactor.urlForLog(url), decoded.charset(),
             decoded.source(), body.decompressed() ? "yes" : "no");
         if (decoded.binarySkipped()) {
             LOG.warn("web_fetch {} 疑似压缩/二进制内容（Content-Encoding='{}'），"
-                + "跳过 GB18030 启发式——请检查响应是否未解压", url, body.encoding());
+                + "跳过 GB18030 启发式——请检查响应是否未解压",
+                com.jujin.harness.kernel.SecretRedactor.urlForLog(url), body.encoding());
         }
         text = decoded.text();
         String extracted = contentType.contains("html") ? htmlToText(text) : text.strip();
@@ -272,7 +276,8 @@ public final class WebFetchService {
             try {
                 return new Decompressed(gunzip(raw), true, enc.isEmpty() ? "gzip(by-magic)" : enc);
             } catch (Exception e) {
-                LOG.warn("web_fetch 解压失败（{}），保留原始字节继续: {}", enc, e.getMessage());
+                LOG.warn("web_fetch 解压失败（{}），保留原始字节继续: {}", enc,
+                    com.jujin.harness.kernel.SecretRedactor.redact(e.getMessage()));
                 return new Decompressed(raw, false, enc);
             }
         }
@@ -283,7 +288,8 @@ public final class WebFetchService {
             try {
                 return new Decompressed(inflate(raw, true), true, enc + "(raw)");
             } catch (Exception e) {
-                LOG.warn("web_fetch 解压失败（{}），保留原始字节继续: {}", enc, e.getMessage());
+                LOG.warn("web_fetch 解压失败（{}），保留原始字节继续: {}", enc,
+                    com.jujin.harness.kernel.SecretRedactor.redact(e.getMessage()));
                 return new Decompressed(raw, false, enc);
             }
         }

@@ -76,7 +76,7 @@ live 集（真实行情源 / LLM / 子进程）由 `HARNESS_LIVE=1 jeno test` �
 
 | Module | Role |
 |---|---|
-| `free-harness-kernel` | 第 0 层共享内核：DataLayout / AtomicWrite / ConfigFile / CollectSettings / LlmProviders / DbActivityGuard / FactorPanelRevision。只依赖 freeway-commons（JSON/TOML），不依赖任何 harness 模块 |
+| `free-harness-kernel` | 第 0 层共享内核：DataLayout / AtomicWrite / ConfigFile / CollectSettings / LlmProviders / DbActivityGuard / FactorPanelRevision / SecretRedactor。只依赖 freeway-commons（JSON/TOML），不依赖任何 harness 模块 |
 | `free-harness-agent` | 域无关 Agent 框架：Ability/AnalysisAbility SPI + AgentSpec + 两能力池，ToolDef/ToolRuntime（PermissionEngine + ToolLoopGuard 守卫调度 + 审批预检）+ AgentRunner（批挂起/续跑）+ approval 域模型 |
 | `free-harness-market` | 行情数据层：POJO/值类型 + HTTP 客户端 + SourceAdapter 采集 + SQLite 存储（store/collector/cache/migration）+ 市场域能力（quotes/portfolio/data-router…） |
 | `free-harness-strategy` | 评分/因子（BatchScoreEngine/FactorEngine/ScoringProfile）+ 内置策略插件（momentum/value/garp/aigu/aigu2）+ 策略无关运行时（ScoringSignalProvider/TradingStrategy/StrategyProvider/BacktestAssembly/ExitRule/KLineMarketDataAccess） |
@@ -336,6 +336,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - `docs/program-scheduler.md` — ProgramScheduler 接缝：任务模型 / tick 语义 / 取消与中断边界
 - `docs/program-inbox.md` — 程序通知收件箱：模型/存储/HTTP/鉴权/C7a 边界
 - `docs/account-boundary.md` — 账户/会话边界矩阵：单用户多投资账户，不是多租户
+- `docs/file-secret-boundary.md` — 文件/密钥边界：附件 symlink、ZIP Slip、MCP 响应、审计/日志脱敏
 - `docs/chat-loop.md` — 会话定时任务：LoopTask / loop_* 工具 / LoopService / 边界
 - `docs/known-debt.md` — 已知工程债务：测试环境/CI、journal 恢复、truncate/HTTP 与认证
 - `docs/tui-status-bar.md` — TUI 命令后状态行：在线/账号/会话/审批/排队

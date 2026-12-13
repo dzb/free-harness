@@ -316,7 +316,18 @@ public class McpToolsService {
             Files.createDirectories(f.getParent());
             var arr = new java.util.ArrayList<Map<String, Object>>();
             for (McpServerConfig c : list) arr.add(c.toMap());
-            com.jujin.harness.kernel.AtomicWrite.write(f, JsonUtils.toPrettyJson(arr) + "\n");
+            com.jujin.harness.kernel.AtomicWrite.writePrivate(
+                f, JsonUtils.toPrettyJson(arr) + "\n");
+            try {
+                Files.setPosixFilePermissions(f, java.util.Set.of(
+                    java.nio.file.attribute.PosixFilePermission.OWNER_READ,
+                    java.nio.file.attribute.PosixFilePermission.OWNER_WRITE));
+            } catch (UnsupportedOperationException ignored) {
+                // 非 POSIX 文件系统：保持默认权限
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException("mcp.json 权限收紧失败（POSIX）: "
+                    + e.getMessage(), e);
+            }
         } catch (Exception e) {
             throw new IllegalStateException("写 mcp.json 失败: " + e.getMessage(), e);
         }

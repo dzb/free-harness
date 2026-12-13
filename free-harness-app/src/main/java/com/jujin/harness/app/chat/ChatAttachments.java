@@ -57,13 +57,21 @@ public final class ChatAttachments {
 
     /** 指定用户附件目录（惰性建目录；规范化后必须仍在 attachments 根内）。 */
     private Path userDir(String userId) throws java.io.IOException {
-        Path base = root.toAbsolutePath().normalize();
-        Path dir = base.resolve(ChatSessionStore.safeName(userId)).normalize();
-        if (!dir.startsWith(base) || dir.equals(base)) {
+        Path baseAbs = root.toAbsolutePath().normalize();
+        Files.createDirectories(baseAbs);
+        Path baseReal = baseAbs.toRealPath();
+        Path dir = baseAbs.resolve(ChatSessionStore.safeName(userId)).normalize();
+        if (!dir.startsWith(baseAbs) || dir.equals(baseAbs)) {
             throw new IllegalArgumentException("非法用户目录: " + userId);
         }
         Files.createDirectories(dir);
-        return dir;
+        // 目录本身若是指向根外的 symlink，realpath 会逃逸 → 拒绝（写入/读取都走这里）
+        Path real = dir.toRealPath();
+        if (Files.isSymbolicLink(dir) || real.equals(baseReal) || !real.startsWith(baseReal)) {
+            throw new IllegalArgumentException("用户目录不在附件根内: " + userId);
+        }
+        // 统一使用 realpath：后续 save/load/rollOldest 都基于真实路径。
+        return real;
     }
 
     /**
@@ -110,14 +118,19 @@ public final class ChatAttachments {
         Path dir;
         try { dir = userDir(ChatSessionStore.safeName(userId)); } catch (Exception e) { return null; }
         if (!com.jujin.harness.market.DataUtils.isSafeId(attachmentId)) return null;
+        Path dirReal;
+        try { dirReal = dir.toRealPath(); } catch (Exception e) { return null; }
         try (var files = Files.list(dir)) {
             for (Path f : files.toList()) {
                 String n = f.getFileName().toString();
-                if (n.startsWith(attachmentId + "-")) {
-                    String rest = n.substring(attachmentId.length() + 1);
-                    return new Attachment(attachmentId, rest,
-                        guessMime(rest), kindOf(rest, guessMime(rest)), f, Files.size(f));
-                }
+                if (!n.startsWith(attachmentId + "-")) continue;
+                // 只认普通文件（不跟随 symlink），且 realpath 必须仍在用户目录内
+                if (!Files.isRegularFile(f, java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue;
+                Path real = f.toRealPath();
+                if (!real.startsWith(dirReal)) continue;
+                String rest = n.substring(attachmentId.length() + 1);
+                return new Attachment(attachmentId, rest,
+                    guessMime(rest), kindOf(rest, guessMime(rest)), real, Files.size(real));
             }
         } catch (Exception e) {
             LOG.debug("附件取回失败 {}: {}", attachmentId, e.getMessage());
@@ -141,6 +154,7 @@ public final class ChatAttachments {
      */
     public static String extractText(Attachment a, int budget) {
         try {
+            requireRegularNoFollow(a);
             byte[] bytes = Files.readAllBytes(a.path());
             String name = a.name().toLowerCase();
             String text = null;
@@ -169,9 +183,18 @@ public final class ChatAttachments {
 
     /** 图片附件 → data URL（多模态 content part 用；mime 缺失按扩展名兜底）。 */
     public static String imageDataUrl(Attachment a) throws java.io.IOException {
+        requireRegularNoFollow(a);
         String mime = a.mime() != null && a.mime().startsWith("image/") ? a.mime() : guessMime(a.name());
         if (!mime.startsWith("image/")) mime = "image/png";
         return "data:" + mime + ";base64," + Base64.getEncoder().encodeToString(Files.readAllBytes(a.path()));
+    }
+
+    /** 读取守卫：symlink/非普通文件一律拒绝，防止经路径读到根外。 */
+    private static void requireRegularNoFollow(Attachment a) throws java.io.IOException {
+        if (a == null || a.path() == null
+            || !Files.isRegularFile(a.path(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            throw new java.io.IOException("附件不可读（symlink 或非普通文件）");
+        }
     }
 
     // ── 抽取器 ─────────────────────────────────────────────

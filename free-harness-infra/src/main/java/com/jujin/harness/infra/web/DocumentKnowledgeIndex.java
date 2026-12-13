@@ -101,12 +101,17 @@ public final class DocumentKnowledgeIndex {
                         hash, title != null ? title : "", trimmed);
                 });
             }
-            LOG.debug("Document indexed: {} ({} chars)", url, trimmed.length());
+            LOG.debug("Document indexed: {} ({} chars)",
+                com.jujin.harness.kernel.SecretRedactor.urlForLog(url), trimmed.length());
             // 片段级 RAG（失败不影响全文真源）
             try { chunks.indexWeb(url, title, trimmed); }
-            catch (Exception e) { LOG.warn("文档分块失败 {}（全文已保留）: {}", url, e.getMessage()); }
+            catch (Exception e) { LOG.warn("文档分块失败 {}（全文已保留）: {}",
+                com.jujin.harness.kernel.SecretRedactor.urlForLog(url),
+                com.jujin.harness.kernel.SecretRedactor.redact(e.getMessage())); }
         } catch (Exception e) {
-            LOG.warn("web 文档落库失败 {}（不影响 fetch）: {}", url, e.getMessage());
+            LOG.warn("web 文档落库失败 {}（不影响 fetch）: {}",
+                com.jujin.harness.kernel.SecretRedactor.urlForLog(url),
+                com.jujin.harness.kernel.SecretRedactor.redact(e.getMessage()));
         }
     }
 
@@ -128,7 +133,8 @@ public final class DocumentKnowledgeIndex {
                 merged.putIfAbsent(r.asString("url"), row(r, 1.0));
             }
         } catch (Exception e) {
-            LOG.debug("documents MATCH 失败（转 LIKE）: {}", e.getMessage());
+            LOG.debug("documents MATCH 失败（转 LIKE）: {}",
+                com.jujin.harness.kernel.SecretRedactor.redact(e.getMessage()));
         }
         try {
             String like = "%" + likeEscape(q) + "%";
@@ -138,7 +144,8 @@ public final class DocumentKnowledgeIndex {
                 merged.putIfAbsent(r.asString("url"), row(r, 0.5));
             }
         } catch (Exception e) {
-            LOG.warn("documents LIKE 兜底失败: {}", e.getMessage());
+            LOG.warn("documents LIKE 兜底失败: {}",
+                com.jujin.harness.kernel.SecretRedactor.redact(e.getMessage()));
         }
 
         return merged.values().stream()

@@ -123,3 +123,10 @@
 - **影响**：反代把远程流量转到 loopback 时，需在反代层自行鉴权；多用户部署缺少登录/
   权限隔离。
 - **退出条件**：引入用户认证、会话所有权和账户级授权。
+
+## 附件路径 realpath 与 TOCTOU（D2d-3 复审）
+
+- `ChatAttachments.userDir/load` 现以 attachments 根与用户目录的 **realpath** 校验/操作，
+  拒绝用户目录 symlink；`extractText/imageDataUrl` 只接受 NOFOLLOW 普通文件。
+- 仍存在的边界：check→use 之间父目录被同机同用户替换属 **本地同用户 TOCTOU**，
+  不在进程内可完全消除（攻击者已具备本机用户写权限）。跨用户/远程不在此威胁模型内。

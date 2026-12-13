@@ -131,7 +131,8 @@ public final class ToolAudit implements ToolAuditSink {
         m.put("outputChars", e.outputChars());
         m.put("degraded", e.degraded());
         m.put("legacy", e.legacy());
-        m.put("reason", e.reason() == null ? "" : e.reason());
+        m.put("reason", com.jujin.harness.kernel.SecretRedactor.redact(
+            e.reason() == null ? "" : e.reason()));
         return JsonUtils.toJson(m);
     }
 
@@ -218,7 +219,8 @@ public final class ToolAudit implements ToolAuditSink {
         m.put("outputChars", o.getInt("outputChars") == null ? 0 : o.getInt("outputChars"));
         m.put("degraded", Boolean.TRUE.equals(o.getBoolean("degraded")));
         m.put("legacy", Boolean.TRUE.equals(o.getBoolean("legacy")));
-        m.put("reason", str(o, "reason"));
+        // 旧行也脱敏：历史审计可能含 URL/token 片段
+        m.put("reason", com.jujin.harness.kernel.SecretRedactor.redact(str(o, "reason")));
         return m;
     }
 

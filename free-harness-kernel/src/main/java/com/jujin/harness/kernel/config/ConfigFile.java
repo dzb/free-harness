@@ -141,7 +141,7 @@ public final class ConfigFile {
 
     /** 写回当前生效的文件（原子写 + 0600）。 */
     public static void write(Active active, Map<String, Object> tree) throws IOException {
-        AtomicWrite.write(active.path(), render(tree, active.format()));
+        AtomicWrite.writePrivate(active.path(), render(tree, active.format()));
         try {
             Files.setPosixFilePermissions(active.path(),
                 PosixFilePermissions.fromString("rw-------"));
