@@ -3,6 +3,16 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — D2d-1 EgressPolicy 出口 allowlist
+
+- 新增 `infra.web.EgressPolicy`（Purpose WEB_FETCH/MCP_REMOTE；mode public|allowlist；host 精确/`*.domain`，
+  大小写不敏感）与 `EgressException`（not_allowlisted/invalid_url）；默认 public 保持现状，
+  不替代 SsrfGuard。
+- `WebFetchService` 可选注入策略，先检查（白名单拒绝不触发 DNS），再走 SSRF/DeepSeek/本地直连；
+  `WebToolsService` 返回 `URL 被拒绝: ...`。`McpClientProvider` 远程连接先检查 MCP_REMOTE、
+  再做 SSRF，拒绝抛 `IllegalArgumentException`；`McpToolsService` 注入。旧构造保留 public 语义。
+- 配置 `network.egress.mode`/`network.egress.allow`；可信行情数据源不受影响；工具面仍 81。
+
 ## Unreleased — D2c-3 审计观测指标
 
 - `ToolAudit` 增加线程安全计数器 recorded/writeFailures/byStatus/byTool/lastTimestamp；

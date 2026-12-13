@@ -49,8 +49,28 @@ public final class McpClientProvider {
     /** loopback 固定目标代理；远程 MCP transport 每次连接一个。 */
     private volatile PinnedProxy pinnedProxy;
 
+    private final com.jujin.harness.infra.web.EgressPolicy egress;
+
     public McpClientProvider(McpServerConfig config) {
+        this(config, com.jujin.harness.infra.web.EgressPolicy.publicPolicy());
+    }
+
+    public McpClientProvider(McpServerConfig config,
+                             com.jujin.harness.infra.web.EgressPolicy egress) {
         this.config = config;
+        this.egress = egress != null ? egress
+            : com.jujin.harness.infra.web.EgressPolicy.publicPolicy();
+    }
+
+    /** 远程 MCP 出口策略（连接前调用；allowlist 拒绝抛 IllegalArgumentException）。 */
+    public void checkRemoteEgress() {
+        try {
+            egress.check(config.url(),
+                com.jujin.harness.infra.web.EgressPolicy.Purpose.MCP_REMOTE);
+        } catch (com.jujin.harness.infra.web.EgressException e) {
+            throw new IllegalArgumentException("MCP server url 被出口策略拒绝: "
+                + e.getMessage(), e);
+        }
     }
 
     public String name() { return config.name(); }
@@ -91,6 +111,8 @@ public final class McpClientProvider {
         if (config.url() != null && !config.url().isBlank()
             && config.transport() != McpServerConfig.Transport.STDIO) {
             try {
+                // allowlist 先判：不触达 DNS；public 模式再走 SSRF。
+                checkRemoteEgress();
                 var target = com.jujin.harness.infra.web.SsrfGuard.resolvePublic(config.url());
                 pinnedProxy = PinnedProxy.start(target);
             } catch (com.jujin.harness.infra.web.SsrfGuard.SsrfException e) {

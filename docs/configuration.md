@@ -56,6 +56,8 @@ cd free-harness-app && jeno run
 | `goal.validator.enabled` | 目标达成验证器总开关（默认关闭）；关闭时 `goal_validate(enabled=true)` 报错、achieved 不验证 | `false` |
 | `goal.validator.root` | 验证根目录；`cwd` 必须在其内部 | 空（= `user.dir`） |
 | `goal.validator.concurrency` | 验证并发槽位（全局 Semaphore） | `1` |
+| `network.egress.mode` | 不可信出口（web_fetch/远程 MCP）策略：`public` 或 `allowlist` | `public` |
+| `network.egress.allow` | allowlist 模式允许的 host（逗号分隔，支持 `*.domain`） | 空 |
 | `HEARTBEAT_INTERVAL_MINUTES` | 心跳盘中节拍间隔（分钟），`@Symbol` 注入 | `30` |
 | `backtest.job.keep` | 回测 job 内存保留条数 | 代码默认 |
 | `TOOL_DEGRADED_ALERT_PCT` | 每日 22:00 工具健康巡检：单工具降级率告警阈值（%），且样本数需 ≥ `TOOL_DEGRADED_ALERT_MIN_CALLS` | `10` |

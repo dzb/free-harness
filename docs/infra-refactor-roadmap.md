@@ -68,6 +68,7 @@ Track D  Protocol & Isolation
   D2c-1 工具审计事件 seam（内存）                            ✅
   D2c-2 工具审计 JSONL 落盘/轮转/查询 API                    ✅
   D2c-3 审计观测指标（/api/metrics toolAudit）               ✅
+  D2d-1 EgressPolicy（web/MCP 出口 allowlist，默认 public）   ✅
   D2 Sandbox 执行隔离                                       ⏳
 ```
 

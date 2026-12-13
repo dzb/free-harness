@@ -61,17 +61,29 @@ public class McpToolsService {
     private volatile CountDownLatch warmLatch = new CountDownLatch(1);
     private volatile boolean loaded;
 
+    private final com.jujin.harness.infra.web.EgressPolicy egress;
+
+    /** 兼容旧测试/嵌入：默认 public 出口策略。 */
+    public McpToolsService(boolean enabled, String configFileOverride,
+                           String inlineServers, int maxTools) {
+        this(enabled, configFileOverride, inlineServers, maxTools,
+            com.jujin.harness.infra.web.EgressPolicy.publicPolicy());
+    }
+
     @Inject
     public McpToolsService(
         @Symbol("${MCP_ENABLED:true}") boolean enabled,
         @Symbol("${MCP_CONFIG_FILE:}") String configFileOverride,
         @Symbol("${MCP_SERVERS:}") String inlineServers,
-        @Symbol("${MCP_MAX_TOOLS:200}") int maxTools
+        @Symbol("${MCP_MAX_TOOLS:200}") int maxTools,
+        com.jujin.harness.infra.web.EgressPolicy egress
     ) {
         this.enabled = enabled;
         this.configFileOverride = configFileOverride != null ? configFileOverride.strip() : "";
         this.inlineServers = inlineServers != null ? inlineServers.strip() : "";
         this.maxTools = maxTools > 0 ? maxTools : 200;
+        this.egress = egress != null ? egress
+            : com.jujin.harness.infra.web.EgressPolicy.publicPolicy();
     }
 
     public boolean enabled() { return enabled; }
@@ -101,7 +113,9 @@ public class McpToolsService {
         }
         if (json == null || json.isBlank()) return List.of();
         try {
-            return parse(json).stream().map(McpClientProvider::new).toList();
+            return parse(json).stream()
+                .map(c -> new McpClientProvider(c, egress))
+                .toList();
         } catch (Exception e) {
             LOG.warn("MCP 配置解析失败（忽略全部 server）: {}", e.getMessage());
             return List.of();

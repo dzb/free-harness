@@ -31,15 +31,23 @@ public final class WebToolsService {
     /** 当前后端链 + 抓取服务（凭据变更时按 {@link SearchCredentials#version()} 重建）。 */
     private volatile SearchChain searchChain;
     private volatile WebFetchService fetchService;
+    private final EgressPolicy egress;
     private volatile long chainVersion = -1;
 
     /** 容器构造：凭据/开关全部来自 {@link SearchCredentials}（POST /api/setup/search 可热更新）。 */
-    @Inject
+    /** 兼容旧测试/嵌入：默认 public 出口策略。 */
     public WebToolsService(HttpClientFacade http, SearchCredentials credentials,
                            DocumentKnowledgeIndex documents) {
+        this(http, credentials, documents, EgressPolicy.publicPolicy());
+    }
+
+    @Inject
+    public WebToolsService(HttpClientFacade http, SearchCredentials credentials,
+                           DocumentKnowledgeIndex documents, EgressPolicy egress) {
         this.http = http;
         this.credentials = credentials;
         this.documents = documents;
+        this.egress = egress != null ? egress : EgressPolicy.publicPolicy();
     }
 
     private static SearchChain buildChain(HttpClientFacade http, String searchBackends,
@@ -108,7 +116,7 @@ public final class WebToolsService {
             if (searchChain != null && v == chainVersion) return searchChain;
             searchChain = buildChain(http, credentials.backends(),
                 credentials.apiKey(), credentials.baseUrl());
-            fetchService = new WebFetchService(http, credentials.apiKey(), credentials.baseUrl());
+            fetchService = new WebFetchService(http, credentials.apiKey(), credentials.baseUrl(), egress);
             chainVersion = v;
             return searchChain;
         }
@@ -194,6 +202,8 @@ public final class WebToolsService {
                 .append("\n正文字符：").append(r.content().length())
                 .append("\n\n").append(r.content());
             return sb.toString();
+        } catch (EgressException e) {
+            return "URL 被拒绝: " + e.getMessage();
         } catch (SsrfGuard.SsrfException e) {
             return "URL 被拒绝: " + e.getMessage();
         }

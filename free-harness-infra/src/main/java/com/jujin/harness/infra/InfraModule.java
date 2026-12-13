@@ -45,6 +45,8 @@ public final class InfraModule implements ModuleEx {
         // 搜索凭据/联网开关单一持有者（POST /api/setup/search 热更新，WebToolsService 每次调用读它）
         b.bind(com.jujin.harness.infra.web.SearchCredentials.class)
             .to(com.jujin.harness.infra.web.SearchCredentials.class);
+        b.bind(com.jujin.harness.infra.web.EgressPolicy.class)
+            .to(com.jujin.harness.infra.web.EgressPolicy.class);
         b.bind(com.jujin.harness.infra.web.WebToolsService.class)
             .to(com.jujin.harness.infra.web.WebToolsService.class);
         b.bind(com.jujin.harness.infra.mcp.McpToolsService.class)

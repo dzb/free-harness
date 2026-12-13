@@ -29,8 +29,15 @@ public final class WebFetchService {
     private final HttpClientFacade http;
     private final String deepseekApiKey;
     private final String deepseekBase;
+    private final EgressPolicy egress;
 
     public WebFetchService(HttpClientFacade http, String deepseekApiKey, String deepseekBase) {
+        this(http, deepseekApiKey, deepseekBase, EgressPolicy.publicPolicy());
+    }
+
+    public WebFetchService(HttpClientFacade http, String deepseekApiKey, String deepseekBase,
+                           EgressPolicy egress) {
+        this.egress = egress != null ? egress : EgressPolicy.publicPolicy();
         this.http = http;
         this.deepseekApiKey = deepseekApiKey != null && !deepseekApiKey.isBlank() ? deepseekApiKey : null;
         this.deepseekBase = (deepseekBase != null && !deepseekBase.isBlank()
@@ -42,6 +49,8 @@ public final class WebFetchService {
      * 内容统一截断到 {@link #MAX_CHARS}。
      */
     public FetchResult fetch(String url, long timeoutMs) throws Exception {
+        // allowlist 先判：被策略拒绝时不做 DNS（也不能把“拒绝”变成 SSRF/解析错误）。
+        egress.check(url, EgressPolicy.Purpose.WEB_FETCH);
         // 只解析一次：本地直连必须固定这个 IP，不能让 HttpClient 再解析一次（DNS rebinding）。
         var target = SsrfGuard.resolvePublic(url);  // 双通道共用 URL 白名单语义
         if (deepseekApiKey != null) {
