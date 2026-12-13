@@ -123,8 +123,8 @@ class ToolAuditTest {
 
     @Test
     void writeFailureIsFailOpen() throws Exception {
-        var broken = new ToolAudit(dir.resolve("not-a-dir"), 1_000, 2);
-        Files.writeString(dir.resolve("not-a-dir"), "x", StandardCharsets.UTF_8);
+        var broken = new ToolAudit(dir.resolve("blocked").resolve("tools.jsonl"), 1_000, 2);
+        Files.writeString(dir.resolve("blocked"), "x", StandardCharsets.UTF_8);
         // 目录本身是文件 → 追加失败，但 emit 不抛
         assertDoesNotThrow(() -> broken.emit(event(1, "t", ToolAuditEvent.Status.OK, "s")));
     }
@@ -239,5 +239,64 @@ class ToolAuditTest {
         rt.setAuditSink(e -> { throw new IllegalStateException("sink boom"); });
         assertEquals("ok", rt.dispatch(face(tool("safe_t", true, a -> "ok")), "safe_t",
             JsonUtils.parseObject("{}")));
+    }
+
+    @Test
+    void snapshotCountsStatusToolTimestampAndFiles() throws Exception {
+        var audit = audit(10_000_000, 2);
+        audit.emit(event(100, "tool_a", ToolAuditEvent.Status.OK, "s"));
+        audit.emit(event(200, "tool_a", ToolAuditEvent.Status.OK, "s"));
+        audit.emit(event(300, "tool_b", ToolAuditEvent.Status.DENIED, "s"));
+
+        var snap = audit.snapshot();
+
+        assertEquals(3L, snap.get("recorded"));
+        assertEquals(0L, snap.get("writeFailures"));
+        assertEquals(300L, snap.get("lastTimestamp"));
+        assertEquals(Map.of("OK", 2L, "DENIED", 1L), snap.get("byStatus"));
+        assertEquals(Map.of("tool_a", 2L, "tool_b", 1L), snap.get("byTool"));
+        assertTrue(((Number) snap.get("fileBytes")).longValue() > 0);
+        assertEquals(0, snap.get("rotatedFiles"));
+    }
+
+    @Test
+    void snapshotCountsWriteFailures() throws Exception {
+        var broken = new ToolAudit(dir.resolve("blocked").resolve("tools.jsonl"), 1_000, 2);
+        Files.writeString(dir.resolve("blocked"), "x", StandardCharsets.UTF_8);
+
+        broken.emit(event(1, "t", ToolAuditEvent.Status.OK, "s"));
+
+        var snap = broken.snapshot();
+        assertEquals(0L, snap.get("recorded"));
+        assertEquals(1L, snap.get("writeFailures"));
+        assertEquals(0L, snap.get("lastTimestamp"));
+    }
+
+    @Test
+    void concurrentAppendsDoNotLoseCounts() throws Exception {
+        var audit = audit(10_000_000, 2);
+        var threads = new java.util.ArrayList<Thread>();
+        for (int t = 0; t < 8; t++) {
+            int tt = t;
+            threads.add(Thread.ofVirtual().start(() -> {
+                for (int i = 0; i < 25; i++) {
+                    audit.emit(event(1_000 + tt * 100 + i, "tool_" + tt,
+                        ToolAuditEvent.Status.OK, "s" + tt));
+                }
+            }));
+        }
+        for (var t : threads) t.join(5_000);
+
+        assertEquals(200L, audit.snapshot().get("recorded"));
+        assertEquals(8, ((Map<?, ?>) audit.snapshot().get("byTool")).size());
+    }
+
+    @Test
+    void snapshotReportsRotatedFiles() {
+        var audit = audit(2048, 2);
+        for (int i = 0; i < 60; i++) {
+            audit.emit(event(i, "tool_" + i, ToolAuditEvent.Status.OK, "s"));
+        }
+        assertTrue(((Number) audit.snapshot().get("rotatedFiles")).intValue() >= 1);
     }
 }

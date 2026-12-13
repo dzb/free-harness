@@ -43,6 +43,23 @@ D2c-1 的内存审计 seam 落盘为会话无关的 JSONL，并提供只读查�
 `ToolRuntime.setAuditSink(ToolAudit)`（ToolRuntime 不可用时 WARN，不阻断启动）；
 路由 `/api/audit/tools`。工具面保持 81，ChatModule 不改。
 
+## 观测指标（D2c-3）
+
+`ToolAudit.snapshot()` 返回（线程安全，不含参数/结果正文）：
+
+```json
+{"recorded": 0, "writeFailures": 0, "lastTimestamp": 0,
+ "byStatus": {"OK": 1}, "byTool": {"get_quote": 1},
+ "fileBytes": 0, "rotatedFiles": 0}
+```
+
+- `recorded`：成功落盘条数；`writeFailures`：写失败次数（fail-open 仍不阻断工具）
+- `byStatus/byTool`：按状态/工具累计
+- `fileBytes`：active 文件大小；`rotatedFiles`：现存轮转文件数
+
+`/api/metrics` 新增 `toolAudit` 节点（旧键不变）；Collector 三参构造 `(EventBus, ToolRuntime, ToolAudit)`，
+ToolAudit 未装配时返回零值。
+
 ## 边界
 
 - 审计是旁路：sink 异常、磁盘满、轮转失败都不改变工具执行/审批/返回值。

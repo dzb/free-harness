@@ -163,4 +163,41 @@ class MetricsCollectorTest {
         assertTrue(resource.containsKey("active"), resource.toString());
         assertTrue(resource.containsKey("abandoned"), resource.toString());
     }
+
+    @Test
+    void reportIncludesToolAuditNodeWithThreeArgConstructor() {
+        var bus = createEventBus();
+        // ToolAudit 指定临时文件，避免写用户目录
+        java.nio.file.Path file;
+        try {
+            file = java.nio.file.Files.createTempDirectory("audit-metrics").resolve("tools.jsonl");
+        } catch (java.io.IOException e) {
+            throw new RuntimeException(e);
+        }
+        var audit = new com.jujin.harness.app.audit.ToolAudit(file, 1_000_000, 2);
+        audit.emit(new com.jujin.harness.agent.tool.ToolAuditEvent("ta-1", 1L, "s", "t", "fp",
+            com.jujin.harness.agent.tool.ToolDef.ResourceClass.LIGHT,
+            com.jujin.harness.agent.tool.ToolDef.SideEffect.READ,
+            com.jujin.harness.agent.tool.ToolAuditEvent.Status.OK, null, 1L, 2,
+            false, false, ""));
+        var collector = new MetricsCollector(bus, null, audit);
+
+        var node = (Map<?, ?>) collector.report().get("toolAudit");
+
+        assertEquals(1L, node.get("recorded"));
+        assertEquals(0L, node.get("writeFailures"));
+        assertTrue(node.containsKey("byStatus"));
+        assertTrue(node.containsKey("fileBytes"));
+    }
+
+    @Test
+    void reportToolAuditIsZeroedWhenNotWired() {
+        var collector = new MetricsCollector(createEventBus());
+
+        var node = (Map<?, ?>) collector.report().get("toolAudit");
+
+        assertEquals(0L, node.get("recorded"));
+        assertEquals(0L, node.get("writeFailures"));
+        assertEquals(0L, node.get("lastTimestamp"));
+    }
 }

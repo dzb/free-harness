@@ -52,16 +52,25 @@ public final class MetricsCollector {
     private final Instant startTime = Instant.now();
 
     private final com.jujin.harness.agent.tool.ToolRuntime toolRuntime;
+    private final com.jujin.harness.app.audit.ToolAudit toolAudit;
 
-    /** 兼容旧测试/嵌入（无 ToolRuntime）。 */
+    /** 兼容旧测试/嵌入（无 ToolRuntime/ToolAudit）。 */
     public MetricsCollector(EventBus bus) {
-        this(bus, null);
+        this(bus, null, null);
+    }
+
+    /** 兼容旧测试/嵌入（无 ToolAudit）。 */
+    public MetricsCollector(EventBus bus,
+                            com.jujin.harness.agent.tool.ToolRuntime toolRuntime) {
+        this(bus, toolRuntime, null);
     }
 
     @Inject
     public MetricsCollector(EventBus bus,
-                            com.jujin.harness.agent.tool.ToolRuntime toolRuntime) {
+                            com.jujin.harness.agent.tool.ToolRuntime toolRuntime,
+                            com.jujin.harness.app.audit.ToolAudit toolAudit) {
         this.toolRuntime = toolRuntime;
+        this.toolAudit = toolAudit;
         LOG.info("MetricsCollector initializing, subscribing to MetricEvent");
 
         // Subscribe to all metric events
@@ -191,6 +200,10 @@ public final class MetricsCollector {
 
         m.put("backgroundTasks", com.jujin.harness.kernel.BackgroundTaskMetrics.snapshot());
         m.put("toolResource", toolRuntime == null ? Map.of() : toolRuntime.snapshot());
+        m.put("toolAudit", toolAudit == null ? Map.of(
+            "recorded", 0L, "writeFailures", 0L, "lastTimestamp", 0L,
+            "byStatus", Map.of(), "byTool", Map.of(), "fileBytes", 0L,
+            "rotatedFiles", 0) : toolAudit.snapshot());
 
         return m;
     }

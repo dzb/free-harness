@@ -3,6 +3,14 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — D2c-3 审计观测指标
+
+- `ToolAudit` 增加线程安全计数器 recorded/writeFailures/byStatus/byTool/lastTimestamp；
+  `snapshot()` 返回计数 + fileBytes/rotatedFiles（不含参数/结果正文）。
+- `MetricsCollector` 增加三参 `(EventBus, ToolRuntime, ToolAudit)` @Inject 构造（旧单参/双参保留）；
+  `/api/metrics` 新增 `toolAudit` 节点，未装配时零值；旧键不变。
+- 工具面仍 81。
+
 ## Unreleased — D2c-2 工具审计落盘 + 查询 API
 
 - 新增 `app.audit.ToolAudit`（实现 ToolAuditSink）：`audit/tools.jsonl` 白名单 JSONL、

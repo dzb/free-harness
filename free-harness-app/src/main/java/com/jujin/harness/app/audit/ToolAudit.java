@@ -33,6 +33,16 @@ public final class ToolAudit implements ToolAuditSink {
     private final long maxBytes;
     private final int keepFiles;
     private final Object lock = new Object();
+    private final java.util.concurrent.atomic.LongAdder recorded =
+        new java.util.concurrent.atomic.LongAdder();
+    private final java.util.concurrent.atomic.LongAdder writeFailures =
+        new java.util.concurrent.atomic.LongAdder();
+    private final java.util.Map<String, java.util.concurrent.atomic.LongAdder> byStatus =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<String, java.util.concurrent.atomic.LongAdder> byTool =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicLong lastTimestamp =
+        new java.util.concurrent.atomic.AtomicLong();
 
     public ToolAudit() {
         this(DataLayout.auditDir().resolve("tools.jsonl"),
@@ -51,9 +61,45 @@ public final class ToolAudit implements ToolAuditSink {
         if (event == null) return;
         try {
             append(line(event));
+            recorded.increment();
+            lastTimestamp.set(event.timestamp());
+            if (event.status() != null) {
+                byStatus.computeIfAbsent(event.status().name(),
+                    k -> new java.util.concurrent.atomic.LongAdder()).increment();
+            }
+            if (event.tool() != null && !event.tool().isBlank()) {
+                byTool.computeIfAbsent(event.tool(),
+                    k -> new java.util.concurrent.atomic.LongAdder()).increment();
+            }
         } catch (IOException e) {
+            writeFailures.increment();
             LOG.warn("[tool-audit] 写入失败（忽略）: {}", e.getMessage());
         }
+    }
+
+    /** 观测快照（不含参数/结果正文）。 */
+    public java.util.Map<String, Object> snapshot() {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("recorded", recorded.sum());
+        m.put("writeFailures", writeFailures.sum());
+        m.put("lastTimestamp", lastTimestamp.get());
+        var status = new LinkedHashMap<String, Object>();
+        byStatus.forEach((k, v) -> status.put(k, v.sum()));
+        m.put("byStatus", status);
+        var tools = new LinkedHashMap<String, Object>();
+        byTool.forEach((k, v) -> tools.put(k, v.sum()));
+        m.put("byTool", tools);
+        try {
+            m.put("fileBytes", Files.exists(file) ? Files.size(file) : 0L);
+        } catch (IOException e) {
+            m.put("fileBytes", 0L);
+        }
+        int rotated = 0;
+        for (int n = 1; n <= keepFiles; n++) {
+            if (Files.exists(rotated(n))) rotated++;
+        }
+        m.put("rotatedFiles", rotated);
+        return m;
     }
 
     /** 测试/嵌入：追加一行原始 JSON（白名单由 {@link #line} 保证）。 */
