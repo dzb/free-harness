@@ -69,6 +69,8 @@ Track D  Protocol & Isolation
   D2c-2 工具审计 JSONL 落盘/轮转/查询 API                    ✅
   D2c-3 审计观测指标（/api/metrics toolAudit）               ✅
   D2d-1 EgressPolicy（web/MCP 出口 allowlist，默认 public）   ✅
+  D2d-2 账户/会话边界 characterization                       ✅
+  D2d-3 文件与密钥边界                                       ⏳
   D2 Sandbox 执行隔离                                       ⏳
 ```
 

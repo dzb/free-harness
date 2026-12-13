@@ -335,6 +335,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - `docs/subagent.md` — 只读子代理：task 工具 / 独立工具循环 / READONLY 边界
 - `docs/program-scheduler.md` — ProgramScheduler 接缝：任务模型 / tick 语义 / 取消与中断边界
 - `docs/program-inbox.md` — 程序通知收件箱：模型/存储/HTTP/鉴权/C7a 边界
+- `docs/account-boundary.md` — 账户/会话边界矩阵：单用户多投资账户，不是多租户
 - `docs/chat-loop.md` — 会话定时任务：LoopTask / loop_* 工具 / LoopService / 边界
 - `docs/known-debt.md` — 已知工程债务：测试环境/CI、journal 恢复、truncate/HTTP 与认证
 - `docs/tui-status-bar.md` — TUI 命令后状态行：在线/账号/会话/审批/排队

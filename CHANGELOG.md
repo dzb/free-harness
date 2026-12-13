@@ -3,6 +3,14 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — D2d-2 账户/会话边界 characterization
+
+- 新增 `AccountBoundaryPhaseD2d2Test`：会话按 userId+account 隔离、跨账户 HTTP 404、
+  AccountStore watchlist/holdings/trades/cash 隔离、portfolio_risk account 绑定；
+  未发现产品串账户，不修改产品代码。
+- 明确 user 级共享：profile、documents/attachments、公共行情/诊断历史。
+- 文档 `docs/account-boundary.md`；后续 D2d-3 处理文件与密钥边界。
+
 ## Unreleased — D2d-1 EgressPolicy 出口 allowlist
 
 - 新增 `infra.web.EgressPolicy`（Purpose WEB_FETCH/MCP_REMOTE；mode public|allowlist；host 精确/`*.domain`，
