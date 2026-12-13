@@ -1,6 +1,6 @@
 # Harness 吸收与 Infra 重构路线
 
-> 状态：2026-12-11，`main` = `edbf0fa4`；B1–B5、C5、C6 已收口。
+> 状态：2026-12-14，`main` = `6c85949b`；B1–B5、C5–C7、D1、D2a–D2d 已收口。
 > 本文替代此前临时使用的 Phase 0–6 编号；后续统一用 **Track / Slice** 编号，
 > 避免“Phase 1”同时指吸收计划、Infra 接缝和 ChatAgent 拆分。
 
@@ -90,14 +90,12 @@ Track D  Protocol & Isolation
 
 ## 下一步顺序
 
-B1–B5、C5、C6、C7a 已完成。下一步：
+B1–B5、C5–C7、D1、D2a–D2d 已完成。剩余：
 
-1. ~~**C6 Goal validator**~~：已收口（默认关闭、只跑 test/build 预设、无任意 shell），见 `docs/goal-validator.md`。
-2. **C7b**：子代理终态发布 + TUI 未读/`/notices`。
-3. **C7c**：Loop / Goal 终态接入 + 文档收口。
-4. **D1 ACP 宿主协议**：先做只读/事件适配，再考虑控制面。
-5. **D2b+ Sandbox/限流接线**：治理元数据 → 并发/输出/执行边界（见 `docs/tool-governance.md`）。
-6. **债务清理**：`docs/known-debt.md` D1–D13 按触发条件逐项收口。
+1. **D2e Sandbox**：仅在用户上传脚本/自定义因子、Agent 可执行 shell、不可信 MCP 等触发条件下评估隔离计算 Worker；当前不排期。
+2. **A3 ACP 适配器**：D1 已覆盖只读 stdio 宿主；只有出现其他宿主/控制面需求时再开。
+3. **CI 恢复**：GitHub Actions 因 private 仓库 Billing 未启动而阻塞，恢复后补绿记录。
+4. **债务清理**：`docs/known-debt.md` 按触发条件逐项收口。
 
 ## 约束
 
