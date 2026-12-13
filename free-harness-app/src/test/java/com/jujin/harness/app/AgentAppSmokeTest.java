@@ -104,6 +104,20 @@ class AgentAppSmokeTest {
             assertTrue(tools.body().contains("\"maxConcurrent\""), tools.body());
             assertTrue(tools.body().contains("\"maxOutputChars\""), tools.body());
 
+            // 工具审计查询 API（D2c-2）：只读、严格鉴权、不暴露路径/原文
+            HttpResponse<String> audit = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port
+                        + "/api/audit/tools?limit=10")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, audit.statusCode(), audit.body());
+            assertTrue(audit.body().contains("\"count\""), audit.body());
+            assertTrue(audit.body().contains("\"items\""), audit.body());
+            HttpResponse<String> badLimit = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port
+                        + "/api/audit/tools?limit=abc")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+            assertEquals(400, badLimit.statusCode(), badLimit.body());
+
             // 未命中的 /api/** 必须回 JSON 404，不能落到 SPA fallback 的 200 + index.html
             // （2026-11-21 实机：诊断历史接口少注册，前端拿到 HTML 后静默显示空数据）
             HttpResponse<String> unknown = client.send(

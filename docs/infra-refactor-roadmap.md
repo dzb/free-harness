@@ -66,6 +66,7 @@ Track D  Protocol & Isolation
   D2b-1 工具资源预算（并发/排队/输出上限）                  ✅
   D2b-2 后台任务配额 + 资源指标                              ✅
   D2c-1 工具审计事件 seam（内存）                            ✅
+  D2c-2 工具审计 JSONL 落盘/轮转/查询 API                    ✅
   D2 Sandbox 执行隔离                                       ⏳
 ```
 

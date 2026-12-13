@@ -3,6 +3,16 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — D2c-2 工具审计落盘 + 查询 API
+
+- 新增 `app.audit.ToolAudit`（实现 ToolAuditSink）：`audit/tools.jsonl` 白名单 JSONL、
+  synchronized 追加、0600、写失败 fail-open；`audit.tool.maxBytes`(20MB)/`audit.tool.keepFiles`(2)
+  轮转，查询合并 active+轮转、新→旧、坏行跳过。
+- `ToolAuditFilter`（sessionId/tool/status/since/until/limit，limit 50/200）。
+- `GET /api/audit/tools`（AdminAuth.requireStrict）返回 {count,items}，不暴露路径/原文。
+- OpsModule 绑定 ToolAudit + RuntimeHook 接线 ToolRuntime.setAuditSink（不可用时 WARN 不崩）；
+  工具面仍 81。
+
 ## Unreleased — D2c-1 工具审计 seam
 
 - agent 新增 `ToolAuditEvent`（状态 DENIED/APPROVAL_REQUIRED/RESOURCE_BUSY/OK/FAILED/TIMEOUT/CANCELLED）

@@ -33,6 +33,9 @@ public final class OpsModule implements ModuleEx {
             .addDeferred(OpsAbility.class);
         // A16：管理端点鉴权（HARNESS_ADMIN_TOKEN；只对非 loopback 来源生效）
         b.bind(AdminAuth.class).to(AdminAuth.class);
+        // D2c-2：工具审计 JSONL（audit/tools.jsonl）+ 查询 API
+        b.bind(com.jujin.harness.app.audit.ToolAudit.class)
+            .to(com.jujin.harness.app.audit.ToolAudit.class);
 
         // DataPack 导入要在维护窗口内关池（A1，两级）——回调异常直接上抛中止导入：
         // 可恢复池（AppDatabases/账号库）关失败时文件未动，中止安全；
@@ -51,6 +54,19 @@ public final class OpsModule implements ModuleEx {
 
         // freeway 2.0.0 agentic API：运行时描述交付（元数据快照——无服务实例无配置值）
         b.bind(RuntimeInfoService.class).to(RuntimeInfoService.class);
+        // 工具审计接线：ToolRuntime 未装配时不得崩。
+        b.contribute(RuntimeHook.class).add("ops.tool.audit", new RuntimeHook() {
+            @Override public void start(Container c) {
+                try {
+                    c.get(com.jujin.harness.agent.tool.ToolRuntime.class)
+                        .setAuditSink(c.get(com.jujin.harness.app.audit.ToolAudit.class));
+                } catch (RuntimeException e) {
+                    org.slf4j.LoggerFactory.getLogger(OpsModule.class)
+                        .warn("工具审计未接线（ToolRuntime 不可用）: {}", e.getMessage());
+                }
+            }
+            @Override public void stop(Container c) { }
+        });
         b.contribute(RuntimeHook.class).add("ops.runtime.info", new RuntimeHook() {
             @Override public void start(Container c) {
                 c.get(RuntimeInfoService.class).attach(c);
@@ -70,6 +86,8 @@ public final class OpsModule implements ModuleEx {
         // 数据源健康台账（admin 读端点；数据在 market.health.SourceHealth 静态注册表）
         routes.add(Route.get("/api/data/sources", OpsHandlers.SourceHealthStatus.class));
         routes.add(Route.get("/api/tools", ToolHandlers.ListTools.class));
+        routes.add(Route.get("/api/audit/tools",
+            com.jujin.harness.app.ops.handler.ToolAuditHandlers.QueryTools.class));
         routes.add(Route.post("/api/tools/invoke", ToolHandlers.Invoke.class));
         routes.add(Route.get("/api/tools/mcp/status", ToolHandlers.McpStatus.class));
         routes.add(Route.post("/api/tools/mcp/reload", ToolHandlers.McpReload.class));
