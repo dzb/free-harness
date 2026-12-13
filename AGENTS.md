@@ -315,6 +315,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - `docs/first-run.md` — 首启准备页、预置自选、后台补数编排
 - `docs/data-layer-v2.md` / `docs/data-layer-v3.md` / `docs/data-router-design.md`
 - `docs/strategy-design.md` / `docs/strategy-plugin.md` / `docs/screen-strategy.md` / `docs/factor-panel-design.md`
+- `docs/factor-dsl.md` — 因子 DSL v1：语法/字段/函数/校验与 factor_create/validate 工具合同（设计稿）
 - `docs/agent-autonomy-design.md` / `docs/memory-design.md` / `docs/frontend-agent-design.md`
 - `docs/approval-v2.md` — 工具审批 v2：批挂起/三态决策/会话模式与记忆/硬闸，含 solon-ai 对标
 - `docs/chat-session-runs.md` — 会话运行准入：单飞/状态/停止/删除保护（P0 Infra）
