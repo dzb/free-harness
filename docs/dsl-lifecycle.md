@@ -1,0 +1,329 @@
+# DSL 生命周期管理基座
+
+> 状态：**设计稿，未实现**（2026-12-14）。  
+> 目标：为因子 DSL（以及后续 StrategySpec）提供统一的识别、版本、状态、引用、
+> 废弃和清理能力；不让每个消费方各自维护一套“哪些定义还能用”的判断。  
+> 当前范围：只落地 `factor-dsl`；`strategy-spec` 预留同一套接口，不提前实现。
+
+## 一、为什么需要独立基座
+
+只有 parser + validator 不够。没有注册表会出现：
+
+- 同一个 `id` 被并发写成两个版本
+- 已发布因子被删除后，旧策略/回测无法复现
+- 废弃因子仍被新策略悄悄引用
+- 校验报告/面板缓存/回测结果各自引用，清理时漏删或误删
+- DSL 语法升级后，旧源码无法判断该用哪版解析器
+
+所以 DSL 基座必须回答六个问题：
+
+1. **这是什么 DSL？**（识别）
+2. **哪个版本、哪份源码、哪个校验报告？**（身份）
+3. **现在是什么状态？**（生命周期）
+4. **谁在引用它？**（使用关系）
+5. **还能不能新建引用？**（废弃）
+6. **什么时候可以安全删除？**（清理）
+
+## 二、通用模型
+
+```text
+DslArtifact
+  kind:            factor | strategy
+  language:        factor-dsl | strategy-spec
+  dslVersion:      1
+  fieldRegistry:   1
+  id:              slug
+  version:         int (从 1 开始)
+  ref:             <kind>:<id>@<version>
+  status:          draft | validated | published | deprecated | disabled | retired | deleted | purged
+  source:          string
+  sourceHash:      sha256
+  owner:           userId
+  createdAt / updatedAt
+  validation:      validationId / sourceHash / dataRevision / reportHash
+  deprecation:     { reason, replacementRef?, deprecatedAt, removeAfter? }
+  tags / name / description
+```
+
+因子是第一个实现：
+
+```text
+factor:<id>@<version>        # 内部稳定引用
+custom:<id>@<version>        # 因子面板/策略引用的公开形态
+```
+
+不建议把 `latest` 写进策略/回测；运行中的引用必须 pin 到具体 version。
+
+## 三、识别
+
+### 3.1 语言识别
+
+`DslLanguageRegistry` 维护：
+
+```text
+language      parser/validator/evaluator
+factor-dsl@1   FactorDslV1
+```
+
+- 创建时必须显式写 `language=factor-dsl`、`dslVersion=1`。
+- 读取时先按 `language + dslVersion` 找 parser；找不到返回
+  `UNSUPPORTED_DSL`，**不猜测**、不降级到最新 parser。
+- 源码首关键字 `factor` 只用于辅助检测；元数据是权威来源。
+- 新 major 版本另建 parser；旧版本至少保留只读解析能力，直到迁移完成。
+
+### 3.2 字段注册表识别
+
+字段注册表也有版本：
+
+```text
+fieldRegistry=1   # 行情/基本面/行业字段集合
+```
+
+- 因子发布时记录 `fieldRegistry`。
+- 读取/校验时比较当前注册表；字段被删除/改名 → `FIELD_REGISTRY_MISMATCH`，
+  进入 `needs-revalidate`，不静默用新字段解释旧源码。
+- 字段新增通常兼容；字段语义变更必须升级版本。
+
+## 四、状态机
+
+```text
+draft ──validate──▶ validated ──publish──▶ published ──deprecate──▶ deprecated ──retire──▶ retired ──purge──▶ purged
+  │                    │                       │                          │
+  └──discard──▶ deleted └──discard──▶ deleted  ├──disable──▶ disabled     └──restore──▶ published
+                                               └──restore──▶ published
+disabled ──restore──▶ published
+retired ──purge──▶ purged
+deleted ──purge──▶ purged
+```
+
+状态含义：
+
+| 状态 | 新引用 | 已有引用运行 | 可修改 |
+|---|---|---|---|
+| `draft` | 否 | 否 | 是 |
+| `validated` | 否 | 仅研究/校验 | 否（新建版本） |
+| `published` | 是 | 是 | 否 |
+| `deprecated` | 否（显式例外需审批） | 是（版本 pin） | 否 |
+| `disabled` | 否 | 否（紧急熔断） | 否 |
+| `retired` | 否 | 只读归档；不再新运行 | 否 |
+| `deleted` | 否 | 否；元数据 tombstone | 否 |
+| `purged` | 否 | 否；仅审计事件保留 | 否 |
+
+### 4.1 转换规则
+
+| 转换 | 前置条件 | 审批 |
+|---|---|---|
+| draft → validated | `factor_validate` 成功且覆盖率 ≥ `factor.validation.minCoverage`（默认 0.6） | 无（校验本身可能 ASK） |
+| validated → published | 用户确认；记录校验报告/字段版本 | 必须 ASK |
+| published → deprecated | 填写原因；可指定 replacement | 必须 ASK |
+| deprecated → published | 重新校验通过 | 必须 ASK |
+| published/deprecated → disabled | 紧急熔断 | 必须 ASK |
+| disabled → published | 重新校验；确认风险解除 | 必须 ASK |
+| deprecated → retired | 无 active 引用，或显式迁移完成 | 必须 ASK |
+| draft/validated → deleted | 无引用；软删除 tombstone | ASK（草稿可无） |
+| retired/deleted → purged | 超过保留期；无引用；备份完成 | 管理员 + ASK |
+
+`published` 永远不能直接硬删除；必须先 deprecated → retired → purge。
+
+## 五、使用关系
+
+### 5.1 引用类型
+
+```text
+FactorUsage {
+  factorRef,
+  subjectKind: strategy | scoring-profile | factor-panel | backtest-run,
+  subjectRef,
+  firstSeenAt,
+  lastSeenAt,
+  active: bool
+}
+```
+
+- **策略/Profile**：发布或保存时登记为 active 引用。
+- **回测 run**：登记为历史引用；run 结束后仍保留 provenance。
+- **因子面板**：构建时登记；面板失效/清理时更新。
+- **研究草稿**：不登记为正式引用，避免草稿阻止清理。
+
+### 5.2 使用查询
+
+`factor_usage` / `GET /api/factors/{id}/usage` 返回：
+
+```json
+{
+  "ref": "custom:low_vol_dividend@1",
+  "active": [
+    {"kind": "strategy", "ref": "strategy:lowvol_v2"},
+    {"kind": "scoring-profile", "ref": "profile:lowvol"}
+  ],
+  "historical": [
+    {"kind": "backtest-run", "ref": "bt_2026..."}
+  ],
+  "lastUsedAt": "2026-12-14T..."
+}
+```
+
+废弃/删除前必须查这个索引；不能只扫描当前目录。
+
+## 六、存储布局
+
+```text
+$HARNESS_DATA_DIR/factors/
+  registry.json                         # 索引：id → versions/status/latest
+  custom/
+    low_vol_dividend/
+      v1.json                           # source + metadata + sourceHash
+      v2.json
+  validations/
+    low_vol_dividend/
+      v1/
+        <validationId>.json             # 报告；不存源码全文
+  usage/
+    low_vol_dividend.json               # active/historical 引用
+  archive/
+    low_vol_dividend/v1.json            # retired 后的只读归档
+  tombstones.jsonl                      # 删除/清理审计（只追加）
+  locks/                                # 每 id 的版本分配锁
+```
+
+规则：
+
+- `registry.json` 原子写（`AtomicWrite.writePrivate`），每次版本变更更新。
+- 版本分配在 `locks/{id}.lock` 或进程内 `synchronized` + CAS 完成；
+  同一 id 不允许并发创建同版本。
+- `v*.json` 与 registry 不一致时以 registry 为准并记录 `REPAIR`；不自动覆盖源码。
+- 因子源码不是密钥，但属于用户研究资产，文件 0600。
+- 全量放用户级数据目录；单用户平台不做 tenant/RLS。
+
+## 七、操作与接口
+
+### 7.1 管理 API
+
+```text
+GET    /api/factors?status=&tag=&limit=
+GET    /api/factors/{id}
+GET    /api/factors/{id}/versions
+GET    /api/factors/{id}/usage
+POST   /api/factors                     # create draft
+POST   /api/factors/{id}/validate
+POST   /api/factors/{id}/publish
+POST   /api/factors/{id}/deprecate
+POST   /api/factors/{id}/restore
+POST   /api/factors/{id}/disable
+POST   /api/factors/{id}/retire
+DELETE /api/factors/{id}/draft          # 仅 draft/validated
+POST   /api/factors/purge               # admin；必须 dryRun 预演
+GET    /api/factors/purge/preview
+```
+
+所有写操作走 `AdminAuth.requireStrict`（或现有 ChatAuthFilter 规则）；
+`publish/deprecate/retire/purge` 带原因参数并写审计。
+
+### 7.2 Agent 工具
+
+`factor-lab` 保留创建/校验/读取：
+
+```text
+factor_create
+factor_validate
+factor_get
+factor_list
+```
+
+生命周期/引用工具默认不放进普通 chat：
+
+```text
+factor_usage       # 只读
+factor_publish
+factor_deprecate
+factor_restore
+factor_disable
+factor_retire
+factor_purge       # admin-only
+```
+
+这些工具挂在独立 `factor-engineer` 或设置页；若将来加入 chat，必须同步
+工具面计数与 `alwaysAsk` 测试。`purge` 永不暴露给普通对话。
+
+## 八、清理（GC）
+
+### 8.1 保留策略
+
+默认值可配置，不在代码里硬编码成永久：
+
+| 对象 | 默认保留 | 动作 |
+|---|---:|---|
+| 未使用 draft | 90 天 | 软删除，tombstone |
+| validated 未发布 | 180 天 | 归档，tombstone |
+| deprecated | 365 天 | 仅在无 active 引用时 retired |
+| retired | 730 天 | 可 purge |
+| validation 报告 | 730 天 | 随版本清理 |
+| tombstone | 365 天 | 只保留审计，不保留源码 |
+
+### 8.2 硬删除条件
+
+`purge` 必须同时满足：
+
+1. 状态为 `retired` 或 `deleted`
+2. `factor_usage.active` 为空
+3. 超过保留期
+4. dry-run 已生成删除清单
+5. 备份成功
+6. 管理员审批
+
+清理只删因子定义/校验报告/归档副本；**不删历史回测结果**，后者保留 provenance
+并标记 `sourcePurged=true`。
+
+### 8.3 缓存清理
+
+- 因子面板/评分缓存按 `sourceHash + dslVersion + fieldRegistry + dataRevision`
+  失效；purge 时只清理对应 namespace，不扫全目录。
+- 旧版本面板目录由现有 factor panel cleanup 逻辑处理；DSL 基座提供
+  `ref → cacheKey` 映射，不直接猜测路径。
+- 清理失败不阻断主流程，但写审计并在 `/api/metrics` 暴露 `dslCleanupFailures`。
+
+## 九、迁移与兼容
+
+- `dslVersion` 是解析器契约；`fieldRegistry` 是字段契约；两者独立升级。
+- 发布时记录 `parserVersion`/`fieldRegistry`/`dataRevision`。
+- 读取旧版本：优先用对应版本 parser；至少支持只读校验。
+- 迁移工具 `factor_migrate`（后续）生成新版本，不原地改旧文件。
+- 已废弃字段/函数在解析时报 `DEPRECATED_FUNCTION` 警告；超过 `removeAfter`
+  后拒绝新校验。
+- 数据修订号变化：`validated` 标记 stale，发布前必须重新校验。
+
+## 十、审计与权限
+
+- 事件：`created`/`validated`/`published`/`deprecated`/`restored`/`disabled`/
+  `retired`/`deleted`/`purged`/`repaired`
+- 写入 `audit/factors.jsonl`：时间、actor、id/version、sourceHash、旧/新状态、原因。
+- 源码只在创建/读取接口出现；审计只存 sourceHash 与长度。
+- 发布/废弃/清理必须审批；`purge` 仅管理员。
+- 单用户平台仍保留 actor 字段，便于未来审计；不引入 tenant。
+
+## 十一、实现顺序
+
+1. `DslArtifact`/`DslStatus`/`DslRegistry` 接口 + 文件存储 + 版本 CAS
+2. `factor_create/validate/get/list`，先产生 draft/validated
+3. `factor_usage` + 策略/回测引用登记
+4. `factor_publish/deprecate/restore/disable`
+5. `factor_retire` + GC dry-run/purge
+6. `StrategySpec` 复用同一 registry（不在本切片）
+
+### 非目标
+
+- 不做因子市场/公开分享
+- 不做跨租户/多用户权限
+- 不做任意脚本执行；脚本仍需要 D2e Sandbox
+- 不把 `latest` 作为生产引用；运行必须 pin version
+
+## 十二、验收标准
+
+- 同一 id 并发创建不会产生重复版本
+- `published` 不能被 delete/purge 直接删除
+- `deprecated` 仍能让旧策略按 pinned version 复现
+- `factor_usage` 能阻止有 active 引用的删除
+- purge dry-run 与实际删除清单一致
+- 旧 `dslVersion` 源码不会由新 parser 静默解释
+- 所有状态变化有审计，sourceHash 可追溯
+- GC 不删除历史回测 provenance

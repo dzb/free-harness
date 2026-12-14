@@ -5,6 +5,7 @@
 > 也不包含自定义策略的完整执行规则。  
 > 目标：把“用户描述 → Agent 写 DSL → 静态校验 → 样本数据校验 → 保存 draft”做成
 > 可审批、可复现、无任意代码执行的闭环。
+> 生命周期、版本引用、废弃与清理见 [dsl-lifecycle.md](dsl-lifecycle.md)。
 
 ## 一、定位
 
@@ -257,7 +258,8 @@ version   = 从 1 开始的整数
 - 源码按 UTF-8 读取、行尾统一为 LF 后计算 `sha256`，写入 `sourceHash`；
   除此之外不改变空白/大小写，保证可审计。
 - 同一 `id` 的已发布版本不可修改；修改必须创建新版本。
-- 状态：`draft → validated → published → disabled`；本切片只产生 `draft`。
+- 状态机由 DSL 注册表统一管理（`draft → validated → published → deprecated → retired`）；
+  本切片只产生 `draft`，完整迁移/废弃/清理见 [dsl-lifecycle.md](dsl-lifecycle.md)。
 - 版本分配在 `FactorStore` 内加锁/CAS，禁止并发创建出同版本；已有 id 的
   新建冲突返回 `CONFLICT`，不自动覆盖。
 - 存储：`DataLayout.factorsDir()/custom/<id>/v<version>.json`，包含源码、元数据、
@@ -470,6 +472,9 @@ tools:
   factor_get      (READ,  LIGHT)
   factor_list     (READ,  LIGHT)
 ```
+
+生命周期写操作（publish/deprecate/retire/purge）不放进普通 chat，见
+[dsl-lifecycle.md](dsl-lifecycle.md)。
 
 - `ChatAgent.SPEC.abilityIds` 增加 `factor-lab`；普通对话即可设计，但保存必须审批。
 - 本设计选择 **chat 增加 4 个工具**：工具面从 81 → **85**。实现时必须同步
