@@ -42,7 +42,7 @@ class FactorRunServiceContractTest {
             for (int i = 0; i < 25; i++) codes.add("c" + i);
             var ds = new ArrayList<String>();
             for (int i = 0; i < dateCount; i++) {
-                ds.add(i == 0 ? D1 : i == 1 ? D2 : "2026-12-" + String.format("%02d", i + 1));
+                ds.add(java.time.LocalDate.parse(D1).plusDays(i).toString());
             }
             dates = List.copyOf(ds);
             gate = new CountDownLatch(block ? 1 : 0);
@@ -129,22 +129,24 @@ class FactorRunServiceContractTest {
         // 窗口 100000
         assertThrows(IllegalArgumentException.class, () -> svc.submit(
             new FactorRunRequest("custom:wf@1", D1, D2, "CN", Map.of("w", 100000), List.of())));
-        // codes > 500
+        // codes > 500：E5a 起合法，应分批跑完而不是拒绝
         var many = new ArrayList<String>();
         for (int i = 0; i < 501; i++) many.add("c" + i);
-        assertThrows(IllegalArgumentException.class,
-            () -> svc.submit(new FactorRunRequest(REF, D1, D2, "CN", Map.of(), many)));
-        // end 未来
+        String manyId = svc.submit(new FactorRunRequest(REF, D1, D2, "CN", Map.of(), many));
+        assertEquals(FactorRunState.COMPLETED, awaitTerminal(svc, manyId).state());
+        assertFalse(svc.valuesOf(manyId, D1).isEmpty());
+        // end 未来仍属非法参数
         assertThrows(IllegalArgumentException.class,
             () -> svc.submit(new FactorRunRequest(REF, D1, "2099-01-01", "CN", Map.of(),
                 List.of())));
 
-        // 300 个交易日：execute 阶段拒绝 → FAILED，不得静默截断为 COMPLETED
+        // 300 个交易日：E5a 起合法，应跑完而不是 FAILED/截断
         var longRun = new DefaultFactorRunService(registry, new Fake(false, 300),
             dir.resolve("values-long"));
         String id = longRun.submit(request());
-        assertEquals(FactorRunState.FAILED, awaitTerminal(longRun, id).state());
-        assertTrue(longRun.valuesOf(id, D1).isEmpty());
+        assertEquals(FactorRunState.COMPLETED, awaitTerminal(longRun, id).state());
+        assertEquals(300, longRun.status(id).dates());
+        assertFalse(longRun.valuesOf(id, D1).isEmpty());
     }
 
     @Test

@@ -284,4 +284,36 @@ public final class FactorDslChecker {
     private void error(String code, String message, int line, int col) {
         errors.add(new FactorAst.ParseError(code, message, line, col));
     }
+
+    /** 按实际参数值计算表达式的最大时间窗口（用于 provider 回看裁剪）。 */
+    public static int effectiveMaxWindow(FactorAst.ParsedFactor f, Map<String, Double> params) {
+        int[] max = {0};
+        walkWindow(f.value(), params, max);
+        return max[0];
+    }
+
+    private static void walkWindow(FactorAst.Expr e, Map<String, Double> params, int[] max) {
+        if (e instanceof FactorAst.Call c) {
+            String n = c.name();
+            if (n.equals("ts_corr")) {
+                if (c.args().size() >= 3) max[0] = Math.max(max[0], windowValue(c.args().get(2), params));
+            } else if (TS_FUNCS.contains(n)) {
+                if (c.args().size() >= 2) max[0] = Math.max(max[0], windowValue(c.args().get(1), params));
+            }
+            for (var a : c.args()) walkWindow(a, params, max);
+        } else if (e instanceof FactorAst.Binary b) {
+            walkWindow(b.left(), params, max); walkWindow(b.right(), params, max);
+        } else if (e instanceof FactorAst.Unary u) {
+            walkWindow(u.operand(), params, max);
+        }
+    }
+
+    private static int windowValue(FactorAst.Expr e, Map<String, Double> params) {
+        if (e instanceof FactorAst.Num n) return (int) n.value();
+        if (e instanceof FactorAst.ParamRef p) {
+            Double v = params == null ? null : params.get(p.name());
+            return v == null ? 0 : v.intValue();
+        }
+        return 0;
+    }
 }

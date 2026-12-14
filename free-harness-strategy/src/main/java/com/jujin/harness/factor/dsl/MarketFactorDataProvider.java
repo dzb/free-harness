@@ -22,16 +22,92 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class MarketFactorDataProvider implements FactorDataProvider {
 
+    /** 同步 LRU（LinkedHashMap accessOrder），按条目数和估算字节双重淘汰最久未用。 */
+    static final class LruMap<K, V> extends LinkedHashMap<K, V> {
+        private final int max;
+        private final long maxBytes;
+        private final java.util.function.ToLongFunction<V> weigher;
+        private long bytes;
+
+        LruMap(int max) {
+            this(max, Long.MAX_VALUE, null);
+        }
+
+        LruMap(int max, long maxBytes, java.util.function.ToLongFunction<V> weigher) {
+            super(16, 0.75f, true);
+            this.max = Math.max(1, max);
+            this.maxBytes = Math.max(1, maxBytes);
+            this.weigher = weigher == null ? v -> 0L : weigher;
+        }
+
+        @Override public synchronized V get(Object key) { return super.get(key); }
+
+        @Override public synchronized V put(K key, V value) {
+            V old = super.remove(key);
+            if (old != null) bytes -= weigher.applyAsLong(old);
+            if (value == null) return null;
+            super.put(key, value);
+            bytes += weigher.applyAsLong(value);
+            trim();
+            return old;
+        }
+
+        @Override public synchronized V computeIfAbsent(K key,
+                java.util.function.Function<? super K, ? extends V> fn) {
+            V v = super.get(key);
+            if (v != null) return v;
+            v = fn.apply(key);
+            if (v != null) put(key, v);
+            return v;
+        }
+
+        private void trim() {
+            var it = entrySet().iterator();
+            while (it.hasNext() && (size() > max || bytes > maxBytes)) {
+                var e = it.next();
+                bytes -= weigher.applyAsLong(e.getValue());
+                it.remove();
+            }
+            if (bytes < 0) bytes = 0;
+        }
+
+        @Override public synchronized void clear() { super.clear(); bytes = 0; }
+        @Override public synchronized int size() { return super.size(); }
+        synchronized long bytes() { return bytes; }
+        @Override public synchronized String toString() {
+            return "LruMap(size=" + super.size() + ", max=" + max + ", bytes=" + bytes
+                + ", maxBytes=" + maxBytes + ")";
+        }
+    }
+
     private final KLineStore kline;
     private final FundamentalsStore fundamentals;
     private final AdjustmentFactorStore factors;
     private final java.util.function.Supplier<List<String>> universe;
-    private final Map<String, List<KLineBar>> bars = new ConcurrentHashMap<>();
+    /**
+     * 有界 LRU（线程安全）：上限对齐 E5a 全市场上限 6000，避免 6000 代码全量运行
+     * 每日期 thrash；超出单次运行的最大 universe 时淘汰最久未用，内存有上界。
+     */
+    private static final int BAR_CACHE_MAX = 6000;
+    private static final int FACTOR_CACHE_MAX = 6000;
+    private static final int FIN_CACHE_MAX = 6000;
+    private static final long BAR_CACHE_BYTES =
+        Long.getLong("factor.run.barCacheBytes", 1024L * 1024 * 1024);
+    private static final long FACTOR_CACHE_BYTES =
+        Long.getLong("factor.run.factorCacheBytes", 256L * 1024 * 1024);
+    private static final long FIN_CACHE_BYTES =
+        Long.getLong("factor.run.finCacheBytes", 64L * 1024 * 1024);
+
+    private final Map<String, List<KLineBar>> bars = new LruMap<>(BAR_CACHE_MAX,
+        BAR_CACHE_BYTES, list -> 64L + list.size() * 160L);
     private final Map<String, java.util.TreeMap<LocalDate, Double>> factorMaps =
-        new ConcurrentHashMap<>();
-    private final Map<String, List<FinDataEntity>> fins = new ConcurrentHashMap<>();
+        new LruMap<>(FACTOR_CACHE_MAX, FACTOR_CACHE_BYTES,
+            map -> 64L + map.size() * 48L);
+    private final Map<String, List<FinDataEntity>> fins = new LruMap<>(FIN_CACHE_MAX,
+        FIN_CACHE_BYTES, list -> 64L + list.size() * 256L);
     private volatile LocalDate rangeStart;
     private volatile LocalDate rangeEnd;
+    private volatile int lookbackDays = 500;
 
     public MarketFactorDataProvider(KLineStore kline, FundamentalsStore fundamentals,
                                     AdjustmentFactorStore factors,
@@ -47,6 +123,13 @@ public final class MarketFactorDataProvider implements FactorDataProvider {
         this.rangeStart = LocalDate.parse(start);
         this.rangeEnd = LocalDate.parse(end);
         bars.clear();
+        factorMaps.clear();
+        fins.clear();
+    }
+
+    @Override
+    public void setLookbackDays(int days) {
+        this.lookbackDays = Math.max(1, Math.min(900, days));
     }
 
     @Override
@@ -90,7 +173,7 @@ public final class MarketFactorDataProvider implements FactorDataProvider {
         String key = rangeStart == null ? code + "|" + from + "|" + to : code;
         return bars.computeIfAbsent(key, c -> {
             LocalDate start = rangeStart != null
-                ? rangeStart.minusDays(500) : from.minusDays(500);
+                ? rangeStart.minusDays(lookbackDays) : from.minusDays(lookbackDays);
             LocalDate end = rangeEnd != null ? rangeEnd : to;
             try {
                 return kline.query(c, start, end, KLineStore.ADJUST_NONE);
@@ -124,7 +207,10 @@ public final class MarketFactorDataProvider implements FactorDataProvider {
             try {
                 for (var f : factors.factors(c, Market.CN)) {
                     if (f.tradeDate() != null && f.factor() != null
-                        && f.factor().signum() > 0) {
+                        && f.factor().signum() > 0
+                        && (rangeStart == null || !f.tradeDate().isBefore(
+                            rangeStart.minusDays(lookbackDays)))
+                        && (rangeEnd == null || !f.tradeDate().isAfter(rangeEnd))) {
                         map.put(f.tradeDate(), f.factor().doubleValue());
                     }
                 }
@@ -190,7 +276,7 @@ public final class MarketFactorDataProvider implements FactorDataProvider {
 
     @Override
     public List<Double> series(String code, String date, String field, int n) {
-        var list = barsOf(code, LocalDate.parse(date).minusDays(500), LocalDate.parse(date));
+        var list = barsOf(code, LocalDate.parse(date).minusDays(lookbackDays), LocalDate.parse(date));
         int idx = -1;
         for (int i = list.size() - 1; i >= 0; i--) {
             if (list.get(i).date().toString().equals(date)) { idx = i; break; }
@@ -224,7 +310,7 @@ public final class MarketFactorDataProvider implements FactorDataProvider {
     }
 
     private KLineBar barOn(String code, LocalDate d) {
-        var list = barsOf(code, d.minusDays(500), d);
+        var list = barsOf(code, d.minusDays(lookbackDays), d);
         for (int i = list.size() - 1; i >= 0; i--) {
             if (list.get(i).date().equals(d)) return list.get(i);
         }

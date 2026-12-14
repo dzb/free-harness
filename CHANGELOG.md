@@ -23,21 +23,28 @@
 - 明确 user 级共享：profile、documents/attachments、公共行情/诊断历史。
 - 文档 `docs/account-boundary.md`；后续 D2d-3 处理文件与密钥边界。
 
+## Unreleased — E5a 全市场自定义因子面板
+
+- `DefaultFactorRunService`：`MAX_CODES=6000`，日期不再硬拒绝，按 50 个交易日一批求值并更新
+  持久化 progress；仅全市场 run 写自定义面板（显式 codes 子集只写 values），key 在求值前锁定
+  `version/sourceHash/dslVersion/fieldRegistry/params/universe/dataRevision`；取消/失败清理已写
+  panel；面板写失败 run FAILED 但 values 文件保留。
+- `CustomFactorPanelStore`：按 key 全维度 hash 隔离、按日 JSON 0600 原子写/读/删；日期严格解析。
+- `FactorDslEvaluator` 截面 rank/normalize/group_rank 改为单次排序 O(n log n)；
+  `CustomFactorScreenRanker` 过滤 coverage<minCoverage 的 partial 行并按 score 降序；
+  `DefaultCustomScreenService` 自定义画像要求 coverage=1.0。
+- `MarketFactorDataProvider` bars/factorMaps/fins 有界 LRU（6000 条目 + 字节上限 1024/256/64MB，可配 `factor.run.*CacheBytes`）；按 DSL maxWindow+5 裁剪回看窗口。
+- 测试：501×300 全量、rank 6000 性能、panel key/读写、ranker partial、LRU；strategy 185 / app 1170。
+
 ## Unreleased — E4 因子运行状态持久化
 
 - 新增 `FileFactorRunStore`：`factors/values/status/{runId}.json`（0600 原子写，全字段）。
 - `DefaultFactorRunService` 在 QUEUED/RUNNING/COMPLETED/FAILED/CANCELLED 持久化状态；
-  `status(runId)` 跨重启恢复；重启时仍 QUEUED/RUNNING 标记 FAILED（interrupted），不恢复执行。
-- 取消只删除 values 目录，不删除 status；latest 指针与 `valuesOf` 回归保持。
-- 新增状态/重启/取消/失败/latest 回归及 FileFactorRunStore 契约测试。
-
-## Unreleased — E4 因子运行状态持久化
-
-- `FactorRunStore.write` 改为可失败（boolean）；`FileFactorRunStore` 不再吞 IOException：
-  per-run 锁 + 唯一 tmp + 原子替换，非法/串文件 runId 读返回 null。
-- `DefaultFactorRunStore`：QUEUED/RUNNING/终态/cancel 持久化；RUNNING/COMPLETED 写失败转 FAILED
-  且清理 values、绝不宣称 COMPLETED；重启遇 QUEUED/RUNNING 标 FAILED interrupted 并清 values/latest；
-  `valuesOf/values` 对持久 FAILED/CANCELLED 返回空；跨实例遇 COMPLETED 不删 values。
+  `status(runId)` 跨重启恢复；重启时仍 QUEUED/RUNNING 标记 FAILED（interrupted）并清 values/latest，
+  不恢复执行；`valuesOf/values` 对持久 FAILED/CANCELLED 返回空；状态写失败不伪装成功。
+- cancel 先写 CANCELLED status，失败返回 false 不改 run/values；FileFactorRunStore 有 per-run 锁 +
+  唯一 tmp + runId/串文件校验。
+- 新增状态/重启/取消/失败/latest 回归及 FileFactorRunStore 契约测试；strategy 185 / app 1170。
 
 ## Unreleased — E3 自定义画像与因子筛选
 

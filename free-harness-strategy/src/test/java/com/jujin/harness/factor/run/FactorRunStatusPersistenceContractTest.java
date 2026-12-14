@@ -47,7 +47,7 @@ class FactorRunStatusPersistenceContractTest {
             for (int i = 0; i < 25; i++) codes.add("c" + i);
             var ds = new ArrayList<String>();
             for (int i = 0; i < dateCount; i++) {
-                ds.add(i == 0 ? D1 : i == 1 ? D2 : "2026-12-" + String.format("%02d", i + 1));
+                ds.add(java.time.LocalDate.parse(D1).plusDays(i).toString());
             }
             dates = List.copyOf(ds);
             gate = new CountDownLatch(block ? 1 : 0);
@@ -69,6 +69,19 @@ class FactorRunStatusPersistenceContractTest {
         @Override public Double value(String code, String date, String field) {
             return "close".equals(field) ? (double) codes.indexOf(code) : null;
         }
+        @Override public String category(String code, String date, String field) { return null; }
+        @Override public List<Double> series(String code, String date, String field, int n) {
+            return List.of();
+        }
+    }
+
+    /** 直接抛错制造 FAILED（E5a 起 300 交易日已合法）。 */
+    private static final class Failing implements FactorDataProvider {
+        @Override public List<String> tradingDates(String start, String end) {
+            throw new IllegalStateException("provider 故意失败");
+        }
+        @Override public List<String> universeCodes(int limit) { return List.of("c0", "c1"); }
+        @Override public Double value(String code, String date, String field) { return null; }
         @Override public String category(String code, String date, String field) { return null; }
         @Override public List<Double> series(String code, String date, String field, int n) {
             return List.of();
@@ -200,11 +213,11 @@ class FactorRunStatusPersistenceContractTest {
     void failedStatusPersistsWithError() {
         var registry = registry();
         var valuesRoot = dir.resolve("values-fail");
-        var svc = new DefaultFactorRunService(registry, new Fake(false, 300), valuesRoot);
+        var svc = new DefaultFactorRunService(registry, new Failing(), valuesRoot);
         String runId = svc.submit(request());
         var original = awaitTerminal(svc, runId);
         assertEquals(FactorRunState.FAILED, original.state());
-        assertTrue(original.error().contains("区间超过"), original.error());
+        assertTrue(original.error().contains("故意失败"), original.error());
         assertFalse(Files.exists(valuesRoot.resolve(runId)), "失败应删除 values 目录");
         try {
             awaitStatusFile(valuesRoot, runId, FactorRunState.FAILED);

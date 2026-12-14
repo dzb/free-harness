@@ -50,12 +50,13 @@ public final class DefaultCustomScreenService implements CustomScreenService {
             throw new IllegalArgumentException("minScore 需在 0-100");
         }
         var batch = engine.scoreAllCustom(0, profile, scorer, runs, asOf, () -> false);
+        // 自定义画像要求完整 coverage（partial 不排名）。
+        var ranked = com.jujin.harness.factor.score.CustomFactorScreenRanker.rank(
+            batch.scores(), 1.0, min, Integer.MAX_VALUE);
+        int matched = ranked.size();
         var filtered = new ArrayList<Map<String, Object>>();
-        int matched = 0;
-        for (var s : batch.scores()) {
-            if (s.score() < min) continue;
-            matched++;
-            if (filtered.size() >= lim) continue;
+        for (var s : ranked) {
+            if (filtered.size() >= lim) break;
             var row = new LinkedHashMap<String, Object>();
             row.put("code", s.code());
             row.put("name", s.name());

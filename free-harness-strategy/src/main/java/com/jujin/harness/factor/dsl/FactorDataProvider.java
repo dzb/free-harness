@@ -7,6 +7,9 @@ public interface FactorDataProvider {
 
     default void beginRange(String start, String end) { }
 
+    /** 宿主按 DSL 最大窗口设置回看天数（默认 500）；provider 可据此裁剪缓存。 */
+    default void setLookbackDays(int days) { }
+
     List<String> tradingDates(String start, String end);
 
     /** 截面候选代码（默认按流动性抽样，上限由调用方约束）。 */

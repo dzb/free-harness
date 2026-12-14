@@ -47,6 +47,7 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 │   └── profiles/{id}.json             # E3 自定义评分画像（0600）
 │   └── values/
 │       ├── {runId}/{date}.json         # E2 因子运行截面值（.completed marker）
+│       ├── panels/{sha256(key)}/{date}.json  # E5a 自定义因子面板（0600）
 │       ├── status/{runId}.json         # E4 运行状态（0600，跨重启恢复）
 │       └── latest/{sha256(ref)}.json   # E2 latest run 指针
 ├── alerts.json.bak-migrated           # 旧版全局预警（已迁移到账户库 account_alerts，保留备份）

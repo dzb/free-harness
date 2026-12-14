@@ -39,8 +39,9 @@ import org.slf4j.LoggerFactory;
 public final class DefaultFactorRunService implements FactorRunService {
 
     private static final Logger LOG = LoggerFactory.getLogger(DefaultFactorRunService.class);
-    public static final int MAX_CODES = 500;
-    public static final int MAX_DATES = 250;
+    public static final int MAX_CODES = 6000;
+    /** 每批求值截面数（进度按批更新）。 */
+    public static final int DATE_BATCH = 50;
 
     private static final class Run {
         final String runId;
@@ -55,6 +56,8 @@ public final class DefaultFactorRunService implements FactorRunService {
         volatile long startedAt;
         volatile long finishedAt;
         volatile Map<String, Map<String, Double>> values = Map.of();
+        volatile com.jujin.harness.factor.panel.CustomFactorPanelStore.PanelKey panelKey;
+        volatile List<String> panelDates = List.of();
 
         Run(String runId, FactorRunRequest request) {
             this.runId = runId;
@@ -71,6 +74,12 @@ public final class DefaultFactorRunService implements FactorRunService {
     private final FactorDataProvider provider;
     private final Path valuesRoot;
     private final FactorRunStore store;
+    private final com.jujin.harness.factor.panel.CustomFactorPanelStore panelStore;
+
+    /** 面板写入失败（保留 values 文件，但 run 必须 FAILED）。 */
+    private static final class PanelWriteException extends RuntimeException {
+        PanelWriteException(String message, Throwable cause) { super(message, cause); }
+    }
     private final Map<String, Run> runs = new ConcurrentHashMap<>();
     /** ref（含 custom/factor 两种形态）→ 最近一次 COMPLETED run。 */
     private final Map<String, String> latestCompleted = new ConcurrentHashMap<>();
@@ -87,15 +96,27 @@ public final class DefaultFactorRunService implements FactorRunService {
         this.provider = null;
         this.valuesRoot = null;
         this.store = null;
+        this.panelStore = null;
     }
 
     public DefaultFactorRunService(FactorDslRegistry registry, FactorDataProvider provider,
                                    Path valuesRoot) {
+        this(registry, provider, valuesRoot, valuesRoot == null ? null
+            : new com.jujin.harness.factor.panel.CustomFactorPanelStore(
+                valuesRoot.resolve("panels"), registry,
+                () -> com.jujin.harness.kernel.FactorPanelRevision.current(
+                    com.jujin.harness.kernel.DataLayout.ephemeralDir())));
+    }
+
+    public DefaultFactorRunService(FactorDslRegistry registry, FactorDataProvider provider,
+                                   Path valuesRoot,
+                                   com.jujin.harness.factor.panel.CustomFactorPanelStore panelStore) {
         this.registry = registry;
         this.provider = provider;
         this.valuesRoot = valuesRoot;
         this.store = valuesRoot == null ? null
             : new FileFactorRunStore(valuesRoot.resolve("status"));
+        this.panelStore = panelStore;
     }
 
     @Override
@@ -126,7 +147,7 @@ public final class DefaultFactorRunService implements FactorRunService {
             throw new IllegalArgumentException("end 不得晚于今天");
         }
         if (!request.codes().isEmpty() && request.codes().size() > MAX_CODES) {
-            throw new IllegalArgumentException("codes 最多 " + MAX_CODES + " 个（全市场分批留 E3）");
+            throw new IllegalArgumentException("codes 最多 " + MAX_CODES + " 个");
         }
         FactorAst.ParsedFactor parsed;
         try {
@@ -199,6 +220,7 @@ public final class DefaultFactorRunService implements FactorRunService {
             run.finishedAt = now;
             deleteRunDir(run.runId);
             clearLatest(run.runId);
+            cleanupPanels(run);
             return true;
         }
     }
@@ -282,6 +304,14 @@ public final class DefaultFactorRunService implements FactorRunService {
             var parsed = FactorDslParser.parse(artifact.source());
             var check = FactorDslChecker.check(parsed);
             var params = convertParams(parsed, check.windowParams(), run.request.params());
+            provider.setLookbackDays(Math.min(900, Math.max(30, Math.max(FactorDslChecker.effectiveMaxWindow(parsed, params), parsed.minHistory() == null ? 0 : parsed.minHistory()) * 2 + 30)));
+            // panel 仅全市场 run 写；dataRevision/version 在求值前锁定，避免结果与 key 漂移。
+            if (panelStore != null && run.request.codes().isEmpty()) {
+                run.panelKey = panelStore.key("custom:" + artifact.id() + "@"
+                    + artifact.version(), run.request.params(),
+                    run.request.universe() == null || run.request.universe().isBlank()
+                        ? "CN" : run.request.universe());
+            }
             provider.beginRange(run.request.start(), run.request.end());
             List<String> codes = run.request.codes().isEmpty()
                 ? provider.universeCodes(MAX_CODES)
@@ -292,17 +322,30 @@ public final class DefaultFactorRunService implements FactorRunService {
             if (codes.isEmpty()) throw new IllegalStateException("没有可运行标的");
             var dates = provider.tradingDates(run.request.start(), run.request.end());
             if (run.cancelled.get()) return;
-            if (dates.size() > MAX_DATES) {
-                throw new IllegalArgumentException("区间超过 " + MAX_DATES + " 个交易日");
-            }
             if (dates.isEmpty()) throw new IllegalStateException("样本区间没有交易日");
             var evaluator = new FactorDslEvaluator(provider);
-            var values = evaluator.evaluate(parsed, params, codes, dates);
+            var values = new LinkedHashMap<String, Map<String, Double>>();
+            for (int i = 0; i < dates.size(); i += DATE_BATCH) {
+                if (run.cancelled.get()) return;
+                int end = Math.min(dates.size(), i + DATE_BATCH);
+                var part = evaluator.evaluate(parsed, params, codes,
+                    dates.subList(i, end));
+                values.putAll(part);
+                synchronized (run) {
+                    if (run.state == FactorRunState.RUNNING && !run.cancelled.get()) {
+                        run.progress = (double) end / dates.size();
+                        if (!persist(run)) {
+                            LOG.warn("[factor-run] {} 进度状态写入失败（继续执行）", run.runId);
+                        }
+                    }
+                }
+            }
             if (run.cancelled.get()) return;
             long nonNull = values.values().stream().mapToInt(Map::size).sum();
             var immutable = new LinkedHashMap<String, Map<String, Double>>();
             for (var e : values.entrySet()) immutable.put(e.getKey(), Map.copyOf(e.getValue()));
             storeValues(run, immutable);
+            writePanels(run, immutable);
             run.rows = nonNull;
             run.dates = dates.size();
             run.coverage = (double) nonNull / Math.max(1, dates.size() * codes.size());
@@ -310,6 +353,7 @@ public final class DefaultFactorRunService implements FactorRunService {
             synchronized (run) {
                 if (run.cancelled.get() || run.state != FactorRunState.RUNNING) {
                     deleteRunDir(run.runId);
+                    cleanupPanels(run);
                     return;
                 }
                 // 持久化 latest 指针成功后才发布内存/完成；失败由外层 catch 标 FAILED 并清理。
@@ -326,6 +370,7 @@ public final class DefaultFactorRunService implements FactorRunService {
                     persist(run);
                     deleteRunDir(run.runId);
                     clearLatest(run.runId);
+                    cleanupPanels(run);
                 }
             }
         } catch (Throwable e) {
@@ -341,8 +386,9 @@ public final class DefaultFactorRunService implements FactorRunService {
                     }
                 }
             }
-            // 失败/取消都不得留下可读 values（含 marker）
-            deleteRunDir(run.runId);
+            // 面板写入失败：要求 values 文件保留；其余失败/取消清理 values。
+            cleanupPanels(run);
+            if (!(e instanceof PanelWriteException)) deleteRunDir(run.runId);
             LOG.warn("[factor-run] {} 失败: {}", run.runId, run.error);
         }
     }
@@ -398,6 +444,36 @@ public final class DefaultFactorRunService implements FactorRunService {
             out.put(p.name(), v);
         }
         return out;
+    }
+
+    /** 每个日期写 panel key（仅全市场 run 且 key 已锁定；失败 → PanelWriteException）。 */
+    private void writePanels(Run run, Map<String, Map<String, Double>> values) {
+        var key = run.panelKey;
+        if (panelStore == null || key == null) return;
+        var written = new ArrayList<String>();
+        try {
+            for (var e : values.entrySet()) {
+                if (run.cancelled.get()) break;
+                panelStore.write(key, e.getKey(), e.getValue());
+                written.add(e.getKey());
+                run.panelDates = List.copyOf(written);
+            }
+        } catch (RuntimeException e) {
+            for (String d : written) panelStore.delete(key, d);
+            run.panelDates = List.of();
+            throw new PanelWriteException("面板写入失败: " + e.getMessage(), e);
+        }
+        if (run.cancelled.get()) {
+            for (String d : written) panelStore.delete(key, d);
+            run.panelDates = List.of();
+        }
+    }
+
+    private void cleanupPanels(Run run) {
+        var key = run.panelKey;
+        if (panelStore == null || key == null) return;
+        for (String d : run.panelDates) panelStore.delete(key, d);
+        run.panelDates = List.of();
     }
 
     /** 先写全部文件，任一失败抛 IOException；全部成功后才由调用方发布内存/最新指针。 */

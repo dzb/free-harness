@@ -282,6 +282,8 @@ public final class FactorDslEvaluator {
                 if (v instanceof Num n) nums.add(n.v);
             }
             if (nums.size() < 2) return out;
+            var sortedNums = new ArrayList<>(nums);
+            java.util.Collections.sort(sortedNums);
             var pVal = eval(c.args().get(1), date, codes, params);
             for (String code : codes) {
                 var v = a.get(code);
@@ -290,10 +292,8 @@ public final class FactorDslEvaluator {
                     out.put(code, null);
                     continue;
                 }
-                var sorted = new ArrayList<>(nums);
-                java.util.Collections.sort(sorted);
-                double lo = sorted.get((int) Math.floor(p.v * (sorted.size() - 1)));
-                double hi = sorted.get((int) Math.ceil((1 - p.v) * (sorted.size() - 1)));
+                double lo = sortedNums.get((int) Math.floor(p.v * (sortedNums.size() - 1)));
+                double hi = sortedNums.get((int) Math.ceil((1 - p.v) * (sortedNums.size() - 1)));
                 out.put(code, new Num(Math.max(lo, Math.min(hi, n.v))));
             }
             return out;
@@ -310,12 +310,12 @@ public final class FactorDslEvaluator {
             }
             double mean = nums.values().stream().mapToDouble(Double::doubleValue).average().orElse(0);
             double sd = std(nums.values().stream().toList());
-            boolean allSame = nums.values().stream().distinct().count() == 1;
+            var fractions = "rank".equals(name) ? rankFractions(nums) : Map.<String, Double>of();
             for (String code : codes) {
                 Double v = nums.get(code);
                 if (v == null) { out.put(code, null); continue; }
                 if (name.equals("rank")) {
-                    out.put(code, new Num(allSame ? 0.5 : percentile(nums, v)));
+                    out.put(code, new Num(fractions.getOrDefault(code, 0.5)));
                 } else {
                     out.put(code, new Num(sd == 0 ? 0 : (v - mean) / sd));
                 }
@@ -340,10 +340,11 @@ public final class FactorDslEvaluator {
                 if (nums.size() < MIN_GROUP_SAMPLE) continue;
                 double mean = nums.values().stream().mapToDouble(Double::doubleValue).average().orElse(0);
                 double sd = std(nums.values().stream().toList());
-                boolean allSame = nums.values().stream().distinct().count() == 1;
+                var fractions = name.equals("group_rank")
+                    ? rankFractions(nums) : Map.<String, Double>of();
                 for (var e2 : nums.entrySet()) {
                     if (name.equals("group_rank")) {
-                        out.put(e2.getKey(), new Num(allSame ? 0.5 : percentile(nums, e2.getValue())));
+                        out.put(e2.getKey(), new Num(fractions.getOrDefault(e2.getKey(), 0.5)));
                     } else {
                         out.put(e2.getKey(), new Num(sd == 0 ? null : (e2.getValue() - mean) / sd));
                     }
@@ -397,7 +398,7 @@ public final class FactorDslEvaluator {
         if (nums.size() < MIN_CROSS_SECTION) return out;
         double mean = nums.values().stream().mapToDouble(Double::doubleValue).average().orElse(0);
         double sd = std(nums.values().stream().toList());
-        boolean allSame = nums.values().stream().distinct().count() == 1;
+        var fractions = "rank".equals(how) ? rankFractions(nums) : Map.<String, Double>of();
         for (var e : nums.entrySet()) {
             double v = e.getValue();
             if ("zscore".equals(how)) {
@@ -405,19 +406,38 @@ public final class FactorDslEvaluator {
                 z = Math.max(-3, Math.min(3, z));
                 out.put(e.getKey(), 50 + z / 3 * 50);
             } else {
-                out.put(e.getKey(), allSame ? 50.0 : percentile(nums, v));
+                out.put(e.getKey(), fractions.getOrDefault(e.getKey(), 0.5) * 100.0);
             }
         }
         return out;
     }
 
-    private static double percentile(Map<String, Double> nums, double v) {
-        int less = 0, equal = 0;
-        for (double x : nums.values()) {
-            if (x < v) less++;
-            else if (x == v) equal++;
+    /**
+     * 截面百分位（0–1，并列取平均秩）：排序一次后 O(n log n)，
+     * rank / normalize / group_rank 复用（消除 O(n²)）。
+     */
+    static Map<String, Double> rankFractions(Map<String, Double> nums) {
+        if (nums == null || nums.isEmpty()) return Map.of();
+        var codes = new ArrayList<>(nums.keySet());
+        codes.sort((a, b) -> Double.compare(nums.get(a), nums.get(b)));
+        int n = codes.size();
+        var out = new LinkedHashMap<String, Double>();
+        if (n == 1) { out.put(codes.get(0), 0.5); return out; }
+        if (nums.values().stream().distinct().count() == 1) {
+            for (String c : codes) out.put(c, 0.5);
+            return out;
         }
-        return (less + (equal - 1) / 2.0) / Math.max(1, nums.size() - 1) * 100.0;
+        int i = 0;
+        while (i < n) {
+            int j = i;
+            while (j + 1 < n && nums.get(codes.get(j + 1)).doubleValue()
+                    == nums.get(codes.get(i)).doubleValue()) j++;
+            double avgRank = (i + j) / 2.0;
+            double p = avgRank / (n - 1);
+            for (int k = i; k <= j; k++) out.put(codes.get(k), p);
+            i = j + 1;
+        }
+        return out;
     }
 
     private static double tsRank(List<Double> s) {

@@ -78,6 +78,7 @@ Track E  Research Factor Lab
   E2 factor_run + DefaultCustomFactorScorer（500 code cap）  ✅
   E3 screen_factor + custom profile 接入 BatchScoreEngine     ✅
   E4 factor_run 状态持久化 + 重启恢复                         ✅
+  E5a 全市场自定义因子面板 + partial 过滤                     ✅
 ```
 
 ## 已完成切片与提交

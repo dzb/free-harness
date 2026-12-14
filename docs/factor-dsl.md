@@ -513,9 +513,9 @@ factor_validate
 
 - 求值在宿主进程内，但只执行白名单 AST；**不调用 shell、不加载用户类、不反射**。
 - 截面函数按 `date` 分组；时间序列按 `code` 分组；两者不混用。
-- `factor_run` 已在 E2 接入异步 job（E2 批算上限 500 个代码/250 个交易日；显式 codes 可限定）；`screen_factor` 已接 `CustomScreenService`。
-- 自定义评分已有 `DefaultCustomFactorScorer`，但尚未接入 `BatchScoreEngine`/因子面板；后续缓存 key 预留为
-  `sourceHash + dslVersion + dataRevision + params + universe`。当前 draft
+- `factor_run` 已在 E2 接入异步 job（E5a 批算上限 6000 个代码，日期按 50 个交易日分批；显式 codes 可限定）；`screen_factor` 已接 `CustomScreenService`。
+- 自定义评分已有 `DefaultCustomFactorScorer`，但尚未接入 `BatchScoreEngine`/因子面板；`CustomFactorPanelStore` 的面板 key 为
+  `sourceHash + version + dslVersion + fieldRegistry + paramsHash + universe + dataRevision`。当前 draft
   **不可被评分/回测引用**，Agent 不得向用户承诺“已可用于评分”。
 
 ## 十一、资源与安全限制

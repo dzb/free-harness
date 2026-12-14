@@ -112,6 +112,7 @@ public final class FactorDslValidationService {
         }
 
         provider.beginRange(start, end);
+        provider.setLookbackDays(Math.min(900, Math.max(30, Math.max(FactorDslChecker.effectiveMaxWindow(parsed, resolvedParams), parsed.minHistory() == null ? 0 : parsed.minHistory()) * 2 + 30)));
         List<String> useCodes = codes != null && !codes.isEmpty()
             ? codes.stream().distinct().limit(MAX_CODES).toList()
             : provider.universeCodes(MAX_CODES);

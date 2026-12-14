@@ -50,7 +50,7 @@ public final class FactorRunAbility implements Ability {
                 .param("end", "YYYY-MM-DD")
                 .param("universe", "默认 CN（v1 仅支持）", false)
                 .param("params", "object", false, "参数覆盖")
-                .param("codes", "array", false, "限定代码（≤500；全市场分批留 E3）")
+                .param("codes", "array", false, "限定代码（≤6000，全市场）")
                 .alwaysAsk()
                 .heavy()
                 .timeoutMs(120_000)
