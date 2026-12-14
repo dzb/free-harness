@@ -1,6 +1,6 @@
 # Harness 吸收与 Infra 重构路线
 
-> 状态：2026-12-14，`main` = `6c85949b`；B1–B5、C5–C7、D1、D2a–D2d 已收口。
+> 状态：2026-12-14，`main` = `c1840ce9`；B1–B5、C5–C7、D1、D2a–D2d、E1 已收口。
 > 本文替代此前临时使用的 Phase 0–6 编号；后续统一用 **Track / Slice** 编号，
 > 避免“Phase 1”同时指吸收计划、Infra 接缝和 ChatAgent 拆分。
 
@@ -72,6 +72,11 @@ Track D  Protocol & Isolation
   D2d-2 账户/会话边界 characterization                       ✅
   D2d-3 文件与密钥边界（symlink/ZIP Slip/MCP/审计/日志）      ✅
   D2 Sandbox 执行隔离                                       ⏳
+
+Track E  Research Factor Lab
+  E1 Factor DSL registry + factor_create/validate/get/list   ✅
+  E2 factor_run + custom factor panel                        ⏳
+  E3 StrategySpec + custom profile scoring                   ⏳
 ```
 
 ## 已完成切片与提交
