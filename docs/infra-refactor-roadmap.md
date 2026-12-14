@@ -1,6 +1,6 @@
 # Harness 吸收与 Infra 重构路线
 
-> 状态：2026-12-14，`main` = `7dca86fe`；B1–B5、C5–C7、D1、D2a–D2d、E1–E4 已收口。
+> 状态：2026-12-14，`main` = `22d331b8`；B1–B5、C5–C7、D1、D2a–D2d、E1–E5a 已收口。
 > 本文替代此前临时使用的 Phase 0–6 编号；后续统一用 **Track / Slice** 编号，
 > 避免“Phase 1”同时指吸收计划、Infra 接缝和 ChatAgent 拆分。
 
