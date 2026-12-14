@@ -37,22 +37,23 @@ public final class CustomScoringProfileStore {
         validate(profile);
         Files.createDirectories(root);
         Path file = root.resolve(profile.id() + ".json");
-        // 先写临时文件，再以 ATOMIC_MOVE（不带 REPLACE）发布：并发同 id 只有一个成功；
-        // 写入/权限/force 失败不会留下半截目标文件。
+        // 先写完整临时文件，再用硬链接原子发布到目标（目标存在则失败，不会覆盖；
+        // 不直接写目标，避免失败留下空/半截文件）。
         Path tmp = root.resolve("." + profile.id() + "." + UUID.randomUUID() + ".tmp");
         try {
             AtomicWrite.writePrivate(tmp, JsonUtils.toJson(toMap(profile)) + "\n");
             try {
-                Files.move(tmp, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                Files.createLink(file, tmp);
             } catch (java.nio.file.FileAlreadyExistsException e) {
                 throw new ConflictException("画像 id 已存在: " + profile.id());
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(tmp, file);
-            } catch (java.nio.file.FileSystemException e) {
-                // 部分文件系统在 ATOMIC_MOVE 目标存在时抛 FileSystemException；
-                // 目标已存在视为冲突，否则按存储失败上抛。
+            } catch (UnsupportedOperationException | java.nio.file.FileSystemException e) {
                 if (Files.exists(file)) throw new ConflictException("画像 id 已存在: " + profile.id());
-                throw e;
+                // 文件系统不支持硬链接：退化为无 REPLACE 的普通 move（绝不覆盖）。
+                try {
+                    Files.move(tmp, file);
+                } catch (java.nio.file.FileAlreadyExistsException e2) {
+                    throw new ConflictException("画像 id 已存在: " + profile.id());
+                }
             }
         } finally {
             Files.deleteIfExists(tmp);

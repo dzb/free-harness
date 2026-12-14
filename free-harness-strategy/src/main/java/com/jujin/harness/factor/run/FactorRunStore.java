@@ -2,10 +2,11 @@ package com.jujin.harness.factor.run;
 
 import java.util.List;
 
-/** 因子运行持久化（E2 契约骨架；暂不实现）。 */
+/** 因子运行状态持久化（默认 FileFactorRunStore）。 */
 public interface FactorRunStore {
 
-    void write(FactorRunStatus status);
+    /** @return false = 写入失败（调用方必须处理，不得伪装成功）。 */
+    boolean write(FactorRunStatus status);
 
     FactorRunStatus read(String runId);
 

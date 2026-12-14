@@ -70,6 +70,7 @@ public final class DefaultFactorRunService implements FactorRunService {
     private final FactorDslRegistry registry;
     private final FactorDataProvider provider;
     private final Path valuesRoot;
+    private final FactorRunStore store;
     private final Map<String, Run> runs = new ConcurrentHashMap<>();
     /** ref（含 custom/factor 两种形态）→ 最近一次 COMPLETED run。 */
     private final Map<String, String> latestCompleted = new ConcurrentHashMap<>();
@@ -85,6 +86,7 @@ public final class DefaultFactorRunService implements FactorRunService {
         this.registry = null;
         this.provider = null;
         this.valuesRoot = null;
+        this.store = null;
     }
 
     public DefaultFactorRunService(FactorDslRegistry registry, FactorDataProvider provider,
@@ -92,6 +94,8 @@ public final class DefaultFactorRunService implements FactorRunService {
         this.registry = registry;
         this.provider = provider;
         this.valuesRoot = valuesRoot;
+        this.store = valuesRoot == null ? null
+            : new FileFactorRunStore(valuesRoot.resolve("status"));
     }
 
     @Override
@@ -139,6 +143,10 @@ public final class DefaultFactorRunService implements FactorRunService {
         String runId = "fr-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         var run = new Run(runId, request);
         runs.put(runId, run);
+        if (!persist(run)) {
+            runs.remove(runId);
+            throw new IllegalStateException("因子运行状态持久化失败");
+        }
         queue.submit(() -> execute(run, artifact));
         return runId;
     }
@@ -146,7 +154,26 @@ public final class DefaultFactorRunService implements FactorRunService {
     @Override
     public FactorRunStatus status(String runId) {
         var run = runId == null ? null : runs.get(runId);
-        return run == null ? null : run.snapshot();
+        if (run != null) return run.snapshot();
+        if (store == null) return null;
+        var persisted = store.read(runId);
+        if (persisted == null) return null;
+        if (persisted.state() == FactorRunState.QUEUED
+            || persisted.state() == FactorRunState.RUNNING) {
+            // 重启时仍 QUEUED/RUNNING：不得恢复执行，标记 interrupted 失败并持久化。
+            var failed = new FactorRunStatus(persisted.runId(), persisted.factorRef(),
+                FactorRunState.FAILED, persisted.progress(), persisted.rows(),
+                persisted.dates(), persisted.coverage(),
+                "interrupted: 服务重启时任务尚未完成", persisted.startedAt(),
+                System.currentTimeMillis());
+            deleteRunDir(runId);
+            clearLatest(runId);
+            if (!store.write(failed)) {
+                LOG.warn("[factor-run] {} interrupted 状态写入失败", runId);
+            }
+            return failed;
+        }
+        return persisted;
     }
 
     @Override
@@ -157,11 +184,21 @@ public final class DefaultFactorRunService implements FactorRunService {
             if (run.state != FactorRunState.QUEUED && run.state != FactorRunState.RUNNING) {
                 return false;
             }
+            long now = System.currentTimeMillis();
+            var cancelled = new FactorRunStatus(run.runId, run.request.factorRef(),
+                FactorRunState.CANCELLED, 1.0, run.rows, run.dates, run.coverage,
+                run.error, run.startedAt, now);
+            // 取消状态先成功落盘，再改变内存/删除 values；写失败则取消失败，不改 run。
+            if (store != null && !store.write(cancelled)) {
+                LOG.warn("[factor-run] {} 取消状态写入失败，取消失败", run.runId);
+                return false;
+            }
             run.cancelled.set(true);
             run.state = FactorRunState.CANCELLED;
             run.progress = 1.0;
-            run.finishedAt = System.currentTimeMillis();
+            run.finishedAt = now;
             deleteRunDir(run.runId);
+            clearLatest(run.runId);
             return true;
         }
     }
@@ -189,17 +226,57 @@ public final class DefaultFactorRunService implements FactorRunService {
             // 本进程内：只有 COMPLETED 可读；RUNNING/QUEUED/FAILED/CANCELLED 一律空。
             if (run.state != FactorRunState.COMPLETED) return Map.of();
             var v = run.values.get(date);
-            return v == null ? Map.of() : Map.copyOf(v);
+            if (v != null) return Map.copyOf(v);
+            return readValuesFile(runId, date);
         }
-        // 重启恢复：run 不在内存时按 .completed marker 读文件。
+        // 重启恢复：持久状态非 COMPLETED（FAILED/CANCELLED）不得读旧 marker。
+        if (store != null) {
+            var persisted = store.read(runId);
+            if (persisted != null && persisted.state() != FactorRunState.COMPLETED) {
+                return Map.of();
+            }
+        }
         return readValuesFile(runId, date);
     }
 
     private void execute(Run run, DslArtifact artifact) {
+        // 跨实例重启安全：若持久状态已被他实例标记为非 QUEUED，本实例不得继续执行。
+        if (store != null) {
+            var persisted = store.read(run.runId);
+            if (persisted != null && persisted.state() != FactorRunState.QUEUED) {
+                synchronized (run) {
+                    run.state = persisted.state();
+                    run.error = persisted.error();
+                    run.progress = persisted.progress();
+                    run.rows = persisted.rows();
+                    run.dates = persisted.dates();
+                    run.coverage = persisted.coverage();
+                    run.startedAt = persisted.startedAt();
+                    run.finishedAt = persisted.finishedAt() > 0 ? persisted.finishedAt()
+                        : System.currentTimeMillis();
+                }
+                if (persisted.state() != FactorRunState.COMPLETED) {
+                    deleteRunDir(run.runId);
+                    clearLatest(run.runId);
+                }
+                return;
+            }
+        }
         synchronized (run) {
             if (run.cancelled.get() || run.state != FactorRunState.QUEUED) return;
             run.state = FactorRunState.RUNNING;
             run.startedAt = System.currentTimeMillis();
+            if (!persist(run)) {
+                run.state = FactorRunState.FAILED;
+                run.error = "状态写入失败（RUNNING）";
+                run.finishedAt = System.currentTimeMillis();
+                persist(run);
+            }
+        }
+        if (run.state == FactorRunState.FAILED) {
+            deleteRunDir(run.runId);
+            clearLatest(run.runId);
+            return;
         }
         try {
             var parsed = FactorDslParser.parse(artifact.source());
@@ -214,6 +291,7 @@ public final class DefaultFactorRunService implements FactorRunService {
             }
             if (codes.isEmpty()) throw new IllegalStateException("没有可运行标的");
             var dates = provider.tradingDates(run.request.start(), run.request.end());
+            if (run.cancelled.get()) return;
             if (dates.size() > MAX_DATES) {
                 throw new IllegalArgumentException("区间超过 " + MAX_DATES + " 个交易日");
             }
@@ -240,6 +318,15 @@ public final class DefaultFactorRunService implements FactorRunService {
                 publishLatest(artifact, run);
                 run.state = FactorRunState.COMPLETED;
                 run.finishedAt = System.currentTimeMillis();
+                if (!persist(run)) {
+                    // 状态落盘失败：不得宣称 COMPLETED；清理已发布的 values/latest。
+                    run.state = FactorRunState.FAILED;
+                    run.error = "状态写入失败（COMPLETED）";
+                    run.finishedAt = System.currentTimeMillis();
+                    persist(run);
+                    deleteRunDir(run.runId);
+                    clearLatest(run.runId);
+                }
             }
         } catch (Throwable e) {
             synchronized (run) {
@@ -249,12 +336,20 @@ public final class DefaultFactorRunService implements FactorRunService {
                         ? e.getClass().getSimpleName() : e.getMessage();
                     run.progress = 1.0;
                     run.finishedAt = System.currentTimeMillis();
+                    if (!persist(run)) {
+                        LOG.warn("[factor-run] {} FAILED 状态写入失败", run.runId);
+                    }
                 }
             }
             // 失败/取消都不得留下可读 values（含 marker）
             deleteRunDir(run.runId);
             LOG.warn("[factor-run] {} 失败: {}", run.runId, run.error);
         }
+    }
+
+    /** @return false = 状态写失败（调用方必须决定是否降级/拒绝）。 */
+    private boolean persist(Run run) {
+        return store == null || store.write(run.snapshot());
     }
 
     private void publishLatest(DslArtifact artifact, Run run) {
@@ -351,6 +446,23 @@ public final class DefaultFactorRunService implements FactorRunService {
         } catch (RuntimeException | IOException e) {
             return null;
         }
+    }
+
+    private void clearLatest(String runId) {
+        if (runId == null) return;
+        latestCompleted.entrySet().removeIf(e -> runId.equals(e.getValue()));
+        if (valuesRoot == null) return;
+        Path dir = valuesRoot.resolve("latest");
+        if (!Files.isDirectory(dir)) return;
+        try (var files = Files.list(dir)) {
+            for (Path p : files.filter(f -> f.getFileName().toString().endsWith(".json"))
+                    .toList()) {
+                try {
+                    var o = JsonUtils.parseObject(Files.readString(p, StandardCharsets.UTF_8));
+                    if (runId.equals(o.getString("runId"))) Files.deleteIfExists(p);
+                } catch (RuntimeException | IOException ignored) { }
+            }
+        } catch (IOException ignored) { }
     }
 
     private void deleteRunDir(String runId) {

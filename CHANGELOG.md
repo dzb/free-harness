@@ -23,6 +23,22 @@
 - 明确 user 级共享：profile、documents/attachments、公共行情/诊断历史。
 - 文档 `docs/account-boundary.md`；后续 D2d-3 处理文件与密钥边界。
 
+## Unreleased — E4 因子运行状态持久化
+
+- 新增 `FileFactorRunStore`：`factors/values/status/{runId}.json`（0600 原子写，全字段）。
+- `DefaultFactorRunService` 在 QUEUED/RUNNING/COMPLETED/FAILED/CANCELLED 持久化状态；
+  `status(runId)` 跨重启恢复；重启时仍 QUEUED/RUNNING 标记 FAILED（interrupted），不恢复执行。
+- 取消只删除 values 目录，不删除 status；latest 指针与 `valuesOf` 回归保持。
+- 新增状态/重启/取消/失败/latest 回归及 FileFactorRunStore 契约测试。
+
+## Unreleased — E4 因子运行状态持久化
+
+- `FactorRunStore.write` 改为可失败（boolean）；`FileFactorRunStore` 不再吞 IOException：
+  per-run 锁 + 唯一 tmp + 原子替换，非法/串文件 runId 读返回 null。
+- `DefaultFactorRunStore`：QUEUED/RUNNING/终态/cancel 持久化；RUNNING/COMPLETED 写失败转 FAILED
+  且清理 values、绝不宣称 COMPLETED；重启遇 QUEUED/RUNNING 标 FAILED interrupted 并清 values/latest；
+  `valuesOf/values` 对持久 FAILED/CANCELLED 返回空；跨实例遇 COMPLETED 不删 values。
+
 ## Unreleased — E3 自定义画像与因子筛选
 
 - `CustomScoringProfileStore`（factors/profiles/{id}.json 0600）：create/get/list；id/name/weights

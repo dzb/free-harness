@@ -205,10 +205,49 @@ class FactorRunServiceContractTest {
         var blocked = dir.resolve("blocked-root");
         Files.writeString(blocked, "not-a-dir", StandardCharsets.UTF_8);
         var svc = new DefaultFactorRunService(registry(), new Fake(false), blocked);
-        String runId = svc.submit(request());
-        assertEquals(FactorRunState.FAILED, awaitTerminal(svc, runId).state());
-        assertTrue(svc.valuesOf(runId, D1).isEmpty());
+        assertThrows(IllegalStateException.class, () -> svc.submit(request()),
+            "QUEUED 状态写失败必须 submit 失败");
+        assertTrue(svc.valuesOf("fr-not-created", D1).isEmpty());
         assertTrue(svc.values(REF, D1).isEmpty(), "持久化失败不得发布内存");
+    }
+
+    @Test
+    void cancelStatusWriteFailureReturnsFalseAndKeepsRun() throws Exception {
+        var provider = new Fake(true);
+        var svc = service(registry(), provider);
+        String runId = svc.submit(request());
+        assertTrue(provider.entered.await(2, TimeUnit.SECONDS));
+        assertEquals(FactorRunState.RUNNING, svc.status(runId).state());
+
+        Path runDir = dir.resolve("values").resolve(runId);
+        Files.createDirectories(runDir);
+        Path sentinel = runDir.resolve("sentinel.txt");
+        Files.writeString(sentinel, "keep", StandardCharsets.UTF_8);
+
+        Path statusDir = dir.resolve("values").resolve("status");
+        deleteRecursively(statusDir);
+        Files.writeString(statusDir, "blocked", StandardCharsets.UTF_8);
+
+        assertFalse(svc.cancel(runId), "状态写失败时 cancel 必须返回 false");
+        assertEquals(FactorRunState.RUNNING, svc.status(runId).state(),
+            "cancel 失败不得把 run 改成 CANCELLED");
+        assertTrue(Files.isRegularFile(sentinel), "cancel 失败不得删除 run 目录");
+
+        // 恢复状态路径后清理，避免后台队列阻塞。
+        Files.deleteIfExists(statusDir);
+        Files.createDirectories(statusDir);
+        assertTrue(svc.cancel(runId));
+        provider.gate.countDown();
+        assertEquals(FactorRunState.CANCELLED, awaitTerminal(svc, runId).state());
+    }
+
+    private static void deleteRecursively(Path root) throws Exception {
+        if (!Files.exists(root)) return;
+        try (var walk = Files.walk(root)) {
+            for (Path p : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(p);
+            }
+        }
     }
 
     @Test
