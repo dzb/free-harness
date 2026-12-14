@@ -1,0 +1,301 @@
+package com.jujin.harness.factor.dsl;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 因子 DSL 校验服务：解析/静态检查 → 样本求值 → 覆盖率和分布。
+ *
+ * <p>只在宿主求值白名单 AST；缺失字段返回 null（不伪造）。draft 校验覆盖率达标后
+ * 标记 validated（不自动发布）。
+ */
+public final class FactorDslValidationService {
+
+    public static final int MAX_CODES = 50;
+    public static final int MAX_TRADING_DAYS = 250;
+    public static final int MAX_ROWS = 50_000;
+    public static final int DEFAULT_ROWS = 20_000;
+    public static final double MIN_VALIDATE_COVERAGE = 0.6;
+
+    private final FactorDslRegistry registry;
+    private final FactorDataProvider provider;
+
+    public FactorDslValidationService(FactorDslRegistry registry, FactorDataProvider provider) {
+        this.registry = registry;
+        this.provider = provider;
+    }
+
+    /** 返回协议报告（ok/valid/... 或 ok:false error）。 */
+    public Map<String, Object> validate(String source, String factorId,
+                                        Map<String, ?> params,
+                                        String start, String end,
+                                        List<String> codes, String universe, Integer maxRows) {
+        boolean hasSource = source != null && !source.isBlank();
+        boolean hasId = factorId != null && !factorId.isBlank();
+        if (hasSource == hasId) {
+            return error("INVALID_ARGUMENT", "source 与 factorId 恰好提供一个");
+        }
+        DslArtifact artifact = null;
+        String src;
+        if (hasId) {
+            artifact = registry.resolve(factorId);
+            if (artifact == null) return error("INVALID_ARGUMENT", "因子不存在: " + factorId);
+            if (artifact.status() == DslStatus.DELETED || artifact.status() == DslStatus.RETIRED
+                || artifact.status() == DslStatus.PURGED) {
+                return error("INVALID_ARGUMENT",
+                    "因子已清理/退役，不能校验: " + artifact.status().wire());
+            }
+            src = artifact.source();
+        } else src = source;
+
+        FactorAst.ParsedFactor parsed;
+        try {
+            parsed = FactorDslParser.parse(src);
+        } catch (FactorAst.DslException e) {
+            return error(e.code, e.getMessage());
+        }
+        var check = FactorDslChecker.check(parsed);
+        if (!check.ok()) {
+            var e = check.errors().get(0);
+            return error(e.code(), e.message());
+        }
+        String sourceHash = FactorDslRegistry.hash(
+            src.replace("\r\n", "\n").replace('\r', '\n'));
+
+        LocalDate s, eDate;
+        try {
+            s = LocalDate.parse(start);
+            eDate = LocalDate.parse(end);
+        } catch (RuntimeException ex) {
+            return error("INVALID_DATE_RANGE", "start/end 需要 YYYY-MM-DD");
+        }
+        if (eDate.isBefore(s) || eDate.isAfter(
+                com.jujin.harness.market.TimeUtils.nowCn())) {
+            return error("INVALID_DATE_RANGE", "日期范围非法或 end 晚于今天");
+        }
+        if (universe != null && !universe.isBlank() && !universe.equalsIgnoreCase("CN")) {
+            return error("INVALID_ARGUMENT", "v1 只支持 universe=CN");
+        }
+        if (params != null) {
+            var declared = new java.util.HashSet<String>();
+            for (var p : parsed.params()) declared.add(p.name());
+            for (var k : params.keySet()) {
+                if (!declared.contains(k)) {
+                    return error("UNKNOWN_PARAM", "未知参数: " + k);
+                }
+            }
+        }
+        var resolvedParams = resolveParams(parsed, params);
+        if (resolvedParams == null) {
+            return error("TYPE_ERROR", "params 类型与声明不兼容");
+        }
+        for (var p : parsed.params()) {
+            Double v = resolvedParams.get(p.name());
+            if (v == null) continue;
+            if (p.hasRange() && (v < p.min() || v > p.max())) {
+                return error("PARAM_OUT_OF_RANGE",
+                    "参数 $" + p.name() + " 越界（允许 [" + p.min() + "," + p.max() + "]）");
+            }
+            if (p.type().equals("int") && v != Math.rint(v)) {
+                return error("PARAM_OUT_OF_RANGE", "参数 $" + p.name() + " 必须是整数");
+            }
+        }
+        for (String wp : check.windowParams()) {
+            Double v = resolvedParams.get(wp);
+            if (v == null || v != Math.rint(v) || v < 1 || v > 250) {
+                return error("PARAM_OUT_OF_RANGE", "窗口参数 $" + wp + " 实际值需为 1..250 的整数");
+            }
+        }
+
+        provider.beginRange(start, end);
+        List<String> useCodes = codes != null && !codes.isEmpty()
+            ? codes.stream().distinct().limit(MAX_CODES).toList()
+            : provider.universeCodes(MAX_CODES);
+        if (useCodes.isEmpty()) {
+            return noData(sourceHash, "样本区间没有可用标的");
+        }
+        List<String> dates = provider.tradingDates(start, end);
+        if (dates.size() > MAX_TRADING_DAYS) {
+            return error("INVALID_DATE_RANGE", "start/end 最多跨 250 个交易日");
+        }
+        var warnings = new ArrayList<Map<String, Object>>();
+        var validCodes = new ArrayList<String>();
+        var unknown = new ArrayList<String>();
+        for (String c : useCodes) {
+            if (provider.hasData(c, start, end)) validCodes.add(c);
+            else unknown.add(c);
+        }
+        if (!unknown.isEmpty()) {
+            warnings.add(Map.of("code", "UNKNOWN_CODE",
+                "message", "样本区间无数据/未知代码: " + String.join(",", unknown)));
+        }
+        if (validCodes.isEmpty()) {
+            return noData(sourceHash, "样本区间没有可用标的");
+        }
+        var evaluator = new FactorDslEvaluator(provider);
+        var values = evaluator.evaluate(parsed, resolvedParams, validCodes, dates);
+
+        int rowSlots = dates.size() * validCodes.size();
+        int nonNull = values.values().stream().mapToInt(Map::size).sum();
+        int rowsLimit = maxRows == null ? DEFAULT_ROWS : Math.max(1,
+            Math.min(MAX_ROWS, maxRows));
+        var flat = new ArrayList<Map.Entry<Double, String[]>>();
+        var all = new ArrayList<Double>();
+        for (var de : values.entrySet()) {
+            for (var ce : de.getValue().entrySet()) {
+                all.add(ce.getValue());
+                flat.add(Map.entry(ce.getValue(), new String[]{ce.getKey(), de.getKey()}));
+            }
+        }
+        if (all.isEmpty()) {
+            return noData(sourceHash, "样本区间没有可用行情");
+        }
+        double coverage = rowSlots == 0 ? 0 : (double) nonNull / rowSlots;
+        var report = new LinkedHashMap<String, Object>();
+        report.put("ok", true);
+        report.put("valid", true);
+        report.put("sourceHash", sourceHash);
+        var ast = new LinkedHashMap<String, Object>();
+        ast.put("nodes", countNodes(parsed.value()));
+        ast.put("depth", depth(parsed.value()));
+        ast.put("maxWindow", check.maxWindow());
+        ast.put("minHistory", check.minHistory());
+        report.put("ast", ast);
+        var summary = new LinkedHashMap<String, Object>();
+        summary.put("codes", validCodes.size());
+        summary.put("dates", dates.size());
+        summary.put("rows", nonNull);
+        summary.put("coverage", round(coverage));
+        summary.put("nulls", Math.max(0, rowSlots - nonNull));
+        summary.put("minHistory", check.minHistory());
+        summary.put("normalize", parsed.normalize());
+        report.put("summary", summary);
+        report.put("stats", stats(all));
+        flat.sort(Comparator.comparing((Map.Entry<Double, String[]> x) -> x.getValue()[1])
+            .thenComparing(x -> x.getValue()[0]));
+        var preview = new ArrayList<Map<String, Object>>();
+        int previewCount = Math.min(20, rowsLimit);
+        for (int i = 0; i < Math.min(previewCount, flat.size()); i++) {
+            var en = flat.get(i);
+            preview.add(Map.of("code", en.getValue()[0], "date", en.getValue()[1],
+                "value", round(en.getKey())));
+        }
+        report.put("preview", preview);
+        if (flat.size() > rowsLimit) {
+            warnings.add(Map.of("code", "ROW_LIMIT",
+                "message", "输出行数超过 maxRows=" + rowsLimit + "（统计基于全部有效行）"));
+        }
+        if (coverage < MIN_VALIDATE_COVERAGE) {
+            warnings.add(Map.of("code", "LOW_COVERAGE",
+                "message", "整体覆盖率低于 60%: " + Math.round(coverage * 100) + "%"));
+        }
+        report.put("warnings", warnings);
+        report.put("errors", List.of());
+        // factor_validate 只读：不改变任何注册表状态（validated 由后续显式操作产生）。
+        return report;
+    }
+
+    private Map<String, Double> resolveParams(FactorAst.ParsedFactor f,
+                                              Map<String, ?> overrides) {
+        var out = new LinkedHashMap<String, Double>();
+        for (var p : f.params()) {
+            Object raw = overrides != null && overrides.containsKey(p.name())
+                ? overrides.get(p.name()) : p.defaultValue();
+            Double v;
+            if (p.type().equals("bool")) {
+                if (raw instanceof Boolean b) v = b ? 1.0 : 0.0;
+                else if (raw instanceof Number n) v = n.doubleValue() == 0 ? 0.0 : 1.0;
+                else if (raw == null) v = 0.0;
+                else return null;
+            } else {
+                if (raw instanceof Number n) v = n.doubleValue();
+                else if (raw == null) return null;
+                else return null;
+            }
+            out.put(p.name(), v);
+        }
+        if (overrides != null) {
+            for (var k : overrides.keySet()) {
+                if (!out.containsKey(k)) return null;
+            }
+        }
+        return out;
+    }
+
+    private static Map<String, Object> noData(String sourceHash, String message) {
+        var report = new LinkedHashMap<String, Object>();
+        report.put("ok", true);
+        report.put("valid", false);
+        report.put("sourceHash", sourceHash);
+        report.put("summary", Map.of("rows", 0, "coverage", 0.0, "nulls", 0));
+        report.put("stats", null);
+        report.put("preview", List.of());
+        report.put("warnings", List.of());
+        report.put("errors", List.of(Map.of("code", "NO_DATA", "message", message)));
+        return report;
+    }
+
+    private static Map<String, Object> error(String code, String message) {
+        var out = new LinkedHashMap<String, Object>();
+        out.put("ok", false);
+        out.put("error", Map.of("code", code, "message", message));
+        return out;
+    }
+
+    private static Map<String, Object> stats(List<Double> values) {
+        var sorted = new ArrayList<>(values);
+        java.util.Collections.sort(sorted);
+        double mean = values.stream().mapToDouble(Double::doubleValue).average().orElse(0);
+        double variance = values.size() < 2 ? 0
+            : values.stream().mapToDouble(v -> (v - mean) * (v - mean)).sum()
+                / (values.size() - 1);
+        var m = new LinkedHashMap<String, Object>();
+        m.put("min", round(sorted.get(0)));
+        m.put("p25", round(quantile(sorted, 0.25)));
+        m.put("median", round(quantile(sorted, 0.5)));
+        m.put("p75", round(quantile(sorted, 0.75)));
+        m.put("max", round(sorted.get(sorted.size() - 1)));
+        m.put("mean", round(mean));
+        m.put("std", round(Math.sqrt(variance)));
+        return m;
+    }
+
+    private static double quantile(List<Double> sorted, double q) {
+        if (sorted.isEmpty()) return 0;
+        double pos = q * (sorted.size() - 1);
+        int lo = (int) Math.floor(pos);
+        int hi = Math.min(sorted.size() - 1, lo + 1);
+        double frac = pos - lo;
+        return sorted.get(lo) * (1 - frac) + sorted.get(hi) * frac;
+    }
+
+    private static double round(double v) {
+        return Math.round(v * 10000.0) / 10000.0;
+    }
+
+    private static int countNodes(FactorAst.Expr e) {
+        if (e instanceof FactorAst.Binary b) return 1 + countNodes(b.left()) + countNodes(b.right());
+        if (e instanceof FactorAst.Unary u) return 1 + countNodes(u.operand());
+        if (e instanceof FactorAst.Call c) {
+            int n = 1;
+            for (var a : c.args()) n += countNodes(a);
+            return n;
+        }
+        return 1;
+    }
+
+    private static int depth(FactorAst.Expr e) {
+        if (e instanceof FactorAst.Binary b) return 1 + Math.max(depth(b.left()), depth(b.right()));
+        if (e instanceof FactorAst.Unary u) return 1 + depth(u.operand());
+        if (e instanceof FactorAst.Call c) {
+            int d = 0;
+            for (var a : c.args()) d = Math.max(d, depth(a));
+            return 1 + d;
+        }
+        return 1;
+    }
+}

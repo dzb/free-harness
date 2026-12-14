@@ -1,0 +1,301 @@
+package com.jujin.harness.factor.dsl;
+
+import com.jujin.harness.market.KLineBar;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.normalize.Canonical;
+import com.jujin.harness.market.store.AdjustmentFactorStore;
+import com.jujin.harness.market.store.FinDataEntity;
+import com.jujin.harness.market.store.FundamentalsStore;
+import com.jujin.harness.market.store.KLineStore;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * 生产数据视图 v1：K 线（QFQ）+ 基本面（按可见日截断）。
+ *
+ * <p>暂不可用字段（估值/股息/市值/分组）返回 null，不伪造；见 docs/factor-dsl.md §5。
+ */
+public final class MarketFactorDataProvider implements FactorDataProvider {
+
+    private final KLineStore kline;
+    private final FundamentalsStore fundamentals;
+    private final AdjustmentFactorStore factors;
+    private final java.util.function.Supplier<List<String>> universe;
+    private final Map<String, List<KLineBar>> bars = new ConcurrentHashMap<>();
+    private final Map<String, java.util.TreeMap<LocalDate, Double>> factorMaps =
+        new ConcurrentHashMap<>();
+    private final Map<String, List<FinDataEntity>> fins = new ConcurrentHashMap<>();
+    private volatile LocalDate rangeStart;
+    private volatile LocalDate rangeEnd;
+
+    public MarketFactorDataProvider(KLineStore kline, FundamentalsStore fundamentals,
+                                    AdjustmentFactorStore factors,
+                                    java.util.function.Supplier<List<String>> universe) {
+        this.kline = kline;
+        this.fundamentals = fundamentals;
+        this.factors = factors;
+        this.universe = universe;
+    }
+
+    @Override
+    public void beginRange(String start, String end) {
+        this.rangeStart = LocalDate.parse(start);
+        this.rangeEnd = LocalDate.parse(end);
+        bars.clear();
+    }
+
+    @Override
+    public List<String> tradingDates(String start, String end) {
+        LocalDate s = LocalDate.parse(start), e = LocalDate.parse(end);
+        var out = new ArrayList<String>();
+        var index = barsOf("000300", s.minusDays(10), e);
+        if (index.isEmpty()) {
+            var codes = universeCodes(1);
+            if (!codes.isEmpty()) index = barsOf(codes.get(0), s.minusDays(10), e);
+        }
+        for (var b : index) {
+            if (!b.date().isBefore(s) && !b.date().isAfter(e)) out.add(b.date().toString());
+        }
+        return out;
+    }
+
+    @Override
+    public List<String> universeCodes(int limit) {
+        try {
+            return universe.get().stream().limit(Math.max(1, limit)).toList();
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    @Override
+    public boolean hasData(String code, String start, String end) {
+        LocalDate s = LocalDate.parse(start), e = LocalDate.parse(end);
+        for (var b : barsOf(code, s.minusDays(10), e)) {
+            if (!b.date().isBefore(s) && !b.date().isAfter(e)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 一次加载 code 在作为范围 + 500 天回看内的 raw 序列，并按**截至 rangeEnd 的因子**
+     * 逐日复权（PIT：不使用未来分红/送转）。缓存按 code，键有界（≤ codes 数）。
+     */
+    private List<KLineBar> barsOf(String code, LocalDate from, LocalDate to) {
+        String key = rangeStart == null ? code + "|" + from + "|" + to : code;
+        return bars.computeIfAbsent(key, c -> {
+            LocalDate start = rangeStart != null
+                ? rangeStart.minusDays(500) : from.minusDays(500);
+            LocalDate end = rangeEnd != null ? rangeEnd : to;
+            try {
+                return kline.query(c, start, end, KLineStore.ADJUST_NONE);
+            } catch (RuntimeException e) {
+                return List.of();
+            }
+        });
+    }
+
+    /**
+     * as-of 复权：raw(t) × f(t)/f(asOf)，因子只取 ≤ 当日（不看到 asOf 之后的未来分红）。
+     * 因子缺失时返回 raw（不伪造复权）。
+     */
+    private Double adjusted(String code, KLineBar bar, LocalDate asOf, String field) {
+        double raw = field.equals("open") ? bar.open().doubleValue()
+            : field.equals("high") ? bar.high().doubleValue()
+            : field.equals("low") ? bar.low().doubleValue()
+            : bar.close().doubleValue();
+        var map = factorMap(code);
+        if (map == null || map.isEmpty() || asOf == null) return raw;
+        var ft = map.floorEntry(bar.date());
+        var fd = map.floorEntry(asOf);
+        if (ft == null || fd == null || fd.getValue() == 0) return raw;
+        return raw * ft.getValue() / fd.getValue();
+    }
+
+    private java.util.TreeMap<LocalDate, Double> factorMap(String code) {
+        return factorMaps.computeIfAbsent(code, c -> {
+            var map = new java.util.TreeMap<LocalDate, Double>();
+            if (factors == null) return map;
+            try {
+                for (var f : factors.factors(c, Market.CN)) {
+                    if (f.tradeDate() != null && f.factor() != null
+                        && f.factor().signum() > 0) {
+                        map.put(f.tradeDate(), f.factor().doubleValue());
+                    }
+                }
+            } catch (RuntimeException ignored) { }
+            return map;
+        });
+    }
+
+    private record Bar(LocalDate date, java.math.BigDecimal open, java.math.BigDecimal high,
+                       java.math.BigDecimal low, java.math.BigDecimal close,
+                       long volume, java.math.BigDecimal amount) implements KLineBar {}
+
+    @Override
+    public Double value(String code, String date, String field) {
+        LocalDate d = LocalDate.parse(date);
+        switch (field) {
+            case "open", "high", "low", "close" -> {
+                var bar = barOn(code, d);
+                return bar == null ? null : adjusted(code, bar, d, field);
+            }
+            case "pre_close" -> {
+                var prev = prevBar(code, d);
+                return prev == null ? null : adjusted(code, prev, d, "close");
+            }
+            case "return_1d" -> {
+                var bar = barOn(code, d);
+                var prev = prevBar(code, d);
+                if (bar == null || prev == null) return null;
+                Double cur = adjusted(code, bar, d, "close");
+                Double pre = adjusted(code, prev, d, "close");
+                if (cur == null || pre == null || pre == 0) return null;
+                return cur / pre - 1;
+            }
+            case "volume" -> {
+                var bar = barOn(code, d);
+                return bar == null ? null : (double) bar.volume();
+            }
+            case "amount" -> {
+                var bar = barOn(code, d);
+                return bar == null || bar.amount() == null ? null : bar.amount().doubleValue();
+            }
+            case "vwap" -> {
+                var bar = barOn(code, d);
+                if (bar == null || bar.volume() == 0 || bar.amount() == null) return null;
+                long shares = Canonical.toShares(code, bar.volume());
+                return shares == 0 ? null : bar.amount().doubleValue() / (double) shares;
+            }
+            case "roe", "gross_margin", "net_margin", "debt_ratio", "current_ratio",
+                 "revenue", "net_profit", "eps_growth", "revenue_growth" -> {
+                return fundamental(code, d, field);
+            }
+            default -> {
+                return null;   // 暂不可用字段：pe/pb/ps/turnover/dividend/market_cap/...
+            }
+        }
+    }
+
+    @Override
+    public String category(String code, String date, String field) {
+        // v1 无 PIT 行业/板块来源：返回 null（文档明确不用当前值回填）
+        return null;
+    }
+
+    @Override
+    public List<Double> series(String code, String date, String field, int n) {
+        var list = barsOf(code, LocalDate.parse(date).minusDays(500), LocalDate.parse(date));
+        int idx = -1;
+        for (int i = list.size() - 1; i >= 0; i--) {
+            if (list.get(i).date().toString().equals(date)) { idx = i; break; }
+        }
+        if (idx < 0 || idx - n + 1 < 0) return null;
+        var out = new ArrayList<Double>(n);
+        for (int i = idx - n + 1; i <= idx; i++) {
+            var bar = list.get(i);
+            Double v;
+            switch (field) {
+                case "open", "high", "low", "close" ->
+                    v = adjusted(code, bar, LocalDate.parse(date), field);
+                case "pre_close" -> {
+                    var prev = prevBar(code, bar.date());
+                    v = prev == null ? null
+                        : adjusted(code, prev, LocalDate.parse(date), "close");
+                }
+                case "return_1d" -> {
+                    var prev = prevBar(code, bar.date());
+                    Double cur = adjusted(code, bar, LocalDate.parse(date), "close");
+                    Double pre = prev == null ? null
+                        : adjusted(code, prev, LocalDate.parse(date), "close");
+                    v = cur == null || pre == null || pre == 0 ? null : cur / pre - 1;
+                }
+                default -> v = value(code, bar.date().toString(), field);
+            }
+            if (v == null) return null;
+            out.add(v);
+        }
+        return out;
+    }
+
+    private KLineBar barOn(String code, LocalDate d) {
+        var list = barsOf(code, d.minusDays(500), d);
+        for (int i = list.size() - 1; i >= 0; i--) {
+            if (list.get(i).date().equals(d)) return list.get(i);
+        }
+        return null;
+    }
+
+    private KLineBar prevBar(String code, LocalDate d) {
+        var list = barsOf(code, d.minusDays(500), d);
+        KLineBar prev = null;
+        for (var b : list) if (b.date().isBefore(d)) prev = b;
+        return prev;
+    }
+
+    private LocalDate prevTradingDate(String code, LocalDate d) {
+        var list = barsOf(code, d.minusDays(500), d);
+        LocalDate prev = null;
+        for (var b : list) if (b.date().isBefore(d)) prev = b.date();
+        return prev;
+    }
+
+    private Double val(KLineBar bar, String field) {
+        return switch (field) {
+            case "open" -> bar.open().doubleValue();
+            case "high" -> bar.high().doubleValue();
+            case "low" -> bar.low().doubleValue();
+            case "close" -> bar.close().doubleValue();
+            default -> null;
+        };
+    }
+
+    private List<FinDataEntity> finRows(String code) {
+        return fins.computeIfAbsent(code, c -> {
+            try {
+                return fundamentals.queryRows(c);
+            } catch (RuntimeException e) {
+                return List.of();
+            }
+        });
+    }
+
+    private Double fundamental(String code, LocalDate asOf, String field) {
+        var rows = finRows(code);
+        FinDataEntity latest = null;
+        for (var r : rows) {
+            LocalDate visible = r.visibleDate() != null ? r.visibleDate() : r.publishDate();
+            if (visible == null || visible.isAfter(asOf)) continue;
+            if (latest == null || r.reportDate().isAfter(latest.reportDate())) latest = r;
+        }
+        if (latest == null) return null;
+        return switch (field) {
+            // 东财口径为百分比（15.2 表示 15.2%）；DSL 统一比率（0.152），current_ratio 例外。
+            case "roe" -> ratio(latest.roe());
+            case "gross_margin" -> ratio(latest.grossMargin());
+            case "net_margin" -> ratio(latest.netMargin());
+            case "debt_ratio" -> ratio(latest.debtRatio());
+            case "current_ratio" -> dec(latest.currentRatio());
+            // revenue/net_profit 为东财原始金额（元），不缩放。
+            case "revenue" -> dec(latest.revenue());
+            case "net_profit" -> dec(latest.netProfit());
+            case "eps_growth" -> ratio(latest.profitYoy());
+            case "revenue_growth" -> ratio(latest.revenueYoy());
+            default -> null;
+        };
+    }
+
+    private static Double dec(java.math.BigDecimal v) {
+        return v == null ? null : v.doubleValue();
+    }
+
+    /** 百分比 → 比率。 */
+    private static Double ratio(java.math.BigDecimal v) {
+        return v == null ? null : v.doubleValue() / 100.0;
+    }
+}

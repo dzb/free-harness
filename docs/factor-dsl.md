@@ -1,8 +1,8 @@
 # 因子 DSL v1 设计
 
-> 状态：**设计冻结稿，尚未实现**（2026-12-14）。  
+> 状态：**v1 部分实现**（2026-12-14）：`factor_create`/`factor_validate`/`factor_get`/`factor_list` 已接入；`factor_run`、publish、面板/评分接入未实现。
 > 范围：Agent 在对话中设计、校验、保存**因子表达式**；不包含任意 Python/JS 脚本执行，
-> 也不包含自定义策略的完整执行规则。  
+> 也不包含自定义策略的完整执行规则。
 > 目标：把“用户描述 → Agent 写 DSL → 静态校验 → 样本数据校验 → 保存 draft”做成
 > 可审批、可复现、无任意代码执行的闭环。
 > 生命周期、版本引用、废弃与清理见 [dsl-lifecycle.md](dsl-lifecycle.md)。
@@ -26,19 +26,18 @@
 ## 二、示例
 
 ```text
-# 低波动 + 红利 + 盈利质量
-factor low_vol_dividend {
-    description: "低波动红利质量组合"
+# 低波动 + 盈利质量
+factor low_vol_quality {
+    description: "低波动盈利质量组合"
     params: {
         window: int = 60 [20, 250];
     }
     value:
-        0.4 * (-ts_std(return_1d, $window))
-      + 0.3 * dividend_yield
-      + 0.3 * roe;
+        0.6 * (-ts_std(return_1d, $window))
+      + 0.4 * roe;
     normalize: rank;
     min_history: 120;
-    tags: ["lowvol", "dividend", "quality"];
+    tags: ["lowvol", "quality"];
 }
 ```
 
@@ -211,6 +210,11 @@ FLOAT  := [0-9]+ "\." [0-9]+ ([eE] [+-]? [0-9]+)?
 
 字段是版本化契约；新增字段必须升级 DSL 字段版本，不能静默改变含义。
 
+**v1 支持子集（生产数据视图）**：`open/high/low/close/pre_close/volume/amount/return_1d/vwap`、
+`roe/gross_margin/net_margin/debt_ratio/current_ratio/eps_growth/revenue_growth/revenue/net_profit`。
+其余字段（估值/股息/市值/行业/board/is_st/operating_cashflow）保留在注册表词汇中，但静态校验返回
+`UNSUPPORTED_FIELD`（不静默 null）；支持实现后再放开。
+
 ### 5.1 行情
 
 | 字段 | 类型 | 说明 |
@@ -231,7 +235,7 @@ FLOAT  := [0-9]+ "\." [0-9]+ ([eE] [+-]? [0-9]+)?
 | `roe` / `gross_margin` / `net_margin` | number | 比率，0.15 表示 15% |
 | `debt_ratio` / `current_ratio` | number | 负债率/流动比率 |
 | `eps_growth` / `revenue_growth` | number | 同比增速，0.12 表示 12% |
-| `dividend_yield` | number | 近 12 个月已除权现金股息率 |
+| `dividend_yield` | number | 近 12 个月已除权现金股息率（v1 未实现 → `UNSUPPORTED_FIELD`） |
 | `market_cap` | number | 原始收盘价（非 QFQ）× 截至 asOf 的流通/总股本；缺股本时 null |
 | `revenue` / `net_profit` / `operating_cashflow` | number | 最新可用财报值 |
 
@@ -245,6 +249,12 @@ FLOAT  := [0-9]+ "\." [0-9]+ ([eE] [+-]? [0-9]+)?
 
 所有字段按 `asOf` 截断：财报按公告日/出版滞后，行情按交易日；不得使用未来数据。
 字段缺失为 `null`，不得用 0 冒充。
+
+**v1 生产数据视图的字段子集**：价格/成交量/成交额/`pre_close`/`return_1d`/`vwap`、
+ROE/毛利率/净利率/负债率/流动比率/营收/净利/增长率已实现；`pe_ttm`/`pb`/`ps_ttm`/
+`dividend_yield`/`market_cap`/`turnover`/`pe_ttm`/`pb`/`ps_ttm`/`operating_cashflow`/`industry`/`board`/`is_st`
+暂不作为可用字段（校验返回 `UNSUPPORTED_FIELD`）；示例已改用已支持的 `net_margin`。
+`factor_validate` 遇到未实现字段应返回 `UNSUPPORTED_FIELD`，不能静默当无数据。
 
 ## 六、因子身份与版本
 
@@ -302,10 +312,10 @@ version   = 从 1 开始的整数
 
 ```json
 {
-  "id": "low_vol_dividend",
-  "name": "低波动红利",
-  "description": "低波动 + 红利 + 质量",
-  "source": "factor low_vol_dividend { ... }",
+  "id": "low_vol_quality",
+  "name": "低波动质量",
+  "description": "低波动 + 盈利质量",
+  "source": "factor low_vol_quality { ... }",
   "tags": ["lowvol", "dividend"]
 }
 ```
@@ -316,8 +326,8 @@ version   = 从 1 开始的整数
 {
   "ok": true,
   "factor": {
-    "id": "low_vol_dividend",
-    "ref": "custom:low_vol_dividend@1",
+    "id": "low_vol_quality",
+    "ref": "custom:low_vol_quality@1",
     "version": 1,
     "status": "draft",
     "sourceHash": "sha256:...",
@@ -356,7 +366,7 @@ version   = 从 1 开始的整数
 | `end` | string | 是 | `YYYY-MM-DD`，包含；不得晚于最近已收盘交易日 |
 | `codes` | string[] | 否 | 最多 50 个；缺省按流动性抽样 |
 | `universe` | string | 否 | 默认 `CN`；v1 只支持 `CN` |
-| `maxRows` | int | 否 | 默认 20000，上限 50000 |
+| `maxRows` | int | 否 | 默认 20000，上限 50000；限制 preview 条数并触发 `ROW_LIMIT` warning（统计仍基于全部有效行） |
 
 `source` 与 `factorId` 恰好提供一个；同时提供返回 `INVALID_ARGUMENT`。
 `factorId` 不带版本时取最新版本。`start`/`end` 最多跨 250 个交易日；
@@ -453,7 +463,7 @@ version   = 从 1 开始的整数
 - DSL 词法/语法/类型检查/求值器：`free-harness-strategy` 的 `factor.dsl` 包；
   只依赖 market 的 K 线/财报读取接口和 kernel 的存储/JSON 原语。
 - `FactorStore`（draft/sourceHash/版本）：`free-harness-strategy`。
-- `FactorLabAbility`：`free-harness-strategy`，由 `BuiltinStrategyModule` 贡献；
+- `FactorLabAbility`：`free-harness-app` 的 `app.factor`，由 `BacktestModule` 贡献；
   `ChatAgent.SPEC.abilityIds` 选择它。
 - 不把 DSL 放进 `free-harness-agent`：Agent 框架只提供 Ability/ToolDef/审批/资源治理，
   不感知因子语法。
@@ -512,7 +522,9 @@ factor_validate
 
 - 源码 ≤64 KiB，AST ≤256 节点、深度 ≤32，参数 ≤16 个
 - 窗口 ≤250，`min_history` ≤400；未声明 `min_history` 时取 `maxWindow + 5`
-- `factor_validate` 最多 50 个代码、250 个交易日、20000 行输出
+- `factor_validate` 最多 50 个代码、250 个交易日；默认 maxRows=20000（上限 50000，限制 preview 并
+产生 `ROW_LIMIT` warning，统计基于全部有效行）；draft 校验覆盖率阈值 `MIN_VALIDATE_COVERAGE=0.6`
+仅用于 `LOW_COVERAGE` warning（本工具只读，不改变状态）。
 - 单次求值超时 120s；超时返回 `TIMEOUT`，不部分写库
 - 不允许字符串拼接、动态字段名、文件/网络/环境变量访问
 - 不允许在 `factor_create` 时执行数据求值；保存是纯静态操作
@@ -522,7 +534,7 @@ factor_validate
 
 冻结稿进入实现前，先补这些失败用例：
 
-- 文法：`not a == b` 必须解析为 `not(a == b)`；`a < b < c` 必须报 `TYPE_ERROR`
+- 文法：`not a == b` 必须解析为 `not(a == b)`；`a < b < c` 必须报 `PARSE_ERROR`
 - 解析：缺 `value`/重复 `value`、`factor` id 与 `id` 参数不一致、未知字段/函数/参数
 - 类型：bool 参与算术、category 参与时间序列、`if` 条件非 bool
 - 空值：`and/or/not` 三值表；窗口含 null 返回 null；`ts_std(x,1)` 为 null；

@@ -79,6 +79,22 @@ public final class BacktestModule implements ModuleEx {
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.app.backtest.BacktestAbility.class);
 
+        // ── E1 因子 DSL 实验室（注册表 + 生产数据视图 + 校验服务）──────
+        b.bind(com.jujin.harness.factor.dsl.FactorDslRegistry.class)
+            .to(c -> new com.jujin.harness.factor.dsl.FactorDslRegistry(
+                com.jujin.harness.kernel.DataLayout.factorsDir()));
+        b.bind(com.jujin.harness.factor.dsl.FactorDslValidationService.class)
+            .to(c -> new com.jujin.harness.factor.dsl.FactorDslValidationService(
+                c.get(com.jujin.harness.factor.dsl.FactorDslRegistry.class),
+                new com.jujin.harness.factor.dsl.MarketFactorDataProvider(
+                    c.get(com.jujin.harness.market.store.KLineStore.class),
+                    c.get(com.jujin.harness.market.store.FundamentalsStore.class),
+                    c.get(com.jujin.harness.market.store.AdjustmentFactorStore.class),
+                    () -> c.get(com.jujin.harness.market.service.StockInfoIndex.class)
+                        .allCnCodes())));
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
+            .addDeferred(com.jujin.harness.app.factor.FactorLabAbility.class);
+
         // ── 路由：批量评分 ───────────────────────────────────
         var routes = b.contribute(Route.class);
         routes.add(Route.post("/api/batch/run", BatchScoringHandlers.BatchRun.class));

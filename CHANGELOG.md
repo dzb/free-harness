@@ -23,6 +23,27 @@
 - 明确 user 级共享：profile、documents/attachments、公共行情/诊断历史。
 - 文档 `docs/account-boundary.md`；后续 D2d-3 处理文件与密钥边界。
 
+## Unreleased — E1 因子 DSL（注册表 + create/validate）
+
+- 修复复审 P1：parser 括号/参数深度上限；checker 固定 arity 早退；bool 参数保留 Bool 语义；
+  运行期窗口 1..250；ts_* 仅接受字段、ts_corr 长度校验；registry restore 支持 disabled/deprecated
+  且需 validationId、publish 允许 deprecated 重发；registry.json 损坏从 artifact 重建或 fail-closed；
+  provider QFQ 改为 raw + 截至 rangeEnd 的因子（PIT）、vwap 按 Canonical.toShares、bars 按 code
+  有界缓存；字段明确 v1 子集并返回 UNSUPPORTED_FIELD；factor_list 仅摘要、factor_get 支持 @version；
+  create 错误带 line/column、非法 status 拒绝；窗口参数实际值 1..250 由 validation 返回
+  PARAM_OUT_OF_RANGE；QFQ 改为按 asOf 逐日 floor 因子；文档示例/支持子集同步；maxRows 语义与
+  LOW_COVERAGE 说明补齐。
+
+- `free-harness-strategy` 新增 `factor.dsl`：`FactorDslParser`（文档文法，含 not/链式比较拒绝/
+  256 节点/32 深度/64KiB）、`FactorDslChecker`（字段/函数/参数/类型/窗口）、`FactorDslEvaluator`
+  （时间序列/截面/三值逻辑/rank·zscore 归一化）、`FactorDslRegistry`（factors/custom/{id}/vN.json +
+  registry.json，0600、版本 CAS、draft→validated→published→deprecated→disabled/retired/deleted 状态机；
+  usage/GC 预留）、`FactorDslValidationService` + `MarketFactorDataProvider`（K 线 QFQ + ROE 等基础
+  基本面；未实现字段由 `UNSUPPORTED_FIELD` 拒绝）。
+- 新增 `FactorLabAbility`（经 BacktestModule 贡献）：factor_create（WRITE、alwaysAsk、不读行情）、
+  factor_validate（READ、HEAVY）、factor_get（maxOutputChars=80000）、factor_list；chat 工具面 81→85。
+- `DataLayout.factorsDir()`；文档/计数同步（AGENTS/CHANGELOG/STORAGE）。
+
 ## Unreleased — D2d-1 EgressPolicy 出口 allowlist
 
 - 新增 `infra.web.EgressPolicy`（Purpose WEB_FETCH/MCP_REMOTE；mode public|allowlist；host 精确/`*.domain`，

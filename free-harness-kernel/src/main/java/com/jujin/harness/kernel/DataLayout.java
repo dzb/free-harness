@@ -470,6 +470,9 @@ public final class DataLayout {
      */
     public static Path auditDir() { return dataRoot().resolve("audit"); }
 
+    /** 自定义因子/DSL 资产（draft/validations/usage/archive）。 */
+    public static Path factorsDir() { return dataRoot().resolve("factors"); }
+
     /** 实验产物（可再生）。 */
     public static Path outputsDir() { return dataRoot().resolve("outputs"); }
 
