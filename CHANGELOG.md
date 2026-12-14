@@ -23,6 +23,17 @@
 - 明确 user 级共享：profile、documents/attachments、公共行情/诊断历史。
 - 文档 `docs/account-boundary.md`；后续 D2d-3 处理文件与密钥边界。
 
+## Unreleased — E2 因子运行与自定义评分
+
+- `DefaultCustomFactorScorer`：内置 Factor 名 + custom:<id>@vN 权重，50 基线/|w| 归一，
+  缺失中性 50 计入 coverage/missing；非有限/0 权重、未知键、非 0–100 自定义值抛 IllegalArgumentException。
+- `DefaultFactorRunService`：VALIDATED/PUBLISHED 因子单线程队列运行（QUEUED→RUNNING→COMPLETED/
+  FAILED/CANCELLED）；submit 前校验日期/参数/窗口/universe/codes（≤500，超 250 交易日拒绝）；
+  cancel 同步 CAS；values 只读最近 COMPLETED run，`valuesOf(runId,date)` 按运行隔离；
+  值文件 `values/{runId}/{date}.json` 0600，先写全部再发布内存/latest，失败 FAILED 不部分发布。
+- `FactorRunAbility` 接真实 service（factor_run/status/cancel；screen_factor 明确未实现），
+  BacktestModule 绑定并注册 `factor-run`；chat 工具面 85→89（能力池 32/chat 30）。
+
 ## Unreleased — E1 因子 DSL（注册表 + create/validate）
 
 - 修复复审 P1：parser 括号/参数深度上限；checker 固定 arity 早退；bool 参数保留 Bool 语义；

@@ -92,8 +92,22 @@ public final class BacktestModule implements ModuleEx {
                     c.get(com.jujin.harness.market.store.AdjustmentFactorStore.class),
                     () -> c.get(com.jujin.harness.market.service.StockInfoIndex.class)
                         .allCnCodes())));
+        b.bind(com.jujin.harness.factor.score.DefaultCustomFactorScorer.class)
+            .to(com.jujin.harness.factor.score.DefaultCustomFactorScorer.class);
+        b.bind(com.jujin.harness.factor.run.DefaultFactorRunService.class)
+            .to(c -> new com.jujin.harness.factor.run.DefaultFactorRunService(
+                c.get(com.jujin.harness.factor.dsl.FactorDslRegistry.class),
+                new com.jujin.harness.factor.dsl.MarketFactorDataProvider(
+                    c.get(com.jujin.harness.market.store.KLineStore.class),
+                    c.get(com.jujin.harness.market.store.FundamentalsStore.class),
+                    c.get(com.jujin.harness.market.store.AdjustmentFactorStore.class),
+                    () -> c.get(com.jujin.harness.market.service.StockInfoIndex.class)
+                        .allCnCodes()),
+                com.jujin.harness.kernel.DataLayout.factorsDir().resolve("values")));
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.app.factor.FactorLabAbility.class);
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
+            .addDeferred(com.jujin.harness.app.factor.FactorRunAbility.class);
 
         // ── 路由：批量评分 ───────────────────────────────────
         var routes = b.contribute(Route.class);

@@ -1,6 +1,6 @@
 # 因子 DSL v1 设计
 
-> 状态：**v1 部分实现**（2026-12-14）：`factor_create`/`factor_validate`/`factor_get`/`factor_list` 已接入；`factor_run`、publish、面板/评分接入未实现。
+> 状态：**v1 部分实现**（2026-12-14）：`factor_create`/`factor_validate`/`factor_get`/`factor_list` 已接入；E2 的 `factor_run` 与自定义评分器已接入，`screen_factor`/面板/评分链路尚未完成。
 > 范围：Agent 在对话中设计、校验、保存**因子表达式**；不包含任意 Python/JS 脚本执行，
 > 也不包含自定义策略的完整执行规则。
 > 目标：把“用户描述 → Agent 写 DSL → 静态校验 → 样本数据校验 → 保存 draft”做成
@@ -487,7 +487,7 @@ tools:
 [dsl-lifecycle.md](dsl-lifecycle.md)。
 
 - `ChatAgent.SPEC.abilityIds` 增加 `factor-lab`；普通对话即可设计，但保存必须审批。
-- 本设计选择 **chat 增加 4 个工具**：工具面从 81 → **85**。实现时必须同步
+- 本设计选择 **chat 增加 4 个工具**：工具面从 81 → **85**；E2 的 factor-run 再增至 **89**。实现时必须同步
   `AbilityRegistryDiagnosticTest`、AGENTS/ChatAgent 注释与 `/api/tools` 计数。
 - 若后续担心 chat 工具面膨胀，可改为独立 `factor-engineer`，chat 只留
   `factor_validate`/`factor_list`（2 个，81→83）；这是备选，不是本稿默认。
@@ -513,8 +513,8 @@ factor_validate
 
 - 求值在宿主进程内，但只执行白名单 AST；**不调用 shell、不加载用户类、不反射**。
 - 截面函数按 `date` 分组；时间序列按 `code` 分组；两者不混用。
-- 全量运行不在本切片；后续 `factor_run` 复用同一求值器，走异步 job。
-- 因子面板/评分接入同样不在本切片；后续缓存 key 预留为
+- `factor_run` 已在 E2 接入异步 job（E2 批算上限 500 个代码/250 个交易日；显式 codes 可限定）；`screen_factor` 尚未实现。
+- 自定义评分已有 `DefaultCustomFactorScorer`，但尚未接入 `BatchScoreEngine`/因子面板；后续缓存 key 预留为
   `sourceHash + dslVersion + dataRevision + params + universe`。当前 draft
   **不可被评分/回测引用**，Agent 不得向用户承诺“已可用于评分”。
 
@@ -543,7 +543,7 @@ factor_validate
 - 工具：`factor_create` 纯静态、无数据读取；`factor_validate` 无副作用但 HEAVY
   触发 ASK；错误码映射到现有 `ToolErrorKind`
 - 安全：源码不进日志/审计正文；`factor_get` 64 KiB 源码不被默认 20k 输出上限截断
-- Agent：chat 工具面 81 → 85，`AbilityRegistryDiagnosticTest` 同步更新
+- Agent：chat 工具面 81 → 85，E2 factor-run 后为 89；`AbilityRegistryDiagnosticTest` 同步更新
 
 ## 十三、非目标与后续
 

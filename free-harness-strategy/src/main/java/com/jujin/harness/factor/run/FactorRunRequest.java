@@ -3,7 +3,7 @@ package com.jujin.harness.factor.run;
 import java.util.List;
 import java.util.Map;
 
-/** 因子全量运行请求（E2 契约骨架；不实现执行）。 */
+/** 因子运行请求（E2）：因子 ref、区间、universe、参数和可选代码。 */
 public record FactorRunRequest(
     String factorRef,
     String start,

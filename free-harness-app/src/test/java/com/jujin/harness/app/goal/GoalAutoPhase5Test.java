@@ -491,7 +491,7 @@ class GoalAutoPhase5Test {
                     com.jujin.harness.market.Market.CN, "account", "default",
                     "userId", "face-test")));
             var names = face.tools().stream().map(t -> t.name()).toList();
-            assertEquals(85, names.size(), "chat 核心工具面应为 85: " + names);
+            assertEquals(89, names.size(), "chat 核心工具面应为 89: " + names);
             assertTrue(names.contains("goal_auto"));
             assertTrue(names.contains("task"), "只读子代理 task 必须与普通工具并存");
         } finally {

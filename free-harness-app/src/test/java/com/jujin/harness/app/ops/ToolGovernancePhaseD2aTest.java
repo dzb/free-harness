@@ -272,7 +272,7 @@ class ToolGovernancePhaseD2aTest {
             var face = registry.resolve(ChatAgent.SPEC, Ability.Bindings.of(Map.of(
                 "market", Market.CN, "account", "default", "userId", "d2a-face")));
 
-            assertEquals(85, face.tools().size(), "D2a 基线工具数（E1 后为 85）");
+            assertEquals(89, face.tools().size(), "D2a 基线工具数（E1 后为 85）");
             var names = face.tools().stream().map(ToolDef::name).toList();
             for (var t : face.tools()) {
                 assertNotNull(t.sideEffect(), "缺少分类: " + t.name());

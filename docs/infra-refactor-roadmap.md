@@ -75,8 +75,8 @@ Track D  Protocol & Isolation
 
 Track E  Research Factor Lab
   E1 Factor DSL registry + factor_create/validate/get/list   ✅
-  E2 factor_run + custom factor panel                        ⏳
-  E3 StrategySpec + custom profile scoring                   ⏳
+  E2 factor_run + DefaultCustomFactorScorer（500 code cap）  ✅
+  E3 screen_factor + custom profile 接入评分/面板            ⏳
 ```
 
 ## 已完成切片与提交

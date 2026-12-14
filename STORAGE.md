@@ -44,6 +44,7 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 │   └── attachments/{userId}/          #   chat 附件（chat 附件支持；内容不进会话历史）
 ├── profiles/{userId}.json             # 用户画像
 ├── factors/                           # 因子 DSL 资产（registry.json + custom/{id}/v*.json；0600）
+│   └── values/{runId}/{date}.json     # E2 因子运行截面值 + latest 指针（0600）
 ├── alerts.json.bak-migrated           # 旧版全局预警（已迁移到账户库 account_alerts，保留备份）
 ├── tui_history                        # TUI 命令历史
 ├── diagnosis/                         # 诊断域（JSONL 真源 + FTS 派生）
