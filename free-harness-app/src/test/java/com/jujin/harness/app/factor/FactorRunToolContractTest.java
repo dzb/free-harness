@@ -109,7 +109,9 @@ class FactorRunToolContractTest {
         assertTrue(registry.markValidated("rf", 1, "v").ok());
         var service = new com.jujin.harness.factor.run.DefaultFactorRunService(
             registry, new Fake(), dir.resolve("values"));
-        return new FactorRunAbility(service);
+        return new FactorRunAbility(service,
+            (pid, date, min, limit) -> Map.of("profileId", pid, "date", date,
+                "matched", 0, "rows", List.of()));
     }
 
     @Test
@@ -145,8 +147,12 @@ class FactorRunToolContractTest {
 
         var screen = tool(a, "screen_factor").executeReply(JsonUtils.parseObject(
             "{\"profileId\":\"p\",\"date\":\"" + D1 + "\"}"));
-        assertFalse(screen.ok());
-        assertTrue(screen.text().contains("NOT_IMPLEMENTED"), screen.text());
+        assertTrue(screen.ok(), screen.text());
+        var screenBody = JsonUtils.parseObject(screen.text());
+        assertEquals("p", screenBody.getString("profileId"));
+        assertEquals(D1, screenBody.getString("date"));
+        assertEquals(0, screenBody.getInt("matched"));
+        assertTrue(screenBody.getArray("rows").isEmpty());
     }
 
     @Test

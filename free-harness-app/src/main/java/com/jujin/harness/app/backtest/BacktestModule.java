@@ -94,6 +94,8 @@ public final class BacktestModule implements ModuleEx {
                         .allCnCodes())));
         b.bind(com.jujin.harness.factor.score.DefaultCustomFactorScorer.class)
             .to(com.jujin.harness.factor.score.DefaultCustomFactorScorer.class);
+        b.bind(com.jujin.harness.factor.score.CustomScoringProfileStore.class)
+            .to(c -> new com.jujin.harness.factor.score.CustomScoringProfileStore());
         b.bind(com.jujin.harness.factor.run.DefaultFactorRunService.class)
             .to(c -> new com.jujin.harness.factor.run.DefaultFactorRunService(
                 c.get(com.jujin.harness.factor.dsl.FactorDslRegistry.class),
@@ -106,6 +108,12 @@ public final class BacktestModule implements ModuleEx {
                 com.jujin.harness.kernel.DataLayout.factorsDir().resolve("values")));
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.app.factor.FactorLabAbility.class);
+        b.bind(com.jujin.harness.app.factor.CustomScreenService.class)
+            .to(c -> new com.jujin.harness.app.factor.DefaultCustomScreenService(
+                c.get(com.jujin.harness.factor.score.CustomScoringProfileStore.class),
+                c.get(BatchScoreEngine.class),
+                c.get(com.jujin.harness.factor.score.DefaultCustomFactorScorer.class),
+                c.get(com.jujin.harness.factor.run.DefaultFactorRunService.class)));
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.app.factor.FactorRunAbility.class);
 
@@ -140,6 +148,20 @@ public final class BacktestModule implements ModuleEx {
         routes.add(Route.get("/api/calibration/proposals", BacktestHandlers.CalibrationProposalsList.class));
         routes.add(Route.post("/api/calibration/proposals/{id}/decide",
             BacktestHandlers.CalibrationProposalDecide.class));
+
+        // E3 自定义画像/因子筛选
+        routes.add(Route.post("/api/factors/profiles",
+            com.jujin.harness.app.factor.FactorProfileHandlers.Create.class));
+        routes.add(Route.get("/api/factors/profiles",
+            com.jujin.harness.app.factor.FactorProfileHandlers.ListAll.class));
+        routes.add(Route.get("/api/factors/profiles/{id}",
+            com.jujin.harness.app.factor.FactorProfileHandlers.Get.class));
+        routes.add(Route.put("/api/factors/profiles/{id}",
+            com.jujin.harness.app.factor.FactorProfileHandlers.Update.class));
+        routes.add(Route.delete("/api/factors/profiles/{id}",
+            com.jujin.harness.app.factor.FactorProfileHandlers.Delete.class));
+        routes.add(Route.get("/api/screen/factor",
+            com.jujin.harness.app.factor.FactorProfileHandlers.ScreenFactor.class));
 
         // 回测事件 → 交易日志（按日净值）
         b.contribute(RuntimeHook.class).add("analysis.backtest.log", new RuntimeHook() {

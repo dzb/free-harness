@@ -168,6 +168,65 @@ public final class BatchScoreEngine {
         return scoreAll(maxStocks, "value");
     }
 
+    /**
+     * 自定义画像评分（E3）：内置 Factor + custom refs（来自 FactorRunService），
+     * 复用同一 K 线/基本面/流动性/ST 过滤；不改现有 scoreAll。
+     */
+    public com.jujin.harness.factor.score.CustomScoreBatch scoreAllCustom(
+            int maxStocks,
+            com.jujin.harness.factor.score.CustomScoringProfile profile,
+            com.jujin.harness.factor.score.CustomFactorScorer scorer,
+            com.jujin.harness.factor.run.FactorRunService runs,
+            LocalDate asOf,
+            java.util.function.BooleanSupplier cancelled) {
+        if (profile == null || scorer == null) {
+            throw new IllegalArgumentException("profile/scorer 不能为空");
+        }
+        var kline = readPool.klineStore();
+        var fin = readPool.fundamentalsStore();
+        var customKeys = profile.weights().keySet().stream()
+            .filter(k -> k.startsWith("custom:")).toList();
+        var results = new ArrayList<com.jujin.harness.factor.score.CustomStockScore>();
+        int scanned = 0, skipped = 0, errors = 0, dbRejected = 0;
+        for (String code : stockInfoIndex.allCnCodes()) {
+            if (cancelled != null && cancelled.getAsBoolean()) break;
+            scanned++;
+            try {
+                var identity = stockInfoIndex.getIdentity(code, asOf);
+                if (identity == null) { skipped++; continue; }
+                if (isStStock(identity.name())) { skipped++; continue; }
+                var bars = kline.query(code, Market.CN, KLineStore.Period.DAILY,
+                    asOf.minusDays(400), asOf, KLineStore.ADJUST_QFQ);
+                if (!UniverseFilter.isLiquid(code, asOf, bars)) { skipped++; continue; }
+                var fundLines = fin.queryHistoryStrict(code, asOf, 90, 16);
+                StockFactors factors = factorEngine.compute(identity, asOf, bars, fundLines);
+                if (factors.available() < 3) { skipped++; continue; }
+                var customValues = new LinkedHashMap<String, Double>();
+                for (String key : customKeys) {
+                    if (runs == null) continue;
+                    Double v = runs.values(key, asOf.toString()).get(code);
+                    if (v != null) customValues.put(key, v);
+                }
+                var score = scorer.score(factors, customValues, profile);
+                results.add(new com.jujin.harness.factor.score.CustomStockScore(
+                    code, identity.name(), score.score(), score.coverage(),
+                    score.missing()));
+            } catch (DbContention.DbRejectedException ignored) {
+                dbRejected++;
+            } catch (Exception e) {
+                errors++;
+                LOG.debug("Custom score failed for {}: {}", code, e.getMessage());
+            }
+        }
+        results.sort((a, b) -> Double.compare(b.score(), a.score()));
+        int scored = results.size();
+        if (maxStocks > 0 && results.size() > maxStocks) {
+            results = new ArrayList<>(results.subList(0, maxStocks));
+        }
+        return new com.jujin.harness.factor.score.CustomScoreBatch(results, scanned, scored,
+            skipped, errors, dbRejected);
+    }
+
     private static boolean isStStock(String name) {
         if (name == null || name.isBlank()) return true;
         var upper = name.toUpperCase().strip();

@@ -23,6 +23,21 @@
 - 明确 user 级共享：profile、documents/attachments、公共行情/诊断历史。
 - 文档 `docs/account-boundary.md`；后续 D2d-3 处理文件与密钥边界。
 
+## Unreleased — E3 自定义画像与因子筛选
+
+- `CustomScoringProfileStore`（factors/profiles/{id}.json 0600）：create/get/list；id/name/weights
+  校验；重复 id 冲突。
+- HTTP：POST/GET `/api/factors/profiles`、GET `/api/factors/profiles/{id}`、
+  GET `/api/screen/factor`（profileId/date/minScore/limit，404/400/200 matched=0 语义）。
+- `BatchScoreEngine.scoreAllCustom` + `CustomStockScore`：内置 Factor + custom refs 聚合，
+  复用 K 线/基本面/流动性/ST 过滤（不改 scoreAll）。
+- `CustomScreenService`/`DefaultCustomScreenService`；`screen_factor` 接实现并新增 minScore；
+  工具面保持 89；profile CRUD + 并发 CREATE_NEW/temp+ATOMIC_MOVE；筛选返回
+  scanned/scored/skipped/errors/dbRejected，未来日期/minScore/limit 严格拒绝。
+- 复审修复：profiles PUT/DELETE；create 用 CREATE_NEW 原子占位（并发冲突）；非数字权重 400；
+  `CustomScoreBatch`（scanned/scored/skipped/errors/dbRejected）经 API/工具暴露；screen 拒绝未来
+  date、minScore 有限 0–100、limit 1–100；profiles/screen 端点统一 AdminAuth。
+
 ## Unreleased — E2 因子运行与自定义评分
 
 - `DefaultCustomFactorScorer`：内置 Factor 名 + custom:<id>@vN 权重，50 基线/|w| 归一，
@@ -31,7 +46,7 @@
   FAILED/CANCELLED）；submit 前校验日期/参数/窗口/universe/codes（≤500，超 250 交易日拒绝）；
   cancel 同步 CAS；values 只读最近 COMPLETED run，`valuesOf(runId,date)` 按运行隔离；
   值文件 `values/{runId}/{date}.json` 0600，先写全部再发布内存/latest，失败 FAILED 不部分发布。
-- `FactorRunAbility` 接真实 service（factor_run/status/cancel；screen_factor 明确未实现），
+- `FactorRunAbility` 接真实 service（factor_run/status/cancel；screen_factor 由 E3 接实现），
   BacktestModule 绑定并注册 `factor-run`；chat 工具面 85→89（能力池 32/chat 30）。
 
 ## Unreleased — E1 因子 DSL（注册表 + create/validate）

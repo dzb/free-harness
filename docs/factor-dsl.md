@@ -1,6 +1,6 @@
 # 因子 DSL v1 设计
 
-> 状态：**v1 部分实现**（2026-12-14）：`factor_create`/`factor_validate`/`factor_get`/`factor_list` 已接入；E2 的 `factor_run` 与自定义评分器已接入，`screen_factor`/面板/评分链路尚未完成。
+> 状态：**v1 部分实现**（2026-12-14）：`factor_create`/`factor_validate`/`factor_get`/`factor_list` 已接入；E2 的 `factor_run` 与自定义评分器已接入，`screen_factor` 与自定义评分筛选已接入；因子面板/回测链路尚未完成。
 > 范围：Agent 在对话中设计、校验、保存**因子表达式**；不包含任意 Python/JS 脚本执行，
 > 也不包含自定义策略的完整执行规则。
 > 目标：把“用户描述 → Agent 写 DSL → 静态校验 → 样本数据校验 → 保存 draft”做成
@@ -513,7 +513,7 @@ factor_validate
 
 - 求值在宿主进程内，但只执行白名单 AST；**不调用 shell、不加载用户类、不反射**。
 - 截面函数按 `date` 分组；时间序列按 `code` 分组；两者不混用。
-- `factor_run` 已在 E2 接入异步 job（E2 批算上限 500 个代码/250 个交易日；显式 codes 可限定）；`screen_factor` 尚未实现。
+- `factor_run` 已在 E2 接入异步 job（E2 批算上限 500 个代码/250 个交易日；显式 codes 可限定）；`screen_factor` 已接 `CustomScreenService`。
 - 自定义评分已有 `DefaultCustomFactorScorer`，但尚未接入 `BatchScoreEngine`/因子面板；后续缓存 key 预留为
   `sourceHash + dslVersion + dataRevision + params + universe`。当前 draft
   **不可被评分/回测引用**，Agent 不得向用户承诺“已可用于评分”。

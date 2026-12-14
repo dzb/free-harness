@@ -13,19 +13,23 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 因子运行工具（E2）：factor_run/status/cancel 接 DefaultFactorRunService；
- * screen_factor 仍明确报未实现，等自定义筛选切片接入。
+ * 因子运行/筛选工具：factor_run/status/cancel 接 DefaultFactorRunService；
+ * screen_factor 接 CustomScreenService（E3）。
  */
 public final class FactorRunAbility implements Ability {
 
     private final DefaultFactorRunService service;
+    private final CustomScreenService screen;
 
-    /** 契约发现/schema 测试用。 */
-    public FactorRunAbility() { this(null); }
+    /** 契约发现/schema 测试用（执行返回 NOT_CONFIGURED）。 */
+    public FactorRunAbility() { this(null, null); }
+
+    public FactorRunAbility(DefaultFactorRunService service) { this(service, null); }
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public FactorRunAbility(DefaultFactorRunService service) {
+    public FactorRunAbility(DefaultFactorRunService service, CustomScreenService screen) {
         this.service = service;
+        this.screen = screen;
     }
 
     @Override public String id() { return "factor-run"; }
@@ -33,7 +37,7 @@ public final class FactorRunAbility implements Ability {
 
     @Override
     public String whenToUse() {
-        return "需要异步运行已校验/已发布的自定义因子并查询状态时使用；screen_factor 尚未实现。";
+        return "需要异步运行已校验/已发布的自定义因子、查询状态，或按自定义评分画像筛选时使用。";
     }
 
     @Override
@@ -113,15 +117,47 @@ public final class FactorRunAbility implements Ability {
                 })
                 .build(),
             ToolDef.builder("screen_factor")
-                .description("按自定义评分画像筛选股票（本切片尚未实现，会明确报错）。")
+                .description("按自定义评分画像筛选股票：加载画像、计算内置+自定义因子评分，返回 score 降序候选。")
                 .param("profileId", "自定义画像 id")
                 .param("date", "YYYY-MM-DD")
-                .param("limit", "integer", false, "返回数量")
+                .param("minScore", "number", false, "最低分（0-100）")
+                .param("limit", "integer", false, "返回数量（1-100）")
                 .readOnly()
                 .heavy()
                 .timeoutMs(120_000)
-                .executor(args -> reply(fail("NOT_IMPLEMENTED",
-                    "screen_factor 未实现（E2 仅提供运行骨架）")))
+                .executor(args -> {
+                    if (screen == null) return reply(fail("NOT_CONFIGURED", "筛选服务未配置"));
+                    String profileId = args.getString("profileId");
+                    String date = args.getString("date");
+                    if (profileId == null || profileId.isBlank() || date == null
+                        || date.isBlank()) {
+                        return reply(fail("INVALID_ARGUMENT", "profileId/date 必填"));
+                    }
+                    try {
+                        var asOf = java.time.LocalDate.parse(date);
+                        if (asOf.isAfter(com.jujin.harness.market.TimeUtils.nowCn())) {
+                            return reply(fail("INVALID_ARGUMENT", "date 不得晚于今天"));
+                        }
+                        Double minScore = args.getDouble("minScore");
+                        if (minScore != null && (!Double.isFinite(minScore)
+                            || minScore < 0 || minScore > 100)) {
+                            return reply(fail("INVALID_ARGUMENT", "minScore 需在 0-100"));
+                        }
+                        Integer limit = args.getInt("limit");
+                        if (limit != null && (limit < 1 || limit > 100)) {
+                            return reply(fail("INVALID_ARGUMENT", "limit 需在 1-100"));
+                        }
+                        var result = screen.screen(profileId, date, minScore, limit);
+                        if (result == null) {
+                            return reply(fail("INVALID_ARGUMENT", "画像不存在: " + profileId));
+                        }
+                        var body = new LinkedHashMap<String, Object>(result);
+                        body.put("ok", true);
+                        return ToolReply.ok(JsonUtils.toJson(body));
+                    } catch (IllegalArgumentException e) {
+                        return reply(fail("INVALID_ARGUMENT", message(e)));
+                    }
+                })
                 .build()
         );
     }
