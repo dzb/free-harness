@@ -1,6 +1,6 @@
 # DSL 生命周期管理基座
 
-> 状态：**部分实现**（2026-12-14）：`FactorDslRegistry` 的 create/get/list/状态迁移已落地；usage/GC/HTTP 管理面仍按本稿待实现。
+> 状态：**E5c-3 已实现**（2026-12-16）：`FactorDslRegistry` 的 create/get/list/状态迁移、usage 引用索引、审计、GC/purge、HTTP 生命周期管理面均已落地（`FactorLifecycleHandlers`）；`StrategySpec` 仍预留未实现；不新增 chat 工具（工具面保持 89）。
 > 目标：为因子 DSL（以及后续 StrategySpec）提供统一的识别、版本、状态、引用、
 > 废弃和清理能力；不让每个消费方各自维护一套“哪些定义还能用”的判断。
 > 当前范围：只落地 `factor-dsl`；`strategy-spec` 预留同一套接口，不提前实现。
@@ -327,3 +327,72 @@ factor_purge       # admin-only
 - 旧 `dslVersion` 源码不会由新 parser 静默解释
 - 所有状态变化有审计，sourceHash 可追溯
 - GC 不删除历史回测 provenance
+
+## 十三、当前实现（E5c-3）
+
+- **usage 存储**：`factors/usage/{id}.json`（0600 原子写），`entries[]` 每项
+  `{ref, subjectKind, subjectRef, active, firstSeenAt, lastSeenAt}`。
+  - `recordUsage(subjectKind, subjectRef, factorRefs, active)`：factorRefs 接受
+    `custom:id@vN`/`id`/`id@vN` 并归一为 `custom:id@vN`；无效/不存在 ref 先校验并抛
+    `IllegalArgumentException`（记录时明确拒绝，不静默忽略）。`active=true` 按
+    subjectKind+subjectRef 替换 active 集合（被移除 active 置 false 保留 historical）；
+    `active=false` 只 upsert historical（已有记录仅更新 lastSeenAt，不改 active）。
+    写失败 **fail-closed**：按快照恢复本次已写/改的 usage 文件（新建的删除、已有的恢复原内容）
+    并抛 `IllegalStateException`；`validateUsageRefs(List)` 供 profile store 写文件前预校验。
+  - `usage(id)` 返回扁平记录；`usageReport(id, version)` 返回
+    `{ref, active:[{kind,ref}], historical:[{kind,ref}], lastUsedAt}`（version 缺省最新；
+    lastUsedAt 为 ISO 时间或 null）；`hasActiveUsage(id, version)`。
+- **审计**：`auditFile()` = `factors` 同级 `audit/factors.jsonl`（root 无 parent 时
+  `root/audit/factors.jsonl`），0600 JSONL（首次创建用 POSIX 权限属性原子建文件）；
+  事件字段 `{action,id,version,ref,sourceHash,oldStatus,newStatus,reason,ts,actor,sourceLength}`
+  （action: created/validated/published/deprecated/restored/disabled/retired/deleted/purged；
+  actor=画像/因子 owner 或调用方 actor 或 system；绝不写 source，只写 sourceLength）。审计追加失败
+  记 WARN；`deprecate` 要求 reason 非空（否则 INVALID_ARGUMENT）；`retire`/`delete` 在
+  `transition` 的同一 `synchronized(lock)` 区间内检查 active 引用并返回 `IN_USE`（检查+写入原子，
+  无 TOCTOU；gc 同样走该路径）。
+- **GC**：保留期系统属性 `factor.gc.draftDays`(90)/`validatedDays`(180)/
+  `deprecatedDays`(365)/`retiredDays`(730)/`deletedDays`(730)，负/非法回落默认；
+  `gcPreview([nowMillis])` 返回 `{generatedAt,candidates:[{id,version,ref,status,action,
+  ageDays,reason}],counts:{delete,retire,purge}}`（draft/validated 过期且无 active →
+  delete；deprecated → retire；retired/deleted → purge）。`gc(dryRun, actor)` 返回
+  `{dryRun,candidates,applied}`，非 dryRun 执行 delete/retire/purge 候选。
+- **purge**：`purge(dryRun, actor)` 只处理 retired/deleted 过期且无 active 引用；dryRun
+  `{dryRun:true,candidates,purged:[]}` 不改动；实际执行顺序：先读取 artifact 文件字节 → 删除
+  `custom/{id}/v{version}.json`（不存在也可；删除失败立即返回不修改 registry、不写 tombstone）→
+  写无源码 PURGED registry（`DslArtifact.withPurged`：source/description 清空，`toMap()` 对
+  PURGED 不输出 source；写失败尝试恢复刚删的 artifact 文件并返回失败）→ 追加
+  `{root}/tombstones.jsonl` 与审计（写入失败记入返回的 `warnings`，不静默）。PURGED 后
+  `resolve()` 返回 null、`registry.json`/`get` 不含源码；`list`/HTTP 列表摘要不含 source（详情
+  GET 仍可含 source，PURGED 除外）。purge/gc 返回含 `warnings`/`errors` 数组；失败按版本隔离
+  不破坏其他版本；无 active 阻断。
+- **引用登记集成**：`CustomScoringProfileStore(root, registry)` 在 create/update/delete
+  写文件前先 `validateUsageRefs`（无效/悬空 custom ref → IAE 400，不落盘）；create/update 登记
+  active `scoring-profile / profile:<id>`（替换当前 active 集合），delete 清除 active；
+  usage 写失败 fail-closed 且可观测：create 删除新文件、update 恢复旧内容、delete 恢复旧文件后
+  抛 `IllegalStateException`（不留“画像已落盘但 active 丢失/残留”状态）；1 参构造
+  registry=null 保持测试隔离（不登记 usage）。`BacktestRunService` submit 带 pinned profile 登记 historical
+  `backtest-run / backtest:<jobId>`，同步 execute 登记 `backtest:sync-<uuid>`；
+  `DefaultFactorRunService` 全市场写面板后登记 historical
+  `factor-panel / panel:<runId>`（均不 blocking purge）。
+- **HTTP**（`FactorLifecycleHandlers`，全部 `AdminAuth.requireStrict`，不新增 chat 工具；
+  malformed/IO 错误 body 一律 400 且不继续状态迁移；`version` query/body 严格正整数（拒绝小数/
+  非数字/溢出/负数/0）；usage 指定不存在 version → 404；列表未知 status/非法 limit → 400；
+  create 校验 name 1-80/description≤500/tags≤10 且每个 1-32）：
+  `GET /api/factors?status&tag&limit`、`GET /api/factors/{id}?version=`、
+  `POST /api/factors`（201）、`GET /api/factors/{id}/usage`（404 不存在）、
+  `POST /api/factors/{id}/{publish|deprecate|restore|disable|retire}`、
+  `DELETE /api/factors/{id}/draft`、`GET /api/factors/purge/preview`、
+  `POST /api/factors/purge` 与 `POST /api/factors/gc`（body 必须显式 boolean dryRun，
+  否则 400）。错误映射：NOT_FOUND 404 / IN_USE 409 / INVALID_ARGUMENT 400 /
+  CONFLICT 409 / STORE_ERROR 500；静态段路由先于 `/{id}` 注册，不影响
+  `/api/factors/profiles`。
+
+## 十四、未实现/边界（E5c-3）
+
+- 未实现备份流程（docs 中“备份完成”仅作为未来 purge 前置审批语义记录；当前 purge 不生成备份）、
+  `archive/` 目录归档、`locks/` per-id 文件锁（仍用进程内 synchronized，单实例部署假设）。
+- HTTP `/api/factors/{id}/versions` 与 `/api/factors/{id}/validate` 不在 E5c-3 范围（列表用
+  `GET /api/factors`，校验仍走 `factor_validate` 工具/服务）。
+- factor-panel 引用登记为 historical provenance（`factor-panel / panel:<runId>`），面板清理/裁剪
+  后仍保留，用于追溯不阻塞 purge；backtest-run 同为 historical。
+- usage 写入失败 fail-closed（恢复快照并抛异常）；profile store 在其上做文件回滚并抛出可观测异常。

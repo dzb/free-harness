@@ -12,6 +12,7 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -42,6 +43,9 @@ public final class FactorDslRegistry {
     private static final class RegistryCorrupt extends RuntimeException {
         RegistryCorrupt(String m) { super(m); }
     }
+
+    private static final org.slf4j.Logger LOG =
+        org.slf4j.LoggerFactory.getLogger(FactorDslRegistry.class);
 
     private final Path root;
     private final Object lock = new Object();
@@ -97,6 +101,7 @@ public final class FactorDslRegistry {
                 writeArtifact(artifact);
                 existing.add(artifact);
                 writeRegistry(existing);
+                audit("created", artifact, null, artifact.status().wire(), null);
             } catch (IOException e) {
                 return Result.error("STORE_ERROR", "因子写入失败: " + e.getMessage());
             }
@@ -129,7 +134,8 @@ public final class FactorDslRegistry {
             catch (NumberFormatException e) { return null; }
             raw = raw.substring(0, at);
         }
-        return get(raw, version);
+        var a = get(raw, version);
+        return a != null && a.status() == DslStatus.PURGED ? null : a;
     }
 
     public List<DslArtifact> list(String status, String tag, Integer limit) {
@@ -159,8 +165,11 @@ public final class FactorDslRegistry {
     }
 
     public Result deprecate(String id, int version, String reason, String replacementRef) {
-        return transition(id, version, DslStatus.DEPRECATED, reason, replacementRef,
-            a -> a.withDeprecation(reason, replacementRef, System.currentTimeMillis()));
+        if (reason == null || reason.isBlank()) {
+            return Result.error("INVALID_ARGUMENT", "deprecate 需要 reason");
+        }
+        return transition(id, version, DslStatus.DEPRECATED, reason.strip(), replacementRef,
+            a -> a.withDeprecation(reason.strip(), replacementRef, System.currentTimeMillis()));
     }
 
     public Result disable(String id, int version) {
@@ -184,17 +193,612 @@ public final class FactorDslRegistry {
             a -> a.withStatus(DslStatus.RETIRED, System.currentTimeMillis()));
     }
 
-    /** 删除 draft/validated（软删除 tombstone）。 */
+    /** 删除 draft/validated（软删除 tombstone）；有 active 引用拒绝（transition 锁内原子检查）。 */
     public Result delete(String id, int version) {
         return transition(id, version, DslStatus.DELETED, null, null,
             a -> a.withStatus(DslStatus.DELETED, System.currentTimeMillis()));
     }
 
-    /** 引用索引（预留；本切片为空实现）。 */
-    public List<Map<String, Object>> usage(String id) { return List.of(); }
+    // ── 引用索引（usage）──────────────────────────────────
 
-    /** GC 预演（预留；本切片不做清理）。 */
-    public Map<String, Object> gcPreview() { return Map.of("candidates", List.of()); }
+    /** 审计文件：factors 同级 audit/factors.jsonl（root 无 parent 时 root/audit/factors.jsonl）。 */
+    public Path auditFile() {
+        Path parent = root.toAbsolutePath().getParent();
+        return (parent == null ? root : parent).resolve("audit").resolve("factors.jsonl");
+    }
+
+    private Path usageDir() { return root.resolve("usage"); }
+
+    private Path usageFile(String id) { return usageDir().resolve(id + ".json"); }
+
+    private static String normalizeRef(FactorDslRegistry reg, String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new IllegalArgumentException("无效因子引用: " + raw);
+        }
+        var a = reg.resolve(raw);
+        if (a == null) throw new IllegalArgumentException("因子引用不存在: " + raw);
+        return "custom:" + a.id() + "@" + a.version();
+    }
+
+    private List<Map<String, Object>> readUsageEntries(String id) {
+        Path f = usageFile(id);
+        if (!Files.isRegularFile(f)) return new ArrayList<>();
+        try {
+            var o = JsonUtils.parseObject(Files.readString(f, StandardCharsets.UTF_8));
+            var out = new ArrayList<Map<String, Object>>();
+            var arr = o != null ? o.getArray("entries") : null;
+            if (arr != null) {
+                for (Object e : arr.toList()) {
+                    if (e instanceof Map<?, ?> m) {
+                        @SuppressWarnings("unchecked") var mm = (Map<String, Object>) m;
+                        out.add(new LinkedHashMap<>(mm));
+                    }
+                }
+            }
+            return out;
+        } catch (Exception e) {
+            return new ArrayList<>();
+        }
+    }
+
+    private void writeUsageEntries(String id, List<Map<String, Object>> entries) throws IOException {
+        Files.createDirectories(usageDir());
+        var m = new LinkedHashMap<String, Object>();
+        m.put("id", id);
+        m.put("entries", entries);
+        AtomicWrite.writePrivate(usageFile(id), JsonUtils.toPrettyJson(m) + "\n");
+    }
+
+    private String idOfRef(String ref) {
+        String raw = ref.startsWith("custom:") ? ref.substring("custom:".length()) : ref;
+        int at = raw.lastIndexOf('@');
+        return at > 0 ? raw.substring(0, at) : raw;
+    }
+
+    /** 校验并归一 refs（无效/不存在即抛 IAE）；供 profile store 写文件前调用。 */
+    public void validateUsageRefs(List<String> factorRefs) {
+        if (factorRefs == null) return;
+        for (String r : factorRefs) normalizeRef(this, r);
+    }
+
+    /**
+     * 登记引用。factorRefs 接受 custom:id@vN / id / id@vN（归一为 custom:id@vN）；
+     * 无效/不存在 ref 抛 IllegalArgumentException（写前校验）。
+     * active=true：按 subjectKind+subjectRef 替换 active 集合（提供当前全部 active refs；
+     * 被移除的 active 置 false 保留 historical）。active=false：只 upsert historical，
+     * 不影响其他 active。
+     * 写入失败 fail-closed：按快照恢复本次已写/改的 usage 文件并抛 IllegalStateException。
+     */
+    public void recordUsage(String subjectKind, String subjectRef, List<String> factorRefs,
+                            boolean active) {
+        if (subjectKind == null || subjectKind.isBlank() || subjectRef == null
+            || subjectRef.isBlank()) {
+            throw new IllegalArgumentException("subjectKind/subjectRef 不能为空");
+        }
+        var normalized = new LinkedHashSet<String>();
+        if (factorRefs != null) {
+            for (String r : factorRefs) normalized.add(normalizeRef(this, r));
+        }
+        long now = System.currentTimeMillis();
+        synchronized (lock) {
+            var byId = new LinkedHashMap<String, List<String>>();
+            for (String ref : normalized) byId.computeIfAbsent(idOfRef(ref), k -> new ArrayList<>()).add(ref);
+            var planned = new LinkedHashMap<String, List<Map<String, Object>>>();
+            var snapshots = new LinkedHashMap<String, String>(); // null value = 原不存在
+            if (active) {
+                var allIds = new LinkedHashSet<String>(byId.keySet());
+                if (Files.isDirectory(usageDir())) {
+                    try (var files = Files.list(usageDir())) {
+                        for (Path f : files.toList()) {
+                            String n = f.getFileName().toString();
+                            if (n.endsWith(".json")) allIds.add(n.substring(0, n.length() - 5));
+                        }
+                    } catch (IOException e) {
+                        throw new IllegalStateException("读取 usage 目录失败: " + e.getMessage(), e);
+                    }
+                }
+                for (String id : allIds) {
+                    var entries = readUsageEntries(id);
+                    var refsForId = new LinkedHashSet<>(byId.getOrDefault(id, List.of()));
+                    boolean changed = false;
+                    var matched = new LinkedHashSet<String>();
+                    for (var e : entries) {
+                        if (subjectKind.equals(e.get("subjectKind"))
+                            && subjectRef.equals(e.get("subjectRef"))
+                            && e.get("ref") instanceof String r) {
+                            matched.add(r);
+                            if (refsForId.contains(r)) {
+                                e.put("active", true);
+                                e.put("lastSeenAt", now);
+                                changed = true;
+                            } else if (Boolean.TRUE.equals(e.get("active"))) {
+                                e.put("active", false);
+                                changed = true;
+                            }
+                        }
+                    }
+                    for (String r : refsForId) {
+                        if (matched.contains(r)) continue;
+                        var e = new LinkedHashMap<String, Object>();
+                        e.put("ref", r);
+                        e.put("subjectKind", subjectKind);
+                        e.put("subjectRef", subjectRef);
+                        e.put("active", true);
+                        e.put("firstSeenAt", now);
+                        e.put("lastSeenAt", now);
+                        entries.add(e);
+                        changed = true;
+                    }
+                    if (changed) {
+                        planned.put(id, entries);
+                        snapshots.put(id, rawSnapshot(id));
+                    }
+                }
+            } else {
+                for (var group : byId.entrySet()) {
+                    String id = group.getKey();
+                    var entries = readUsageEntries(id);
+                    boolean changed = false;
+                    for (String ref : group.getValue()) {
+                        Map<String, Object> found = null;
+                        for (var e : entries) {
+                            if (ref.equals(e.get("ref")) && subjectKind.equals(e.get("subjectKind"))
+                                && subjectRef.equals(e.get("subjectRef"))) {
+                                found = e;
+                                break;
+                            }
+                        }
+                        if (found != null) {
+                            found.put("lastSeenAt", now);
+                            changed = true;
+                        } else {
+                            var e = new LinkedHashMap<String, Object>();
+                            e.put("ref", ref);
+                            e.put("subjectKind", subjectKind);
+                            e.put("subjectRef", subjectRef);
+                            e.put("active", false);
+                            e.put("firstSeenAt", now);
+                            e.put("lastSeenAt", now);
+                            entries.add(e);
+                            changed = true;
+                        }
+                    }
+                    if (changed) {
+                        planned.put(id, entries);
+                        snapshots.put(id, rawSnapshot(id));
+                    }
+                }
+            }
+            var written = new ArrayList<String>();
+            try {
+                for (var e : planned.entrySet()) {
+                    writeUsageEntries(e.getKey(), e.getValue());
+                    written.add(e.getKey());
+                }
+            } catch (IOException | RuntimeException e) {
+                for (String id : written) restoreSnapshot(id, snapshots.get(id));
+                throw new IllegalStateException("使用登记写入失败: " + e.getMessage(), e);
+            }
+        }
+    }
+
+    private String rawSnapshot(String id) {
+        Path f = usageFile(id);
+        if (!Files.isRegularFile(f)) return null;
+        try {
+            return Files.readString(f, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("读取 usage 快照失败: " + e.getMessage(), e);
+        }
+    }
+
+    private void restoreSnapshot(String id, String raw) {
+        try {
+            if (raw == null) Files.deleteIfExists(usageFile(id));
+            else AtomicWrite.writePrivate(usageFile(id), raw);
+        } catch (IOException e) {
+            LOG.warn("恢复 usage 快照失败（{}）: {}", id, e.getMessage());
+        }
+    }
+
+    /** 扁平引用记录（该 factor id 全部版本，含 active/historical）。 */
+    public List<Map<String, Object>> usage(String id) {
+        synchronized (lock) {
+            var out = new ArrayList<Map<String, Object>>();
+            for (var e : readUsageEntries(id)) out.add(new LinkedHashMap<>(e));
+            return out;
+        }
+    }
+
+    /** 某版本使用报告：{ref, active:[{kind,ref}], historical:[{kind,ref}], lastUsedAt}。 */
+    public Map<String, Object> usageReport(String id, Integer version) {
+        synchronized (lock) {
+            int ver = version != null ? version : 0;
+            if (version == null) {
+                var latest = get(id, null);
+                ver = latest != null ? latest.version() : 0;
+            }
+            String ref = "custom:" + id + "@" + ver;
+            var active = new ArrayList<Map<String, Object>>();
+            var historical = new ArrayList<Map<String, Object>>();
+            long lastUsed = -1L;
+            for (var e : readUsageEntries(id)) {
+                if (!ref.equals(e.get("ref"))) continue;
+                var item = new LinkedHashMap<String, Object>();
+                item.put("kind", e.get("subjectKind"));
+                item.put("ref", e.get("subjectRef"));
+                if (Boolean.TRUE.equals(e.get("active"))) active.add(item);
+                else historical.add(item);
+                if (e.get("lastSeenAt") instanceof Number n && n.longValue() > lastUsed) {
+                    lastUsed = n.longValue();
+                }
+            }
+            var out = new LinkedHashMap<String, Object>();
+            out.put("ref", ref);
+            out.put("active", active);
+            out.put("historical", historical);
+            out.put("lastUsedAt", lastUsed < 0 ? null
+                : java.time.Instant.ofEpochMilli(lastUsed).toString());
+            return out;
+        }
+    }
+
+    public boolean hasActiveUsage(String id, int version) {
+        synchronized (lock) {
+            String ref = "custom:" + id + "@" + version;
+            for (var e : readUsageEntries(id)) {
+                if (ref.equals(e.get("ref")) && Boolean.TRUE.equals(e.get("active"))) return true;
+            }
+            return false;
+        }
+    }
+
+    // ── GC / purge ───────────────────────────────────────
+
+    private static long daysProp(String name, long def) {
+        String raw = System.getProperty(name);
+        if (raw == null || raw.isBlank()) return def;
+        try {
+            long v = Long.parseLong(raw.strip());
+            return v < 0 ? def : v;
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+
+    /** GC 预演：按状态保留期 + 无 active 引用生成候选。 */
+    public Map<String, Object> gcPreview() { return gcPreview(System.currentTimeMillis()); }
+
+    public Map<String, Object> gcPreview(long nowMillis) {
+        long draftDays = daysProp("factor.gc.draftDays", 90);
+        long validatedDays = daysProp("factor.gc.validatedDays", 180);
+        long deprecatedDays = daysProp("factor.gc.deprecatedDays", 365);
+        long retiredDays = daysProp("factor.gc.retiredDays", 730);
+        long deletedDays = daysProp("factor.gc.deletedDays", 730);
+        synchronized (lock) {
+            List<DslArtifact> all;
+            try { all = loadAll(false); } catch (RegistryCorrupt e) { all = List.of(); }
+            var candidates = new ArrayList<Map<String, Object>>();
+            long cDelete = 0, cRetire = 0, cPurge = 0;
+            var sorted = new ArrayList<>(all);
+            sorted.sort(Comparator.comparing(DslArtifact::id).thenComparingInt(DslArtifact::version));
+            for (var a : sorted) {
+                long keepDays;
+                String action;
+                switch (a.status()) {
+                    case DRAFT -> { keepDays = draftDays; action = "delete"; }
+                    case VALIDATED -> { keepDays = validatedDays; action = "delete"; }
+                    case DEPRECATED -> { keepDays = deprecatedDays; action = "retire"; }
+                    case RETIRED -> { keepDays = retiredDays; action = "purge"; }
+                    case DELETED -> { keepDays = deletedDays; action = "purge"; }
+                    default -> { continue; }
+                }
+                long ageMs = Math.max(0L, nowMillis - a.updatedAt());
+                long ageDays = ageMs / 86_400_000L;
+                if (ageDays < keepDays) continue;
+                if (hasActiveUsage(a.id(), a.version())) continue;
+                var c = new LinkedHashMap<String, Object>();
+                c.put("id", a.id());
+                c.put("version", a.version());
+                c.put("ref", "custom:" + a.id() + "@" + a.version());
+                c.put("status", a.status().wire());
+                c.put("action", action);
+                c.put("ageDays", ageDays);
+                c.put("reason", a.status().wire() + " 超过保留期 " + keepDays + " 天且无 active 引用");
+                candidates.add(c);
+                switch (action) {
+                    case "delete" -> cDelete++;
+                    case "retire" -> cRetire++;
+                    default -> cPurge++;
+                }
+            }
+            var counts = new LinkedHashMap<String, Object>();
+            counts.put("delete", cDelete);
+            counts.put("retire", cRetire);
+            counts.put("purge", cPurge);
+            var out = new LinkedHashMap<String, Object>();
+            out.put("generatedAt", nowMillis);
+            out.put("candidates", candidates);
+            out.put("counts", counts);
+            return out;
+        }
+    }
+
+    /** GC：dryRun 只预览；非 dryRun 依次执行 delete/retire/purge 候选，返回 {dryRun,candidates,applied,warnings,errors}。 */
+    public Map<String, Object> gc(boolean dryRun, String actor) {
+        var preview = gcPreview();
+        @SuppressWarnings("unchecked")
+        var candidates = (List<Map<String, Object>>) preview.get("candidates");
+        var out = new LinkedHashMap<String, Object>();
+        out.put("dryRun", dryRun);
+        out.put("candidates", candidates);
+        var applied = new ArrayList<Map<String, Object>>();
+        var warnings = new ArrayList<Map<String, Object>>();
+        var errors = new ArrayList<Map<String, Object>>();
+        out.put("applied", applied);
+        out.put("warnings", warnings);
+        out.put("errors", errors);
+        if (dryRun) return out;
+        for (var c : candidates) {
+            String id = String.valueOf(c.get("id"));
+            int version = ((Number) c.get("version")).intValue();
+            String action = String.valueOf(c.get("action"));
+            if ("purge".equals(action)) {
+                var po = purgeOne(id, version, actor);
+                for (var w : po.warnings) {
+                    var wm = new LinkedHashMap<String, Object>();
+                    wm.put("id", id); wm.put("version", version); wm.put("warning", w);
+                    warnings.add(wm);
+                }
+                for (var er : po.errors) {
+                    var em = new LinkedHashMap<String, Object>();
+                    em.put("id", id); em.put("version", version); em.put("error", er);
+                    errors.add(em);
+                }
+                var m = new LinkedHashMap<String, Object>(c);
+                m.put("ok", po.ok);
+                if (!po.ok && !po.errors.isEmpty()) m.put("error", po.errors.get(0));
+                applied.add(m);
+            } else {
+                FactorDslRegistry.Result r = "retire".equals(action)
+                    ? retire(id, version) : delete(id, version);
+                var m = new LinkedHashMap<String, Object>(c);
+                m.put("ok", r.ok());
+                if (!r.ok()) {
+                    m.put("code", r.code());
+                    var em = new LinkedHashMap<String, Object>();
+                    em.put("id", id); em.put("version", version); em.put("code", r.code());
+                    em.put("error", r.message());
+                    errors.add(em);
+                }
+                applied.add(m);
+            }
+        }
+        return out;
+    }
+
+    private List<Map<String, Object>> purgeCandidates() {
+        var preview = gcPreview();
+        @SuppressWarnings("unchecked")
+        var candidates = (List<Map<String, Object>>) preview.get("candidates");
+        var out = new ArrayList<Map<String, Object>>();
+        for (var c : candidates) {
+            if ("purge".equals(c.get("action"))) out.add(new LinkedHashMap<>(c));
+        }
+        return out;
+    }
+
+    /** purge：只处理 retired/deleted 过期且无 active；dryRun 不改动。 */
+    public Map<String, Object> purge(boolean dryRun, String actor) {
+        var candidates = purgeCandidates();
+        var out = new LinkedHashMap<String, Object>();
+        out.put("dryRun", dryRun);
+        out.put("candidates", candidates);
+        var purged = new ArrayList<Map<String, Object>>();
+        var warnings = new ArrayList<Map<String, Object>>();
+        var errors = new ArrayList<Map<String, Object>>();
+        out.put("purged", purged);
+        out.put("warnings", warnings);
+        out.put("errors", errors);
+        if (dryRun) return out;
+        for (var c : candidates) {
+            String id = String.valueOf(c.get("id"));
+            int version = ((Number) c.get("version")).intValue();
+            var po = purgeOne(id, version, actor);
+            for (var w : po.warnings) {
+                var wm = new LinkedHashMap<String, Object>();
+                wm.put("id", id); wm.put("version", version); wm.put("warning", w);
+                warnings.add(wm);
+            }
+            for (var er : po.errors) {
+                var em = new LinkedHashMap<String, Object>();
+                em.put("id", id); em.put("version", version); em.put("error", er);
+                errors.add(em);
+            }
+            if (po.ok) purged.add(new LinkedHashMap<>(c));
+        }
+        return out;
+    }
+
+    private record PurgeOutcome(boolean ok, java.util.List<String> warnings,
+                                java.util.List<String> errors) { }
+
+    /**
+     * 单版本 purge：无 active 阻断；先读取并删除 artifact 文件（失败即返回且不改 registry、
+     * 不写 tombstone）→ 写无源码 PURGED registry（失败尝试恢复 artifact 文件）→ 追加
+     * tombstones.jsonl + audit（失败记入 warnings）。
+     */
+    private PurgeOutcome purgeOne(String id, int version, String actor) {
+        synchronized (lock) {
+            var warnings = new java.util.ArrayList<String>();
+            var errors = new java.util.ArrayList<String>();
+            if (hasActiveUsage(id, version)) {
+                errors.add("因子存在 active 引用，不能 purge: custom:" + id + "@" + version);
+                return new PurgeOutcome(false, warnings, errors);
+            }
+            ArrayList<DslArtifact> all;
+            try { all = new ArrayList<>(loadAll(true)); }
+            catch (RegistryCorrupt e) {
+                errors.add("registry 损坏: " + e.getMessage());
+                return new PurgeOutcome(false, warnings, errors);
+            }
+            int index = -1;
+            for (int i = 0; i < all.size(); i++) {
+                if (all.get(i).id().equals(id) && all.get(i).version() == version) index = i;
+            }
+            if (index < 0) {
+                errors.add("因子不存在: " + id + "@" + version);
+                return new PurgeOutcome(false, warnings, errors);
+            }
+            var cur = all.get(index);
+            if (cur.status() != DslStatus.RETIRED && cur.status() != DslStatus.DELETED) {
+                errors.add("仅 retired/deleted 可 purge: " + cur.status().wire());
+                return new PurgeOutcome(false, warnings, errors);
+            }
+            Path artifactFile = root.resolve("custom").resolve(id).resolve("v" + version + ".json");
+            byte[] saved = null;
+            boolean existed = false;
+            try {
+                if (Files.isRegularFile(artifactFile)) {
+                    saved = Files.readAllBytes(artifactFile);
+                    existed = true;
+                }
+            } catch (IOException e) {
+                errors.add("读取 artifact 失败: " + e.getMessage());
+                return new PurgeOutcome(false, warnings, errors);
+            }
+            try {
+                Files.deleteIfExists(artifactFile);
+            } catch (IOException e) {
+                errors.add("删除 artifact 失败: " + e.getMessage());
+                return new PurgeOutcome(false, warnings, errors);
+            }
+            try {
+                Path dir = artifactFile.getParent();
+                if (Files.isDirectory(dir)) {
+                    try (var fs = Files.list(dir)) {
+                        if (fs.findAny().isEmpty()) Files.deleteIfExists(dir);
+                    }
+                }
+            } catch (IOException ignored) { }
+            long now = System.currentTimeMillis();
+            long sourceLen = cur.source() == null ? 0 : cur.source().length();
+            var next = cur.withPurged(now);
+            all.set(index, next);
+            try {
+                writeRegistry(all);
+            } catch (IOException e) {
+                if (existed && saved != null) {
+                    try {
+                        AtomicWrite.writePrivate(artifactFile,
+                            new String(saved, StandardCharsets.UTF_8));
+                    } catch (IOException re) {
+                        LOG.warn("purge registry 写失败后恢复 artifact 失败（{}@{}）: {}",
+                            id, version, re.getMessage());
+                        errors.add("恢复 artifact 失败: " + re.getMessage());
+                    }
+                }
+                errors.add("registry 写入失败: " + e.getMessage());
+                return new PurgeOutcome(false, warnings, errors);
+            }
+            try {
+                if (!appendLine(root.resolve("tombstones.jsonl"), tombstone(next, actor, now))) {
+                    warnings.add("tombstones.jsonl 写入失败");
+                }
+            } catch (RuntimeException e) {
+                warnings.add("tombstones.jsonl 写入失败: " + e.getMessage());
+            }
+            if (!audit("purged", next, cur.status().wire(), "purged", "gc purge", actor,
+                sourceLen)) {
+                warnings.add("audit 写入失败");
+            }
+            return new PurgeOutcome(true, warnings, errors);
+        }
+    }
+
+    private static Map<String, Object> tombstone(DslArtifact a, String actor, long ts) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("id", a.id());
+        m.put("version", a.version());
+        m.put("ref", a.ref());
+        m.put("sourceHash", a.sourceHash());
+        m.put("status", "purged");
+        m.put("actor", actor == null ? "system" : actor);
+        m.put("ts", ts);
+        return m;
+    }
+
+    // ── 审计 ─────────────────────────────────────────────
+
+    private boolean audit(String action, DslArtifact a, String oldStatus, String newStatus,
+                          String reason) {
+        return audit(action, a, oldStatus, newStatus, reason, null,
+            a.source() == null ? 0 : a.source().length());
+    }
+
+    private boolean audit(String action, DslArtifact a, String oldStatus, String newStatus,
+                          String reason, String actor, long sourceLen) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("action", action);
+        m.put("id", a.id());
+        m.put("version", a.version());
+        m.put("ref", a.ref());
+        m.put("sourceHash", a.sourceHash());
+        m.put("oldStatus", oldStatus);
+        m.put("newStatus", newStatus);
+        m.put("reason", reason);
+        m.put("ts", System.currentTimeMillis());
+        m.put("actor", actor != null && !actor.isBlank() ? actor
+            : (a.owner() != null && !a.owner().isBlank() ? a.owner() : "system"));
+        m.put("sourceLength", sourceLen);
+        boolean ok = appendLine(auditFile(), m);
+        if (!ok) LOG.warn("因子审计写入失败: {} {}@{}", action, a.id(), a.version());
+        return ok;
+    }
+
+    /** 追加一行 0600 JSONL；首次创建用权限属性原子建文件（避免宽松短暂窗口）。失败返回 false。 */
+    private static boolean appendLine(Path file, Map<String, Object> line) {
+        try {
+            Files.createDirectories(file.getParent());
+            if (!Files.exists(file)) {
+                try {
+                    Files.createFile(file, java.nio.file.attribute.PosixFilePermissions
+                        .asFileAttribute(java.nio.file.attribute.PosixFilePermissions
+                            .fromString("rw-------")));
+                } catch (java.nio.file.FileAlreadyExistsException ignored) {
+                } catch (UnsupportedOperationException e) {
+                    try { Files.createFile(file); } catch (java.nio.file.FileAlreadyExistsException ignored) { }
+                }
+            }
+            Files.writeString(file, JsonUtils.toJson(line) + "\n", StandardCharsets.UTF_8,
+                java.nio.file.StandardOpenOption.CREATE,
+                java.nio.file.StandardOpenOption.WRITE,
+                java.nio.file.StandardOpenOption.APPEND);
+            try {
+                Files.setPosixFilePermissions(file, java.nio.file.attribute.PosixFilePermissions
+                    .fromString("rw-------"));
+            } catch (UnsupportedOperationException | IOException ignored) { }
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private void auditAuditForTarget(DslStatus target, DslArtifact next, String oldStatus,
+                                     String reason, String allowedFrom) {
+        String action = switch (target) {
+            case VALIDATED -> "validated";
+            case PUBLISHED -> (allowedFrom != null && allowedFrom.contains("disabled"))
+                ? "restored" : "published";
+            case DEPRECATED -> "deprecated";
+            case DISABLED -> "disabled";
+            case RETIRED -> "retired";
+            case DELETED -> "deleted";
+            case PURGED -> "purged";
+            default -> target.wire();
+        };
+        audit(action, next, oldStatus, target.wire(), reason);
+    }
 
     private Result transition(String id, int version, DslStatus target, String reason,
                               String replacement,
@@ -228,11 +832,18 @@ public final class FactorDslRegistry {
                 return Result.error("INVALID_ARGUMENT", "非法状态转换: "
                     + cur.status().wire() + " → " + target.wire());
             }
+            if (target == DslStatus.RETIRED || target == DslStatus.DELETED) {
+                if (hasActiveUsage(cur.id(), cur.version())) {
+                    return Result.error("IN_USE", "因子存在 active 引用，不能 "
+                        + target.wire() + ": custom:" + cur.id() + "@" + cur.version());
+                }
+            }
             var next = mutator.apply(cur);
             try {
                 writeArtifact(next);
                 all.set(index, next);
                 writeRegistry(all);
+                auditAuditForTarget(target, next, cur.status().wire(), reason, allowed);
             } catch (IOException e) {
                 return Result.error("STORE_ERROR", "状态写入失败: " + e.getMessage());
             }

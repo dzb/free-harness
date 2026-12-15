@@ -22,6 +22,35 @@
 - 新增 `CustomBacktestScoreServiceContractTest`（PIT/partial/排序 limit/参数/universe/
   cacheKey 完整性/去重）；strategy 196 绿。
 
+## Unreleased — E5c-3 DSL 生命周期管理面
+
+- `FactorDslRegistry` 落地 usage 引用索引（`factors/usage/{id}.json`；recordUsage/usage/
+  usageReport/hasActiveUsage；active=true 替换集合、active=false 仅 upsert historical；
+  无效 ref 抛 IAE）、审计 `audit/factors.jsonl`（0600 JSONL，仅 sourceHash 不写 source，
+  全状态事件覆盖）、`gcPreview`/`gc`/`purge`（保留期属性 factor.gc.*Days；active 引用阻止
+  retire/delete/purge；purge 写 tombstones.jsonl、删 artifact 文件、保留 PURGED tombstone；
+  dry-run 与实际清单一致；失败按版本隔离）。
+- `CustomScoringProfileStore(root, registry)` create/update/delete 同步 scoring-profile
+  active 引用（fail-open WARN；1 参构造 registry=null）；`BacktestRunService`
+  submit/同步 execute 登记 historical backtest-run 引用；`DefaultFactorRunService` 全市场
+  写面板后登记 historical factor-panel 引用。
+- 新增 `FactorLifecycleHandlers` + 路由：GET/POST `/api/factors`、GET `/api/factors/{id}`、
+  GET `/{id}/usage`、POST `/{id}/{publish,deprecate,restore,disable,retire}`、DELETE
+  `/{id}/draft`、GET `/purge/preview`、POST `/purge`、POST `/gc`（AdminAuth.requireStrict；
+  dryRun 必须显式 boolean；错误映射 NOT_FOUND 404/IN_USE 409/INVALID_ARGUMENT 400/
+  CONFLICT 409/STORE_ERROR 500）；工具面保持 89 不变。
+- 文档：docs/dsl-lifecycle.md 状态更新为 E5c-3 已实现 + 第十三节当前实现；factor-screen/
+  STORAGE/AGENTS/roadmap E5c-3 ✅。
+- E5c-3 复审修复：PURGED 清空 source/description、toMap/registry/get 不含 source、resolve 返回
+  null、列表摘要不含 source；purge 改为先删 artifact（失败不改状态/不写 tombstone）→ 写无源码
+  PURGED registry（失败恢复 artifact）→ tombstone/audit（失败记 warnings/errors，不静默）；
+  retire/delete active 检查移入 transition 锁内原子（消除 TOCTOU）；recordUsage fail-closed
+  快照恢复+抛 IllegalStateException，新增 validateUsageRefs；profile store 2 参构造写前校验
+  refs、usage 失败回滚画像文件；HTTP body 区分空/malformed(400)、version 严格正整数、usage
+  版本 404、列表未知 status/非法 limit 400、create name/description/tags 校验；审计增加
+  actor/sourceLength 且首次创建原子 0600；回测同步/任务 usage 登记去重并在 submit upsert 后；
+  STORAGE 树缩进修正、dsl-lifecycle 标注未实现备份/archive/versions/validate 与 usage 语义。
+
 ## Unreleased — E5c-2 自定义面板治理
 
 - `CustomFactorPanelStore` 新增 `stats()`（root/files/keys/bytes/firstDate/lastDate，仅合法日期

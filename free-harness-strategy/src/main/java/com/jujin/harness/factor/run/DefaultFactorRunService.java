@@ -350,6 +350,14 @@ public final class DefaultFactorRunService implements FactorRunService {
             for (var e : values.entrySet()) immutable.put(e.getKey(), Map.copyOf(e.getValue()));
             storeValues(run, immutable);
             writePanels(run, immutable);
+            if (run.panelKey != null && registry != null) {
+                try {
+                    registry.recordUsage("factor-panel", "panel:" + run.runId,
+                        List.of(run.panelKey.factorRef()), false);
+                } catch (RuntimeException ue) {
+                    LOG.warn("[factor-run] {} 面板引用登记失败: {}", run.runId, ue.getMessage());
+                }
+            }
             run.rows = nonNull;
             run.dates = dates.size();
             run.coverage = (double) nonNull / Math.max(1, dates.size() * codes.size());

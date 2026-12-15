@@ -26,15 +26,38 @@ public final class CustomScoringProfileStore {
     }
 
     private final Path root;
+    private final com.jujin.harness.factor.dsl.FactorDslRegistry registry;
+
+    private static final org.slf4j.Logger LOG =
+        org.slf4j.LoggerFactory.getLogger(CustomScoringProfileStore.class);
 
     public CustomScoringProfileStore() {
-        this(DataLayout.factorsDir().resolve("profiles"));
+        this(DataLayout.factorsDir().resolve("profiles"), null);
     }
 
-    public CustomScoringProfileStore(Path root) { this.root = root; }
+    public CustomScoringProfileStore(Path root) { this(root, null); }
+
+    /** 带 registry：create/update/delete 同步登记/清除 scoring-profile active 引用（fail-open）。 */
+    public CustomScoringProfileStore(Path root,
+            com.jujin.harness.factor.dsl.FactorDslRegistry registry) {
+        this.root = root;
+        this.registry = registry;
+    }
+
+    private static List<String> customRefs(CustomScoringProfile profile) {
+        var refs = new ArrayList<String>();
+        if (profile != null && profile.weights() != null) {
+            for (String k : profile.weights().keySet()) {
+                if (k != null && k.startsWith("custom:")) refs.add(k);
+            }
+        }
+        return refs;
+    }
 
     public CustomScoringProfile create(CustomScoringProfile profile) throws IOException {
         validate(profile);
+        List<String> refs = customRefs(profile);
+        if (registry != null) registry.validateUsageRefs(refs);
         Files.createDirectories(root);
         Path file = root.resolve(profile.id() + ".json");
         // 先写完整临时文件，再用硬链接原子发布到目标（目标存在则失败，不会覆盖；
@@ -58,26 +81,73 @@ public final class CustomScoringProfileStore {
         } finally {
             Files.deleteIfExists(tmp);
         }
+        if (registry != null) {
+            try {
+                registry.recordUsage("scoring-profile", "profile:" + profile.id(), refs, true);
+            } catch (RuntimeException e) {
+                // 登记失败：回滚新文件（不留“画像已落盘但 active 丢失”状态），异常可观测。
+                try {
+                    Files.deleteIfExists(file);
+                } catch (IOException de) {
+                    LOG.warn("画像回滚删除失败（{}）: {}", profile.id(), de.getMessage());
+                }
+                throw new IllegalStateException("画像引用登记失败，已回滚: " + e.getMessage(), e);
+            }
+        }
         return profile;
     }
 
-    /** 覆盖已有画像（不存在 → 返回 null）。 */
+    /** 覆盖已有画像（不存在 → 返回 null）；更新后替换 active 引用集合（登记失败恢复旧内容）。 */
     public CustomScoringProfile update(CustomScoringProfile profile) throws IOException {
         validate(profile);
+        List<String> refs = customRefs(profile);
+        if (registry != null) registry.validateUsageRefs(refs);
         Path file = root.resolve(profile.id() + ".json");
         if (!Files.isRegularFile(file)) return null;
+        String oldContent = Files.readString(file, StandardCharsets.UTF_8);
         AtomicWrite.writePrivate(file, JsonUtils.toJson(toMap(profile)) + "\n");
+        if (registry != null) {
+            try {
+                registry.recordUsage("scoring-profile", "profile:" + profile.id(), refs, true);
+            } catch (RuntimeException e) {
+                try {
+                    AtomicWrite.writePrivate(file, oldContent);
+                } catch (IOException re) {
+                    LOG.warn("画像回滚恢复失败（{}）: {}", profile.id(), re.getMessage());
+                }
+                throw new IllegalStateException("画像引用登记失败，已回滚: " + e.getMessage(), e);
+            }
+        }
         return profile;
     }
 
-    /** 删除画像；返回是否存在。 */
+    /** 删除画像并清除 active 引用；清除失败恢复旧文件并抛异常；返回是否存在。 */
     public boolean delete(String id) {
         if (id == null || !id.matches("[a-z][a-z0-9_-]{1,63}")) return false;
+        Path file = root.resolve(id + ".json");
+        String oldContent;
+        boolean existed;
         try {
-            return Files.deleteIfExists(root.resolve(id + ".json"));
+            if (!Files.isRegularFile(file)) return false;
+            oldContent = Files.readString(file, StandardCharsets.UTF_8);
+            existed = Files.deleteIfExists(file);
         } catch (IOException e) {
             return false;
         }
+        if (existed && registry != null) {
+            try {
+                registry.recordUsage("scoring-profile", "profile:" + id, List.of(), true);
+            } catch (RuntimeException e) {
+                try {
+                    AtomicWrite.writePrivate(file, oldContent);
+                } catch (IOException re) {
+                    LOG.warn("画像回滚恢复失败（{}）: {}", id, re.getMessage());
+                }
+                throw new IllegalStateException("画像删除时引用清除失败，已恢复画像: "
+                    + e.getMessage(), e);
+            }
+        }
+        return existed;
     }
 
     public CustomScoringProfile get(String id) {

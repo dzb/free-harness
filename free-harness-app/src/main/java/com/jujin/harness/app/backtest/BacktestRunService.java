@@ -190,7 +190,12 @@ public final class BacktestRunService {
     }
 
     public BacktestResult execute(Map<String, Object> p) throws Exception {
-        return executePinned(p, resolveProfile(p));
+        var pinned = resolveProfile(p);
+        if (pinned != null) {
+            recordBacktestUsage("backtest:sync-"
+                + java.util.UUID.randomUUID().toString().substring(0, 8), pinned);
+        }
+        return executePinned(p, pinned);
     }
 
     /** 解析并校验 profileId/profileFingerprint 与 custom ref 可运行性；未提供 profileId 返回 null。 */
@@ -236,6 +241,19 @@ public final class BacktestRunService {
         var pin = com.jujin.harness.factor.score.CustomProfilePin.of(profile, dslRegistry,
             rawParams);
         return new PinnedProfile(profile, pin, pin.paramsByRef());
+    }
+
+    private void recordBacktestUsage(String subjectRef, PinnedProfile pinned) {
+        if (pinned == null || dslRegistry == null) return;
+        try {
+            var refs = new java.util.ArrayList<String>();
+            for (String k : pinned.profile().weights().keySet()) {
+                if (k != null && k.startsWith("custom:")) refs.add(k);
+            }
+            dslRegistry.recordUsage("backtest-run", subjectRef, refs, false);
+        } catch (RuntimeException e) {
+            LOG.warn("回测引用登记失败（{}）: {}", subjectRef, e.getMessage());
+        }
     }
 
     /** params 解析统一委托 FactorParams（与筛选/工具同口径）。 */
@@ -368,6 +386,7 @@ public final class BacktestRunService {
             if (pinned != null) jobProfiles.put(id, pinned);
             runStore.upsert(id, strategyId, queued.start(), queued.end(), queued.capital(),
                 "queued", queued.submittedAt(), null, null, null, null);
+            if (pinned != null) recordBacktestUsage("backtest:" + id, pinned);
             LOG.info("Backtest job {} submitted: {} {}→{}", id, strategyId, queued.start(), queued.end());
             Thread.ofVirtual().name("backtest-" + id).start(() -> runJob(id, p, lease));
             return queued;

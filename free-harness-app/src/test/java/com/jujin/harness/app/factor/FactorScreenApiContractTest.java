@@ -127,6 +127,16 @@ class FactorScreenApiContractTest {
         }
     }
 
+
+    private static void seedFaFactor() {
+        var reg = new com.jujin.harness.factor.dsl.FactorDslRegistry(
+            com.jujin.harness.kernel.DataLayout.factorsDir());
+        var draft = reg.createDraft("fa", "fa", "", "factor fa { value: close; }",
+            List.of(), "u");
+        assertTrue(draft.ok(), draft.code() + " " + draft.message());
+        assertTrue(reg.markValidated("fa", 1, "v").ok());
+    }
+
     private static final String PROFILE = "{\"id\":\"p1\",\"name\":\"我的画像\","
         + "\"weights\":{\"momentum\":0.4,\"custom:fa@1\":0.6}}";
 
@@ -207,6 +217,7 @@ class FactorScreenApiContractTest {
         com.jujin.harness.market.store.db.AppDatabases dbs = null;
         com.jujin.harness.market.store.AccountStore accounts = null;
         try {
+            seedFaFactor();
             app = startApp(dir);
             dbs = app.get(com.jujin.harness.market.store.db.AppDatabases.class);
             accounts = app.get(com.jujin.harness.market.store.AccountStore.class);
@@ -247,6 +258,7 @@ class FactorScreenApiContractTest {
         com.jujin.harness.market.store.db.AppDatabases dbs = null;
         com.jujin.harness.market.store.AccountStore accounts = null;
         try {
+            seedFaFactor();
             app = startApp(dir);
             dbs = app.get(com.jujin.harness.market.store.db.AppDatabases.class);
             accounts = app.get(com.jujin.harness.market.store.AccountStore.class);
@@ -280,6 +292,7 @@ class FactorScreenApiContractTest {
         com.jujin.harness.market.store.AccountStore accounts = null;
         java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
         try {
+            seedFaFactor();
             app = startApp(dir);
             dbs = app.get(com.jujin.harness.market.store.db.AppDatabases.class);
             accounts = app.get(com.jujin.harness.market.store.AccountStore.class);

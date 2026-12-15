@@ -95,7 +95,9 @@ public final class BacktestModule implements ModuleEx {
         b.bind(com.jujin.harness.factor.score.DefaultCustomFactorScorer.class)
             .to(com.jujin.harness.factor.score.DefaultCustomFactorScorer.class);
         b.bind(com.jujin.harness.factor.score.CustomScoringProfileStore.class)
-            .to(c -> new com.jujin.harness.factor.score.CustomScoringProfileStore());
+            .to(c -> new com.jujin.harness.factor.score.CustomScoringProfileStore(
+                com.jujin.harness.kernel.DataLayout.factorsDir().resolve("profiles"),
+                c.get(com.jujin.harness.factor.dsl.FactorDslRegistry.class)));
         b.bind(com.jujin.harness.factor.score.CustomFactorScorer.class)
             .to(c -> c.get(com.jujin.harness.factor.score.DefaultCustomFactorScorer.class));
         b.bind(com.jujin.harness.factor.panel.CustomFactorPanelStore.class)
@@ -153,6 +155,33 @@ public final class BacktestModule implements ModuleEx {
             com.jujin.harness.app.backtest.handler.FactorPanelHandlers.Invalidate.class));
         routes.add(Route.post("/api/admin/factor-panel/cleanup",
             com.jujin.harness.app.backtest.handler.FactorPanelHandlers.Cleanup.class));
+        // E5c-3 DSL 生命周期管理面（静态段先于 /{id} 注册；不新增 chat 工具）
+        routes.add(Route.get("/api/factors/purge/preview",
+            com.jujin.harness.app.factor.FactorLifecycleHandlers.PurgePreview.class));
+        routes.add(Route.post("/api/factors/purge",
+            com.jujin.harness.app.factor.FactorLifecycleHandlers.Purge.class));
+        routes.add(Route.post("/api/factors/gc",
+            com.jujin.harness.app.factor.FactorLifecycleHandlers.Gc.class));
+        routes.add(Route.get("/api/factors",
+            com.jujin.harness.app.factor.FactorLifecycleHandlers.ListFactors.class));
+        routes.add(Route.post("/api/factors",
+            com.jujin.harness.app.factor.FactorLifecycleHandlers.CreateFactor.class));
+        routes.add(Route.get("/api/factors/{id}",
+            com.jujin.harness.app.factor.FactorLifecycleHandlers.GetFactor.class));
+        routes.add(Route.get("/api/factors/{id}/usage",
+            com.jujin.harness.app.factor.FactorLifecycleHandlers.Usage.class));
+        routes.add(Route.post("/api/factors/{id}/publish",
+            com.jujin.harness.app.factor.FactorLifecycleHandlers.Publish.class));
+        routes.add(Route.post("/api/factors/{id}/deprecate",
+            com.jujin.harness.app.factor.FactorLifecycleHandlers.Deprecate.class));
+        routes.add(Route.post("/api/factors/{id}/restore",
+            com.jujin.harness.app.factor.FactorLifecycleHandlers.Restore.class));
+        routes.add(Route.post("/api/factors/{id}/disable",
+            com.jujin.harness.app.factor.FactorLifecycleHandlers.Disable.class));
+        routes.add(Route.post("/api/factors/{id}/retire",
+            com.jujin.harness.app.factor.FactorLifecycleHandlers.Retire.class));
+        routes.add(Route.delete("/api/factors/{id}/draft",
+            com.jujin.harness.app.factor.FactorLifecycleHandlers.DeleteDraft.class));
         routes.add(Route.post("/api/backtest/calibrate", BacktestHandlers.BacktestCalibrate.class));
         routes.add(Route.get("/api/backtest/calibrate", BacktestHandlers.BacktestCalibrateList.class));
         routes.add(Route.get("/api/calibration/proposals", BacktestHandlers.CalibrationProposalsList.class));

@@ -83,7 +83,7 @@ Track E  Research Factor Lab
   E5c 自定义因子收口（筛选/生命周期/清理）                      🚧
     E5c-1 筛选/批量评分接入 PIT 面板 + params                   ✅
     E5c-2 自定义面板清理/容量治理                               ✅
-    E5c-3 DSL 生命周期管理面（usage/HTTP 状态操作/GC）           ⏳
+    E5c-3 DSL 生命周期管理面（usage/HTTP 状态操作/GC）           ✅
     E5c-4 多策略回测画像贯通 + 工具/文档描述收口                 ⏳
 ```
 

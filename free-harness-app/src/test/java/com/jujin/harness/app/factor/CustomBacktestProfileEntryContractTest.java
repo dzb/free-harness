@@ -291,12 +291,13 @@ class CustomBacktestProfileEntryContractTest {
             accounts = app.get(com.jujin.harness.market.store.AccountStore.class);
             int port = app.get(com.jujin.freeway.http.HttpServer.class).port();
 
-            assertEquals(201, post(port, "/api/factors/profiles",
-                "{\"id\":\"missingver\",\"name\":\"mv\",\"weights\":{\"custom:fa@2\":1}}")
-                .statusCode());
-            assertEquals(201, post(port, "/api/factors/profiles",
-                "{\"id\":\"draftref\",\"name\":\"dr\",\"weights\":{\"custom:fd@1\":1}}")
-                .statusCode());
+            // 直接构造无 registry 的旧式 store 落盘（模拟历史画像含不可运行引用）。
+            var seedStore = new com.jujin.harness.factor.score.CustomScoringProfileStore(
+                com.jujin.harness.kernel.DataLayout.factorsDir().resolve("profiles"));
+            seedStore.create(new com.jujin.harness.factor.score.CustomScoringProfile(
+                "missingver", "mv", Map.of("custom:fa@2", 1.0)));
+            seedStore.create(new com.jujin.harness.factor.score.CustomScoringProfile(
+                "draftref", "dr", Map.of("custom:fd@1", 1.0)));
 
             for (String profile : List.of("missingver", "draftref")) {
                 String ref = profile.equals("missingver") ? "custom:fa@2" : "custom:fd@1";
@@ -344,9 +345,10 @@ class CustomBacktestProfileEntryContractTest {
             dbs = app.get(com.jujin.harness.market.store.db.AppDatabases.class);
             accounts = app.get(com.jujin.harness.market.store.AccountStore.class);
             int port = app.get(com.jujin.freeway.http.HttpServer.class).port();
-            assertEquals(201, post(port, "/api/factors/profiles",
-                "{\"id\":\"missingver\",\"name\":\"mv\",\"weights\":{\"custom:fa@2\":1}}")
-                .statusCode());
+            var seedStore = new com.jujin.harness.factor.score.CustomScoringProfileStore(
+                com.jujin.harness.kernel.DataLayout.factorsDir().resolve("profiles"));
+            seedStore.create(new com.jujin.harness.factor.score.CustomScoringProfile(
+                "missingver", "mv", Map.of("custom:fa@2", 1.0)));
             int jobsBefore = jobCount(port);
 
             String baseRun = "/api/backtest/run?profileId=missingver&strategy=momentum"

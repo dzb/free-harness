@@ -203,3 +203,21 @@ custom ref `{custom:fa@1:{w:10}}`，与 factor_run/回测同义），executor �
   返回 409 `{error}`（检查紧邻 `store.cleanup` 调用/启动 hook 调用前；与维护窗口切开之间仍存在
   极短 TOCTOU，`store.cleanup` 本身不感知 MaintenanceGuard，但通过 `beginCleanup()` 与正在
   运行的导入/回测/采集互斥，跳过时不会删除文件）。
+
+## E5c-3 DSL 生命周期管理面
+
+- `FactorDslRegistry`：usage 引用索引（`factors/usage/{id}.json`：`recordUsage/usage/usageReport/
+  hasActiveUsage`）、审计 `audit/factors.jsonl`（0600 JSONL，只记 sourceHash 不写 source）、
+  `gcPreview([nowMillis])`/`gc(dryRun, actor)`/`purge(dryRun, actor)`（保留期属性
+  `factor.gc.*Days` 默认 90/180/365/730/730；retired/deleted → purge 写
+  `tombstones.jsonl` 并删 artifact 文件、保留 registry tombstone）；`deprecate` reason 必填、
+  `retire/delete` 有 active 引用返回 `IN_USE`。
+- 引用登记：`CustomScoringProfileStore(root, registry)` create/update 登记 active
+  `scoring-profile/profile:<id>`（fail-open（WARN 日志）；1 参构造 registry=null）；回测
+  submit/同步 execute 登记 historical `backtest-run`；全市场 factor_run 写面板后登记
+  historical `factor-panel`。
+- HTTP（AdminAuth.requireStrict，不新增 chat 工具，工具面仍 89）：`/api/factors`（列表/创建）、
+  `/api/factors/{id}`、`/api/factors/{id}/usage`、`/api/factors/{id}/{publish,deprecate,
+  restore,disable,retire}`、`DELETE /api/factors/{id}/draft`、`/api/factors/purge/preview`、
+  `POST /api/factors/purge`、`POST /api/factors/gc`（dryRun 必须显式 boolean）；详见
+  `docs/dsl-lifecycle.md` 第十三节。

@@ -360,6 +360,25 @@ class CustomProfileBacktestE2ETest {
             assertTrue(orders3.contains(code(12)),
                 "w=3 首轮应选中短窗爆发组头部 " + code(12) + ": " + orders3);
 
+            // 回测提交登记 historical（backtest-run），不得登记 active。
+            var usageAfterJob = registry.usageReport("wf", 1);
+            @SuppressWarnings("unchecked")
+            var histAfterJob = (List<Map<String, Object>>) usageAfterJob.get("historical");
+            var jobBacktestRefs = histAfterJob.stream()
+                .filter(h -> "backtest-run".equals(h.get("kind")))
+                .map(h -> String.valueOf(h.get("ref"))).toList();
+            assertEquals(List.of("backtest:" + job.id()), jobBacktestRefs,
+                "带 profile 的 job 只登记一条 backtest:<jobId> historical，不得有 sync 额外记录: "
+                    + jobBacktestRefs);
+            assertTrue(histAfterJob.stream().noneMatch(h ->
+                    String.valueOf(h.get("ref")).startsWith("backtest:sync-")),
+                "异步 job 不得登记 backtest:sync-*: " + histAfterJob);
+            @SuppressWarnings("unchecked")
+            var activeAfterJob = (List<Map<String, Object>>) usageAfterJob.get("active");
+            assertTrue(activeAfterJob.stream().noneMatch(h -> "backtest-run".equals(h.get("kind"))),
+                "backtest 引用不得登记为 active: " + activeAfterJob);
+            int histBeforeSync = histAfterJob.size();
+
             awaitGuardReleased();
             Map<String, Object> req10 = new LinkedHashMap<>(req);
             req10.put("params", Map.of("w", 10));
@@ -380,6 +399,16 @@ class CustomProfileBacktestE2ETest {
                 "不同参数应命中不同股票排名/交易: w3=" + orders3 + " w10=" + orders10);
             assertTrue(countJsonl(customCacheDir) > cacheAfterW3,
                 "w=10 应生成独立 custom 评分缓存文件");
+
+            var usageAfterSync = registry.usageReport("wf", 1);
+            @SuppressWarnings("unchecked")
+            var histAfterSync = (List<Map<String, Object>>) usageAfterSync.get("historical");
+            assertTrue(histAfterSync.size() > histBeforeSync,
+                "同步 execute 带 profile pin 也应登记 historical: " + histAfterSync);
+            @SuppressWarnings("unchecked")
+            var activeAfterSync = (List<Map<String, Object>>) usageAfterSync.get("active");
+            assertTrue(activeAfterSync.stream().noneMatch(h -> "backtest-run".equals(h.get("kind"))),
+                "backtest 引用不得登记为 active: " + activeAfterSync);
         } finally {
             db.close();
         }

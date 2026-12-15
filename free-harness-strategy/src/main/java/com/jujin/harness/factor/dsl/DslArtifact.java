@@ -46,6 +46,13 @@ public record DslArtifact(
             validationId, deprecationReason, replacementRef);
     }
 
+    /** purge：状态 PURGED，源码清空、描述清空（仅保留 tombstone 元数据）。 */
+    public DslArtifact withPurged(long now) {
+        return new DslArtifact(kind, dslVersion, fieldRegistry, id, version, DslStatus.PURGED,
+            name, "", tags, "", sourceHash, owner, createdAt, now,
+            validationId, deprecationReason, replacementRef);
+    }
+
     public DslArtifact withDeprecation(String reason, String replacement, long now) {
         return new DslArtifact(kind, dslVersion, fieldRegistry, id, version, DslStatus.DEPRECATED,
             name, description, tags, source, sourceHash, owner, createdAt, now,
@@ -65,7 +72,7 @@ public record DslArtifact(
         m.put("name", name);
         m.put("description", description);
         m.put("tags", tags);
-        m.put("source", source);
+        if (status != DslStatus.PURGED) m.put("source", source);
         m.put("sourceHash", sourceHash);
         m.put("owner", owner);
         m.put("createdAt", createdAt);

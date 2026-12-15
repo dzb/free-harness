@@ -43,8 +43,11 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 ├── sessions/                          # 对话会话（sess_*.json + `{userId}.{accountId}.session`（默认账户另写旧 `{userId}.session`） + sess_*.meta.json 归属 + sess_*.digested 水位线 + hitl-pending.json 审批挂起态（完整 suspension/run/decisions，0600）+ goals/{sid}.json 会话目标 + runs/{sid}/{runId}.jsonl 运行旁路日志）
 │   └── attachments/{userId}/          #   chat 附件（chat 附件支持；内容不进会话历史）
 ├── profiles/{userId}.json             # 用户画像
+├── audit/factors.jsonl                # E5c-3 DSL 审计（created/validated/published/...；0600；含 actor/sourceLength，不含 source）
 ├── factors/                           # 因子 DSL 资产（registry.json + custom/{id}/v*.json；0600）
-│   └── profiles/{id}.json             # E3 自定义评分画像（0600）
+│   ├── profiles/{id}.json             # E3 自定义评分画像（0600）
+│   ├── usage/{id}.json                # E5c-3 引用索引（active/historical，0600）
+│   ├── tombstones.jsonl               # E5c-3 purge tombstone 追加日志（0600）
 │   └── values/
 │       ├── {runId}/{date}.json         # E2 因子运行截面值（.completed marker）
 │       ├── panels/{sha256(key)}/{date}.json  # E5a 自定义因子面板（0600；E5c-2 支持 stats/cleanup 按最旧日期整日裁剪到 factor.customPanel.maxBytes 默认 512MB，清理陈旧 tmp/空 key 目录；读写持共享锁、cleanup 持写锁+DbActivityGuard 真实互斥，symlink 跳过）
