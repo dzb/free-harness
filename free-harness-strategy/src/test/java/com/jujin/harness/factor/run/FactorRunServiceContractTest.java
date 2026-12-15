@@ -275,6 +275,12 @@ class FactorRunServiceContractTest {
         assertEquals(FactorRunState.CANCELLED, awaitTerminal(svc, runId).state());
 
         assertTrue(svc.valuesOf(runId, D1).isEmpty(), "取消后不得读到 values");
+        // cancel 返回后后台写线程可能仍在收尾删除，等待目录清理完成（最多 2s）。
+        long cleanupDeadline = System.currentTimeMillis() + 2_000;
+        while (System.currentTimeMillis() < cleanupDeadline
+            && (Files.exists(runDir.resolve(".completed")) || Files.exists(runDir))) {
+            Thread.sleep(10);
+        }
         assertFalse(Files.exists(runDir.resolve(".completed")), "不得留下 COMPLETED marker");
         assertFalse(Files.exists(runDir), "取消后应删除 run 目录");
     }

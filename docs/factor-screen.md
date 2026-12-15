@@ -52,3 +52,16 @@
   求值后不再重算；取消/失败会删除本次已写 panel 日期。
 - 面板写入失败 → run FAILED（values 文件保留，但 status/valuesOf 标记不可用）。
 - `CustomFactorScreenRanker`：coverage≥阈值、score≥minScore、score desc；自定义画像要求 coverage=1.0。
+
+## 回测评分（E5b）
+
+- `CustomBacktestScoreService.scoreAsOf`：按 `asOf` 当日读取 `CustomFactorPanelStore` 面板
+  （`params`/`universe` 与写入端同 key；universe 统一 trim+uppercase，空=CN）；未来/空
+  `asOf` 拒绝；codes 去重、空元素拒绝；自定义画像中任一 custom ref 缺值或 scorer
+  coverage<1.0 的 partial 行不进入排名；合格行按 score 降序，`limit>0` 截断。
+- `ScoringSignalProvider` 新增 custom 构造（`customProfile/customScorer/customPanels[/customParams]`）：
+  评分走 `CustomBacktestScoreService`，不消费内置权重/`BatchFactorPipeline`，并关闭持仓
+  每日内置重算；缓存写 `outputs/score-cache/custom/{sha256(cacheKey)}.jsonl`。
+- `cacheKey` 隔离 profile id/权重、ref 指纹（必须覆盖所有 custom ref 且非空）、params、
+  universe、codes/limit（结果列表重载）、asOf、dataRevision；稳定 canonical + SHA-256；
+  缓存文件名另带 `SCORE_CACHE_VERSION`。

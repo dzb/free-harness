@@ -23,6 +23,10 @@ import com.jujin.harness.strategy.SectorHeatService;
 import com.jujin.harness.strategy.StockFactors;
 import com.jujin.harness.strategy.StockScore;
 import com.jujin.harness.strategy.ScoringProfile;
+import com.jujin.harness.factor.score.CustomBacktestScoreService;
+import com.jujin.harness.factor.score.CustomFactorScorer;
+import com.jujin.harness.factor.score.CustomScoringProfile;
+import com.jujin.harness.factor.panel.CustomFactorPanelStore;
 import com.jujin.freeway.commons.json.JsonUtils;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -56,6 +60,12 @@ public final class ScoringSignalProvider implements SignalProvider {
 
     /** 批量因子管道 — 非空时启用批量 I/O 模式替代逐股票循环。 */
     private final BatchFactorPipeline batchPipeline;
+
+    /** 自定义画像模式（E5b）— 非空时评分走 CustomBacktestScoreService/PIT 面板。 */
+    private final CustomScoringProfile customProfile;
+    private final CustomFactorScorer customScorer;
+    private final CustomFactorPanelStore customPanels;
+    private final Map<String, Object> customParams;
 
     /** 评分刷新间隔（交易日），由策略能力 TradingStrategy.scoreRefreshInterval 提供
      *  (动量5 / 价值20 / GARP5)。 */
@@ -154,6 +164,34 @@ public final class ScoringSignalProvider implements SignalProvider {
                                   FundamentalsStore finDataStore,
                                   SectorHeatService sectorHeatService,
                                   BatchFactorPipeline batchPipeline) {
+        this(strategy, stockInfoIndex, factorEngine, klineStore, finDataStore,
+            sectorHeatService, batchPipeline, null, null, null, Map.of());
+    }
+
+    /** 自定义画像回测信号源（E5b）：评分改读 asOf 当日 custom 面板 + profile 权重。 */
+    public ScoringSignalProvider(TradingStrategy strategy, StockInfoIndex stockInfoIndex,
+                                  FactorEngine factorEngine,
+                                  KLineStore klineStore,
+                                  FundamentalsStore finDataStore,
+                                  SectorHeatService sectorHeatService,
+                                  BatchFactorPipeline batchPipeline,
+                                  CustomScoringProfile customProfile,
+                                  CustomFactorScorer customScorer,
+                                  CustomFactorPanelStore customPanels) {
+        this(strategy, stockInfoIndex, factorEngine, klineStore, finDataStore,
+            sectorHeatService, batchPipeline, customProfile, customScorer, customPanels, Map.of());
+    }
+
+    public ScoringSignalProvider(TradingStrategy strategy, StockInfoIndex stockInfoIndex,
+                                  FactorEngine factorEngine,
+                                  KLineStore klineStore,
+                                  FundamentalsStore finDataStore,
+                                  SectorHeatService sectorHeatService,
+                                  BatchFactorPipeline batchPipeline,
+                                  CustomScoringProfile customProfile,
+                                  CustomFactorScorer customScorer,
+                                  CustomFactorPanelStore customPanels,
+                                  Map<String, Object> customParams) {
         this.strategy = strategy;
         this.stockInfoIndex = stockInfoIndex;
         this.factorEngine = factorEngine;
@@ -161,6 +199,10 @@ public final class ScoringSignalProvider implements SignalProvider {
         this.finDataStore = finDataStore;
         this.sectorHeatService = sectorHeatService;
         this.batchPipeline = batchPipeline;
+        this.customProfile = customProfile;
+        this.customScorer = customScorer;
+        this.customPanels = customPanels;
+        this.customParams = customParams == null ? Map.of() : Map.copyOf(customParams);
         // 逆击回补/评分刷新/出版延迟均从策略能力读取 (价值=关闭回补, 其余=开启; handler 可覆盖)
         this.counterStrikeBuyBack = strategy.counterStrikeBuyBack();
         this.scoreRefreshInterval = strategy.scoreRefreshInterval();
@@ -202,7 +244,7 @@ public final class ScoringSignalProvider implements SignalProvider {
 
         // 每日: 持仓股实时评分 — 全市场每周刷新之间, 用当日因子重算持仓分数,
         // 让双确认出场(峰值回撤+动量分)使用最新趋势信号而非缓存旧值。
-        if (heldDailyScoring && scoreCacheDate != null && !holdings.isEmpty()) {
+        if (heldDailyScoring && customProfile == null && scoreCacheDate != null && !holdings.isEmpty()) {
             ranked = refreshHeldScores(ranked, holdings, date);
         }
 
@@ -341,8 +383,8 @@ public final class ScoringSignalProvider implements SignalProvider {
      * <p>面板未启用/构建失败时返回 0，调用方仍走实时路径；单日失败绝不让整轮回测失败。
      */
     public int warmPanels(LocalDate start, LocalDate end) {
-        if (batchPipeline == null || !batchPipeline.panelEnabled() || start == null || end == null
-                || end.isBefore(start)) {
+        if (customProfile != null || batchPipeline == null || !batchPipeline.panelEnabled()
+                || start == null || end == null || end.isBefore(start)) {
             return 0;
         }
         var dates = warmDates(start, end, scoreRefreshInterval);
@@ -390,6 +432,7 @@ public final class ScoringSignalProvider implements SignalProvider {
     // ═══════════════════════════════════════════════════════════════
 
     private List<StockScore> computeScoresAsOf(LocalDate asOf) {
+        if (customProfile != null) return computeCustomScoresAsOf(asOf);
         var sid = strategy.strategyId();
         // 权重指纹 + 数据修订号进文件名：改标定/权重或回填/导入 bump 数据修订后，
         // 都不能命中旧排名（只带权重指纹会把新 K 线/财报与旧评分混用）。
@@ -507,6 +550,79 @@ public final class ScoringSignalProvider implements SignalProvider {
         saveScoreCache(cacheFile, result);
 
         return result;
+    }
+
+    /** 自定义画像评分：asOf 当日 custom 面板 + profile 权重；缓存 key 隔离全维度。 */
+    private List<StockScore> computeCustomScoresAsOf(LocalDate asOf) {
+        var sid = strategy.strategyId();
+        var dataRev = com.jujin.harness.kernel.FactorPanelRevision.current(
+            com.jujin.harness.kernel.DataLayout.runtimeDir());
+        if (customScorer == null || customPanels == null) {
+            throw new IllegalStateException("自定义画像缺少 scorer/panels");
+        }
+        var codes = stockInfoIndex.allCnCodes();
+        var fps = new LinkedHashMap<String, String>();
+        for (String ref : customProfile.weights().keySet()) {
+            if (!ref.startsWith("custom:")) continue;
+            var key = customPanels.key(ref, customParams, "CN");
+            fps.put(ref, key.version() + "|" + key.sourceHash() + "|" + key.dslVersion()
+                + "|" + key.fieldRegistry() + "|" + key.paramsHash() + "|" + key.universe()
+                + "|" + key.dataRevision());
+        }
+        String cacheKey = CustomBacktestScoreService.cacheKey(
+            customProfile, fps, customParams, "CN", codes, 0, asOf, dataRev)
+            + "|v=" + SCORE_CACHE_VERSION;
+        Path cacheFile = SCORE_CACHE_DIR.resolve("custom")
+            .resolve(sha256Hex(cacheKey) + ".jsonl");
+        if (Files.exists(cacheFile)) {
+            var cached = loadScoreCache(cacheFile);
+            if (!cached.isEmpty()) {
+                LOG.debug("Custom score cache hit: {} stocks for {}@{}", cached.size(), sid, asOf);
+                return cached;
+            }
+        }
+        CustomBacktestScoreService.CodeFactors codeFactors = (code, date) -> {
+            try {
+                var identity = stockInfoIndex.getIdentity(code, date);
+                if (identity == null) return null;
+                if (UniverseFilter.isStStock(identity.name())) return null;
+                if (strategy.excludeBse() && UniverseFilter.isBseCode(code)) return null;
+                var bars = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
+                    date.minusDays(400), date, KLineStore.ADJUST_QFQ);
+                if (!UniverseFilter.isLiquid(code, date, bars)) return null;
+                var fundLines = finDataStore.queryHistory(code, date, publishLagDays, 16);
+                return factorEngine.compute(identity, date, bars, fundLines);
+            } catch (Exception e) {
+                return null;
+            }
+        };
+        var rows = CustomBacktestScoreService.scoreAsOf(
+            new CustomBacktestScoreService.BacktestScoreRequest(
+                asOf, customProfile, codes, "CN", customParams, 0),
+            codeFactors, customScorer, customPanels);
+        var result = rows.stream().map(r -> {
+            double s = r.score();
+            // 自定义画像只有一个综合分：写入所有策略维度，兼容任意 TradingStrategy 的 compositeFor。
+            return new StockScore(r.code(), r.name(), "",
+                s, s, s, s, s, s, s, s, s, s, s, Map.of(),
+                Map.of(sid, r.coverage()),
+                Map.of(sid, r.missing()), Map.of());
+        }).toList();
+        saveScoreCache(cacheFile, result);
+        LOG.info("CustomScore: {} stocks scored for {}@{}", result.size(), sid, asOf);
+        return result;
+    }
+
+    private static String sha256Hex(String text) {
+        try {
+            var md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] d = md.digest(text.getBytes(StandardCharsets.UTF_8));
+            var sb = new StringBuilder();
+            for (byte b : d) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(text.hashCode());
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════

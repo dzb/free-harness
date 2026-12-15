@@ -105,7 +105,7 @@ public final class DefaultFactorRunService implements FactorRunService {
             : new com.jujin.harness.factor.panel.CustomFactorPanelStore(
                 valuesRoot.resolve("panels"), registry,
                 () -> com.jujin.harness.kernel.FactorPanelRevision.current(
-                    com.jujin.harness.kernel.DataLayout.ephemeralDir())));
+                    com.jujin.harness.kernel.DataLayout.runtimeDir())));
     }
 
     public DefaultFactorRunService(FactorDslRegistry registry, FactorDataProvider provider,

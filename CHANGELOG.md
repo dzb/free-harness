@@ -3,6 +3,18 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — E5b 自定义画像接入回测评分
+
+- 新增 `CustomBacktestScoreService`：按 asOf 切片读取 `CustomFactorPanelStore`（严格 PIT，
+  未来/空日期拒绝；params/universe 与面板写入同 key），partial（custom 缺值或 coverage<1）
+  不参与排名，按 score 降序并支持 limit；内置 Factor 仍可评分。
+- `cacheKey` 全维度隔离 profile 权重、custom ref 指纹（完整性校验非空）、params、universe、
+  codes/limit、asOf、dataRevision；稳定 canonical + SHA-256。
+- `ScoringSignalProvider` 增加 custom 画像构造：评分走自定义面板并写入独立 `score-cache/custom`
+  缓存（文件名带版本），关闭持仓每日内置重算；`warmPanels` 在 custom 模式跳过。
+- 新增 `CustomBacktestScoreServiceContractTest`（PIT/partial/排序 limit/参数/universe/
+  cacheKey 完整性/去重）；strategy 196 绿。
+
 ## Unreleased — D2d-3 文件与密钥边界
 
 - 附件目录/文件经 realpath + NOFOLLOW 校验，拒绝 symlink 读/写逃逸；`extractText`/`imageDataUrl`

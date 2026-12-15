@@ -33,11 +33,11 @@ public class CustomFactorPanelStore {
     private final FactorDslRegistry registry;
     private final Supplier<String> dataRevision;
 
-    /** 默认构造：factors/custom-panels + 当前因子修订。 */
+    /** 默认构造：factors/values/panels + 当前因子修订（与 FactorRunService 同路径）。 */
     public CustomFactorPanelStore() {
-        this(DataLayout.factorsDir().resolve("custom-panels"),
+        this(DataLayout.factorsDir().resolve("values").resolve("panels"),
             new FactorDslRegistry(DataLayout.factorsDir()),
-            () -> FactorPanelRevision.current(DataLayout.ephemeralDir()));
+            () -> FactorPanelRevision.current(DataLayout.runtimeDir()));
     }
 
     public CustomFactorPanelStore(Path root, FactorDslRegistry registry,
@@ -56,7 +56,8 @@ public class CustomFactorPanelStore {
         return new PanelKey("custom:" + artifact.id() + "@" + artifact.version(),
             artifact.version(), artifact.sourceHash(),
             artifact.dslVersion(), artifact.fieldRegistry(), paramsHash,
-            universe == null || universe.isBlank() ? "CN" : universe,
+            universe == null || universe.isBlank() ? "CN"
+                : universe.strip().toUpperCase(java.util.Locale.ROOT),
             dataRevision.get());
     }
 
