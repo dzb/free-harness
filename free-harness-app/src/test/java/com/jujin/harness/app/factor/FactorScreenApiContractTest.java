@@ -128,7 +128,7 @@ class FactorScreenApiContractTest {
     }
 
     private static final String PROFILE = "{\"id\":\"p1\",\"name\":\"我的画像\","
-        + "\"weights\":{\"momentum\":0.4,\"custom:factor@1\":0.6}}";
+        + "\"weights\":{\"momentum\":0.4,\"custom:fa@1\":0.6}}";
 
     @Test
     void profileCrudAndScreenEndpoints(@TempDir Path dir) throws Exception {
@@ -137,6 +137,12 @@ class FactorScreenApiContractTest {
         com.jujin.harness.market.store.db.AppDatabases dbs = null;
         com.jujin.harness.market.store.AccountStore accounts = null;
         try {
+            var reg = new com.jujin.harness.factor.dsl.FactorDslRegistry(
+                com.jujin.harness.kernel.DataLayout.factorsDir());
+            var draft = reg.createDraft("fa", "fa", "", "factor fa { value: close; }",
+                List.of(), "u");
+            assertTrue(draft.ok(), draft.code() + " " + draft.message());
+            assertTrue(reg.markValidated("fa", 1, "v").ok());
             app = startApp(dir);
             dbs = app.get(com.jujin.harness.market.store.db.AppDatabases.class);
             accounts = app.get(com.jujin.harness.market.store.AccountStore.class);
@@ -409,12 +415,14 @@ class FactorScreenApiContractTest {
             String date;
             Double minScore;
             Integer limit;
+            Map<String, ?> params;
         };
-        CustomScreenService fake = (profileId, date, minScore, limit) -> {
+        CustomScreenService fake = (profileId, date, minScore, limit, params) -> {
             call.profileId = profileId;
             call.date = date;
             call.minScore = minScore;
             call.limit = limit;
+            call.params = params;
             return Map.of("profileId", profileId, "date", date, "matched", 0, "rows", List.of());
         };
         var tool = new FactorRunAbility(null, fake)
@@ -422,11 +430,12 @@ class FactorScreenApiContractTest {
             .stream().filter(t -> t.name().equals("screen_factor")).findFirst().orElseThrow();
         Object props = tool.inputSchemaMap().get("properties");
         assertTrue(((Map<?, ?>) props).keySet().stream().map(String::valueOf).toList()
-            .containsAll(List.of("profileId", "date", "minScore", "limit")),
-            "screen_factor 参数应含 minScore: " + props);
+            .containsAll(List.of("profileId", "date", "minScore", "limit", "params")),
+            "screen_factor 参数应含 minScore/params: " + props);
         assertTrue(tool.readOnly());
         var reply = tool.executeReply(JsonUtils.parseObject(
-            "{\"profileId\":\"p1\",\"date\":\"2026-12-01\",\"minScore\":60,\"limit\":5}"));
+            "{\"profileId\":\"p1\",\"date\":\"2026-12-01\",\"minScore\":60,"
+                + "\"limit\":5,\"params\":{\"w\":2}}"));
         assertTrue(reply.ok(), "screen_factor 应接实现: " + reply.text());
         var body = JsonUtils.parseObject(reply.text());
         assertTrue(body.getBoolean("ok"));
@@ -438,5 +447,76 @@ class FactorScreenApiContractTest {
         assertEquals("2026-12-01", call.date);
         assertEquals(60.0, call.minScore);
         assertEquals(5, call.limit);
+        assertNotNull(call.params, "fake 应捕获透传 params");
+        assertEquals(2, ((Number) call.params.get("w")).intValue());
+
+        // 4 参旧调用走 default 委托（params 为空 map）。
+        var legacy = fake.screen("p2", "2026-12-02", null, null);
+        assertEquals("p2", legacy.get("profileId"));
+        assertEquals(Map.of(), call.params, "4 参 screen 应委托 5 参并传空 params");
+    }
+
+    @Test
+    void screenFactorToolParsesParamsAndValidatesArguments() throws Exception {
+        var seen = new Object() {
+            Map<String, ?> params;
+        };
+        CustomScreenService fake = (profileId, date, minScore, limit, params) -> {
+            seen.params = params;
+            return Map.of("profileId", profileId, "date", date, "matched", 0, "rows", List.of());
+        };
+        var tool = new FactorRunAbility(null, fake)
+            .tools(Ability.Bindings.of(Map.of("userId", "u")))
+            .stream().filter(t -> t.name().equals("screen_factor")).findFirst().orElseThrow();
+
+        // 合法 JSON 字符串 params → 解析为 map 并透传。
+        var valid = JsonUtils.parseObject("{\"profileId\":\"p1\",\"date\":\"2026-12-01\"}");
+        valid.put("params", "{\"w\":2}");
+        var okReply = tool.executeReply(valid);
+        assertTrue(okReply.ok(), okReply.text());
+        assertNotNull(seen.params, "service 应收到解析后的 params");
+        assertEquals(2, ((Number) seen.params.get("w")).intValue());
+
+        // 空字符串 / 空白 → 空 params 正常调用。
+        for (String blank : List.of("", "   ")) {
+            seen.params = null;
+            var args = JsonUtils.parseObject("{\"profileId\":\"p1\",\"date\":\"2026-12-01\"}");
+            args.put("params", blank);
+            var r = tool.executeReply(args);
+            assertTrue(r.ok(), "空白 params 应按空处理: " + r.text());
+            assertNotNull(seen.params);
+            assertTrue(seen.params.isEmpty(), "空参数应传空 map: " + seen.params);
+        }
+
+        // 非法 JSON / 非对象 / null value / 非法类型 / 非有限数值 → INVALID_ARGUMENT 且不抛异常。
+        for (String badRaw : List.of("{bad", "[1,2]", "123", "\"str\"", "null",
+                "{\"w\":null}", "{\"w\":\"x\",\"bad\":{\"a\":null}}")) {
+            var args = JsonUtils.parseObject("{\"profileId\":\"p1\",\"date\":\"2026-12-01\"}");
+            args.put("params", badRaw);
+            var r = tool.executeReply(args);
+            assertFalse(r.ok(), "非法 params 字符串应失败: " + badRaw + " → " + r.text());
+            assertEquals(com.jujin.harness.agent.tool.ToolErrorKind.INVALID_ARGUMENT,
+                r.errorKind(), badRaw + " → " + r.text());
+            assertTrue(r.text().contains("INVALID_ARGUMENT"), r.text());
+        }
+        for (Object badValue : List.of(123, Map.of("w", Double.NaN),
+                Map.of("w", Double.POSITIVE_INFINITY))) {
+            var args = JsonUtils.parseObject("{\"profileId\":\"p1\",\"date\":\"2026-12-01\"}");
+            args.put("params", badValue);
+            var r = tool.executeReply(args);
+            assertFalse(r.ok(), "非法 params 值应失败: " + badValue + " → " + r.text());
+            assertEquals(com.jujin.harness.agent.tool.ToolErrorKind.INVALID_ARGUMENT,
+                r.errorKind(), String.valueOf(badValue) + " → " + r.text());
+        }
+
+        // 非法日期 / 未来日期 → INVALID_ARGUMENT，不抛异常。
+        for (String badDate : List.of("not-a-date", "2099-01-01")) {
+            var args = JsonUtils.parseObject("{\"profileId\":\"p1\",\"date\":\"" + badDate + "\"}");
+            var r = tool.executeReply(args);
+            assertFalse(r.ok(), "非法/未来日期应失败: " + badDate + " → " + r.text());
+            assertEquals(com.jujin.harness.agent.tool.ToolErrorKind.INVALID_ARGUMENT,
+                r.errorKind(), r.text());
+            assertTrue(r.text().contains("INVALID_ARGUMENT"), r.text());
+        }
     }
 }

@@ -172,20 +172,46 @@ public final class BatchScoreEngine {
      * 自定义画像评分（E3）：内置 Factor + custom refs（来自 FactorRunService），
      * 复用同一 K 线/基本面/流动性/ST 过滤；不改现有 scoreAll。
      */
+    /**
+     * 自定义画像评分（E5c-1）：从 CustomFactorPanelStore 读 asOf 当日 PIT 面板（按 per-ref
+     * effective params 定位 key），不使用 FactorRunService/latest 指针。params 经共享
+     * CustomRefParams.normalize 做形态 + DSL 校验。
+     */
     public com.jujin.harness.factor.score.CustomScoreBatch scoreAllCustom(
             int maxStocks,
             com.jujin.harness.factor.score.CustomScoringProfile profile,
             com.jujin.harness.factor.score.CustomFactorScorer scorer,
-            com.jujin.harness.factor.run.FactorRunService runs,
+            com.jujin.harness.factor.panel.CustomFactorPanelStore panels,
+            Map<String, ?> params,
             LocalDate asOf,
             java.util.function.BooleanSupplier cancelled) {
         if (profile == null || scorer == null) {
             throw new IllegalArgumentException("profile/scorer 不能为空");
         }
+        if (asOf == null || asOf.isAfter(com.jujin.harness.market.TimeUtils.nowCn())) {
+            throw new IllegalArgumentException("asOf 不能为空或晚于今天");
+        }
+        var customKeys = profile.weights().keySet().stream()
+            .filter(k -> k != null && k.startsWith("custom:")).sorted().toList();
+        Map<String, Map<String, Object>> refParams;
+        if (customKeys.isEmpty()) {
+            refParams = com.jujin.harness.factor.score.CustomRefParams.normalize(profile,
+                panels != null ? panels.registry() : null, params);
+        } else {
+            if (panels == null) {
+                throw new IllegalArgumentException("profile 含 custom 因子但 panels 未提供");
+            }
+            refParams = com.jujin.harness.factor.score.CustomRefParams.normalize(profile,
+                panels.registry(), params);
+        }
+        // 严格 PIT：只读 asOf 当日截面，缺失不填（scorer 计 missing/coverage<1）。
+        var panelMaps = new LinkedHashMap<String, Map<String, Double>>();
+        for (String ref : customKeys) {
+            var key = panels.key(ref, refParams.getOrDefault(ref, Map.of()), "CN");
+            panelMaps.put(ref, panels.read(key, asOf.toString()));
+        }
         var kline = readPool.klineStore();
         var fin = readPool.fundamentalsStore();
-        var customKeys = profile.weights().keySet().stream()
-            .filter(k -> k.startsWith("custom:")).toList();
         var results = new ArrayList<com.jujin.harness.factor.score.CustomStockScore>();
         int scanned = 0, skipped = 0, errors = 0, dbRejected = 0;
         for (String code : stockInfoIndex.allCnCodes()) {
@@ -203,8 +229,7 @@ public final class BatchScoreEngine {
                 if (factors.available() < 3) { skipped++; continue; }
                 var customValues = new LinkedHashMap<String, Double>();
                 for (String key : customKeys) {
-                    if (runs == null) continue;
-                    Double v = runs.values(key, asOf.toString()).get(code);
+                    Double v = panelMaps.getOrDefault(key, Map.of()).get(code);
                     if (v != null) customValues.put(key, v);
                 }
                 var score = scorer.score(factors, customValues, profile);

@@ -1,7 +1,8 @@
 package com.jujin.harness.app.factor;
 
-import com.jujin.harness.factor.run.FactorRunService;
+import com.jujin.harness.factor.panel.CustomFactorPanelStore;
 import com.jujin.harness.factor.score.CustomFactorScorer;
+import com.jujin.harness.factor.score.CustomRefParams;
 import com.jujin.harness.factor.score.CustomScoringProfile;
 import com.jujin.harness.factor.score.CustomScoringProfileStore;
 import com.jujin.harness.strategy.BatchScoreEngine;
@@ -17,21 +18,21 @@ public final class DefaultCustomScreenService implements CustomScreenService {
     private final CustomScoringProfileStore profiles;
     private final BatchScoreEngine engine;
     private final CustomFactorScorer scorer;
-    private final FactorRunService runs;
+    private final CustomFactorPanelStore panels;
 
     public DefaultCustomScreenService(CustomScoringProfileStore profiles,
                                       BatchScoreEngine engine,
                                       CustomFactorScorer scorer,
-                                      FactorRunService runs) {
+                                      CustomFactorPanelStore panels) {
         this.profiles = profiles;
         this.engine = engine;
         this.scorer = scorer;
-        this.runs = runs;
+        this.panels = panels;
     }
 
     @Override
     public Map<String, Object> screen(String profileId, String date, Double minScore,
-                                      Integer limit) {
+                                      Integer limit, Map<String, ?> params) {
         CustomScoringProfile profile = profiles.get(profileId);
         if (profile == null) return null;
         LocalDate asOf;
@@ -49,7 +50,16 @@ public final class DefaultCustomScreenService implements CustomScreenService {
         if (!Double.isFinite(min) || min < 0 || min > 100) {
             throw new IllegalArgumentException("minScore 需在 0-100");
         }
-        var batch = engine.scoreAllCustom(0, profile, scorer, runs, asOf, () -> false);
+        // params 形态 + 逐 ref DSL 校验（非法/无 custom+params → IAE）。
+        boolean hasCustom = profile.weights() != null && profile.weights().keySet().stream()
+            .anyMatch(k -> k != null && k.startsWith("custom:"));
+        if (hasCustom && panels == null) {
+            throw new IllegalArgumentException("自定义因子面板服务未配置");
+        }
+        var registry = panels != null ? panels.registry() : null;
+        var normalized = CustomRefParams.normalize(profile, registry, params);
+        var batch = engine.scoreAllCustom(0, profile, scorer, panels, normalized, asOf,
+            () -> false);
         // 自定义画像要求完整 coverage（partial 不排名）。
         var ranked = com.jujin.harness.factor.score.CustomFactorScreenRanker.rank(
             batch.scores(), 1.0, min, Integer.MAX_VALUE);

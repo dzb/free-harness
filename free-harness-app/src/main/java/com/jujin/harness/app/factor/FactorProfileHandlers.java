@@ -227,7 +227,8 @@ public final class FactorProfileHandlers {
             }
             Map<String, Object> result;
             try {
-                result = screen.screen(profileId, date, minScore, limit);
+                var params = FactorParams.parse(ctx.queryParam("params").orElse(null));
+                result = screen.screen(profileId, date, minScore, limit, params);
             } catch (IllegalArgumentException e) {
                 ctx.sendJson(400, Map.of("ok", false, "error", e.getMessage()));
                 return;

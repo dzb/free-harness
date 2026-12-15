@@ -117,11 +117,13 @@ public final class FactorRunAbility implements Ability {
                 })
                 .build(),
             ToolDef.builder("screen_factor")
-                .description("按自定义评分画像筛选股票：加载画像、计算内置+自定义因子评分，返回 score 降序候选。")
+                .description("按自定义评分画像筛选股票：读取该日 PIT 自定义面板 + 内置因子评分，返回 score 降序候选（params 与 factor_run/回测同义）。")
                 .param("profileId", "自定义画像 id")
                 .param("date", "YYYY-MM-DD")
                 .param("minScore", "number", false, "最低分（0-100）")
                 .param("limit", "integer", false, "返回数量（1-100）")
+                .param("params", "object", false,
+                    "参数覆盖（扁平 {w:10} 或按 custom ref {custom:fa@1:{w:10}}；与 factor_run/回测同义）")
                 .readOnly()
                 .heavy()
                 .timeoutMs(120_000)
@@ -147,14 +149,20 @@ public final class FactorRunAbility implements Ability {
                         if (limit != null && (limit < 1 || limit > 100)) {
                             return reply(fail("INVALID_ARGUMENT", "limit 需在 1-100"));
                         }
-                        var result = screen.screen(profileId, date, minScore, limit);
+                        Map<String, Object> params = com.jujin.harness.app.factor.FactorParams
+                            .parse(args.get("params"));
+                        var result = screen.screen(profileId, date, minScore, limit, params);
                         if (result == null) {
                             return reply(fail("INVALID_ARGUMENT", "画像不存在: " + profileId));
                         }
                         var body = new LinkedHashMap<String, Object>(result);
                         body.put("ok", true);
                         return ToolReply.ok(JsonUtils.toJson(body));
+                    } catch (java.time.format.DateTimeParseException e) {
+                        return reply(fail("INVALID_ARGUMENT", "date 需为 YYYY-MM-DD"));
                     } catch (IllegalArgumentException e) {
+                        return reply(fail("INVALID_ARGUMENT", message(e)));
+                    } catch (RuntimeException e) {
                         return reply(fail("INVALID_ARGUMENT", message(e)));
                     }
                 })

@@ -38,7 +38,8 @@ public final class FactorLabAbility implements Ability {
     public String whenToUse() {
         return "用户想设计、检查、保存或管理自定义因子表达式时：先写 DSL 源码，"
             + "factor_create 保存 draft，factor_validate 在历史样本上验证覆盖率与分布。"
-            + "自定义因子暂不参与评分/回测。";
+            + "验证通过（VALIDATED/PUBLISHED）后可经 factor_run 生成 PIT 面板参与自定义画像筛选/回测；"
+            + "draft 不参与评分/筛选/回测。";
     }
 
     @Override

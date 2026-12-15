@@ -75,7 +75,7 @@ class FactorRunToolContractTest {
         assertFalse(t.alwaysAsk());
         assertEquals(ToolDef.ResourceClass.HEAVY, t.resourceClass());
         assertEquals(120_000L, t.timeoutMs());
-        assertTrue(params(t).containsAll(List.of("profileId", "date")));
+        assertTrue(params(t).containsAll(List.of("profileId", "date", "params")));
     }
 
     // ── 真实 service 接线 ────────────────────────────────────
@@ -110,7 +110,7 @@ class FactorRunToolContractTest {
         var service = new com.jujin.harness.factor.run.DefaultFactorRunService(
             registry, new Fake(), dir.resolve("values"));
         return new FactorRunAbility(service,
-            (pid, date, min, limit) -> Map.of("profileId", pid, "date", date,
+            (pid, date, min, limit, params) -> Map.of("profileId", pid, "date", date,
                 "matched", 0, "rows", List.of()));
     }
 

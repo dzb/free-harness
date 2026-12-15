@@ -22,6 +22,25 @@
 - 新增 `CustomBacktestScoreServiceContractTest`（PIT/partial/排序 limit/参数/universe/
   cacheKey 完整性/去重）；strategy 196 绿。
 
+## Unreleased — E5c-1 筛选/批量评分接入 PIT 面板 + params
+
+- `CustomScreenService` 新增 5 参 `screen(profileId, date, minScore, limit, params)`，4 参
+  default 委托空 params；`DefaultCustomScreenService` 注入 `CustomFactorPanelStore`（去掉
+  FactorRunService），先 `CustomRefParams.normalize` 校验 params 再调 `BatchScoreEngine`。
+- `BatchScoreEngine.scoreAllCustom` 新签名接 `CustomFactorPanelStore` + params：按 per-ref
+  params 定位面板 key，只读 asOf 当日 PIT 截面（不再读 latest 指针/其它日期），缺失仍计
+  partial；profile/scorer null、custom profile 缺 panels、无 custom + 非空 params 均 IAE。
+- `/api/screen/factor` 支持 `params` 查询串（JSON 对象；非法 400 `{ok:false,error}`）；
+  `screen_factor` 工具新增 optional `params`（object schema，透传 5 参，非法 INVALID_ARGUMENT），
+  工具面仍 89。
+- 新增共享 `FactorParams.parse`（回测/筛选/工具统一 params 解析口径）。
+- `BacktestModule` 绑定 `DefaultCustomScreenService` 改为注入 `CustomFactorPanelStore`。
+- 文档：docs/factor-screen.md E3 评分段改 PIT 面板说明 + E5c-1 段；FactorLabAbility.whenToUse
+  与 screen_factor 描述更新；roadmap E5c-1 ✅。
+- 复审：`screen_factor` params 改走共享 `FactorParams.parse`，date 解析失败等非法输入统一
+  `INVALID_ARGUMENT`；`BatchScoreEngine.scoreAllCustom` 入口拒绝 null/未来 asOf；
+  `DefaultCustomScreenService` 对含 custom refs 且 panels=null 给出「自定义因子面板服务未配置」。
+
 ## Unreleased — E5b-2 画像指纹/pin 与回测入口
 
 - `CustomScoringProfileStore.fingerprint`：id+weights 稳定 SHA-256（64 hex）；profile GET

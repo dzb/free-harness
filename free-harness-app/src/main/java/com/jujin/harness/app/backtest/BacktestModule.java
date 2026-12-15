@@ -121,7 +121,7 @@ public final class BacktestModule implements ModuleEx {
                 c.get(com.jujin.harness.factor.score.CustomScoringProfileStore.class),
                 c.get(BatchScoreEngine.class),
                 c.get(com.jujin.harness.factor.score.DefaultCustomFactorScorer.class),
-                c.get(com.jujin.harness.factor.run.DefaultFactorRunService.class)));
+                c.get(com.jujin.harness.factor.panel.CustomFactorPanelStore.class)));
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.app.factor.FactorRunAbility.class);
 

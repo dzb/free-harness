@@ -238,69 +238,9 @@ public final class BacktestRunService {
         return new PinnedProfile(profile, pin, pin.paramsByRef());
     }
 
-    /**
-     * 解析回测请求 params（与 factor_run.params 同义）：接受 Map / JsonObject / JSON 字符串；
-     * 空或缺失 = 空 map；非对象、非法 JSON、null 值/空 key → IAE（400）。返回不可变深拷贝。
-     */
+    /** params 解析统一委托 FactorParams（与筛选/工具同口径）。 */
     static Map<String, Object> parseParams(Object raw) {
-        if (raw == null) return Map.of();
-        Object v = raw;
-        if (v instanceof String str) {
-            if (str.isBlank()) return Map.of();
-            String trimmed = str.strip();
-            if (!trimmed.startsWith("{")) {
-                throw new IllegalArgumentException("params 必须为 JSON 对象");
-            }
-            try {
-                var parsed = com.jujin.freeway.commons.json.JsonUtils.parseObject(trimmed);
-                if (parsed == null) throw new IllegalArgumentException("params 必须为 JSON 对象");
-                v = parsed;
-            } catch (IllegalArgumentException bad) {
-                throw bad;
-            } catch (RuntimeException e) {
-                throw new IllegalArgumentException("params JSON 非法: " + e.getMessage(), e);
-            }
-        }
-        if (v instanceof com.jujin.freeway.commons.json.JsonObject jo) {
-            v = jo.toMap();
-        }
-        if (!(v instanceof Map<?, ?> m)) {
-            throw new IllegalArgumentException("params 必须为 JSON 对象");
-        }
-        var out = new java.util.TreeMap<String, Object>();
-        for (var e : m.entrySet()) {
-            if (!(e.getKey() instanceof String k) || k.isBlank()) {
-                throw new IllegalArgumentException("params key 必须为非空字符串");
-            }
-            out.put(k, checkParamValue(e.getValue(), "params." + k));
-        }
-        return java.util.Collections.unmodifiableMap(new LinkedHashMap<>(out));
-    }
-
-    private static Object checkParamValue(Object v, String path) {
-        if (v == null) throw new IllegalArgumentException(path + " 不能为 null");
-        if (v instanceof String || v instanceof Number || v instanceof Boolean) return v;
-        if (v instanceof com.jujin.freeway.commons.json.JsonObject jo) {
-            return checkParamValue(jo.toMap(), path);
-        }
-        if (v instanceof Map<?, ?> m) {
-            var out = new java.util.TreeMap<String, Object>();
-            for (var e : m.entrySet()) {
-                if (!(e.getKey() instanceof String k) || k.isBlank()) {
-                    throw new IllegalArgumentException(path + " 的 key 必须为非空字符串");
-                }
-                out.put(k, checkParamValue(e.getValue(), path + "." + k));
-            }
-            return java.util.Collections.unmodifiableMap(new LinkedHashMap<>(out));
-        }
-        if (v instanceof Iterable<?> it) {
-            var list = new java.util.ArrayList<Object>();
-            int i = 0;
-            for (Object o : it) list.add(checkParamValue(o, path + "[" + (i++) + "]"));
-            return java.util.Collections.unmodifiableList(list);
-        }
-        throw new IllegalArgumentException(path + " 仅支持 JSON 标量/对象/数组: "
-            + v.getClass().getSimpleName());
+        return com.jujin.harness.app.factor.FactorParams.parse(raw);
     }
 
     private BacktestResult executePinned(Map<String, Object> p, PinnedProfile pinned) throws Exception {

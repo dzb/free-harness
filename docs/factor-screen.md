@@ -19,7 +19,7 @@
 | GET | `/api/factors/profiles` | `{ok,count,profiles}` |
 | PUT | `/api/factors/profiles/{id}` | 200 `{ok,profile}`；id 不存在 404；非法 400 |
 | DELETE | `/api/factors/profiles/{id}` | 200 `{ok,deleted}`；不存在 404 |
-| GET | `/api/screen/factor` | `profileId,date,minScore,limit` → `{profileId,date,matched,rows,scanned,scored,skipped,errors,dbRejected}`；缺画像 404；无数据 200 matched=0；date 不得晚于今天；minScore 有限 0–100；limit 1–100（非法 400） |
+| GET | `/api/screen/factor` | `profileId,date,minScore,limit[,params]` → `{profileId,date,matched,rows,scanned,scored,skipped,errors,dbRejected}`；`params` 为 JSON 对象查询串（扁平或按 ref），空/缺省空 map；缺画像 404；无数据/无该日面板 200 matched=0；date 不得晚于今天；minScore 有限 0–100；limit 1–100；非法 params（非法 JSON/非对象/null key/value/混用/未知 ref/DSL 校验失败）400 `{ok:false,error}` |
 
 `rows` 按 score 降序，含 code/name/score/coverage/missing。统计字段让结果完整性可见：
 `scanned`（扫描数）/`scored`（成功评分）/`skipped`（ST/流动性/因子不足/无身份）/`errors`（异常）/
@@ -28,17 +28,48 @@
 所有 profiles/screen 端点走 AdminAuth（loopback 放行）。create 用 CREATE_NEW 原子占位，
 并发同 id 仅一个成功；update 覆盖已有文件，delete 幂等返回 404 语义。
 
-## 评分
+## 评分（E5c-1：PIT 面板 + params）
 
-`BatchScoreEngine.scoreAllCustom` 复用现有 K 线/基本面/流动性/ST 过滤：
-内置 Factor 取 `StockFactors`，`custom:<id>@vN` 从 `FactorRunService.values(ref,date)` 取；
-缺失值按中性 50 并计入 coverage/missing；结果按 score 降序。
+`BatchScoreEngine.scoreAllCustom(maxStocks, profile, scorer, panels, params, asOf, cancelled)`
+复用现有 K 线/基本面/流动性/ST 过滤：
+内置 Factor 取 `StockFactors`，`custom:<id>@vN` **只读 `CustomFactorPanelStore` 在 asOf 当日的
+PIT 面板**（不再使用 `FactorRunService.values` latest 指针，也不读其它日期）；每个 custom ref
+按 per-ref effective params 计算 `panels.key(ref, refParams, "CN")` 并预取一次该日 map
+（与 factor_run 写面板 key 同口径）。params 经共享 `CustomRefParams.normalize` 做形态判定
+（扁平/按 ref/混用拒绝/无 custom refs + 非空拒绝）与逐 ref DSL 校验（`FactorDslParams`）。
+缺失值不填 customValues，由 scorer 按中性 50 处理并计入 coverage/missing；结果按 score 降序。
+
+`DefaultCustomScreenService(profiles, engine, scorer, panels)`：先 `CustomRefParams.normalize`
+校验 params，再调 `engine.scoreAllCustom(0, profile, scorer, panels, normalized, asOf, () -> false)`；
+自定义画像要求 coverage=1.0 才进入排名（partial 不参与），minScore/limit/stats 语义不变。
+面板缺失（未跑 factor_run、params 未命中或非该日）→ 全部 partial 被过滤，matched=0 且 rows 空；
+未知画像返回 null（HTTP 404 / 工具失败）；无 custom refs 但带非空 params → 400。
 
 ## 工具
 
-`factor-run` 的 `screen_factor`（READ+HEAVY）接 `CustomScreenService`，参数
-`profileId/date/minScore/limit`；no-arg 构造仅用于 schema 测试，执行返回 `NOT_CONFIGURED`。
+`factor-run` 的 `screen_factor`（READ+HEAVY）接 `CustomScreenService` 5 参，参数
+`profileId/date/minScore/limit[/params]`；`params` schema 为 object（扁平 `{w:10}` 或按
+custom ref `{custom:fa@1:{w:10}}`，与 factor_run/回测同义），executor 将 JsonObject 转 Map
+透传，非法转为 `INVALID_ARGUMENT`。no-arg 构造仅用于 schema 测试，执行返回 `NOT_CONFIGURED`。
 工具面保持 89。
+
+## E5c-1 筛选/批量评分接入 PIT 面板 + params
+
+- `CustomScreenService.screen(profileId, date, minScore, limit, Map<String,?> params)` 为抽象；
+  保留 default 4 参委托 `Map.of()`。
+- `DefaultCustomScreenService` 构造改为注入 `CustomFactorPanelStore`（去掉 FactorRunService）；
+  `BacktestModule` 注入已绑定的 `factors/values/panels` 面板存储。
+- `BatchScoreEngine.scoreAllCustom` 新签名（唯一公共实现）：
+  `(int maxStocks, CustomScoringProfile, CustomFactorScorer, CustomFactorPanelStore,
+  Map<String,?> params, LocalDate asOf, BooleanSupplier cancelled)`；内部 `CustomRefParams.normalize`
+  校验 profile/scorer/custom refs 可运行性/params（有 custom refs 但 panels null → IAE；
+  无 custom refs + 非空 params → IAE）。
+- params 解析口径统一走 `com.jujin.harness.app.factor.FactorParams.parse`（回测 run/jobs/
+  submit_backtest、`/api/screen/factor`、`screen_factor` 共用）：null/空 → 空 map；接受
+  Map/JsonObject/JSON 对象字符串；非对象/非法 JSON/null key/非有限数值 → IAE(400)。
+  形态+DSL 校验仍唯一由 `CustomRefParams.normalize` 负责。
+- `FactorLabAbility.whenToUse` 更新：验证通过的自定义因子经 factor_run 生成 PIT 面板后
+  可参与筛选/回测，draft 不参与。
 
 ## 全市场运行（E5a）
 

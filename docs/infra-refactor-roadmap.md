@@ -79,7 +79,12 @@ Track E  Research Factor Lab
   E3 screen_factor + custom profile 接入 BatchScoreEngine     ✅
   E4 factor_run 状态持久化 + 重启恢复                         ✅
   E5a 全市场自定义因子面板 + partial 过滤                     ✅
-  E5b 自定义 ScoringProfile 回测评分核心 + PIT/缓存 key          ✅（E5b-2：API/pin/指纹/params 透传/缓存清理已接）
+  E5b 自定义 ScoringProfile 回测评分核心 + PIT/缓存 key          ✅（核心 c6d6aef6；入口/pin/params ec0232e5；完整回测 E2E 1449b919）
+  E5c 自定义因子收口（筛选/生命周期/清理）                      🚧
+    E5c-1 筛选/批量评分接入 PIT 面板 + params                   ✅
+    E5c-2 自定义面板清理/容量治理                               ⏳
+    E5c-3 DSL 生命周期管理面（usage/HTTP 状态操作/GC）           ⏳
+    E5c-4 多策略回测画像贯通 + 工具/文档描述收口                 ⏳
 ```
 
 ## 已完成切片与提交
