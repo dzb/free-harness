@@ -160,7 +160,7 @@ public final class DefaultFactorRunService implements FactorRunService {
             throw new IllegalArgumentException("因子静态校验失败: "
                 + check.errors().get(0).message());
         }
-        convertParams(parsed, check.windowParams(), request.params());
+        com.jujin.harness.factor.dsl.FactorDslParams.convert(parsed, check.windowParams(), request.params());
         String runId = "fr-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         var run = new Run(runId, request);
         runs.put(runId, run);
@@ -303,7 +303,7 @@ public final class DefaultFactorRunService implements FactorRunService {
         try {
             var parsed = FactorDslParser.parse(artifact.source());
             var check = FactorDslChecker.check(parsed);
-            var params = convertParams(parsed, check.windowParams(), run.request.params());
+            var params = com.jujin.harness.factor.dsl.FactorDslParams.convert(parsed, check.windowParams(), run.request.params());
             provider.setLookbackDays(Math.min(900, Math.max(30, Math.max(FactorDslChecker.effectiveMaxWindow(parsed, params), parsed.minHistory() == null ? 0 : parsed.minHistory()) * 2 + 30)));
             // panel 仅全市场 run 写；dataRevision/version 在求值前锁定，避免结果与 key 漂移。
             if (panelStore != null && run.request.codes().isEmpty()) {
@@ -402,48 +402,6 @@ public final class DefaultFactorRunService implements FactorRunService {
         latestCompleted.put("custom:" + artifact.id() + "@" + artifact.version(), run.runId);
         latestCompleted.put(artifact.ref(), run.runId);
         latestCompleted.put(run.request.factorRef(), run.runId);
-    }
-
-    /** 参数按声明类型/范围/窗口实际值校验；非法抛 IllegalArgumentException。 */
-    private static Map<String, Double> convertParams(FactorAst.ParsedFactor f,
-                                                     List<String> windowParams,
-                                                     Map<String, Object> overrides) {
-        var declared = new HashSet<String>();
-        for (var p : f.params()) declared.add(p.name());
-        if (overrides != null) {
-            for (var k : overrides.keySet()) {
-                if (!declared.contains(k)) {
-                    throw new IllegalArgumentException("未知参数: " + k);
-                }
-            }
-        }
-        var out = new LinkedHashMap<String, Double>();
-        for (var p : f.params()) {
-            Object raw = overrides != null && overrides.containsKey(p.name())
-                ? overrides.get(p.name()) : p.defaultValue();
-            Double v;
-            if (p.type().equals("bool")) {
-                if (raw instanceof Boolean b) v = b ? 1.0 : 0.0;
-                else if (raw instanceof Number n) v = n.doubleValue() == 0 ? 0.0 : 1.0;
-                else if (raw == null) v = 0.0;
-                else throw new IllegalArgumentException("参数类型不兼容: " + p.name());
-            } else {
-                if (raw instanceof Number n) v = n.doubleValue();
-                else if (raw == null) throw new IllegalArgumentException("缺少参数: " + p.name());
-                else throw new IllegalArgumentException("参数类型不兼容: " + p.name());
-            }
-            if (p.hasRange() && (v < p.min() || v > p.max())) {
-                throw new IllegalArgumentException("参数 $" + p.name() + " 超出范围");
-            }
-            if (p.type().equals("int") && v != Math.rint(v)) {
-                throw new IllegalArgumentException("参数 $" + p.name() + " 必须是整数");
-            }
-            if (windowParams.contains(p.name()) && (v < 1 || v > 250)) {
-                throw new IllegalArgumentException("窗口参数 $" + p.name() + " 需在 1..250");
-            }
-            out.put(p.name(), v);
-        }
-        return out;
     }
 
     /** 每个日期写 panel key（仅全市场 run 且 key 已锁定；失败 → PanelWriteException）。 */

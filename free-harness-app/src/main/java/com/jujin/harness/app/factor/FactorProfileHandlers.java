@@ -56,7 +56,11 @@ public final class FactorProfileHandlers {
                     }
                 }
                 var profile = store.create(new CustomScoringProfile(id, name, weights));
-                ctx.sendJson(201, Map.of("ok", true, "profile", json(profile)));
+                var created = new LinkedHashMap<String, Object>();
+                created.put("ok", true);
+                created.put("profile", json(profile));
+                created.put("fingerprint", CustomScoringProfileStore.fingerprint(profile));
+                ctx.sendJson(201, created);
             } catch (CustomScoringProfileStore.ConflictException e) {
                 ctx.sendJson(409, Map.of("ok", false, "error", e.getMessage()));
             } catch (IllegalArgumentException e) {
@@ -84,7 +88,11 @@ public final class FactorProfileHandlers {
                 ctx.sendJson(404, Map.of("ok", false, "error", "画像不存在: " + id));
                 return;
             }
-            ctx.sendJson(200, Map.of("ok", true, "profile", json(profile)));
+            var resp = new java.util.LinkedHashMap<String, Object>();
+            resp.put("ok", true);
+            resp.put("profile", json(profile));
+            resp.put("fingerprint", CustomScoringProfileStore.fingerprint(profile));
+            ctx.sendJson(200, resp);
         }
     }
 
@@ -133,7 +141,11 @@ public final class FactorProfileHandlers {
                     ctx.sendJson(404, Map.of("ok", false, "error", "画像不存在: " + id));
                     return;
                 }
-                ctx.sendJson(200, Map.of("ok", true, "profile", json(updated)));
+                var resp = new LinkedHashMap<String, Object>();
+                resp.put("ok", true);
+                resp.put("profile", json(updated));
+                resp.put("fingerprint", CustomScoringProfileStore.fingerprint(updated));
+                ctx.sendJson(200, resp);
             } catch (IllegalArgumentException e) {
                 ctx.sendJson(400, Map.of("ok", false, "error", e.getMessage()));
             } catch (Exception e) {

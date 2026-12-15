@@ -96,6 +96,14 @@ public final class BacktestModule implements ModuleEx {
             .to(com.jujin.harness.factor.score.DefaultCustomFactorScorer.class);
         b.bind(com.jujin.harness.factor.score.CustomScoringProfileStore.class)
             .to(c -> new com.jujin.harness.factor.score.CustomScoringProfileStore());
+        b.bind(com.jujin.harness.factor.score.CustomFactorScorer.class)
+            .to(c -> c.get(com.jujin.harness.factor.score.DefaultCustomFactorScorer.class));
+        b.bind(com.jujin.harness.factor.panel.CustomFactorPanelStore.class)
+            .to(c -> new com.jujin.harness.factor.panel.CustomFactorPanelStore(
+                com.jujin.harness.kernel.DataLayout.factorsDir().resolve("values").resolve("panels"),
+                c.get(com.jujin.harness.factor.dsl.FactorDslRegistry.class),
+                () -> com.jujin.harness.kernel.FactorPanelRevision.current(
+                    com.jujin.harness.kernel.DataLayout.runtimeDir())));
         b.bind(com.jujin.harness.factor.run.DefaultFactorRunService.class)
             .to(c -> new com.jujin.harness.factor.run.DefaultFactorRunService(
                 c.get(com.jujin.harness.factor.dsl.FactorDslRegistry.class),

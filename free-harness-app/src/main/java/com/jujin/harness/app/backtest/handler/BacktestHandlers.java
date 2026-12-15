@@ -77,7 +77,8 @@ public final class BacktestHandlers {
                 "trailingStop", "reentryConfirmDays", "bearExitConfirmDays",
                 "heldDailyScoring", "weeklyTrendConfirm", "baseLots", "addProfit",
                 "addInterval", "addMax", "firstAddPct", "stopLoss", "trailing",
-                "trailingExit", "fullExitBelow", "wideStop", "maxDrawdown")) {
+                "trailingExit", "fullExitBelow", "wideStop", "maxDrawdown",
+                "profileId", "profileFingerprint", "params")) {
             String v = ctx.queryParam(k).orElse(null);
             if (v != null) p.put(k, v);
         }
@@ -110,6 +111,8 @@ public final class BacktestHandlers {
                     "backtest-sync", () -> jobs.execute(params(ctx)));
                 serializer.persist(result);
                 ctx.sendJson(200, result.toJson());
+            } catch (IllegalArgumentException bad) {
+                ctx.sendJson(400, Map.of("error", errorMessage(bad)));
             } catch (IllegalStateException busy) {
                 ctx.sendJson(409, Map.of("error", busy.getMessage()));
             } catch (com.jujin.harness.app.ops.MaintenanceGuard.MaintenanceRejectedException e) {
@@ -167,6 +170,8 @@ public final class BacktestHandlers {
             try {
                 var job = jobs.submit(p);
                 ctx.sendJson(202, job.toJson());
+            } catch (IllegalArgumentException bad) {
+                ctx.sendJson(400, Map.of("error", errorMessage(bad)));
             } catch (IllegalStateException busy) {
                 ctx.sendJson(409, Map.of("error", busy.getMessage()));
             } catch (Exception e) {

@@ -22,6 +22,46 @@
 - 新增 `CustomBacktestScoreServiceContractTest`（PIT/partial/排序 limit/参数/universe/
   cacheKey 完整性/去重）；strategy 196 绿。
 
+## Unreleased — E5b-2 画像指纹/pin 与回测入口
+
+- `CustomScoringProfileStore.fingerprint`：id+weights 稳定 SHA-256（64 hex）；profile GET
+  响应返回同级 `fingerprint`。
+- 新增 `CustomProfilePin`：校验 custom ref 精确解析且 VALIDATED/PUBLISHED，输出不可变
+  pin JSON（refs 排序含 version/sourceHash/status）。
+- `ScoringSignalProvider.withCustomScoring(profile, scorer, panels[, params])` 返回 custom
+  provider 并保留开关，custom 模式 `warmPanels=0`；评分缓存目录改为按当前
+  `DataLayout.outputsDir()` 每次解析。
+- `BacktestResult.withProfilePin` 顶层序列化 `profilePin`（空/null 不输出）。
+- `BacktestRunService` 接 `profileId/profileFingerprint`：run/jobs/submit_backtest 同步校验
+  → 400/ToolReply.error，早于复权因子覆盖校验；自定义评分替换 provider；submit 固定画像
+  快照供 job 使用。
+- `BacktestModule` 绑定 `CustomFactorPanelStore`（factors/values/panels + registry +
+  runtimeDir revision）与 `CustomFactorScorer`。
+- 新增测试：Fingerprint/Pin/ScoringSignalProviderCustomPath/BacktestResultProfilePin/
+  CustomBacktestProfileEntry；工具面仍 89。
+- 复审修复：`BacktestResult` 补回旧 11 参兼容构造；`profilePin` 深拷贝/不可变且 toJson
+  返回副本；`CustomFactorPanelStore.paramsHash` 公开复用；`CustomProfilePin.of(profile,
+  registry, params)` 校验 profile/params 并记录 `params` 与 refs 的 dslVersion/fieldRegistry/
+  paramsHash；回测 run/jobs/submit_backtest 支持可选 `params`（Map/JsonObject/JSON 字符串）
+  透传到面板查询/pin/provider/cacheKey；submit 同步校验 scorer/panels 已配置；custom 缓存
+  文件名改为 `{version}_{sha256}.jsonl` 且 cleanup 清理旧版本 custom 缓存，移除静态
+  `SCORE_CACHE_DIR` 字段；Create/Update 画像响应返回 `fingerprint`。
+- 二次复审：抽出 `FactorDslParams.convert/validate` 作为 factor_run 与回测共用的 DSL 参数
+  校验单一真源；`CustomProfilePin.of(profile, registry, params)` 支持 per-ref（custom:* 键，
+  值为覆盖对象）与扁平（同一 map 作用于全部 custom ref）两种形态并逐 ref 做 DSL 校验，
+  规范化 `paramsByRef()`、每 ref 独立 `paramsHash`、拒绝非有限 Number/非标量/混用形态；
+  `CustomBacktestScoreService.paramsByRef` 统一形态解析，scoreAsOf/provider 按 ref 用
+  effective params 查面板与缓存；无 profileId 但给非空 params 走 400；docs 更新混合画像
+  per-ref 示例与 pin params 形状。
+- 三次复审：新增共享 `CustomRefParams.normalize/normalizeShape` 作为 params 规范化单一真源
+  （形态判定、无 custom refs+非空 params 拒绝、未知/非精确 ref 拒绝、标量有限值校验、
+  registry 存在时逐 ref DSL 校验）；`CustomProfilePin`、`CustomBacktestScoreService.scoreAsOf/
+  cacheKey`、`ScoringSignalProvider` 全部改走它（移除绕过校验的 2 参 `paramsByRef`；provider
+  要求 panels 非空且含 custom refs 时 registry 非空）；cacheKey 用 normalizeShape 使扁平
+  `{w:10}` 与 per-ref `{custom:fa@1:{w:10}}` 得到相同 key；`FactorDslParams.convert` bool
+  分支先拒绝非有限 Number；`CustomFactorPanelStore.registry()` 访问器；工具 params 描述
+  改为纯对象语义（运行时仍兼容字符串）。
+
 ## Unreleased — D2d-3 文件与密钥边界
 
 - 附件目录/文件经 realpath + NOFOLLOW 校验，拒绝 symlink 读/写逃逸；`extractText`/`imageDataUrl`

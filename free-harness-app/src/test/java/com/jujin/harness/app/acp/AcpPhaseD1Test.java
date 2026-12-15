@@ -455,6 +455,12 @@ class AcpPhaseD1Test {
             System.setProperty("freeway.scheduler.daily.skip", "true");
             System.setProperty("LLM_API_KEY", "sk-test");
             Files.createDirectories(sandbox.resolve("workspace"));
+            // 避免 DataModule 启动时因空股票索引缓存触发外网抓取（保持 hermetic）。
+            var cacheDir = com.jujin.harness.kernel.DataLayout.cacheDir();
+            Files.createDirectories(cacheDir);
+            Files.writeString(cacheDir.resolve("stocks.jsonl"),
+                "{\"code\":\"600519\",\"name\":\"贵州茅台\",\"market\":\"CN\","
+                    + "\"exchange\":\"SSE\",\"board\":\"MAIN\",\"area\":\"\"}\n");
 
             String input = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n"
                 + "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/new\",\"params\":{"

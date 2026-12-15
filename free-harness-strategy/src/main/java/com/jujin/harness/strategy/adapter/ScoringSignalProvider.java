@@ -65,7 +65,8 @@ public final class ScoringSignalProvider implements SignalProvider {
     private final CustomScoringProfile customProfile;
     private final CustomFactorScorer customScorer;
     private final CustomFactorPanelStore customPanels;
-    private final Map<String, Object> customParams;
+    /** 规范化 per-ref 参数（profile 全部 custom refs；扁平/ per-ref 输入统一后的快照）。 */
+    private final Map<String, Map<String, Object>> customRefParams;
 
     /** 评分刷新间隔（交易日），由策略能力 TradingStrategy.scoreRefreshInterval 提供
      *  (动量5 / 价值20 / GARP5)。 */
@@ -92,8 +93,10 @@ public final class ScoringSignalProvider implements SignalProvider {
     /** 批量管道最低可信覆盖数 — 低于此值视为基本面数据退化, 回退全市场序列评分。 */
     private static final int MIN_BATCH_COVERAGE = 400;
 
-    private static final Path SCORE_CACHE_DIR =
-        com.jujin.harness.kernel.DataLayout.outputsDir().resolve("score-cache");
+    /** 评分缓存根目录 — 每次使用按当前 DataLayout 动态解析（避免类先加载后模块级沙箱切换冲突）。 */
+    private static Path scoreCacheDir() {
+        return com.jujin.harness.kernel.DataLayout.outputsDir().resolve("score-cache");
+    }
     /** 因子/排序逻辑变更时隔离旧缓存，避免回测悄悄继续使用旧权重。 */
     // v18：财报同日修订优先级已修正，旧评分可能使用了提前可见的更正值。
     private static final String SCORE_CACHE_VERSION = "v18";
@@ -110,8 +113,9 @@ public final class ScoringSignalProvider implements SignalProvider {
     public static int cleanupStaleScoreCaches() {
         int deleted = 0;
         try {
-            if (!Files.exists(SCORE_CACHE_DIR)) return 0;
-            try (var files = Files.list(SCORE_CACHE_DIR)) {
+            Path cacheRoot = scoreCacheDir();
+            if (!Files.exists(cacheRoot)) return 0;
+            try (var files = Files.list(cacheRoot)) {
                 for (var f : (Iterable<Path>) files::iterator) {
                     String name = f.getFileName().toString();
                     if (!name.endsWith(".jsonl")) continue;
@@ -133,6 +137,24 @@ public final class ScoringSignalProvider implements SignalProvider {
                         Files.deleteIfExists(f);
                         deleted++;
                     } catch (IOException ignored) {}
+                }
+            }
+            // 自定义画像缓存：文件名必须为 {SCORE_CACHE_VERSION}_{sha256}.jsonl；
+            // 版本前缀不匹配或缺失的旧文件一律清理。
+            Path customDir = cacheRoot.resolve("custom");
+            if (Files.isDirectory(customDir)) {
+                try (var files = Files.list(customDir)) {
+                    for (var f : (Iterable<Path>) files::iterator) {
+                        String name = f.getFileName().toString();
+                        if (!name.endsWith(".jsonl")) continue;
+                        int us = name.indexOf('_');
+                        String version = us > 0 ? name.substring(0, us) : "";
+                        if (version.equals(SCORE_CACHE_VERSION)) continue;
+                        try {
+                            Files.deleteIfExists(f);
+                            deleted++;
+                        } catch (IOException ignored) {}
+                    }
                 }
             }
         } catch (IOException e) {
@@ -191,7 +213,7 @@ public final class ScoringSignalProvider implements SignalProvider {
                                   CustomScoringProfile customProfile,
                                   CustomFactorScorer customScorer,
                                   CustomFactorPanelStore customPanels,
-                                  Map<String, Object> customParams) {
+                                  Map<String, ?> customParams) {
         this.strategy = strategy;
         this.stockInfoIndex = stockInfoIndex;
         this.factorEngine = factorEngine;
@@ -202,7 +224,12 @@ public final class ScoringSignalProvider implements SignalProvider {
         this.customProfile = customProfile;
         this.customScorer = customScorer;
         this.customPanels = customPanels;
-        this.customParams = customParams == null ? Map.of() : Map.copyOf(customParams);
+        if (customProfile != null && customPanels == null) {
+            throw new IllegalArgumentException("自定义画像缺少面板存储");
+        }
+        this.customRefParams = customProfile == null ? Map.of()
+            : CustomBacktestScoreService.paramsByRef(customProfile, customPanels.registry(),
+                customParams);
         // 逆击回补/评分刷新/出版延迟均从策略能力读取 (价值=关闭回补, 其余=开启; handler 可覆盖)
         this.counterStrikeBuyBack = strategy.counterStrikeBuyBack();
         this.scoreRefreshInterval = strategy.scoreRefreshInterval();
@@ -224,6 +251,26 @@ public final class ScoringSignalProvider implements SignalProvider {
     public ScoringSignalProvider withHeldDailyScoring(boolean enabled) {
         this.heldDailyScoring = enabled;
         return this;
+    }
+
+    /** 返回自定义画像评分 provider 副本（保留当前逆击回补/周K确认/持仓每日评分开关）。 */
+    public ScoringSignalProvider withCustomScoring(CustomScoringProfile profile,
+                                                   CustomFactorScorer scorer,
+                                                   CustomFactorPanelStore panels,
+                                                   Map<String, ?> params) {
+        if (profile == null) throw new IllegalArgumentException("custom profile 不能为空");
+        var copy = new ScoringSignalProvider(strategy, stockInfoIndex, factorEngine, klineStore,
+            finDataStore, sectorHeatService, batchPipeline, profile, scorer, panels, params);
+        copy.counterStrikeBuyBack = this.counterStrikeBuyBack;
+        copy.weeklyTrendConfirm = this.weeklyTrendConfirm;
+        copy.heldDailyScoring = this.heldDailyScoring;
+        return copy;
+    }
+
+    public ScoringSignalProvider withCustomScoring(CustomScoringProfile profile,
+                                                   CustomFactorScorer scorer,
+                                                   CustomFactorPanelStore panels) {
+        return withCustomScoring(profile, scorer, panels, Map.of());
     }
 
     @Override
@@ -439,7 +486,7 @@ public final class ScoringSignalProvider implements SignalProvider {
         var profileFp = ScoringProfile.fromId(sid).cacheFingerprint();
         var dataRev = com.jujin.harness.kernel.FactorPanelRevision.current(
             com.jujin.harness.kernel.DataLayout.runtimeDir());
-        Path cacheFile = SCORE_CACHE_DIR.resolve(
+        Path cacheFile = scoreCacheDir().resolve(
             sid + "_" + SCORE_CACHE_VERSION + "_" + profileFp + "_" + dataRev + "_" + asOf
                 + ".jsonl");
 
@@ -562,18 +609,19 @@ public final class ScoringSignalProvider implements SignalProvider {
         }
         var codes = stockInfoIndex.allCnCodes();
         var fps = new LinkedHashMap<String, String>();
-        for (String ref : customProfile.weights().keySet()) {
-            if (!ref.startsWith("custom:")) continue;
-            var key = customPanels.key(ref, customParams, "CN");
+        var refs = customProfile.weights().keySet().stream()
+            .filter(k -> k.startsWith("custom:")).sorted().toList();
+        for (String ref : refs) {
+            var key = customPanels.key(ref, customRefParams.getOrDefault(ref, Map.of()), "CN");
             fps.put(ref, key.version() + "|" + key.sourceHash() + "|" + key.dslVersion()
                 + "|" + key.fieldRegistry() + "|" + key.paramsHash() + "|" + key.universe()
                 + "|" + key.dataRevision());
         }
         String cacheKey = CustomBacktestScoreService.cacheKey(
-            customProfile, fps, customParams, "CN", codes, 0, asOf, dataRev)
+            customProfile, fps, customRefParams, "CN", codes, 0, asOf, dataRev)
             + "|v=" + SCORE_CACHE_VERSION;
-        Path cacheFile = SCORE_CACHE_DIR.resolve("custom")
-            .resolve(sha256Hex(cacheKey) + ".jsonl");
+        Path cacheFile = scoreCacheDir().resolve("custom")
+            .resolve(SCORE_CACHE_VERSION + "_" + sha256Hex(cacheKey) + ".jsonl");
         if (Files.exists(cacheFile)) {
             var cached = loadScoreCache(cacheFile);
             if (!cached.isEmpty()) {
@@ -598,7 +646,8 @@ public final class ScoringSignalProvider implements SignalProvider {
         };
         var rows = CustomBacktestScoreService.scoreAsOf(
             new CustomBacktestScoreService.BacktestScoreRequest(
-                asOf, customProfile, codes, "CN", customParams, 0),
+                asOf, customProfile, codes, "CN",
+                new LinkedHashMap<String, Object>(customRefParams), 0),
             codeFactors, customScorer, customPanels);
         var result = rows.stream().map(r -> {
             double s = r.score();

@@ -116,7 +116,7 @@ public final class BacktestEngine {
             com.jujin.harness.market.service.FactorCoverage.UNKNOWN,
             outcome,
             corporateCoverage(portfolio, market),
-            market.snapshotBenchmarkCode(), market.metrics());
+            market.snapshotBenchmarkCode(), market.metrics(), null);
     }
 
     /**

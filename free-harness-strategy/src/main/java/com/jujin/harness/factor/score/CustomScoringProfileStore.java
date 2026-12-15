@@ -161,4 +161,38 @@ public final class CustomScoringProfileStore {
         validate(profile);
         return profile;
     }
+
+    /** 画像指纹：id + weights 的稳定 SHA-256（64 位小写 hex）；键序无关、不含 name。 */
+    public static String fingerprint(CustomScoringProfile profile) {
+        if (profile == null) throw new IllegalArgumentException("profile 不能为空");
+        if (profile.id() == null || profile.id().isBlank()) {
+            throw new IllegalArgumentException("profile id 不能为空");
+        }
+        var sb = new StringBuilder();
+        appendField(sb, "id", profile.id());
+        var weights = profile.weights() == null ? Map.<String, Double>of() : profile.weights();
+        var entries = weights.entrySet().stream()
+            .sorted(Map.Entry.comparingByKey()).toList();
+        sb.append("weights:").append(entries.size()).append('[');
+        for (var e : entries) {
+            appendField(sb, "k", e.getKey());
+            appendField(sb, "v", e.getValue() == null ? null : Double.toString(e.getValue()));
+        }
+        sb.append(']');
+        try {
+            var md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] d = md.digest(sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            var hex = new StringBuilder();
+            for (byte b : d) hex.append(String.format("%02x", b));
+            return hex.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void appendField(StringBuilder sb, String name, String value) {
+        sb.append(name).append(':');
+        if (value == null) sb.append("null;");
+        else sb.append(value.length()).append(':').append(value).append(';');
+    }
 }

@@ -51,14 +51,19 @@ public class CustomFactorPanelStore {
     public PanelKey key(String factorRef, Map<String, Object> params, String universe) {
         DslArtifact artifact = registry.resolve(factorRef);
         if (artifact == null) throw new IllegalArgumentException("因子不存在: " + factorRef);
-        String paramsHash = sha256(com.jujin.freeway.commons.json.JsonUtils.toJson(
-            new java.util.TreeMap<>(params == null ? Map.of() : params)));
+        String paramsHash = paramsHash(params);
         return new PanelKey("custom:" + artifact.id() + "@" + artifact.version(),
             artifact.version(), artifact.sourceHash(),
             artifact.dslVersion(), artifact.fieldRegistry(), paramsHash,
             universe == null || universe.isBlank() ? "CN"
                 : universe.strip().toUpperCase(java.util.Locale.ROOT),
             dataRevision.get());
+    }
+
+    /** 参数 hash（与面板 key 同口径）：params canonical JSON（键排序）的 SHA-256；null=空。 */
+    public static String paramsHash(Map<String, Object> params) {
+        return sha256(com.jujin.freeway.commons.json.JsonUtils.toJson(
+            new java.util.TreeMap<>(params == null ? Map.of() : params)));
     }
 
     public void write(PanelKey key, String date, Map<String, Double> values) {
@@ -131,6 +136,9 @@ public class CustomFactorPanelStore {
             return false;
         }
     }
+
+    /** 绑定的因子注册表（参数校验/面板 key 解析共用；可能为 null）。 */
+    public FactorDslRegistry registry() { return registry; }
 
     protected Path root() { return root; }
 

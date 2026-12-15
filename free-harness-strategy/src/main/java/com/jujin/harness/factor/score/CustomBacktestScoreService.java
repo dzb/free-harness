@@ -76,14 +76,24 @@ public final class CustomBacktestScoreService {
         if (codes.isEmpty()) return List.of();
         String universe = normalizeUniverse(req.universe());
         var customRefs = req.profile().weights().keySet().stream()
-            .filter(k -> k.startsWith("custom:")).toList();
-        var panelMaps = new LinkedHashMap<String, Map<String, Double>>();
-        if (!customRefs.isEmpty()) {
+            .filter(k -> k.startsWith("custom:")).sorted().toList();
+        Map<String, Map<String, Object>> effectiveParams;
+        if (customRefs.isEmpty()) {
+            effectiveParams = CustomRefParams.normalize(req.profile(), null, req.params());
+        } else {
             if (panels == null) {
                 throw new IllegalArgumentException("profile 含 custom 因子但 panels 未提供");
             }
+            if (panels.registry() == null) {
+                throw new IllegalArgumentException("自定义因子面板缺少 registry，无法校验 params");
+            }
+            effectiveParams = CustomRefParams.normalize(req.profile(), panels.registry(),
+                req.params());
+        }
+        var panelMaps = new LinkedHashMap<String, Map<String, Double>>();
+        if (!customRefs.isEmpty()) {
             for (String ref : customRefs) {
-                var key = panels.key(ref, req.params(), universe);
+                var key = panels.key(ref, effectiveParams.getOrDefault(ref, Map.of()), universe);
                 panelMaps.put(ref, panels.read(key, req.asOf().toString()));
             }
         }
@@ -111,6 +121,13 @@ public final class CustomBacktestScoreService {
         return List.copyOf(out);
     }
 
+    /** params 统一规范化（带 registry + 逐 ref DSL 校验）；禁止绕过校验的公共重载。 */
+    public static Map<String, Map<String, Object>> paramsByRef(CustomScoringProfile profile,
+                                                               com.jujin.harness.factor.dsl.FactorDslRegistry registry,
+                                                               Map<String, ?> params) {
+        return CustomRefParams.normalize(profile, registry, params);
+    }
+
     static String normalizeUniverse(String universe) {
         if (universe == null || universe.isBlank()) return "CN";
         return universe.strip().toUpperCase(java.util.Locale.ROOT);
@@ -130,7 +147,7 @@ public final class CustomBacktestScoreService {
      */
     public static String cacheKey(CustomScoringProfile profile,
                                   Map<String, String> refFingerprints,
-                                  Map<String, Object> params,
+                                  Map<String, ?> params,
                                   String universe,
                                   LocalDate asOf,
                                   String dataRevision) {
@@ -140,7 +157,7 @@ public final class CustomBacktestScoreService {
     /** 结果列表缓存 key：额外隔离 codes/limit；codes=null 表示全市场。 */
     public static String cacheKey(CustomScoringProfile profile,
                                   Map<String, String> refFingerprints,
-                                  Map<String, Object> params,
+                                  Map<String, ?> params,
                                   String universe,
                                   List<String> codes,
                                   int limit,
@@ -157,13 +174,8 @@ public final class CustomBacktestScoreService {
         if (refFingerprints == null) {
             throw new IllegalArgumentException("refFingerprints 不能为空");
         }
-        if (params != null) {
-            for (var e : params.entrySet()) {
-                if (e.getKey() == null || e.getValue() == null) {
-                    throw new IllegalArgumentException("params 不能包含 null key/value");
-                }
-            }
-        }
+        Map<String, Map<String, Object>> normalizedParams =
+            CustomRefParams.normalizeShape(profile, params);
         Map<String, String> fps = refFingerprints;
         for (var fp : fps.entrySet()) {
             if (fp.getKey() == null || fp.getValue() == null || fp.getValue().isBlank()) {
@@ -196,7 +208,7 @@ public final class CustomBacktestScoreService {
             field(sb, "v", e.getValue());
         }
         sb.append(']');
-        field(sb, "params", canonical(params == null ? Map.of() : params));
+        field(sb, "params", canonical(normalizedParams));
         field(sb, "universe", normalizeUniverse(universe));
         field(sb, "asOf", asOf == null ? null : asOf.toString());
         field(sb, "rev", dataRevision);

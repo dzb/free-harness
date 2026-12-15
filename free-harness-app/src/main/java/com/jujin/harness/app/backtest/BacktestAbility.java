@@ -66,14 +66,21 @@ public final class BacktestAbility implements Ability {
             .param("strategy", "策略 id，缺省 momentum")
             .param("start", "开始日期 YYYY-MM-DD，缺省 2025-01-01")
             .param("end", "结束日期 YYYY-MM-DD，缺省今天")
+            .param("profileId", "string", false, "可选：自定义评分画像 id（校验并 pin 快照）")
+            .param("profileFingerprint", "string", false,
+                "可选：画像指纹（须与 profileId 当前指纹一致）")
+            .param("params", "object", false,
+                "可选：自定义因子参数对象（扁平 {w:10} 或按 ref {custom:fa@1:{w:10}}）；作用于画像 custom refs")
             .timeoutMs(10_000)
             .executor(args -> {
                 if (jobs == null) return "回测服务不可用";
                 var p = new LinkedHashMap<String, Object>();
                 if (args != null) {
-                    for (String k : List.of("strategy", "start", "end", "capital", "warmupDays")) {
+                    for (String k : List.of("strategy", "start", "end", "capital", "warmupDays",
+                            "profileId", "profileFingerprint")) {
                         if (args.getString(k) != null) p.put(k, args.getString(k));
                     }
+                    if (args.get("params") != null) p.put("params", args.get("params"));
                 }
                 try {
                     var job = jobs.submit(p);
@@ -82,6 +89,9 @@ public final class BacktestAbility implements Ability {
                         + "。用 get_backtest_job(id=\"" + job.id() + "\") 查询结果。";
                 } catch (IllegalStateException busy) {
                     return "提交失败: " + busy.getMessage();
+                } catch (IllegalArgumentException bad) {
+                    return com.jujin.harness.agent.tool.ToolReply.error(
+                        "提交失败: " + bad.getMessage());
                 }
             })
             .build());

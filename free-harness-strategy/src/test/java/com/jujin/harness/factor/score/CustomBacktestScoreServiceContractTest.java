@@ -245,7 +245,11 @@ class CustomBacktestScoreServiceContractTest {
 
     @Test
     void paramsArePassedToPanelKeyAndCacheKey() {
-        var registry = registry("fa");
+        var registry = new FactorDslRegistry(dir.resolve("reg-params"));
+        assertTrue(registry.createDraft("fa", "fa", "",
+            "factor fa { params: { k: int = 1 [1, 10]; } value: ts_mean(close, $k); }",
+            List.of(), "u").ok());
+        assertTrue(registry.markValidated("fa", 1, "v").ok());
         var panels = new CustomFactorPanelStore(dir.resolve("panels"), registry, () -> "r1");
         var params1 = Map.<String, Object>of("k", 1);
         var params2 = Map.<String, Object>of("k", 2);
@@ -275,6 +279,77 @@ class CustomBacktestScoreServiceContractTest {
             CustomBacktestScoreService.cacheKey(profile, fp, params1, "CN", D1, "r1"),
             CustomBacktestScoreService.cacheKey(profile, fp, params2, "CN", D1, "r1"),
             "params 不同 cacheKey 必须不同");
+    }
+
+    @Test
+    void cacheKeyFlatPerRefEquivalentAndRejectsInvalidParams() {
+        var registry = new FactorDslRegistry(dir.resolve("reg-key-params"));
+        assertTrue(registry.createDraft("fa", "fa", "",
+            "factor fa { params: { w: int = 3 [1, 10]; } value: ts_mean(close, $w); }",
+            List.of(), "u").ok());
+        assertTrue(registry.markValidated("fa", 1, "v").ok());
+        var profile = new CustomScoringProfile("kp", "kp", Map.of("custom:fa@1", 1.0));
+        var fp = Map.of("custom:fa@1", "sha256:aaa");
+
+        String flat = CustomBacktestScoreService.cacheKey(profile, fp,
+            Map.of("w", 10), "CN", D1, "r1");
+        String perRef = CustomBacktestScoreService.cacheKey(profile, fp,
+            Map.of("custom:fa@1", Map.of("w", 10)), "CN", D1, "r1");
+        assertEquals(flat, perRef, "扁平 {w:10} 与 per-ref 对同一 profile 应同 cacheKey");
+        assertEquals(CustomBacktestScoreService.paramsByRef(profile, registry, Map.of("w", 10)),
+            CustomBacktestScoreService.paramsByRef(profile, registry,
+                Map.of("custom:fa@1", Map.of("w", 10))));
+
+        assertThrows(IllegalArgumentException.class, () -> CustomBacktestScoreService.cacheKey(
+            profile, fp, Map.of("custom:fb@1", Map.of()), "CN", D1, "r1"),
+            "cacheKey 未知 custom ref 必须拒绝");
+        var nonExact = assertThrows(IllegalArgumentException.class,
+            () -> CustomBacktestScoreService.cacheKey(profile, fp,
+                Map.of("custom:fa@01", Map.of()), "CN", D1, "r1"));
+        assertTrue(nonExact.getMessage().contains("custom:fa@01"), nonExact.getMessage());
+        var mixed = assertThrows(IllegalArgumentException.class,
+            () -> CustomBacktestScoreService.cacheKey(profile, fp,
+                Map.of("w", 10, "custom:fa@1", Map.of("w", 10)), "CN", D1, "r1"));
+        assertTrue(mixed.getMessage().contains("混用"), mixed.getMessage());
+
+        var builtin = new CustomScoringProfile("bi", "bi", Map.of("momentum", 1.0));
+        assertThrows(IllegalArgumentException.class, () -> CustomBacktestScoreService.cacheKey(
+            builtin, Map.of(), Map.of("k", 1), "CN", D1, "r1"),
+            "无 custom refs + 非空 params cacheKey 必须拒绝");
+        String empty = CustomBacktestScoreService.cacheKey(builtin, Map.of(),
+            Map.of(), "CN", D1, "r1");
+        assertEquals(CustomBacktestScoreService.cacheKey(builtin, Map.of(), D1, "r1"), empty);
+        assertEquals(empty, CustomBacktestScoreService.cacheKey(builtin, Map.of(),
+            new LinkedHashMap<>(), "CN", D1, "r1"));
+    }
+
+    @Test
+    void noCustomProfileRejectsNonEmptyParamsInServiceAndScore() {
+        var registry = new FactorDslRegistry(dir.resolve("reg-nocustom-params"));
+        var builtin = new CustomScoringProfile("bi", "bi", Map.of("momentum", 1.0));
+        var bad = assertThrows(IllegalArgumentException.class, () ->
+            CustomBacktestScoreService.paramsByRef(builtin, registry, Map.of("k", 1)));
+        assertTrue(bad.getMessage().contains("无 custom"), bad.getMessage());
+        assertTrue(CustomBacktestScoreService.paramsByRef(builtin, registry, Map.of()).isEmpty());
+        assertTrue(CustomBacktestScoreService.paramsByRef(builtin, registry,
+            new LinkedHashMap<>()).isEmpty(), "无 custom refs 传 {} 等同空");
+
+        var panels = new CustomFactorPanelStore(dir.resolve("panels-nocustom"), registry,
+            () -> "r1");
+        assertThrows(IllegalArgumentException.class, () ->
+            CustomBacktestScoreService.scoreAsOf(
+                new CustomBacktestScoreService.BacktestScoreRequest(D1, builtin,
+                    List.of("c1"), "CN", Map.of("k", 1), 0),
+                noFactors(), new DefaultCustomFactorScorer(), panels),
+            "无 custom profile + 非空 params scoreAsOf 必须拒绝");
+        var momentum = new EnumMap<Factor, Double>(Factor.class);
+        momentum.put(Factor.MOMENTUM, 80.0);
+        assertEquals(1, CustomBacktestScoreService.scoreAsOf(
+            new CustomBacktestScoreService.BacktestScoreRequest(D1, builtin,
+                List.of("c1"), "CN", Map.of(), 0),
+            (code, asOf) -> new StockFactors(new EnumMap<>(momentum)),
+            new DefaultCustomFactorScorer(), panels).size(),
+            "空 params 正常（内置权重可评分）");
     }
 
     @Test

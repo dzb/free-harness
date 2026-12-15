@@ -79,6 +79,30 @@ public final class BacktestRunService {
     private final ConcurrentHashMap<String, Job> jobs = new ConcurrentHashMap<>();
     private final int keepJobs;
     private final com.jujin.harness.kernel.BackgroundTaskQuota quota;
+    private final com.jujin.harness.factor.score.CustomScoringProfileStore profileStore;
+    private final com.jujin.harness.factor.dsl.FactorDslRegistry dslRegistry;
+    private final com.jujin.harness.factor.score.CustomFactorScorer customScorer;
+    private final com.jujin.harness.factor.panel.CustomFactorPanelStore customPanelStore;
+    /** 已校验的画像快照（按 job id 固定，submit 后 PUT 改画像不影响在途 job）。 */
+    private final ConcurrentHashMap<String, PinnedProfile> jobProfiles = new ConcurrentHashMap<>();
+
+    /** 画像解析结果：不可变 profile 快照 + pin + 参数快照。 */
+    public record PinnedProfile(com.jujin.harness.factor.score.CustomScoringProfile profile,
+                                com.jujin.harness.factor.score.CustomProfilePin pin,
+                                Map<String, Map<String, Object>> params) {}
+
+    /** 兼容旧测试的 9 参构造（无画像依赖）。 */
+    public BacktestRunService(BacktestEngine engine, KLineMarketDataAccess marketData,
+                              BacktestResultWriter serializer,
+                              EventBus eventBus,
+                              StrategyPluginRegistry registry,
+                              com.jujin.harness.market.store.BacktestRunRepository runStore,
+                              com.jujin.harness.market.service.UniverseSnapshotService universe,
+                              com.jujin.harness.market.store.FundamentalsStore fundamentals,
+                              int keepJobs) {
+        this(engine, marketData, serializer, eventBus, registry, runStore, universe,
+            fundamentals, keepJobs, null, null, null, null);
+    }
 
     @Inject
     public BacktestRunService(BacktestEngine engine, KLineMarketDataAccess marketData,
@@ -88,7 +112,11 @@ public final class BacktestRunService {
                               com.jujin.harness.market.store.BacktestRunRepository runStore,
                               com.jujin.harness.market.service.UniverseSnapshotService universe,
                               com.jujin.harness.market.store.FundamentalsStore fundamentals,
-                              @Symbol("${backtest.job.keep:20}") int keepJobs) {
+                              @Symbol("${backtest.job.keep:20}") int keepJobs,
+                              com.jujin.harness.factor.score.CustomScoringProfileStore profileStore,
+                              com.jujin.harness.factor.dsl.FactorDslRegistry dslRegistry,
+                              com.jujin.harness.factor.score.CustomFactorScorer customScorer,
+                              com.jujin.harness.factor.panel.CustomFactorPanelStore customPanelStore) {
         this.engine = engine;
         this.marketData = marketData;
         this.serializer = serializer;
@@ -98,6 +126,10 @@ public final class BacktestRunService {
             com.jujin.harness.kernel.BackgroundTaskMetrics.BACKTEST);
         this.registry = registry;
         this.runStore = runStore;
+        this.profileStore = profileStore;
+        this.dslRegistry = dslRegistry;
+        this.customScorer = customScorer;
+        this.customPanelStore = customPanelStore;
         this.universe = universe;
         this.fundamentals = fundamentals;
         // 插件注册表内容观测移到 RuntimeHook.start（2026-11-19 S4：@SubModule 声明式
@@ -158,6 +190,122 @@ public final class BacktestRunService {
     }
 
     public BacktestResult execute(Map<String, Object> p) throws Exception {
+        return executePinned(p, resolveProfile(p));
+    }
+
+    /** 解析并校验 profileId/profileFingerprint 与 custom ref 可运行性；未提供 profileId 返回 null。 */
+    PinnedProfile resolveProfile(Map<String, Object> p) {
+        String profileId = str(p, "profileId", null);
+        String fp = str(p, "profileFingerprint", null);
+        boolean hasId = profileId != null && !profileId.isBlank();
+        boolean hasFp = fp != null && !fp.isBlank();
+        if (!hasId) {
+            if (hasFp) throw new IllegalArgumentException(
+                "profileFingerprint 需要同时提供 profileId（画像指纹无法单独定位画像）");
+            if (p != null && p.get("params") != null) {
+                Map<String, Object> stray = parseParams(p.get("params"));
+                if (!stray.isEmpty()) {
+                    throw new IllegalArgumentException(
+                        "params 需要同时提供 profileId（画像参数无法单独生效）");
+                }
+            }
+            return null;
+        }
+        if (profileStore == null) {
+            throw new IllegalArgumentException("画像存储未配置，无法解析画像 profileId=" + profileId);
+        }
+        var profile = profileStore.get(profileId.strip());
+        if (profile == null) {
+            throw new IllegalArgumentException("画像不存在: profileId=" + profileId);
+        }
+        String actual = com.jujin.harness.factor.score.CustomScoringProfileStore
+            .fingerprint(profile);
+        if (hasFp && !actual.equals(fp.strip())) {
+            throw new IllegalArgumentException("画像指纹不匹配: profileId=" + profileId
+                + "（期望 " + fp.strip() + "，当前 " + actual + "）");
+        }
+        if (dslRegistry == null) {
+            throw new IllegalArgumentException("因子注册表未配置，无法校验画像自定义因子: profileId="
+                + profileId);
+        }
+        if (customScorer == null || customPanelStore == null) {
+            throw new IllegalArgumentException(
+                "自定义画像评分依赖未配置（scorer/panels）: profileId=" + profileId);
+        }
+        Map<String, Object> rawParams = parseParams(p != null ? p.get("params") : null);
+        var pin = com.jujin.harness.factor.score.CustomProfilePin.of(profile, dslRegistry,
+            rawParams);
+        return new PinnedProfile(profile, pin, pin.paramsByRef());
+    }
+
+    /**
+     * 解析回测请求 params（与 factor_run.params 同义）：接受 Map / JsonObject / JSON 字符串；
+     * 空或缺失 = 空 map；非对象、非法 JSON、null 值/空 key → IAE（400）。返回不可变深拷贝。
+     */
+    static Map<String, Object> parseParams(Object raw) {
+        if (raw == null) return Map.of();
+        Object v = raw;
+        if (v instanceof String str) {
+            if (str.isBlank()) return Map.of();
+            String trimmed = str.strip();
+            if (!trimmed.startsWith("{")) {
+                throw new IllegalArgumentException("params 必须为 JSON 对象");
+            }
+            try {
+                var parsed = com.jujin.freeway.commons.json.JsonUtils.parseObject(trimmed);
+                if (parsed == null) throw new IllegalArgumentException("params 必须为 JSON 对象");
+                v = parsed;
+            } catch (IllegalArgumentException bad) {
+                throw bad;
+            } catch (RuntimeException e) {
+                throw new IllegalArgumentException("params JSON 非法: " + e.getMessage(), e);
+            }
+        }
+        if (v instanceof com.jujin.freeway.commons.json.JsonObject jo) {
+            v = jo.toMap();
+        }
+        if (!(v instanceof Map<?, ?> m)) {
+            throw new IllegalArgumentException("params 必须为 JSON 对象");
+        }
+        var out = new java.util.TreeMap<String, Object>();
+        for (var e : m.entrySet()) {
+            if (!(e.getKey() instanceof String k) || k.isBlank()) {
+                throw new IllegalArgumentException("params key 必须为非空字符串");
+            }
+            out.put(k, checkParamValue(e.getValue(), "params." + k));
+        }
+        return java.util.Collections.unmodifiableMap(new LinkedHashMap<>(out));
+    }
+
+    private static Object checkParamValue(Object v, String path) {
+        if (v == null) throw new IllegalArgumentException(path + " 不能为 null");
+        if (v instanceof String || v instanceof Number || v instanceof Boolean) return v;
+        if (v instanceof com.jujin.freeway.commons.json.JsonObject jo) {
+            return checkParamValue(jo.toMap(), path);
+        }
+        if (v instanceof Map<?, ?> m) {
+            var out = new java.util.TreeMap<String, Object>();
+            for (var e : m.entrySet()) {
+                if (!(e.getKey() instanceof String k) || k.isBlank()) {
+                    throw new IllegalArgumentException(path + " 的 key 必须为非空字符串");
+                }
+                out.put(k, checkParamValue(e.getValue(), path + "." + k));
+            }
+            return java.util.Collections.unmodifiableMap(new LinkedHashMap<>(out));
+        }
+        if (v instanceof Iterable<?> it) {
+            var list = new java.util.ArrayList<Object>();
+            int i = 0;
+            for (Object o : it) list.add(checkParamValue(o, path + "[" + (i++) + "]"));
+            return java.util.Collections.unmodifiableList(list);
+        }
+        throw new IllegalArgumentException(path + " 仅支持 JSON 标量/对象/数组: "
+            + v.getClass().getSimpleName());
+    }
+
+    private BacktestResult executePinned(Map<String, Object> p, PinnedProfile pinned) throws Exception {
+        if (pinned == null) pinned = resolveProfile(p);
+        PinnedProfile resolved = pinned;
         String strategyId = str(p, "strategy", "momentum");
         // 插件 id 精确命中优先（aigu2 这类新策略不能先被评分别名归并成 aigu）；
         // 其余别名（艾古/trend 等）仍按评分 profile 归一。
@@ -191,6 +339,14 @@ public final class BacktestRunService {
         // 宿主只在请求显式给出时覆盖，避免把插件默认悄悄改成另一种行为。
         Integer explicitHeld = intOrNull(p, "heldDailyScoring");
         var provider = descriptor.createScoringProvider(tradingStrategy);
+        if (resolved != null) {
+            if (customScorer == null || customPanelStore == null) {
+                throw new IllegalArgumentException(
+                    "自定义画像评分依赖未配置（scorer/panels）: profileId=" + resolved.profile().id());
+            }
+            provider = provider.withCustomScoring(resolved.profile(), customScorer,
+                customPanelStore, resolved.params());
+        }
         if (explicitHeld != null) provider.withHeldDailyScoring(explicitHeld != 0);
         provider.withCounterStrikeBuyBack(!valueStrategy)
             .withWeeklyTrendConfirm(intV(p, "weeklyTrendConfirm",
@@ -232,6 +388,9 @@ public final class BacktestRunService {
             result = result.withDataAccessMetrics(java.util.Map.of(
                 "fundamentalsReplay", fundamentals.replayCoverage().toJson()));
         }
+        if (resolved != null) {
+            result = result.withProfilePin(resolved.pin().toJson());
+        }
         return result;
     }
 
@@ -249,6 +408,8 @@ public final class BacktestRunService {
             throw new IllegalStateException(
                 "系统维护中（" + com.jujin.harness.app.ops.MaintenanceGuard.reason() + "），请稍后重试");
         }
+        // 画像同步校验：未知/指纹不匹配/不可运行 ref 在创建 job 之前抛 IAE（handler → 400）。
+        var pinned = resolveProfile(p);
         var lease = quota.tryAcquire();
         if (!lease.acquired()) {
             throw new IllegalStateException("too_fast".equals(lease.reason())
@@ -264,6 +425,7 @@ public final class BacktestRunService {
             "queued", java.time.Instant.now().toString(), null, null, null);
         try {
             jobs.put(id, queued);
+            if (pinned != null) jobProfiles.put(id, pinned);
             runStore.upsert(id, strategyId, queued.start(), queued.end(), queued.capital(),
                 "queued", queued.submittedAt(), null, null, null, null);
             LOG.info("Backtest job {} submitted: {} {}→{}", id, strategyId, queued.start(), queued.end());
@@ -272,6 +434,7 @@ public final class BacktestRunService {
         } catch (RuntimeException e) {
             // 提交失败（落库/线程启动）必须归还配额，避免后续回测永久被拒。
             jobs.remove(id);
+            jobProfiles.remove(id);
             lease.close();
             throw e;
         }
@@ -284,6 +447,7 @@ public final class BacktestRunService {
         try {
             runJobInner(id, p);
         } finally {
+            jobProfiles.remove(id);
             var job = jobs.get(id);
             boolean completed = job != null && "completed".equals(job.status());
             if (completed) {
@@ -338,8 +502,9 @@ public final class BacktestRunService {
         runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
             "running", j_submittedAt(id), null, null, null, null);
         try {
+            var pinned = jobProfiles.get(id);
             BacktestResult r = com.jujin.harness.app.ops.MaintenanceGuard.withLease(
-                "backtest " + id, () -> execute(p));
+                "backtest " + id, () -> executePinned(p, pinned));
             var persisted = serializer.persistWithDigest(r, id);
             String resultFile = persisted.path();
             var m = r.metrics();
