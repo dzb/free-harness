@@ -155,3 +155,51 @@ custom ref `{custom:fa@1:{w:10}}`，与 factor_run/回测同义），executor �
   `scoreAsOf` 用 `panels.registry()` 校验并按 ref 用 effective params 查面板；
   `ScoringSignalProvider` 内部 `customRefParams` 为 per-ref，覆盖 panels.key、refs 指纹、
   cacheKey 与 BacktestScoreRequest。
+
+## E5c-2 自定义面板治理（统计/裁剪/清理）
+
+- `CustomFactorPanelStore.stats()` → `{root, files, keys, bytes, firstDate, lastDate}`：
+  仅统计合法日期 `.json`（`YYYY-MM-DD.json` 且日期可解析）；`keys` 为含至少一个合法面板文件的
+  key 目录数；`bytes` 为这些文件总字节；目录缺失/无文件时 files/keys/bytes=0、firstDate/lastDate=null；
+  非法/无关文件与 `*.tmp` 不计入。
+- 并发保护（单 JVM 进程内；多进程共享数据目录不提供跨进程互斥，假设单实例部署）：
+  - `ACCESS` `ReentrantReadWriteLock` 仅保护单次存储操作：`read/has/stats` 持读锁（短临界区可并发）；
+    `write`、`delete` 持写锁（独占，彼此及与 read/cleanup 互斥）。
+  - 长时活跃租约独立计数 `ACTIVE_LEASES`（`acquireSharedLease()` 不再占 `ACCESS` 读锁，避免
+    read→write 升级死锁；close 幂等只减一次，调用方必须 try-with-resources）。factor_run 全市场
+    run 全程、BatchScoreEngine 面板预取持租约；持租约期间其 writePanels/delete 只做短写锁临界区。
+  - `stats()`/`cleanup()` 只扫描 root 下名称匹配 64 位小写 hex `[0-9a-f]{64}` 的 key 目录
+    （`isKeyDirName` helper）；非 hex 无关目录内的日期 `.json`/陈旧 `.tmp` 一律不统计、不删除。
+  - `read/write/has/delete` 对 root 有 NOFOLLOW 边界：root 为 symlink 或非目录时，`read` 返回空
+    map、`has`/`delete` 返回 false、`write` 抛 `IllegalArgumentException`（root 缺失仍允许 write 创建）。
+  - `cleanup`：`ACTIVE_LEASES>0` → 返回 `{skipped:"自定义面板正在使用中，跳过清理", maxBytes}`
+    不阻塞不删；随后 `ACCESS.writeLock().tryLock()` 失败同样 skipped；拿到后 `DbActivityGuard.beginCleanup()`
+    获取独立清理租约（不伪装回测运行、不抢 pending backtest；running/collecting/backtestPending/cleaning
+    任一占用 → false → 释放写锁返回 `{skipped:"系统运行中或数据采集中，跳过自定义面板清理", maxBytes}`）；
+    成功则持写锁+清理租约完成清理，finally 必 `DbActivityGuard.endCleanup()` + 写锁 unlock。
+  - `DbActivityGuard` 新增 `beginCleanup()/endCleanup()/isCleaning()`：`begin()/beginCollection()`
+    拒绝 cleaning；`beginAfterCollection` 等待时把 cleaning 视为忙；`isRunning()` 仍只表示回测运行。
+- `CustomFactorPanelStore.cleanup(long maxBytes)`（best-effort，不抛）返回
+  `{maxBytes, freedBytes, removedFiles, removedDirs, prunedDates, keptBytes, staleTempsRemoved}`：
+  - 活跃租约>0、无法获得写锁，或 `DbActivityGuard.beginCleanup()` 失败（回测/采集/维护导入/
+    待回测/另一清理占用中）→ 返回 `{skipped, maxBytes}`，不删任何文件；
+  - 删除 `*.tmp` 中 mtime 早于 1 小时者（新 tmp 保留、无关文件不删）；
+  - `maxBytes > 0` 时按**日期**从最旧日期起整日删除该日所有 key 的面板文件，直到 `keptBytes <= maxBytes`；
+    `maxBytes <= 0` 不做容量裁剪（仍清理陈旧 tmp）；`prunedDates` 为有文件被删的日期数；
+  - 删除空 key 目录（含原本为空的目录），**只删名称匹配 64 位小写 hex `[0-9a-f]{64}` 的 key 目录**；
+    无关空目录与含无关文件的目录保留、不计 `removedDirs`，root 自身保留。
+  - 遍历时 `stats()`/`cleanup()` 用 `NOFOLLOW_LINKS` 判断 root（root 为 symlink 时不遍历，stats
+    空统计/cleanup 无操作）及 key 目录/文件，跳过 symlink（不遍历/不删除外部目标）；`freedBytes`
+    仅计被删面板文件字节。
+- HTTP `POST /api/admin/factor-panel/cleanup[?maxBytes=N]`（AdminAuth.require）：
+  `maxBytes` 缺省取 `factor.customPanel.maxBytes`（缺省/负数/非数字回落 512MB，与启动 hook 共用
+  `CustomFactorPanelStore.configuredMaxBytes()`）；显式 query 必须为非负整数（空白按 strip 后解析，
+  `+5` 合法；负数/非数字/小数/空白 → 400 `{error}`）；结果含 `skipped` → 409 `{error}`；否则 200 返回 cleanup JSON。
+- `GET /api/admin/factor-panel/status` 响应增加 `customPanels` = `store.stats()`（既有字段不变）。
+- 启动 hook `backtest.factor-panel.cleanup` 在 `BatchFactorPipeline.cleanupPanels(maxBytes)` 之后调用
+  自定义面板 `cleanup(configuredMaxBytes())`，记录 freedBytes/keptBytes/removedFiles；内置清理与自定义
+  清理各自独立 try/catch（前者异常不跳过后者），失败仅 WARN 不影响启动；启动时若
+  `MaintenanceGuard.active()`（维护窗口）则跳过自定义清理并记 INFO。`POST /cleanup` 在维护窗口
+  返回 409 `{error}`（检查紧邻 `store.cleanup` 调用/启动 hook 调用前；与维护窗口切开之间仍存在
+  极短 TOCTOU，`store.cleanup` 本身不感知 MaintenanceGuard，但通过 `beginCleanup()` 与正在
+  运行的导入/回测/采集互斥，跳过时不会删除文件）。

@@ -206,9 +206,14 @@ public final class BatchScoreEngine {
         }
         // 严格 PIT：只读 asOf 当日截面，缺失不填（scorer 计 missing/coverage<1）。
         var panelMaps = new LinkedHashMap<String, Map<String, Double>>();
-        for (String ref : customKeys) {
-            var key = panels.key(ref, refParams.getOrDefault(ref, Map.of()), "CN");
-            panelMaps.put(ref, panels.read(key, asOf.toString()));
+        if (!customKeys.isEmpty()) {
+            try (var lease = com.jujin.harness.factor.panel.CustomFactorPanelStore
+                    .acquireSharedLease()) {
+                for (String ref : customKeys) {
+                    var key = panels.key(ref, refParams.getOrDefault(ref, Map.of()), "CN");
+                    panelMaps.put(ref, panels.read(key, asOf.toString()));
+                }
+            }
         }
         var kline = readPool.klineStore();
         var fin = readPool.fundamentalsStore();

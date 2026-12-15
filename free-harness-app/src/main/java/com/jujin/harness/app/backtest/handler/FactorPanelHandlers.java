@@ -105,6 +105,55 @@ public final class FactorPanelHandlers {
         }
     }
 
+    /** POST /api/admin/factor-panel/cleanup[?maxBytes=N] — 自定义面板容量裁剪/陈旧 tmp 清理。 */
+    public static final class Cleanup implements RouteHandler {
+        private final com.jujin.harness.factor.panel.CustomFactorPanelStore store;
+        private final com.jujin.harness.app.ops.AdminAuth auth;
+
+        public Cleanup(@Inject com.jujin.harness.factor.panel.CustomFactorPanelStore store,
+                       @Inject com.jujin.harness.app.ops.AdminAuth auth) {
+            this.store = store;
+            this.auth = auth;
+        }
+
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.require(ctx)) return;
+            long maxBytes;
+            String raw = ctx.queryParam("maxBytes").orElse(null);
+            if (raw == null) {
+                maxBytes = com.jujin.harness.factor.panel.CustomFactorPanelStore
+                    .configuredMaxBytes();
+            } else {
+                try {
+                    maxBytes = Long.parseLong(raw.strip());
+                } catch (NumberFormatException e) {
+                    ctx.sendJson(400, Map.of("error", "maxBytes 必须为非负整数"));
+                    return;
+                }
+                if (maxBytes < 0) {
+                    ctx.sendJson(400, Map.of("error", "maxBytes 必须为非负整数"));
+                    return;
+                }
+            }
+            try {
+                if (com.jujin.harness.app.ops.MaintenanceGuard.active()) {
+                    ctx.sendJson(409, Map.of("error", "系统维护中（"
+                        + com.jujin.harness.app.ops.MaintenanceGuard.reason()
+                        + "），跳过清理"));
+                    return;
+                }
+                var result = store.cleanup(maxBytes);
+                if (result.get("skipped") != null) {
+                    ctx.sendJson(409, Map.of("error", String.valueOf(result.get("skipped"))));
+                    return;
+                }
+                ctx.sendJson(200, result);
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", errorMessage(e)));
+            }
+        }
+    }
+
     private static int intParam(HttpExchange ctx, String name, int dft) {
         return ctx.queryParam(name).map(v -> {
             try { return Integer.parseInt(v); } catch (NumberFormatException e) { return dft; }

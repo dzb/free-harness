@@ -30,11 +30,19 @@ public final class FactorPanelBuildService {
     private static final Logger LOG = LoggerFactory.getLogger(FactorPanelBuildService.class);
 
     private final BatchFactorPipeline pipeline;
+    private final com.jujin.harness.factor.panel.CustomFactorPanelStore customPanels;
     private final AtomicReference<Job> current = new AtomicReference<>();
 
-    @Inject
+    /** 兼容旧测试/手动装配（无自定义面板统计）。 */
     public FactorPanelBuildService(BatchFactorPipeline pipeline) {
+        this(pipeline, null);
+    }
+
+    @Inject
+    public FactorPanelBuildService(BatchFactorPipeline pipeline,
+            com.jujin.harness.factor.panel.CustomFactorPanelStore customPanels) {
         this.pipeline = pipeline;
+        this.customPanels = customPanels;
     }
 
     public Job submit(LocalDate from, LocalDate to, int lag) {
@@ -127,6 +135,7 @@ public final class FactorPanelBuildService {
         out.put("version", pipeline.panelVersion());
         out.put("revision", pipeline.panelRevision());
         out.put("maxBytes", Long.getLong("factor.panel.maxBytes", 5L * 1024 * 1024 * 1024));
+        out.put("customPanels", customPanels != null ? customPanels.stats() : Map.of());
         out.put("lag", lag);
         Path dir = pipeline.panelRoot()
             .resolve(pipeline.panelVersion())

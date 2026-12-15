@@ -22,6 +22,35 @@
 - 新增 `CustomBacktestScoreServiceContractTest`（PIT/partial/排序 limit/参数/universe/
   cacheKey 完整性/去重）；strategy 196 绿。
 
+## Unreleased — E5c-2 自定义面板治理
+
+- `CustomFactorPanelStore` 新增 `stats()`（root/files/keys/bytes/firstDate/lastDate，仅合法日期
+  `.json`）与 `cleanup(long maxBytes)`（运行/采集态返回 skipped 不删；清理 1 小时前陈旧 tmp；
+  maxBytes>0 按最旧日期整日裁剪至 keptBytes<=maxBytes；删除空 key 目录；返回 maxBytes/
+  freedBytes/removedFiles/removedDirs/prunedDates/keptBytes/staleTempsRemoved；best-effort）。
+- `FactorPanelBuildService` 注入 `CustomFactorPanelStore`（保留 1 参兼容构造），status 增加
+  `customPanels` 统计；`BacktestModule` 注册 `POST /api/admin/factor-panel/cleanup`
+  （缺省 factor.customPanel.maxBytes=512MB，非法 maxBytes→400，skipped→409，AdminAuth.require）；
+  启动 hook 在 `cleanupPanels` 后调用自定义面板 cleanup 并记录 freed/kept，失败 WARN。
+- 新增 `CustomFactorPanelStoreCleanupTest` / `FactorPanelCleanupApiContractTest`；文档同步
+  AGENTS API 索引、docs/factor-screen.md E5c-2 段、STORAGE、roadmap E5c-2 ✅。
+- E5c-2 复审：`CustomFactorPanelStore` 加进程级 ReentrantReadWriteLock（write/read/has/delete/
+  stats 读锁，`acquireSharedLease()` 供 factor_run 全市场 run 与 BatchScoreEngine 面板预取持共享
+  租约）；cleanup 改为 `writeLock.tryLock()`（拿不到 skipped 不阻塞）→ `DbActivityGuard.begin()`
+  真实互斥 → finally 释放；统计/清理遍历用 NOFOLLOW_LINKS 跳过 symlink，并清理全部空 key 目录
+  （含原本为空）；`configuredMaxBytes()` 对负数/非数字回落 512MB；启动 hook 内置与自定义清理
+  独立 try/catch。
+- E5c-2 再复审：`ACCESS` 改为单次操作锁（read/has/stats 读锁，write/delete 写锁独占）；
+  `acquireSharedLease()` 改为独立 `ACTIVE_LEASES` 计数（幂等 close，不占 ACCESS 读锁，消除
+  read→write 升级死锁）；cleanup 先查活跃租约再 tryLock 写锁，改用 `DbActivityGuard.beginCleanup()/
+  endCleanup()/isCleaning()` 独立清理租约（不伪装 running、不抢 backtestPending）；空目录只删
+  64 位小写 hex key 目录；root symlink 跳过；cleanup 端点在维护窗口 409，启动 hook 维护窗口跳过
+  custom 清理。
+- E5c-2 最终复审：stats/cleanup 统一经 `isKeyDirName` 只扫描 64 位小写 hex key 目录（非 hex
+  无关目录不统计/不删）；read/write/has/delete 增加 root NOFOLLOW 边界（symlink/非目录：read 空、
+  has/delete false、write IAE）；Cleanup 端点维护窗口检查移到 cleanup 调用前并文档说明 TOCTOU
+  与 beginCleanup 互斥边界；文档 beginCleanup 语义修正。
+
 ## Unreleased — E5c-1 筛选/批量评分接入 PIT 面板 + params
 
 - `CustomScreenService` 新增 5 参 `screen(profileId, date, minScore, limit, params)`，4 参

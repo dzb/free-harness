@@ -25,11 +25,12 @@ public final class DbActivityGuard {
     private static boolean running;         // 回测/面板构建
     private static boolean collecting;      // 采集/事件同步/维度预热
     private static boolean backtestPending; // 有回测在等采集结束 → 采集让路
+    private static boolean cleaning;        // 独立清理租约（自定义面板清理等）；不伪装回测运行
 
     /** 领取回测执行权；false = 已有回测/采集在跑。 */
     public static boolean begin() {
         synchronized (LOCK) {
-            if (running || collecting) return false;
+            if (running || collecting || cleaning) return false;
             running = true;
             return true;
         }
@@ -43,7 +44,7 @@ public final class DbActivityGuard {
         markBacktestPending();
         try {
             long deadline = deadline(timeout);
-            while (isCollecting()) {
+            while (isCollecting() || isCleaning()) {
                 if (System.nanoTime() >= deadline) return false;
                 if (!sleep()) return false;
             }
@@ -64,7 +65,7 @@ public final class DbActivityGuard {
     /** 领取采集/事件同步执行权；false = 已有回测/另一采集在跑，或回测正在等待。 */
     public static boolean beginCollection() {
         synchronized (LOCK) {
-            if (running || collecting || backtestPending) return false;
+            if (running || collecting || backtestPending || cleaning) return false;
             collecting = true;
             debug("collection acquired");
             return true;
@@ -92,6 +93,23 @@ public final class DbActivityGuard {
 
     public static boolean isBacktestPending() {
         synchronized (LOCK) { return backtestPending; }
+    }
+
+    /** 领取独立清理执行权；false = 回测/采集/待回测/另一清理占用中。 */
+    public static boolean beginCleanup() {
+        synchronized (LOCK) {
+            if (running || collecting || backtestPending || cleaning) return false;
+            cleaning = true;
+            return true;
+        }
+    }
+
+    public static void endCleanup() {
+        synchronized (LOCK) { cleaning = false; }
+    }
+
+    public static boolean isCleaning() {
+        synchronized (LOCK) { return cleaning; }
     }
 
     /** 等待回测空闲（采集侧用）；false = 超时/中断。 */

@@ -300,6 +300,10 @@ public final class DefaultFactorRunService implements FactorRunService {
             clearLatest(run.runId);
             return;
         }
+        boolean holdPanelLease = panelStore != null && run.request.codes().isEmpty();
+        try (var lease = holdPanelLease
+                ? com.jujin.harness.factor.panel.CustomFactorPanelStore.acquireSharedLease()
+                : null) {
         try {
             var parsed = FactorDslParser.parse(artifact.source());
             var check = FactorDslChecker.check(parsed);
@@ -390,6 +394,7 @@ public final class DefaultFactorRunService implements FactorRunService {
             cleanupPanels(run);
             if (!(e instanceof PanelWriteException)) deleteRunDir(run.runId);
             LOG.warn("[factor-run] {} 失败: {}", run.runId, run.error);
+        }
         }
     }
 

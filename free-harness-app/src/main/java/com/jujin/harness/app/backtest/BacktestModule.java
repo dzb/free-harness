@@ -151,6 +151,8 @@ public final class BacktestModule implements ModuleEx {
             com.jujin.harness.app.backtest.handler.FactorPanelHandlers.Status.class));
         routes.add(Route.post("/api/admin/factor-panel/invalidate",
             com.jujin.harness.app.backtest.handler.FactorPanelHandlers.Invalidate.class));
+        routes.add(Route.post("/api/admin/factor-panel/cleanup",
+            com.jujin.harness.app.backtest.handler.FactorPanelHandlers.Cleanup.class));
         routes.add(Route.post("/api/backtest/calibrate", BacktestHandlers.BacktestCalibrate.class));
         routes.add(Route.get("/api/backtest/calibrate", BacktestHandlers.BacktestCalibrateList.class));
         routes.add(Route.get("/api/calibration/proposals", BacktestHandlers.CalibrationProposalsList.class));
@@ -194,9 +196,31 @@ public final class BacktestModule implements ModuleEx {
                             java.time.Duration.ofMinutes(10));
                         long maxBytes = Long.getLong("factor.panel.maxBytes",
                             5L * 1024 * 1024 * 1024);
-                        c.get(BatchFactorPipeline.class).cleanupPanels(maxBytes);
+                        try {
+                            c.get(BatchFactorPipeline.class).cleanupPanels(maxBytes);
+                        } catch (Exception e) {
+                            LOG.warn("Factor panel cleanup failed: {}", e.getMessage());
+                        }
+                        try {
+                            if (com.jujin.harness.app.ops.MaintenanceGuard.active()) {
+                                LOG.info("Custom factor panel cleanup skipped: 系统维护中（{}）",
+                                    com.jujin.harness.app.ops.MaintenanceGuard.reason());
+                                return;
+                            }
+                            long customMax = com.jujin.harness.factor.panel
+                                .CustomFactorPanelStore.configuredMaxBytes();
+                            var res = c.get(com.jujin.harness.factor.panel.CustomFactorPanelStore.class)
+                                .cleanup(customMax);
+                            LOG.info("Custom factor panel cleanup: freedBytes={} keptBytes={} "
+                                + "removedFiles={} staleTempsRemoved={} skipped={}",
+                                res.get("freedBytes"), res.get("keptBytes"),
+                                res.get("removedFiles"), res.get("staleTempsRemoved"),
+                                res.get("skipped"));
+                        } catch (Exception ce) {
+                            LOG.warn("Custom factor panel cleanup failed: {}", ce.getMessage());
+                        }
                     } catch (Exception e) {
-                        LOG.warn("Factor panel cleanup failed: {}", e.getMessage());
+                        LOG.warn("Factor panel cleanup wait failed: {}", e.getMessage());
                     }
                 });
             }
