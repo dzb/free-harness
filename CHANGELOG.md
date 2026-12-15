@@ -3,11 +3,11 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
-## Unreleased — jeno 0.3.17 构建链
+## Unreleased — jeno 0.3.19 构建链
 
-- 构建链升级到 jeno 0.3.17（lockfile v4）；8 个测试模块显式声明
+- 构建链升级到 jeno 0.3.19（lockfile v4）；8 个测试模块显式声明
   `org.junit.platform:junit-platform-launcher:6.1.3`（0.3.17  fork 不再隐式注入）。
-- `build.sh` 最低版本、CI 安装版本、AGENTS/README 同步到 0.3.17；全 9 模块
+- `build.sh` 最低版本、CI 安装版本、AGENTS/README 同步到 0.3.19；全 9 模块
   `jeno build`/`jeno test` 通过（app 1170/1170，modules 9 failed 0）。
 
 ## Unreleased — E5b 自定义画像接入回测评分

@@ -2,7 +2,7 @@
 
 **AI-powered A-share stock analysis platform with LLM diagnosis, quantitative strategies, and portfolio backtesting.** Stack: Java 25+ (Freeway IoC), Vue 3 + Vite 8 + TS frontend。入口为 Web 前端与 TUI 终端客户端；脚本化走 HTTP API。
 
-> 本文件只描述**现状**。版本变更史见 [CHANGELOG.md](CHANGELOG.md)，数据布局细则见 [STORAGE.md](STORAGE.md)。构建工具 = **jeno 0.3.17**；运行于 **freeway 2.0.2**（jeno 仓库 `https://dzb.github.io/freeway/`；2.0.0 适配面：HttpExchange、Row asXxx、JsonUtils.toJson、FlowEngine.run、Contribution.addDeferred、ErrorMapper/HealthResult、EventBus publish/subscribe、StaticResourceMount.withRouteFallback；2.0.1–2.0.2 见 freeway CHANGELOG）。
+> 本文件只描述**现状**。版本变更史见 [CHANGELOG.md](CHANGELOG.md)，数据布局细则见 [STORAGE.md](STORAGE.md)。构建工具 = **jeno 0.3.19**；运行于 **freeway 2.0.2**（jeno 仓库 `https://dzb.github.io/freeway/`；2.0.0 适配面：HttpExchange、Row asXxx、JsonUtils.toJson、FlowEngine.run、Contribution.addDeferred、ErrorMapper/HealthResult、EventBus publish/subscribe、StaticResourceMount.withRouteFallback；2.0.1–2.0.2 见 freeway CHANGELOG）。
 >
 > **维护：** 行为以代码为准；本文与代码冲突时改本文。改路由/工具/计数时，同一 PR 更新本节或改为指向运行时清单（`/api/routes`、`/api/tools`、`/api/roles`）；历史写 CHANGELOG。
 
@@ -38,7 +38,7 @@ HARNESS_APP_DIR                  # app 级数据目录强制覆盖
 
 ## Commands
 
-前置：JDK 25、jeno 0.3.17（`curl -fsSL https://github.com/dzb/jeno-cargo/releases/download/v0.3.17/install.sh | bash`）、Node 22（前端）。根目录 workspace 首次需 `jeno init --ws`。
+前置：JDK 25、jeno 0.3.19（`curl -fsSL https://github.com/dzb/jeno-cargo/releases/download/v0.3.19/install.sh | bash`）、Node 22（前端）。根目录 workspace 首次需 `jeno init --ws`。
 
 ```bash
 ./build.sh                                  # 冷启动：按依赖序 build/test/package，非 app 模块发布到 vendor/
@@ -63,7 +63,7 @@ python3 scripts/walk_forward.py --start 2024-01-01 --end 2025-12-31 --test-days 
 
 **CI（`.github/workflows/ci.yml`）四个 job：**
 1. `structure` — `scripts/check-structure.sh`（10 组，秒级）
-2. `backend` — 安装 jeno 0.3.17 → `./build.sh --skip-tests` → `jeno test`（全模块 hermetic）
+2. `backend` — 安装 jeno 0.3.19 → `./build.sh --skip-tests` → `jeno test`（全模块 hermetic）
 3. `research` — `python3 -m unittest discover -s scripts/tests`
 4. `frontend` — `vue-tsc` + `eslint`（0 error）+ `npm test` + `vite build` + **源码哈希/逻辑 chunk 一致**
 
