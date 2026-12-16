@@ -8,14 +8,13 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import org.junit.jupiter.api.Tag;
 
-/** McpToolsService 门面：三种配置形态、名称规范化、多 server 聚合、热重载。 */
-@Tag("live")
-@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "HARNESS_LIVE", matches = "1")
+/** McpToolsService 门面：纯内存解析/规范化门禁执行；真实 stdio 子进程用例单独 @Tag("live")。 */
 class McpToolsServiceTest {
 
     // ── 配置形态 ────────────────────────────────────────────
@@ -131,9 +130,10 @@ class McpToolsServiceTest {
     }
 
     @Test
-    void inlineConfigEndToEndDiscoveryAndDispatch() throws Exception {
+    @Tag("live")
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "HARNESS_LIVE", matches = "1")
+    void inlineConfigEndToEndDiscoveryAndDispatch(@TempDir Path dir) throws Exception {
         assumeTrue(pythonAvailable(), "环境无 python3，跳过");
-        Path dir = Files.createTempDirectory("mcp-svc-e2e");
         Path script = dir.resolve("server.py");
         Files.writeString(script, SERVER_PY, StandardCharsets.UTF_8);
 
@@ -164,9 +164,10 @@ class McpToolsServiceTest {
     }
 
     @Test
-    void maxToolsCapsTheSurface() throws Exception {
+    @Tag("live")
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "HARNESS_LIVE", matches = "1")
+    void maxToolsCapsTheSurface(@TempDir Path dir) throws Exception {
         assumeTrue(pythonAvailable(), "环境无 python3，跳过");
-        Path dir = Files.createTempDirectory("mcp-cap");
         Path script = dir.resolve("server.py");
         Files.writeString(script, SERVER_PY, StandardCharsets.UTF_8);
         String inline = JsonUtils.toJson(List.of(Map.of(

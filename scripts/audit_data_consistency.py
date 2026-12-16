@@ -29,7 +29,7 @@ from collections import Counter
 from datetime import date
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from harness_layout import market_db  # noqa: E402
+from harness_layout import market_db, outputs_dir  # noqa: E402
 
 BOARD_LIMIT = (  # (前缀判定, 涨跌停幅度)
     (("688", "689"), 0.21), (("300", "301"), 0.21), (("92", "8", "4"), 0.31),
@@ -376,10 +376,8 @@ th,td{{border:1px solid #e5e7eb;padding:4px 8px;text-align:left}}th{{background:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--since", default="2020-01-01")
-    ap.add_argument("--html", default=os.path.expanduser(
-        "~/.free-harness/outputs/audit/data-audit.html"))
-    ap.add_argument("--json", default=os.path.expanduser(
-        "~/.free-harness/outputs/audit/data-audit.json"))
+    ap.add_argument("--html", default=str(outputs_dir() / "audit" / "data-audit.html"))
+    ap.add_argument("--json", default=str(outputs_dir() / "audit" / "data-audit.json"))
     a = ap.parse_args()
     R = audit(a.since)
     os.makedirs(os.path.dirname(a.json) or ".", exist_ok=True)

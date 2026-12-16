@@ -73,9 +73,10 @@ class ToolLoopGuardTest {
     @Test
     void legitimateDifferentCallsDoNotTrigger() {
         // 每次不同指纹（正常排查）——16 窗 distinct=16，两层都不触发
+        ToolLoopGuard.Verdict v = ToolLoopGuard.Verdict.OK;
         for (int i = 0; i < 16; i++)
-            guard.onResult(ok("grep", "查询词" + i, "结果" + i));
-        // 无异常即通过（无显式断言——不触发就绿）
+            v = guard.onResult(ok("grep", "查询词" + i, "结果" + i));
+        assertEquals(ToolLoopGuard.Kind.OK, v.kind(), "合法排查调用不得触发循环守卫: " + v);
     }
 
     // ── 第 3 层：轮转 ────────────────────────────────────────

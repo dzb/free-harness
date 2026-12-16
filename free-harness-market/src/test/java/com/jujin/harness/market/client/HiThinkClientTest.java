@@ -47,7 +47,7 @@ class HiThinkClientTest {
 
     @Test
     void dragonTigerBoard() throws Exception {
-        if (!keyPresent()) { System.out.println("HiThinkClientTest: no API key — skipped"); return; }
+        org.junit.jupiter.api.Assumptions.assumeTrue(keyPresent(), "HiThinkClientTest: no API key");
         var client = client();
         var board = client.dragonTiger("all");
         assertNotNull(board);
@@ -60,7 +60,7 @@ class HiThinkClientTest {
 
     @Test
     void tradingCalendar() throws Exception {
-        if (!keyPresent()) { System.out.println("HiThinkClientTest: no API key — skipped"); return; }
+        org.junit.jupiter.api.Assumptions.assumeTrue(keyPresent(), "HiThinkClientTest: no API key");
         var client = client();
         var days = client.tradingDays();
         assertFalse(days.isEmpty());
@@ -74,7 +74,7 @@ class HiThinkClientTest {
 
     @Test
     void limitUpPoolNoError() throws Exception {
-        if (!keyPresent()) { System.out.println("HiThinkClientTest: no API key — skipped"); return; }
+        org.junit.jupiter.api.Assumptions.assumeTrue(keyPresent(), "HiThinkClientTest: no API key");
         var client = client();
         var pool = client.limitUpPool(1, 5);
         // 非交易日返回空集属正常；交易日可能有数据
@@ -86,7 +86,7 @@ class HiThinkClientTest {
 
     @Test
     void anomalyByStock() throws Exception {
-        if (!keyPresent()) { System.out.println("HiThinkClientTest: no API key — skipped"); return; }
+        org.junit.jupiter.api.Assumptions.assumeTrue(keyPresent(), "HiThinkClientTest: no API key");
         var client = client();
         var anomalies = client.anomalyByStocks(List.of("600519"));
         System.out.println("anomalies for 600519: " + anomalies.size());
@@ -98,7 +98,7 @@ class HiThinkClientTest {
 
     @Test
     void tickerSearch() throws Exception {
-        if (!keyPresent()) { System.out.println("HiThinkClientTest: no API key — skipped"); return; }
+        org.junit.jupiter.api.Assumptions.assumeTrue(keyPresent(), "HiThinkClientTest: no API key");
         var client = client();
         var hits = client.tickerSearch("贵州茅台", 5);
         assertFalse(hits.isEmpty());

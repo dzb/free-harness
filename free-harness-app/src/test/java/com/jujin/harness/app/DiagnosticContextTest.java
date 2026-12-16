@@ -105,11 +105,19 @@ class DiagnosticContextTest {
         DiagnosticContext.set("600519", "CN");
         DiagnosticContext.put("phase", "test");
 
+        assertEquals("600519", MDC.get("code"));
+        assertEquals("CN", MDC.get("market"));
+        assertEquals("test", MDC.get("phase"));
         LOG.info("Test log with MDC context");
         LOG.warn("Warning with code={} market={}",
             DiagnosticContext.getCode(), DiagnosticContext.getMarket());
+        assertEquals("600519", MDC.get("code"), "日志调用不得清掉当前上下文");
+        assertEquals("test", MDC.get("phase"));
 
         DiagnosticContext.clear();
+        DiagnosticContext.remove("phase");
+        assertNull(MDC.get("code"));
+        assertNull(MDC.get("phase"));
     }
 
     @Test

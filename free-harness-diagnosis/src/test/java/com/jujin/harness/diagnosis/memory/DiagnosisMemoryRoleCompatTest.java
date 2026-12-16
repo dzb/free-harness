@@ -1,7 +1,11 @@
 package com.jujin.harness.diagnosis.memory;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 
 import java.nio.file.Path;
 
@@ -12,7 +16,21 @@ import static org.junit.jupiter.api.Assertions.*;
  * 仍带 {@code role_} 前缀，新代码按裸 id（market/fundamentals…）查询——
  * 读侧两侧归一后才比对，否则老股票的复盘记忆全断。
  */
+@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class DiagnosisMemoryRoleCompatTest {
+
+    private String previousDataDir;
+
+    @BeforeEach
+    void saveDataDir() {
+        previousDataDir = System.getProperty("harness.data.dir");
+    }
+
+    @AfterEach
+    void restoreDataDir() {
+        if (previousDataDir == null) System.clearProperty("harness.data.dir");
+        else System.setProperty("harness.data.dir", previousDataDir);
+    }
 
     private static String reports(String role) {
         return "[{\"role\":\"" + role + "\",\"summary\":\"历史复盘报告正文\",\"sentiment\":\"bullish\"}]";

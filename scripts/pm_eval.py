@@ -13,7 +13,7 @@ PM 决策质量评测：基线（历史 jsonl，按日期切分）vs 新跑（AP
 用法:
   python3 scripts/pm_eval.py <baseline_glob> <new_glob> [baseline_cutoff_date]
   # 例:
-  # python3 scripts/pm_eval.py "$HOME/.free-harness/store/diagnosis/history/*.jsonl" \
+  # python3 scripts/pm_eval.py "$HOME/.free-harness/diagnosis/history/*.jsonl" \
   #   "${TMPDIR:-/tmp}/eval_new/*.json" "2026-09-01"
 
 注意: 新跑的 API 结果会追加进同一批历史 jsonl（同日去重守卫放行不同 fingerprint），

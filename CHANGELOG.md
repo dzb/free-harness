@@ -35,6 +35,7 @@
 - D10 补全：ChatAgent HITL 挂起显式标记 `end:suspended`（此前仅 resume 路径标记）。
 - Docs 收口：factor-dsl/factor-screen/strategy-spec/known-debt/README 等更新至 E9；修 `.gitignore` 行内注释失效；多处脚本端口路径改读 `harness_layout.port_file_candidates()`；AcpServer 版本改读 BuildInfo；README 策略/模块清单校正；修正 factor 运行状态测试竞态。
 - 前端资源重建（sourceHash 更新），ChatPanel 单测 127 全绿。
+- 复核补修：Nightly Live workflow 升级 jeno 0.3.19；MCP 配置解析/规范化 15 个纯内存测试移出 live 门禁（infra CI 覆盖 146 通过/4 skip）；清理弱断言测试（BacktestMetrics/LiveBacktestMetrics、DiagnosticContext、ToolLoopGuard）与 HiThink 无 key 假绿（改 assume skip）；修复 DiagnosisMemory 测试 sysprop 泄漏；`audit_data_consistency.py` 默认输出走 outputs_dir；pm_eval 旧路径注释修正。
 
 ## Unreleased — E9 剩余债务收口（D3/D6/D7/D9/D10/D12）
 

@@ -37,17 +37,21 @@ class BacktestMetricsTest {
 
     @Test
     void testSharpeCalculation() {
-        // 简单验证：全部正收益 → 夏普正数
-        var records = new ArrayList<DailyRecord>();
+        // 全部正收益 → 年化夏普为正，且快照口径与 LiveBacktestMetrics 一致。
+        var live = com.jujin.harness.backtest.report.LiveBacktestMetrics.detached(1_000_000);
         double nav = 1_000_000;
         for (int i = 0; i < 252; i++) {
             nav *= 1.001; // 每天 0.1%
             var d = LocalDate.of(2026, 1, 1).plusDays(i);
             if (d.getDayOfWeek().getValue() > 5) continue;
-            records.add(new DailyRecord(d, nav, 1.0 + i * 0.0005,
+            live.record(new DailyRecord(d, nav, 1.0 + i * 0.0005,
                 500000, nav - 500000, 0, List.of(), List.of()));
         }
-        // 不能直接测 computeMetrics（private），但可以测 BacktestResult
+        var snap = live.snapshot();
+        assertTrue(snap.sharpe() > 0, "稳定正收益的夏普应为正: " + snap);
+        assertEquals(0.0, snap.maxDrawdown(), 1e-9, "单调上涨回撤为 0");
+        assertEquals(1.0, snap.winRate(), 1e-9, "全部正收益日胜率 1");
+        assertEquals(0.25, BacktestMetrics.round4(0.25004), 1e-9);
     }
 
     @Test
