@@ -1,6 +1,6 @@
 # Harness 吸收与 Infra 重构路线
 
-> 状态：2026-12-16；Track A–C 收口（B/C/D1/D2a–D2d），Track E E1–E9 已收口；CI 已恢复。
+> 状态：2026-12-16；Track A–C 收口（B/C/D1/D2a–D2d），Track E E1–E9 已收口；CI 已恢复（仅打 `v*` tag 触发）。
 > 本文替代此前临时使用的 Phase 0–6 编号；后续统一用 **Track / Slice** 编号，
 > 避免“Phase 1”同时指吸收计划、Infra 接缝和 ChatAgent 拆分。
 
@@ -111,7 +111,7 @@ B1–B5、C5–C7、D1、D2a–D2d 已完成。剩余：
 
 1. **D2e Sandbox**：仅在用户上传脚本/自定义因子、Agent 可执行 shell、不可信 MCP 等触发条件下评估隔离计算 Worker；当前不排期。
 2. **A3 ACP 适配器**：D1 已覆盖只读 stdio 宿主；只有出现其他宿主/控制面需求时再开。
-3. ~~**CI 恢复**~~ ✅：仓库已转 public，GitHub Actions 恢复；2026-12-16 手工触发 CI `main` 全绿（structure/backend/research/frontend 4/4）。
+3. ~~**CI 恢复**~~ ✅：仓库已转 public，GitHub Actions 恢复；CI 改为仅 push `v*` tag 触发（日常 push 不再跑 CI）。
 4. **债务清理**：E9 已关闭 D3/D4/D5/D6/D7/D8/D9/D10/D11/D12（2026-12-16）；剩余 D1/D2/D13 与本地同用户 TOCTOU 边界。
 
 ## 约束

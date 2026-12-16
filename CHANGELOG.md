@@ -27,6 +27,10 @@
 - 仓库 `dzb/free-harness` 由 private 转为 public，GitHub Actions 恢复可用。
 - 手工触发 `main` CI 全绿（structure / research / backend / frontend 4/4，run 49715597759）。
 
+## Unreleased — CI 触发收敛
+
+- `.github/workflows/ci.yml` 仅 `push` `v*` tag 触发；移除 main push / pull_request 自动触发，避免日常提交频繁跑 CI。
+
 ## Unreleased — 全面审计修复（clean/consistency/solid）
 
 - 部署脚本 `dist/bin/start.sh`/`stop.sh` 与 DataLayout/XDG 路径对齐（runtime/logs/last-launch），移除废弃 store 目录；`setup.sh` 新装配置落 XDG 配置目录；`smoke-boot.sh` 固定 runtime/log 沙箱。
