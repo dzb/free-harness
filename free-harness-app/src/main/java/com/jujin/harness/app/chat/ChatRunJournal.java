@@ -95,7 +95,7 @@ final class ChatRunJournal {
                 "sessionId", sessionId,
                 "userId", userId == null ? "" : userId,
                 "message", clip(message, MAX_FIELD_CHARS),
-                "ts", Instant.now().toString())), true);
+                "ts", Instant.now().toString())), true, false);
             return journal;
         } catch (Exception e) {
             LOG.warn("运行日志开启失败 {}（不影响对话）: {}", sessionId, e.getMessage());
@@ -111,7 +111,8 @@ final class ChatRunJournal {
                 if (delegate != null) delegate.onToolUse(use);
             }
             @Override public void onDelta(String delta) {
-                append(line(Map.of("t", "delta", "text", delta == null ? "" : delta)), false);
+                append(line(Map.of("t", "delta", "text", delta == null ? "" : delta)),
+                    false, false);
                 if (delegate != null) delegate.onDelta(delta);
             }
             @Override public void onUsage(LlmUsage usage) {
@@ -131,7 +132,7 @@ final class ChatRunJournal {
         m.put("status", use.status() != null ? use.status().name() : "");
         m.put("elapsedMs", use.elapsedMs());
         m.put("ts", Instant.now().toString());
-        append(line(m), true);
+        append(line(m), true, false);
     }
 
     private void usage(LlmUsage usage) {
@@ -140,7 +141,7 @@ final class ChatRunJournal {
             "t", "usage",
             "prompt", usage.promptTokens(),
             "cacheHit", usage.cacheHitTokens(),
-            "completion", usage.completionTokens())), false);
+            "completion", usage.completionTokens())), false, false);
     }
 
     /** 放弃收尾：不写 end，保留 journal 供下次恢复（用于最终回答未落盘）。 */
@@ -160,13 +161,13 @@ final class ChatRunJournal {
             String end = line(Map.of("t", "end", "status",
                 status == null || status.isBlank() ? "closed" : status,
                 "ts", Instant.now().toString()));
-            boolean written = append(end, true);
+            boolean written = append(end, true, true);
             if (!written) {
                 // 第一次写失败（channel 已关/瞬时 IO）时自动重试一次；append 会按
                 // goodLength 截掉半行，避免 end 拼在残行后面。
                 try {
                     reopen();
-                    written = append(end, true);
+                    written = append(end, true, true);
                 } catch (Exception e) {
                     LOG.warn("运行日志 end 重试失败 {}: {}", file, e.getMessage());
                 }
@@ -177,11 +178,12 @@ final class ChatRunJournal {
     }
 
     /** @return true = 本行成功落盘；false = 写失败（调用方保留重试机会） */
-    private boolean append(String line, boolean force) {
+    private boolean append(String line, boolean force, boolean isEnd) {
         synchronized (writeLock) {
             // finished 必须在锁内判断：否则 delta 可能在 finish 关闭 channel 后才拿到锁，
-            // 把 channel 重新打开并在 end 之后追加内容。
-            if (finished && !line.contains("\"end\"")) return false;
+            // 把 channel 重新打开并在 end 之后追加内容。收尾行由调用方显式标记，
+            // 不再嗅探正文里的 "end" 子串。
+            if (finished && !isEnd) return false;
             // 停止请求可能正在收尾：中断位会让 FileChannel 立即失败并关闭 channel，
             // 导致 end 写不进去、下次加载重复恢复。写日志期间暂时清位，写完恢复。
             boolean interrupted = Thread.interrupted();

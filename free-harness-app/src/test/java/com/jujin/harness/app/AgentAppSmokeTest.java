@@ -51,6 +51,20 @@ class AgentAppSmokeTest {
         "freeway.scheduler.daily.skip", "LLM_API_KEY");
 
     private final java.util.Map<String, String> savedProps = new java.util.LinkedHashMap<>();
+    private final java.util.Map<String, String> savedFrameworkProps =
+        new java.util.LinkedHashMap<>();
+    private boolean frameworkSnapshotTaken;
+
+    private void snapshotFrameworkProps() {
+        if (frameworkSnapshotTaken) return;
+        frameworkSnapshotTaken = true;
+        for (String name : System.getProperties().stringPropertyNames()) {
+            if ((name.startsWith("freeway.") || name.startsWith("harness."))
+                && !MANAGED_PROPS.contains(name)) {
+                savedFrameworkProps.put(name, System.getProperty(name));
+            }
+        }
+    }
 
     @AfterEach
     void clearProps() {
@@ -61,6 +75,16 @@ class AgentAppSmokeTest {
                 assertEquals(savedProps.get(key), System.getProperty(key),
                     "AppConfigLoader/AgentApp 不得向 JVM 泄漏配置 sysprop: " + key);
             }
+            // D4：除测试显式管理的键外，全部 freeway.* / harness.* 键值集合必须保持不变。
+            var after = new java.util.LinkedHashMap<String, String>();
+            for (String name : System.getProperties().stringPropertyNames()) {
+                if ((name.startsWith("freeway.") || name.startsWith("harness."))
+                    && !MANAGED_PROPS.contains(name)) {
+                    after.put(name, System.getProperty(name));
+                }
+            }
+            assertEquals(savedFrameworkProps, after,
+                "AppConfigLoader/AgentApp 不得泄漏/篡改非受管 freeway.*/harness.* sysprop");
         } finally {
             for (var e : savedProps.entrySet()) {
                 if (e.getValue() == null) System.clearProperty(e.getKey());
@@ -501,6 +525,7 @@ class AgentAppSmokeTest {
     }
 
     private AppRuntime startApp(Path dir) throws Exception {
+        snapshotFrameworkProps();
         for (String key : MANAGED_PROPS) {
             if (!savedProps.containsKey(key)) savedProps.put(key, System.getProperty(key));
         }

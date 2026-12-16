@@ -111,7 +111,7 @@ B1–B5、C5–C7、D1、D2a–D2d 已完成。剩余：
 1. **D2e Sandbox**：仅在用户上传脚本/自定义因子、Agent 可执行 shell、不可信 MCP 等触发条件下评估隔离计算 Worker；当前不排期。
 2. **A3 ACP 适配器**：D1 已覆盖只读 stdio 宿主；只有出现其他宿主/控制面需求时再开。
 3. ~~**CI 恢复**~~ ✅：仓库已转 public，GitHub Actions 恢复；2026-12-16 手工触发 CI `main` 全绿（structure/backend/research/frontend 4/4）。
-4. **债务清理**：`docs/known-debt.md` 按触发条件逐项收口。
+4. **债务清理**：`docs/known-debt.md` 已关闭 D4/D5/D8/D11（2026-12-16）；剩余按触发条件逐项收口。
 
 ## 约束
 

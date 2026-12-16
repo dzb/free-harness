@@ -86,6 +86,9 @@ class ChatSessionStoreTest {
             var result = m.truncateFromWithResult(sid, 1);
             assertEquals(2, result.removed().size());
             assertFalse(result.persisted(), "写失败时必须返回落盘失败");
+            assertEquals(List.of("一", "二", "三"),
+                m.getMessages(sid).stream().map(ChatMessage::content).toList(),
+                "落盘失败必须回滚内存，避免本进程截断而重启复活");
             assertEquals(List.of("att-old"), m.recentAttachments(sid),
                 "落盘失败时不能先清掉旧附件窗口");
             assertEquals("旧分支记忆", m.memorySnapshot(sid),

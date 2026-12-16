@@ -509,7 +509,7 @@ public final class ChatSessionStore implements ChatSessionRepository {
         return truncateFromWithResult(sessionId, index).removed();
     }
 
-    /** 截断并返回落盘结果；失败时内存已截断、磁盘保留旧快照，调用方不得清理 journal/sidecar。 */
+    /** 截断并返回落盘结果；失败时回滚内存并保留磁盘旧快照，调用方不得清理 journal/sidecar。 */
     public TruncateResult truncateFromWithResult(String sessionId, int index) {
         loadIfPersisted(sessionId);
         List<ChatMessage> messages = sessionMessages.get(sessionId);
@@ -523,6 +523,10 @@ public final class ChatSessionStore implements ChatSessionRepository {
             removed = List.copyOf(messages.subList(index, messages.size()));
             messages.subList(index, messages.size()).clear();
             persisted = persistSession(sessionId, messages);
+            if (!persisted) {
+                // 主消息文件未落盘：内存回滚到旧视图，避免“本进程已截断、重启复活旧消息”。
+                messages.addAll(index, removed);
+            }
             if (persisted) {
                 // 分支已改写：旧的附件窗口/记忆快照属于被丢弃的后半段，必须清掉，
                 // 否则下一轮会继续注入已删除分支的附件和记忆。落盘失败时不改 meta，

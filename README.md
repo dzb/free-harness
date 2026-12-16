@@ -75,3 +75,13 @@ export LLM_API_KEY=sk-xxxx        # 或 DEEPSEEK_API_KEY
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更史 |
 | [STORAGE.md](STORAGE.md) | 数据布局、SQLite schema、缓存格式与生命周期 |
 | [docs/](docs/) | 配置参考、数据层设计、策略与回测、aigu 判定标准与参数校准 |
+
+
+## 本地干净环境测试
+
+```bash
+env -u HARNESS_APP_DIR -u HARNESS_CONFIG_DIR -u HARNESS_RUNTIME_DIR \
+    -u LLM_API_KEY -u DEEPSEEK_API_KEY -u HITHINK_FINANCE_API_KEY \
+    -u FREEWAY_DB_URL -u FREEWAY_DB_USERNAME -u FREEWAY_DB_PASSWORD \
+    -u FREEWAY_HTTP_SERVER_PORT -u HARNESS_LIVE jeno test
+```

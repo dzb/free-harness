@@ -2,7 +2,10 @@
 
 > 记录已知但不阻塞当前正确性的工程债务。这里不是待办清单的替代；新增债务请写清触发条件、影响和退出条件。历史变更见 `CHANGELOG.md`。
 >
-> 最近更新：2026-12-10。
+> 最近更新：2026-12-16。已关闭：D4（smoke 全量 freeway.*/harness.* 零泄漏比对）、
+> D5（仓库转 public，CI 四 job 全绿，clean-env 命令写入 README）、
+> D8（journal `append(line, force, isEnd)` 显式收尾标记，不再嗅探 `"end"` 子串）、
+> D11（truncate 落盘失败回滚内存）。其余条目保留触发条件与退出条件。
 
 ## 测试环境与 CI
 
@@ -36,28 +39,6 @@
   第一个的状态；测试时长也约翻倍。
 - **退出条件**：需要覆盖这些路径时，为进程级静态量提供测试重置，或改为每次 fork 新 JVM。
 
-### D4. 零泄漏断言只覆盖 4 个默认键
-
-- **现状**：`AgentAppSmokeTest` 只比较 `freeway.db.url/username/password` 与
-  `freeway.http.server.port`；没有对全部 `freeway.*` / `harness.*` 做集合比对。
-- **影响**：其他配置键若被 provider 写入 JVM，当前断言不会发现。
-- **退出条件**：启动前记录全部 `freeway.*` / `harness.*` 键，close 后比较键值集合。
-
-### D5. CI 未在干净环境运行，billing 恢复后需补跑
-
-- **现状**：GitHub Actions 因 billing 未启动，本线多个合并提交只有本机验证。推荐 clean-env：
-
-  ```bash
-  env -u HARNESS_APP_DIR -u HARNESS_CONFIG_DIR -u HARNESS_RUNTIME_DIR \
-      -u LLM_API_KEY -u DEEPSEEK_API_KEY -u HITHINK_FINANCE_API_KEY \
-      -u FREEWAY_DB_URL -u FREEWAY_DB_USERNAME -u FREEWAY_DB_PASSWORD \
-      -u FREEWAY_HTTP_SERVER_PORT -u HARNESS_LIVE jeno test
-  ```
-
-- **影响**：本机缓存、env、真实配置可能掩盖只出现在干净 runner 的问题。
-- **退出条件**：billing 恢复后，最近一轮 main 的四个 CI job 全绿，并将 clean-env 命令
-  写入 contributor 文档。
-
 ## 会话历史 / journal
 
 ### D6. `persisted` 只表示主消息文件成功，meta 写入失败可能被吞
@@ -78,13 +59,6 @@
 - **退出条件**：按 session 的 journal 锁，或把 active 检查下沉到
   `ChatRunJournal.start/recover` 的同一临界区。
 
-### D8. journal 收尾用 `"end"` 子串嗅探
-
-- **现状**：`ChatRunJournal.append` 通过 `line.contains("\"end\"")` 判断是否允许写收尾行。
-- **影响**：delta 正文若包含 `"end"` 子串，收尾后的迟到写入可能绕过守卫（恢复时因
-  `ended=true` 被忽略，影响主要限于审计文件）。
-- **退出条件**：`append(line, force, isEnd)` 显式传事件类型。
-
 ### D9. 普通追加失败会留下待对账的 sidecar
 
 - **现状**：普通追加落盘失败时保留被淘汰消息的 sidecar（消息仍在内存，后续成功快照会
@@ -100,13 +74,6 @@
 - **退出条件**：明确区分 `closed` / `suspended`，需要恢复挂起前增量时再实现。
 
 ## 会话 HTTP / UI
-
-### D11. truncate 落盘失败时内存已截断、磁盘仍旧
-
-- **现状**：`truncateFromWithResult` 失败后不回滚内存；HTTP 返回 `persisted=false`，
-  前端提示「重启前若没有成功写盘，旧消息可能恢复」。
-- **影响**：用户继续使用当前进程时看到截断后的视图；重启回到旧快照。
-- **退出条件**：服务端在 `persisted=false` 时回滚内存并返回明确冲突，或前端提供重试/撤销。
 
 ### D12. 恢复标记写失败时删除 journal 会损失审计
 

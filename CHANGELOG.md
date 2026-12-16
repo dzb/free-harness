@@ -27,6 +27,14 @@
 - 仓库 `dzb/free-harness` 由 private 转为 public，GitHub Actions 恢复可用。
 - 手工触发 `main` CI 全绿（structure / research / backend / frontend 4/4，run 49715597759）。
 
+## Unreleased — 债务收口（D4/D5/D8/D11）
+
+- D4：`AgentAppSmokeTest` 对全部非受管 `freeway.*`/`harness.*` sysprop 做键值集合比对。
+- D5：仓库 public、CI 恢复全绿；README 补 clean-env 测试命令。
+- D8：`ChatRunJournal.append` 改为显式 `isEnd` 标记，不再用 `"end"` 子串嗅探。
+- D11：`truncateFromWithResult` 落盘失败时回滚内存消息，内存/磁盘保持一致。
+- `docs/known-debt.md` 移除已关闭条目并更新剩余债务。
+
 ## Unreleased — E8 StrategySpec 版本化与生命周期
 
 - `StrategySpec` 末尾新增 `version`/`status`；保留 11 参构造默认 v1/DRAFT；旧文件 fromMap 缺字段

@@ -261,6 +261,22 @@ class ChatRunJournalTest {
     }
 
     @Test
+    void lateDeltaContainingEndSubstringCannotBypassFinishedGuard() throws Exception {
+        var journal = ChatRunJournal.start(dir, "sess_12", "local", "分析");
+        assertNotNull(journal);
+        journal.finish("closed");
+        journal.wrap(new ChatAgent.ChatListener() {
+            @Override public void onToolUse(AgentRunner.ToolUse use) { }
+        }).onDelta("late-evil \"end\"");
+        Path file;
+        try (var files = java.nio.file.Files.list(dir.resolve("runs").resolve("sess_12"))) {
+            file = files.filter(p -> p.toString().endsWith(".jsonl")).findFirst().orElseThrow();
+        }
+        var text = java.nio.file.Files.readString(file, StandardCharsets.UTF_8);
+        assertFalse(text.contains("late-evil"), "收尾后迟到 delta 不得因正文含 end 子串写入: " + text);
+    }
+
+    @Test
     void noPersistenceRootIsSafe() {
         assertNull(ChatRunJournal.start(null, "s", "u", "m"));
         assertTrue(ChatRunJournal.recover(null, "s").isEmpty());
