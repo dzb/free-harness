@@ -1,6 +1,5 @@
 package com.jujin.harness.factor.dsl;
 
-import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.kernel.AtomicWrite;
 import com.jujin.harness.kernel.DataLayout;

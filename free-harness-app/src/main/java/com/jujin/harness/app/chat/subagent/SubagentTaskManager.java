@@ -5,7 +5,6 @@ import com.jujin.harness.app.chat.program.ProgramNoticeSink;
 import com.jujin.harness.app.chat.program.ProgramSource;
 
 import java.util.ArrayList;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;

@@ -3,7 +3,6 @@ package com.jujin.harness.agent.tool;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AgentSpec;
-import com.jujin.harness.agent.ability.AbilityRegistry;
 import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
 import com.jujin.harness.agent.approval.ApprovalMode;
 import com.jujin.harness.agent.approval.ApprovalScope;

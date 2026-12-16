@@ -4,7 +4,6 @@ import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;

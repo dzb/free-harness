@@ -50,11 +50,6 @@ public final class StockInfoEnricher {
     private static final Logger LOG = LoggerFactory.getLogger(StockInfoEnricher.class);
     private static final Duration CACHE_TTL = Duration.ofMinutes(5);
 
-    /** 东财 push2 可用 host 轮换表 — push2 网络不通时回退 push2delay。 */
-    private static final String[] EASTMONEY_HOSTS = {
-        "https://push2.eastmoney.com",
-        "https://push2delay.eastmoney.com",
-    };
 
     private final Path infoFile;
     private final HttpClientFacade http;

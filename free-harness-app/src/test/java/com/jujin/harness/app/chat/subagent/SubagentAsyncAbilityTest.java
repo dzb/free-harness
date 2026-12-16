@@ -4,7 +4,6 @@ import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.tool.ToolDef;
-import com.jujin.harness.agent.tool.ToolReply;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

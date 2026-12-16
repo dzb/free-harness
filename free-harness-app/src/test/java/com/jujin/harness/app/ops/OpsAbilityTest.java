@@ -3,20 +3,12 @@ package com.jujin.harness.app.ops;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.tool.ToolDef;
-import com.jujin.harness.app.profile.InvestorProfile;
-import com.jujin.harness.market.Market;
-import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.market.StockQuote;
 import org.junit.jupiter.api.Test;
 
-import java.math.BigDecimal;
-import java.time.Instant;
-import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 

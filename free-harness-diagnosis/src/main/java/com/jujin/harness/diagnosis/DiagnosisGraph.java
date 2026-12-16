@@ -6,16 +6,8 @@ import com.jujin.harness.diagnosis.DiagnosisResult.Decision;
 
 
 import com.jujin.harness.diagnosis.role.Analyst;
-import com.jujin.harness.diagnosis.analyst.AnalystFundamentals;
-import com.jujin.harness.diagnosis.analyst.AnalystHotMoney;
-import com.jujin.harness.diagnosis.analyst.AnalystLockup;
-import com.jujin.harness.diagnosis.analyst.AnalystTechnical;
-import com.jujin.harness.diagnosis.analyst.AnalystNews;
-import com.jujin.harness.diagnosis.analyst.AnalystPolicy;
-import com.jujin.harness.diagnosis.analyst.AnalystSentiment;
 import com.jujin.harness.diagnosis.node.AssumptionExtractor;
 import com.jujin.harness.diagnosis.node.CatalystHunter;
-import com.jujin.harness.diagnosis.dag.CompletenessGate;
 import com.jujin.harness.diagnosis.dag.DiagnosisKeys;
 import com.jujin.harness.diagnosis.dag.NodeOutput;
 import com.jujin.harness.diagnosis.dag.PipelineContract;
@@ -24,13 +16,11 @@ import com.jujin.harness.diagnosis.debate.DebateNeutral;
 import com.jujin.harness.diagnosis.debate.DebateRisk;
 import com.jujin.harness.diagnosis.debate.DebateSummarizer;
 import com.jujin.harness.diagnosis.debate.BiasHunter;
-import com.jujin.harness.diagnosis.manager.ResearchManager;
 import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
 import com.jujin.harness.diagnosis.prompt.DiagnosisPrompts;
 import com.jujin.harness.diagnosis.prompt.StyleDirectives;
 import com.jujin.harness.diagnosis.prompt.TokenEstimator;
 import com.jujin.harness.market.notification.NotificationEvent;
-import com.jujin.harness.market.client.TencentQuoteClient;
 import com.jujin.harness.market.DataFeed;
 import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.DiagnosticContext;
@@ -112,27 +102,12 @@ public final class DiagnosisGraph {
     @Symbol("${DIAGNOSIS_DEBATE_COMPRESS:false}") private boolean debateCompress;
     private volatile String dagJson; // cached DAG JSON for freshness fingerprint (getDagJson 无锁读, 需可见性)
     // ── IoC field-injected sub-components ──────────────────────
-    @Inject private AnalystTechnical marketAnalyst;
-    @Inject private AnalystFundamentals fundamentalsAnalyst;
-    @Inject private AnalystSentiment sentimentAnalyst;
-    @Inject private AnalystNews newsAnalyst;
-    @Inject private AnalystPolicy policyAnalyst;
-    @Inject private AnalystLockup lockupAnalyst;
-    @Inject private AnalystHotMoney hotMoneyAnalyst;
-    @Inject private ResearchManager researchManager;
     @Inject private com.jujin.harness.diagnosis.DiagnosisClosureService diagnosisCloser;
     @Inject private com.jujin.harness.market.store.IndexKLineStore indexRepo;
     @Inject private com.jujin.harness.infra.memory.MemoryStore memoryStore;
-    @Inject private DebateBullBear debateManager;
-    @Inject private DebateRisk riskDebate;
-    @Inject private DebateNeutral neutralDebate;
     @Inject private BiasHunter observer;
-    @Inject private AssumptionExtractor assumptionExtractor;
-    @Inject private CatalystHunter catalystHunter;
     @Inject private QualityGateService qualityGateService;
-    @Inject private CompletenessGate completenessGate;
     @Inject private CachedDataReader store;
-    @Inject private TencentQuoteClient quoteClient;
     @Inject private MarketDataFacade dataService;
     @Inject private FlowEngine engine;
     private volatile boolean engineReady;

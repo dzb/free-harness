@@ -2,7 +2,6 @@ package com.jujin.harness.app.factor;
 
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.ability.Ability;
-import com.jujin.harness.agent.tool.ToolDef;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;

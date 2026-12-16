@@ -19,7 +19,7 @@ from harness_layout import market_db
 DB = str(market_db())
 UA = {'User-Agent': 'Mozilla/5.0', 'Referer': 'https://finance.sina.com.cn/'}
 CODES = ['SH000001', 'SH000300', 'SH000905', 'SH000906', 'SZ399001']
-TARGET_DATE = sys.argv[1] if len(sys.argv) > 1 else '2026-10-30'
+TARGET_DATE = sys.argv[1] if len(sys.argv) > 1 else __import__('datetime').date.today().isoformat()
 
 
 def fetch(code, datalen=20, retries=3):

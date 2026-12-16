@@ -2,7 +2,6 @@ package com.jujin.harness.infra.web;
 
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
-import com.jujin.freeway.db.PoolConfig;
 import java.nio.file.Path;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;

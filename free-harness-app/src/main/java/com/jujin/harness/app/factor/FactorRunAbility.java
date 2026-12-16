@@ -4,7 +4,6 @@ import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.tool.ToolDef;
 import com.jujin.harness.agent.tool.ToolErrorKind;
 import com.jujin.harness.agent.tool.ToolReply;
-import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.factor.run.DefaultFactorRunService;
 import com.jujin.harness.factor.run.FactorRunRequest;

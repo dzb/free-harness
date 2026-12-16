@@ -1,6 +1,5 @@
 package com.jujin.harness.diagnosis.ability;
 
-import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.ability.Ability;

@@ -1,9 +1,7 @@
 package com.jujin.harness.factor.dsl;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * 因子 DSL v1 解析器（文档文法）：词法 → 递归下降 AST → 资源上限。

@@ -2,7 +2,6 @@ package com.jujin.harness.market.ability;
 
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.ability.Ability;
-import com.jujin.harness.agent.tool.ToolDef;
 import com.jujin.harness.market.client.EastmoneyResearchReportClient.Report;
 import com.jujin.harness.market.store.ResearchReportStore;
 import com.jujin.harness.testkit.TestDbs;

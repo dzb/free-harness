@@ -3,8 +3,6 @@ package com.jujin.harness.app.diagnosis;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.tool.ToolDef;
-import com.jujin.harness.diagnosis.DiagnosisInFlight;
-import com.jujin.harness.diagnosis.InvestStyleProfile;
 import com.jujin.harness.diagnosis.store.JsonlDiagnosisStore;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockQuote;

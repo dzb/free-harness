@@ -4,14 +4,11 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.tool.ToolDef;
 import com.jujin.harness.app.MetricsCollector;
-import com.jujin.harness.app.profile.InvestorProfile;
 import com.jujin.harness.app.profile.UserProfileStore;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockQuote;
-import com.jujin.harness.market.TickerNormalizer;
 import com.jujin.harness.market.cache.NewsCache;
 import com.jujin.harness.market.health.SourceHealth;
-import com.jujin.harness.market.health.SourceMeta;
 import com.jujin.harness.market.service.QuoteService;
 import com.jujin.harness.market.store.AdjustmentFactorStore;
 import com.jujin.harness.market.store.CorporateEventStore;
@@ -21,7 +18,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 /**
  * 运维观测 + 画像 + 批量报价（第三梯队第二/三档，全部只读）。
@@ -249,7 +245,6 @@ public final class OpsAbility implements Ability {
         return e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
     }
 
-    private static String esc(String s) { return s.replace("\\", "\\\\").replace("\"", "\\\""); }
 
     /** 测试/运维：检查项截断条数（文档引用）。 */
     static int maxChecks() { return MAX_CHECKS; }

@@ -19,7 +19,7 @@
 
 用法：
   python3 backfill_cn_kline_sina_week.py [TARGET_DATE] [PACING_SECONDS] [LIMIT]
-默认 TARGET_DATE=2026-10-30、PACING=1.2、LIMIT=0(全部)。LIMIT 仅供小样本试跑。
+默认 TARGET_DATE=今天、PACING=1.2、LIMIT=0(全部)。LIMIT 仅供小样本试跑。
 """
 import json
 import sqlite3
@@ -34,7 +34,7 @@ from harness_layout import market_db
 
 DB = str(market_db())
 UA = {'User-Agent': 'Mozilla/5.0', 'Referer': 'https://finance.sina.com.cn/'}
-TARGET_DATE = sys.argv[1] if len(sys.argv) > 1 else '2026-10-30'
+TARGET_DATE = sys.argv[1] if len(sys.argv) > 1 else __import__('datetime').date.today().isoformat()
 PACING = float(sys.argv[2]) if len(sys.argv) > 2 else 1.2
 LIMIT = int(sys.argv[3]) if len(sys.argv) > 3 else 0
 DATALEN = 30

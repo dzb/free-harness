@@ -4,7 +4,6 @@ import com.jujin.harness.factor.dsl.DslArtifact;
 import com.jujin.harness.factor.dsl.DslStatus;
 import com.jujin.harness.factor.dsl.FactorDslParams;
 import com.jujin.harness.factor.dsl.FactorDslRegistry;
-import com.jujin.harness.factor.panel.CustomFactorPanelStore;
 
 import java.util.ArrayList;
 import java.util.Collections;

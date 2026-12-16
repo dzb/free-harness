@@ -1,7 +1,6 @@
 package com.jujin.harness.factor.panel;
 
 import com.jujin.harness.factor.dsl.DslArtifact;
-import com.jujin.harness.factor.dsl.DslStatus;
 import com.jujin.harness.factor.dsl.FactorDslRegistry;
 import com.jujin.harness.kernel.DataLayout;
 import com.jujin.harness.kernel.FactorPanelRevision;

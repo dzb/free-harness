@@ -11,8 +11,6 @@ import java.util.List;
  */
 public final class WebResearchAbility implements Ability {
 
-    private static final org.slf4j.Logger LOG =
-        org.slf4j.LoggerFactory.getLogger(WebResearchAbility.class);
 
     private final WebToolsService web;
     private final DocumentKnowledgeIndex documents;

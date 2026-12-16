@@ -3,7 +3,6 @@ package com.jujin.harness.app;
 import com.jujin.harness.kernel.config.ConfigFile;
 
 import java.io.IOException;
-import java.nio.file.Path;
 
 /**
  * App-owned config resolution core.
@@ -21,11 +20,6 @@ import java.nio.file.Path;
 public final class ConfigBootstrap {
 
     private ConfigBootstrap() {}
-
-    /** 当前生效的配置文件（config.toml 优先，回退 config.json）。 */
-    private static Path configFile() {
-        return ConfigFile.resolve(com.jujin.harness.kernel.DataLayout.configDir()).path();
-    }
 
     /** Read a value from the active config file (flat dotted key), or null. */
     public static String get(String key) {

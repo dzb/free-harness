@@ -9,11 +9,9 @@ import com.jujin.harness.market.store.FundamentalsStore;
 import com.jujin.harness.market.store.KLineStore;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 生产数据视图 v1：K 线（QFQ）+ 基本面（按可见日截断）。
@@ -322,23 +320,6 @@ public final class MarketFactorDataProvider implements FactorDataProvider {
         KLineBar prev = null;
         for (var b : list) if (b.date().isBefore(d)) prev = b;
         return prev;
-    }
-
-    private LocalDate prevTradingDate(String code, LocalDate d) {
-        var list = barsOf(code, d.minusDays(500), d);
-        LocalDate prev = null;
-        for (var b : list) if (b.date().isBefore(d)) prev = b.date();
-        return prev;
-    }
-
-    private Double val(KLineBar bar, String field) {
-        return switch (field) {
-            case "open" -> bar.open().doubleValue();
-            case "high" -> bar.high().doubleValue();
-            case "low" -> bar.low().doubleValue();
-            case "close" -> bar.close().doubleValue();
-            default -> null;
-        };
     }
 
     private List<FinDataEntity> finRows(String code) {

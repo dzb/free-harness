@@ -22,9 +22,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness_layout import market_db
 
 DB = str(market_db())
-# 可经环境变量覆盖（默认值保留历史用法）；WORKERS=1 + SLEEP>0 = 慢速模式，
+# 可经环境变量覆盖（缺省=今天）；WORKERS=1 + SLEEP>0 = 慢速模式，
 # 绕开新浪 burst ≥3 worker 的 ~10 分钟惩罚窗口（AGENTS.md Operations）
-TARGET_DATE = os.environ.get('TARGET_DATE', '2026-10-14')
+TARGET_DATE = os.environ.get('TARGET_DATE') or __import__('datetime').date.today().isoformat()
 WORKERS = int(os.environ.get('WORKERS', '4'))
 SLEEP_MS = int(os.environ.get('SLEEP_MS', '0'))
 # 轮次 2 去重：UA/symbol 前缀/fetch 重试收口 scripts/sina_client.py（与 Java 单源同规则）

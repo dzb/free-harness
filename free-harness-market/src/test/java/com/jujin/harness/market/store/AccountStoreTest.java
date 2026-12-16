@@ -5,7 +5,6 @@ import com.jujin.harness.market.store.db.AccountDbManager;
 import com.jujin.harness.market.store.AccountStore;
 
 import com.jujin.freeway.db.Database;
-import com.jujin.freeway.db.PoolConfig;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;

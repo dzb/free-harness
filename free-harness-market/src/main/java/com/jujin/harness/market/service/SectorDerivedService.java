@@ -5,7 +5,6 @@ import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.cache.SectorCache;
 import com.jujin.harness.market.http.HttpClientFacade;
 import com.jujin.harness.market.Market;
-import java.time.LocalDate;
 import java.util.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

@@ -1,6 +1,5 @@
 package com.jujin.harness.app.chat;
 
-import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.approval.ApprovalRequest;

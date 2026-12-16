@@ -2,7 +2,6 @@ package com.jujin.harness.diagnosis.analyst;
 
 import com.jujin.harness.diagnosis.LlmClient;
 import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
-import com.jujin.harness.diagnosis.prompt.MarketLabels;
 import com.jujin.harness.diagnosis.search.SearchRouter;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.model.DataItem;

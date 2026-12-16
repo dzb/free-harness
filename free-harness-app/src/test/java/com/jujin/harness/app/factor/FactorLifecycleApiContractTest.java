@@ -2,7 +2,6 @@ package com.jujin.harness.app.factor;
 
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
-import com.jujin.harness.factor.dsl.DslArtifact;
 import com.jujin.harness.factor.dsl.DslStatus;
 import com.jujin.harness.factor.dsl.FactorDslRegistry;
 import org.junit.jupiter.api.Test;

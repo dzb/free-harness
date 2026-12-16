@@ -3,7 +3,6 @@ package com.jujin.harness.strategy.aigu;
 import com.jujin.harness.backtest.execution.MarketSnapshot;
 import com.jujin.harness.backtest.execution.Order;
 import com.jujin.harness.backtest.execution.Position;
-import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.strategy.StockFactors;
 import com.jujin.harness.strategy.StockScore;

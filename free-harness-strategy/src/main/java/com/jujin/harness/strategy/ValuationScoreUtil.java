@@ -160,10 +160,6 @@ public final class ValuationScoreUtil {
         return round2(annualEps);
     }
 
-    private static double clamp01(double v) {
-        return Math.max(0, Math.min(1, v));
-    }
-
     private static double round2(double v) {
         return Math.round(v * 100.0) / 100.0;
     }

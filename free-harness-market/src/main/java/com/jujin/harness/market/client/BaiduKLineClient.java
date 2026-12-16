@@ -118,7 +118,6 @@ public final class BaiduKLineClient {
         return List.copyOf(lines);
     }
 
-    private static BigDecimal bd(String s) { return parseDecimal(s); }
     private static BigDecimal bdOrNull(String[] cols, int i) {
         if (i >= cols.length) return null;
         return parseDecimal(cols[i]);

@@ -11,8 +11,6 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * 批量策略评分筛选：读取 batch score 文件，筛 momentum / aigu 候选。
@@ -22,7 +20,6 @@ import org.slf4j.LoggerFactory;
  */
 public final class StrategyScreenAbility implements Ability {
 
-    private static final Logger LOG = LoggerFactory.getLogger(StrategyScreenAbility.class);
     private final BatchDiagnosisService batches;
 
     @Inject

@@ -3,7 +3,6 @@ package com.jujin.harness.market.store;
 import com.jujin.harness.testkit.TestDbs;
 
 import com.jujin.freeway.db.Database;
-import com.jujin.freeway.db.PoolConfig;
 import java.nio.file.Path;
 import java.util.Map;
 import org.junit.jupiter.api.AfterAll;

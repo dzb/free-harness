@@ -1,6 +1,5 @@
 package com.jujin.harness.strategy;
 
-import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.kernel.DataLayout;
 import org.slf4j.Logger;

@@ -4,7 +4,6 @@ import static com.jujin.harness.market.DataUtils.errorMessage;
 import static com.jujin.harness.market.DataUtils.pathVar;
 import static com.jujin.harness.market.DataUtils.queryParam;
 
-import com.jujin.harness.diagnosis.DiagnosisInFlight;
 import com.jujin.harness.diagnosis.DiagnosisGraph;
 import com.jujin.harness.diagnosis.store.JsonlDiagnosisStore;
 import com.jujin.harness.market.Market;

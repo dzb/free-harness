@@ -692,14 +692,6 @@ public final class FactorEngine {
         return past > 0 ? now / past - 1 : 0;
     }
 
-    /** 60日动量(中期趋势)。 */
-    private static double momentumRaw60(List<? extends KLineBar> bars) {
-        int n = bars.size();
-        double now = bars.get(n - 1).close().doubleValue();
-        double past = bars.get(Math.max(0, n - 60)).close().doubleValue();
-        return past > 0 ? now / past - 1 : 0;
-    }
-
     /** 反者道之动: |动量| 越大, 趋势确认→反转概率越高。0=无反转信号, 100=极值待反转。 */
     private static double reversalIntensity(double momRaw) {
         double absMom = Math.abs(momRaw);  // 0% ~ 50%+

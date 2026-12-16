@@ -4,7 +4,6 @@ import com.jujin.harness.testkit.TestDbs;
 import com.jujin.harness.market.store.InvalidationLedger;
 
 import com.jujin.freeway.db.Database;
-import com.jujin.freeway.db.PoolConfig;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import org.junit.jupiter.api.AfterAll;

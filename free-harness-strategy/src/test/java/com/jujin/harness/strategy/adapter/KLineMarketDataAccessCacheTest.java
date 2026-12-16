@@ -1,7 +1,6 @@
 package com.jujin.harness.strategy.adapter;
 
 import com.jujin.harness.market.KLineBar;
-import com.jujin.harness.market.Market;
 import com.jujin.harness.market.store.IndexKLineStore;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;

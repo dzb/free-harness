@@ -34,7 +34,7 @@ jeno build                                    # 日常：workspace 内全模块�
 jeno test                                     # 全模块测试（live 集用 HARNESS_LIVE=1 开启）
 
 cd free-harness-app && jeno package --uber    # 前后端一体 uber jar → target/dist/
-cd free-harness-app && jeno run               # 启动后端（随机端口，见 ~/.free-harness/runtime/http.port）
+cd free-harness-app && jeno run               # 启动后端（随机端口，见 runtime/http.port 或 $XDG_RUNTIME_DIR/free-harness/http.port）
 
 ./scripts/build-frontend.sh                   # 前端 + 后端一体 jar → dist/bin/free-harness.jar
 ./scripts/check-structure.sh                  # 结构门禁（CI 同款，检查项见脚本）
@@ -45,7 +45,7 @@ dist/bin/free.sh                              # TUI 终端客户端（dist/ 即�
 
 ## 配置
 
-`~/.free-harness/config.json`（或环境变量）。最小可用只需一把 LLM key：
+配置目录由 `DataLayout.configDir()` 决定：老用户沿用 `~/.free-harness/`，新装走 XDG（`${XDG_CONFIG_HOME:-~/.config}/free-harness/`）；也可用 `HARNESS_CONFIG_DIR` 显式指定。`config.toml` 优先于 `config.json`。最小可用只需一把 LLM key：
 
 ```bash
 export LLM_API_KEY=sk-xxxx        # 或 DEEPSEEK_API_KEY
@@ -62,8 +62,9 @@ export LLM_API_KEY=sk-xxxx        # 或 DEEPSEEK_API_KEY
   用它；两处都没库（首启）→ 安装目录 `data/` 可写就落那里，否则落用户池。
   开发运行（无 jar / `target/` 下）恒落 `~/.free-harness/data`
 - 选中的目录**必须可写**，不可写直接启动失败并给出 `chown` / `HARNESS_APP_DIR` 两条出路
-- **用户级**（per-OS-user）：`~/.free-harness/` 下的 `accounts/`、`sessions/`、`diagnosis/`、
-  `outputs/`、`runtime/`、`logs/`
+- **用户级**（per-OS-user）：数据根 `HARNESS_DATA_DIR`（缺省：老用户 `~/.free-harness/`，新装 XDG
+  `${XDG_DATA_HOME:-~/.local/share}/free-harness/`）下的 `accounts/`、`sessions/`、`diagnosis/`、
+  `outputs/`；runtime/logs 新装走 XDG（`XDG_RUNTIME_DIR/free-harness`、`XDG_STATE_HOME/free-harness/logs`）
 
 可用环境变量重定向：`HARNESS_DATA_DIR`（用户级数据根，开发态的公共池也跟着它走）、
 `HARNESS_APP_DIR`（app 级强制覆盖，压过一切探查）。细则见 [STORAGE.md](STORAGE.md)。

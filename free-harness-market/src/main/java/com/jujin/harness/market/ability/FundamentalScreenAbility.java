@@ -4,9 +4,7 @@ import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.tool.ToolDef;
-import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.market.Market;
-import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.harness.market.store.FinDataEntity;
 import com.jujin.harness.market.store.FundamentalsStore;
@@ -18,7 +16,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * 基本面横截面筛选：用本地财报 + 本地最新收盘价筛 PE/PB/成长/ROE。

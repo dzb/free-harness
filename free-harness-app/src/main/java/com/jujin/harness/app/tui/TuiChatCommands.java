@@ -2,14 +2,11 @@ package com.jujin.harness.app.tui;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
-import java.time.Duration;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import org.jline.reader.LineReader;
 import org.jline.terminal.Terminal;
 import org.jline.utils.AttributedStringBuilder;
 

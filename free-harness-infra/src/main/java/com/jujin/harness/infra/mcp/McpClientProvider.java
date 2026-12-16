@@ -35,7 +35,6 @@ import org.slf4j.LoggerFactory;
 public final class McpClientProvider {
 
     private static final Logger LOG = LoggerFactory.getLogger(McpClientProvider.class);
-    private static final int MAX_RETRIES = 2;
 
     private final McpServerConfig config;
     private final ReentrantLock lock = new ReentrantLock();

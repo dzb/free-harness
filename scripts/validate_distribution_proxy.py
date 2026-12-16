@@ -25,7 +25,7 @@
 
 用法：
   python3 scripts/validate_distribution_proxy.py \
-      --start 2026-09-23 --end 2026-11-25 \
+      [--start YYYY-MM-DD --end YYYY-MM-DD] \
       --event-sample 120 --control-sample 120 --seed 42
 
 输出：`~/.free-harness/outputs/minute-validation/<timestamp>/report.md` + `result.json`
@@ -338,8 +338,9 @@ def write_report(out_dir: Path, args, summary, ev_rows, ctl_rows, skipped, faile
 
 def main():
     ap = argparse.ArgumentParser(description="日线出货日代理的分时校验")
-    ap.add_argument("--start", default="2026-09-23")
-    ap.add_argument("--end", default="2026-11-25")
+    _today = date.today()
+    ap.add_argument("--start", default=(_today - __import__("datetime").timedelta(days=60)).isoformat())
+    ap.add_argument("--end", default=_today.isoformat())
     ap.add_argument("--event-sample", type=int, default=120)
     ap.add_argument("--control-sample", type=int, default=120)
     ap.add_argument("--seed", type=int, default=42)

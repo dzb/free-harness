@@ -121,7 +121,4 @@ public final class MemoryAbility implements Ability {
         return List.copyOf(out);
     }
 
-    private static String accountOr(String account) {
-        return account != null && !account.isBlank() ? account : "default";
-    }
 }

@@ -4,7 +4,7 @@
 set -euo pipefail
 
 START="${1:-2025-01-01}"
-END="${2:-2026-08-22}"
+END="${2:-$(date +%F)}"
 TMP="${TMPDIR:-/tmp}"
 OUT="$TMP/free-harness/post-backfill"
 PORT_FILE=""

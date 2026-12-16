@@ -8,7 +8,7 @@
 ```bash
 bin/free.sh               # TUI（默认；后端没起会自动拉起）
 bin/free.sh web           # WebUI（启动后端并打开浏览器）
-bin/start.sh              # 仅后台启动（端口见 ~/.free-harness/runtime/http.port）
+bin/start.sh              # 仅后台启动（端口见 $XDG_RUNTIME_DIR/free-harness/http.port 或 legacy ~/.free-harness/runtime/http.port）
 bin/start.sh --foreground # 前台运行
 bin/stop.sh status        # 状态
 bin/stop.sh               # 停止
@@ -16,7 +16,7 @@ bin/stop.sh               # 停止
 
 ## 配置
 
-`~/.free-harness/config.toml`（优先）或 `config.json` — 至少填 `LLM_API_KEY`。
+老用户 `~/.free-harness/config.toml`（优先）或 `config.json`；新装写 XDG 配置目录（`${XDG_CONFIG_HOME:-~/.config}/free-harness/`）；至少填 `LLM_API_KEY`。
 模板：`config.example.toml` / `config.example.json`；两者同时存在时只读 TOML。
 可用 `bin/free.sh` 的 `/setup` 向导配置供应商、模型并做真实连通性校验。
 完整配置项见仓库 docs/configuration.md。
@@ -39,12 +39,12 @@ systemctl --user daemon-reload && systemctl --user enable --now free-harness
 ├── experiments.db               # 回测 runs + 验证账本
 ├── memory/  cache/  backups/
 
-~/.free-harness/                 # 用户级（per-OS-user 私有）
-├── config.json                  # 配置（升级不覆盖）
+<DATA_ROOT>/                     # 用户级（legacy ~/.free-harness 或 XDG data/free-harness）
 ├── accounts/{id}.db             # 账户 + 自选/持仓/成交
 ├── sessions/  diagnosis/  outputs/
-├── runtime/http.port            # 端口发现
-└── logs/app.log                 # 日志
+# config: legacy <DATA_ROOT>/config.json 或新装 XDG config/free-harness/
+# runtime: $XDG_RUNTIME_DIR/free-harness/http.port 或 legacy <DATA_ROOT>/runtime/http.port
+# logs: legacy <DATA_ROOT>/logs/app.log 或新装 XDG state/free-harness/logs/app.log
 ```
 
 启动自检定死 app 级落点（按顺序命中即停）：`HARNESS_APP_DIR` 显式设置 → 用它；

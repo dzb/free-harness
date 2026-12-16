@@ -1,6 +1,5 @@
 package com.jujin.harness.app.backtest;
 
-import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;

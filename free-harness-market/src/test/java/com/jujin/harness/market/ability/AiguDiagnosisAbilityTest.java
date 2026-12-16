@@ -2,7 +2,6 @@ package com.jujin.harness.market.ability;
 
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.market.KLineBar;
-import com.jujin.harness.market.indicator.AiguAssessment;
 import com.jujin.harness.market.indicator.AiguConfig;
 import com.jujin.harness.market.indicator.AiguFramework;
 import com.jujin.harness.market.store.KLineStore;

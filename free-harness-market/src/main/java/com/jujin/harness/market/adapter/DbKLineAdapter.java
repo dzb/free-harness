@@ -10,7 +10,6 @@ import com.jujin.harness.market.spi.SourceAdapter;
 import com.jujin.harness.market.TradingCalendar;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 

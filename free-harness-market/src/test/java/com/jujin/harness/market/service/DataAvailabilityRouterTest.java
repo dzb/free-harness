@@ -1,7 +1,6 @@
 package com.jujin.harness.market.service;
 
 import com.jujin.freeway.db.Database;
-import com.jujin.freeway.db.PoolConfig;
 import com.jujin.harness.market.cache.FundFlowCache;
 import com.jujin.harness.market.cache.NewsCache;
 import com.jujin.harness.market.store.FundamentalsStore;

@@ -12,8 +12,6 @@ import java.util.List;
  */
 public final class UniverseFilter {
 
-    private static final int MIN_TRADING_DAYS = 60;
-    private static final String[] ST_PREFIXES = {"ST", "*ST", "SST", "S*ST", "NST"};
 
     private UniverseFilter() {}
 

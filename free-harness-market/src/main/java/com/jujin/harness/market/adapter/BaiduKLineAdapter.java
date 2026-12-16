@@ -13,13 +13,10 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /** Fetches CN daily K-line from Baidu Finance (股市通). 只读数据源 — 不落库。 */
 public final class BaiduKLineAdapter implements SourceAdapter {
 
-    private static final Logger LOG = LoggerFactory.getLogger(BaiduKLineAdapter.class);
 
     private final BaiduKLineClient client;
 

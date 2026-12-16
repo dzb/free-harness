@@ -10,14 +10,11 @@ import com.jujin.harness.market.Market;
 import com.jujin.harness.market.TickerNormalizer;
 import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.market.service.StockInfoIndex;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 
 /**
@@ -35,7 +32,6 @@ import java.util.concurrent.TimeoutException;
  */
 public final class RunDiagnosisAbility implements Ability {
 
-    private static final Logger LOG = LoggerFactory.getLogger(RunDiagnosisAbility.class);
 
     /** 同步等待上限（waitSeconds 参数范围）。 */
     static final int MAX_WAIT_SECONDS = 60;

@@ -1,5 +1,4 @@
 package com.jujin.harness.market.ability;
-import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.market.service.DataAvailabilityRouter;
 
 import com.jujin.harness.agent.ability.Ability;

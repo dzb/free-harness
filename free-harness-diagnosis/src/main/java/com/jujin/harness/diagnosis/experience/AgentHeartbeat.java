@@ -8,7 +8,6 @@ import com.jujin.harness.agent.ability.AgentSpec;
 import com.jujin.harness.agent.runner.AgentRunner;
 import com.jujin.harness.agent.tool.ToolRuntime;
 import com.jujin.harness.diagnosis.LlmClient;
-import com.jujin.harness.diagnosis.runner.LlmTurnChat;
 import com.jujin.harness.kernel.AtomicWrite;
 import com.jujin.freeway.ioc.event.EventBus;
 import com.jujin.harness.market.notification.NotificationEvent;

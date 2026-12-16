@@ -9,7 +9,6 @@ import com.jujin.harness.market.model.DataTopic;
 import com.jujin.harness.market.spi.SourceAdapter;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 import org.slf4j.Logger;

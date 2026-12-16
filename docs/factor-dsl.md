@@ -252,7 +252,7 @@ FLOAT  := [0-9]+ "\." [0-9]+ ([eE] [+-]? [0-9]+)?
 
 **v1 生产数据视图的字段子集**：价格/成交量/成交额/`pre_close`/`return_1d`/`vwap`、
 ROE/毛利率/净利率/负债率/流动比率/营收/净利/增长率已实现；`pe_ttm`/`pb`/`ps_ttm`/
-`dividend_yield`/`market_cap`/`turnover`/`pe_ttm`/`pb`/`ps_ttm`/`operating_cashflow`/`industry`/`board`/`is_st`
+`dividend_yield`/`market_cap`/`turnover`/`operating_cashflow`/`industry`/`board`/`is_st`
 暂不作为可用字段（校验返回 `UNSUPPORTED_FIELD`）；示例已改用已支持的 `net_margin`。
 `factor_validate` 遇到未实现字段应返回 `UNSUPPORTED_FIELD`，不能静默当无数据。
 

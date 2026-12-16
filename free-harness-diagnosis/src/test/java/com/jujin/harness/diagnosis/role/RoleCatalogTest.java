@@ -5,9 +5,6 @@ import com.jujin.harness.diagnosis.role.AnalystRegistry;
 import com.jujin.harness.diagnosis.dag.DiagnosisInterceptor;
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 

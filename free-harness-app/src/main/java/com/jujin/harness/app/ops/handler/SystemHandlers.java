@@ -1,6 +1,5 @@
 package com.jujin.harness.app.ops.handler;
 import com.jujin.harness.app.web.HandlerSupport;
-import static com.jujin.harness.market.DataUtils.queryParam;
 
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -11,7 +10,6 @@ import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
 import com.jujin.harness.diagnosis.store.JsonlDiagnosisStore;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.client.NewsClient;
-import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
