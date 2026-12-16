@@ -58,13 +58,68 @@ public final class MultiBacktestService {
         this.pipeline = pipeline;
     }
 
+    /** 多策略计划（E7 strategySpecIds 模式）：submit 时解析并固定的 specId/baseStrategy/参数/pin。 */
+    record Plan(String specId, String baseStrategy, Map<String, Object> params,
+                BacktestRunService.PinnedProfile pinned) { }
+
     public Job submit(Map<String, Object> params) {
         if (str(params, "strategySpecId", null) != null) {
-            throw new IllegalArgumentException("多策略回测暂不支持 strategySpecId（请用 profileId/strategies）");
+            throw new IllegalArgumentException("多策略回测暂不支持单数 strategySpecId（多策略请用 strategySpecIds）");
         }
-        var strategies = parseStrategies(params);
-        // 画像/profileFingerprint/params 校验在创建 job/登记 usage 之前同步完成（IAE → 400）。
-        var pinned = runService.resolveProfile(params);
+        List<String> specIds = parseSpecIds(params);
+        List<String> strategies;
+        List<Plan> plans = List.of();
+        BacktestRunService.PinnedProfile pinned = null;
+        BacktestRunService.PinnedProfile sharedPin = null;
+        String topProfileId = null, topProfileFp = null;
+        Map<String, Object> topProfilePin = null;
+        if (specIds != null) {
+            if (str(params, "strategies", null) != null) {
+                throw new IllegalArgumentException("strategySpecIds 不能与 strategies 同时使用");
+            }
+            // 逐个解析 spec + 画像 pin（全部在创建 job/登记 usage 之前完成；失败 IAE→400）
+            var runtime = new LinkedHashMap<>(params);
+            runtime.remove("strategySpecIds");
+            runtime.remove("strategySpecId");
+            var planList = new ArrayList<Plan>();
+            for (String specId : specIds) {
+                var resolved = runService.resolveSpecParams(specId, runtime);
+                var p = runService.resolveProfile(resolved);
+                String base = resolved.get("strategy") == null ? null
+                    : String.valueOf(resolved.get("strategy"));
+                planList.add(new Plan(specId, base,
+                    Collections.unmodifiableMap(new LinkedHashMap<>(resolved)), p));
+            }
+            plans = List.copyOf(planList);
+            // 顶层 profile 字段仅在全部 plan 共享同一 profile pin 时填写
+            var first = plans.get(0).pinned();
+            boolean same = first != null;
+            if (same) {
+                String firstPin = com.jujin.freeway.commons.json.JsonUtils.toJson(
+                    first.pin().toJson());
+                for (var pl : plans) {
+                    if (pl.pinned() == null
+                        || !first.profile().id().equals(pl.pinned().profile().id())
+                        || !first.pin().fingerprint().equals(pl.pinned().pin().fingerprint())
+                        || !firstPin.equals(com.jujin.freeway.commons.json.JsonUtils.toJson(
+                            pl.pinned().pin().toJson()))) {
+                        same = false;
+                        break;
+                    }
+                }
+            }
+            if (same) {
+                sharedPin = first;
+                topProfileId = first.profile().id();
+                topProfileFp = first.pin().fingerprint();
+                topProfilePin = first.pin().toJson();
+            }
+            strategies = List.of();
+        } else {
+            strategies = parseStrategies(params);
+            // 画像/profileFingerprint/params 校验在创建 job/登记 usage 之前同步完成（IAE → 400）。
+            pinned = runService.resolveProfile(params);
+        }
         if (BacktestGuard.isRunning()) {
             throw new IllegalStateException("回测已在运行中 — 组合回测串行执行，请等待完成");
         }
@@ -75,11 +130,48 @@ public final class MultiBacktestService {
         String start = str(params, "start", "2025-01-01");
         String end = str(params, "end", com.jujin.harness.market.TimeUtils.nowCn().toString());
         double capital = dbl(params, "capital", 1_000_000);
-        var job = new Job("mb-" + UUID.randomUUID().toString().substring(0, 8),
-            strategies, start, end, capital, Instant.now().toString(), pinned);
+        Job job = specIds != null
+            ? new Job("mb-" + UUID.randomUUID().toString().substring(0, 8),
+                strategies, specIds, plans, start, end, capital, Instant.now().toString(),
+                sharedPin, topProfileId, topProfileFp, topProfilePin)
+            : new Job("mb-" + UUID.randomUUID().toString().substring(0, 8),
+                strategies, start, end, capital, Instant.now().toString(), pinned);
         current.set(job);
         Thread.ofVirtual().name("multi-backtest-" + job.id).start(() -> run(job, params));
         return job;
+    }
+
+    private static List<String> parseSpecIds(Map<String, Object> params) {
+        Object raw = params != null ? params.get("strategySpecIds") : null;
+        if (raw == null) return null;
+        var rawIds = new ArrayList<String>();
+        if (raw instanceof com.jujin.freeway.commons.json.JsonArray ja) {
+            raw = ja.toList();
+        }
+        if (raw instanceof Iterable<?> it) {
+            for (Object o : it) {
+                if (o == null || String.valueOf(o).isBlank()) {
+                    throw new IllegalArgumentException("strategySpecIds 不能包含空 id");
+                }
+                rawIds.add(String.valueOf(o).strip());
+            }
+        } else {
+            String text = String.valueOf(raw);
+            for (String part : text.split(",", -1)) {
+                String t = part.strip();
+                if (t.isEmpty()) {
+                    throw new IllegalArgumentException("strategySpecIds 不能包含空 id");
+                }
+                rawIds.add(t);
+            }
+        }
+        if (rawIds.isEmpty()) {
+            throw new IllegalArgumentException("strategySpecIds 不能为空");
+        }
+        if (rawIds.size() > MAX_STRATEGIES) {
+            throw new IllegalArgumentException("一次最多 " + MAX_STRATEGIES + " 个策略规格");
+        }
+        return List.copyOf(new LinkedHashSet<>(rawIds));
     }
 
     public Job get(String id) {
@@ -113,9 +205,19 @@ public final class MultiBacktestService {
         // ── Phase 1: 各策略评分日期并集 → 面板预热 ──
         var days = tradingDays(LocalDate.parse(job.start), LocalDate.parse(job.end));
         var intervals = new LinkedHashMap<String, Integer>();
-        for (String sid : job.strategies) {
-            var strategy = ((StrategyProvider) registry.require(sid)).createStrategy();
-            intervals.put(sid, Math.max(1, strategy.scoreRefreshInterval()));
+        if (job.strategySpecIds != null) {
+            int idx = 0;
+            for (var plan : job.plans) {
+                var strategy = ((StrategyProvider) registry.require(plan.baseStrategy()))
+                    .createStrategy();
+                intervals.put(plan.specId() + "#" + (idx++),
+                    Math.max(1, strategy.scoreRefreshInterval()));
+            }
+        } else {
+            for (String sid : job.strategies) {
+                var strategy = ((StrategyProvider) registry.require(sid)).createStrategy();
+                intervals.put(sid, Math.max(1, strategy.scoreRefreshInterval()));
+            }
         }
         var union = unionScoringDates(days, intervals);
         job.panelEnabled = pipeline.panelEnabled();
@@ -134,44 +236,86 @@ public final class MultiBacktestService {
             LOG.warn("MultiBacktest {}: factor.panel.enabled=false — 顺序运行，无面板加速", job.id);
         }
 
-        // ── Phase 2: 逐策略回测 ──
+        // ── Phase 2: 逐策略/逐计划回测 ──
         job.phase = "backtest";
-        for (String sid : job.strategies) {
-            job.currentStrategy = sid;
-            long s0 = System.nanoTime();
-            try {
-                var p = new LinkedHashMap<>(params);
-                p.put("strategy", sid);
-                var result = runService.executePinned(p, job.pinnedProfile);
-                String file = serializer.persist(result, job.id + "-" + sid);
-                runService.recordBacktestUsage("backtest:" + job.id + ":" + sid,
-                    job.pinnedProfile);
-                var m = result.metrics();
-                var metrics = new LinkedHashMap<String, Object>();
-                metrics.put("totalReturn", m != null ? m.totalReturn() : null);
-                metrics.put("annualizedReturn", m != null ? m.annualizedReturn() : null);
-                metrics.put("sharpe", m != null ? m.sharpe() : null);
-                metrics.put("maxDrawdown", m != null ? m.maxDrawdown() : null);
-                metrics.put("winRate", m != null ? m.winRate() : null);
-                metrics.put("totalTrades", m != null ? m.totalTrades() : null);
-                boolean stopped = result.outcome() != null && result.outcome().truncated();
-                job.results.add(new StrategyResult(sid, stopped ? "stopped" : "completed",
-                    (System.nanoTime() - s0) / 1_000_000, metrics, file,
-                    stopped ? "回测被风控提前终止: " + result.outcome().stopReason() : null));
-                job.completed++;
-            } catch (Exception e) {
-                LOG.error("MultiBacktest {} strategy {} failed: {}", job.id, sid, e.getMessage(), e);
-                job.results.add(new StrategyResult(sid, "failed",
-                    (System.nanoTime() - s0) / 1_000_000, Map.of(), null, e.getMessage()));
-                job.failed++;
+        if (job.strategySpecIds != null) {
+            for (var plan : job.plans) {
+                String label = plan.specId();
+                job.currentStrategy = label;
+                long s0 = System.nanoTime();
+                Map<String, Object> pinJson = plan.pinned() == null ? null
+                    : plan.pinned().pin().toJson();
+                try {
+                    var result = runService.executePinned(new LinkedHashMap<>(plan.params()),
+                        plan.pinned());
+                    String file = serializer.persist(result, job.id + "-" + label);
+                    // 仅在结果落盘成功后登记 historical usage；失败不登记。
+                    runService.recordBacktestUsage("backtest:" + job.id + ":" + label,
+                        plan.pinned());
+                    var m = result.metrics();
+                    var metrics = new LinkedHashMap<String, Object>();
+                    metrics.put("totalReturn", m != null ? m.totalReturn() : null);
+                    metrics.put("annualizedReturn", m != null ? m.annualizedReturn() : null);
+                    metrics.put("sharpe", m != null ? m.sharpe() : null);
+                    metrics.put("maxDrawdown", m != null ? m.maxDrawdown() : null);
+                    metrics.put("winRate", m != null ? m.winRate() : null);
+                    metrics.put("totalTrades", m != null ? m.totalTrades() : null);
+                    boolean stopped = result.outcome() != null && result.outcome().truncated();
+                    job.results.add(new StrategyResult(label, stopped ? "stopped" : "completed",
+                        (System.nanoTime() - s0) / 1_000_000, metrics, file,
+                        stopped ? "回测被风控提前终止: " + result.outcome().stopReason() : null,
+                        label, plan.baseStrategy(), pinJson));
+                    job.completed++;
+                } catch (Exception e) {
+                    LOG.error("MultiBacktest {} strategySpec {} failed: {}", job.id, label,
+                        e.getMessage(), e);
+                    job.results.add(new StrategyResult(label, "failed",
+                        (System.nanoTime() - s0) / 1_000_000, Map.of(), null, e.getMessage(),
+                        label, plan.baseStrategy(), pinJson));
+                    job.failed++;
+                }
+            }
+        } else {
+            for (String sid : job.strategies) {
+                job.currentStrategy = sid;
+                long s0 = System.nanoTime();
+                try {
+                    var p = new LinkedHashMap<>(params);
+                    p.put("strategy", sid);
+                    var result = runService.executePinned(p, job.pinnedProfile);
+                    String file = serializer.persist(result, job.id + "-" + sid);
+                    runService.recordBacktestUsage("backtest:" + job.id + ":" + sid,
+                        job.pinnedProfile);
+                    var m = result.metrics();
+                    var metrics = new LinkedHashMap<String, Object>();
+                    metrics.put("totalReturn", m != null ? m.totalReturn() : null);
+                    metrics.put("annualizedReturn", m != null ? m.annualizedReturn() : null);
+                    metrics.put("sharpe", m != null ? m.sharpe() : null);
+                    metrics.put("maxDrawdown", m != null ? m.maxDrawdown() : null);
+                    metrics.put("winRate", m != null ? m.winRate() : null);
+                    metrics.put("totalTrades", m != null ? m.totalTrades() : null);
+                    boolean stopped = result.outcome() != null && result.outcome().truncated();
+                    job.results.add(new StrategyResult(sid, stopped ? "stopped" : "completed",
+                        (System.nanoTime() - s0) / 1_000_000, metrics, file,
+                        stopped ? "回测被风控提前终止: " + result.outcome().stopReason() : null,
+                        null, null, null));
+                    job.completed++;
+                } catch (Exception e) {
+                    LOG.error("MultiBacktest {} strategy {} failed: {}", job.id, sid, e.getMessage(), e);
+                    job.results.add(new StrategyResult(sid, "failed",
+                        (System.nanoTime() - s0) / 1_000_000, Map.of(), null, e.getMessage(),
+                        null, null, null));
+                    job.failed++;
+                }
             }
         }
 
         job.elapsedMs = (System.nanoTime() - t0) / 1_000_000;
         job.status = job.failed > 0 && job.completed == 0 ? "failed" : "completed";
         job.finishedAt = Instant.now().toString();
+        int total = job.strategySpecIds != null ? job.plans.size() : job.strategies.size();
         LOG.info("MultiBacktest {} done: {}/{} strategies in {}ms (panel {}ms)",
-            job.id, job.completed, job.strategies.size(), job.elapsedMs, job.panelMs);
+            job.id, job.completed, total, job.elapsedMs, job.panelMs);
     }
 
     /**
@@ -227,9 +371,11 @@ public final class MultiBacktestService {
         try { return Double.parseDouble(v.toString()); } catch (Exception e) { return dft; }
     }
 
-    /** 单策略结果摘要。 */
+    /** 单策略结果摘要（E7：spec 模式带 strategySpecId/baseStrategy/profilePin）。 */
     public record StrategyResult(String strategy, String status, long elapsedMs,
-                                 Map<String, Object> metrics, String resultFile, String error) {
+                                 Map<String, Object> metrics, String resultFile, String error,
+                                 String strategySpecId, String baseStrategy,
+                                 Map<String, Object> profilePin) {
         Map<String, Object> toJson() {
             var m = new LinkedHashMap<String, Object>();
             m.put("strategy", strategy);
@@ -238,6 +384,10 @@ public final class MultiBacktestService {
             m.put("metrics", metrics);
             m.put("resultFile", resultFile);
             m.put("error", error);
+            m.put("strategySpecId", strategySpecId);
+            m.put("baseStrategy", baseStrategy);
+            m.put("profilePin", profilePin == null ? null
+                : new LinkedHashMap<>(profilePin));
             return m;
         }
     }
@@ -250,8 +400,12 @@ public final class MultiBacktestService {
         public final String end;
         public final double capital;
         public final String submittedAt;
-        /** submit 时固定的画像快照（含 pin）；无画像为 null。 */
+        /** submit 时固定的画像快照（含 pin）；普通 strategies 模式使用；spec 模式见 plans。 */
         final BacktestRunService.PinnedProfile pinnedProfile;
+        /** E7：strategySpecIds 模式（非空）；普通 strategies 模式为 null。 */
+        public final List<String> strategySpecIds;
+        /** E7：每 plan 的 specId/baseStrategy/解析参数/pin 快照（普通模式为空）。 */
+        final List<Plan> plans;
         public final String profileId;
         public final String profileFingerprint;
         private final Map<String, Object> profilePin;
@@ -273,16 +427,28 @@ public final class MultiBacktestService {
 
         Job(String id, List<String> strategies, String start, String end,
             double capital, String submittedAt, BacktestRunService.PinnedProfile pinned) {
+            this(id, strategies, null, List.of(), start, end, capital, submittedAt, pinned,
+                pinned == null ? null : pinned.profile().id(),
+                pinned == null ? null : pinned.pin().fingerprint(),
+                pinned == null ? null : pinned.pin().toJson());
+        }
+
+        Job(String id, List<String> strategies, List<String> strategySpecIds, List<Plan> plans,
+            String start, String end, double capital, String submittedAt,
+            BacktestRunService.PinnedProfile pinned, String profileId,
+            String profileFingerprint, Map<String, Object> profilePin) {
             this.id = id;
-            this.strategies = strategies;
+            this.strategies = strategies == null ? List.of() : strategies;
+            this.strategySpecIds = strategySpecIds;
+            this.plans = plans == null ? List.of() : plans;
             this.start = start;
             this.end = end;
             this.capital = capital;
             this.submittedAt = submittedAt;
             this.pinnedProfile = pinned;
-            this.profileId = pinned == null ? null : pinned.profile().id();
-            this.profileFingerprint = pinned == null ? null : pinned.pin().fingerprint();
-            this.profilePin = pinned == null ? null : immutableCopy(pinned.pin().toJson());
+            this.profileId = profileId;
+            this.profileFingerprint = profileFingerprint;
+            this.profilePin = profilePin == null ? null : immutableCopy(profilePin);
         }
 
         private static Map<String, Object> immutableCopy(Map<String, Object> src) {
@@ -331,6 +497,7 @@ public final class MultiBacktestService {
             var m = new LinkedHashMap<String, Object>();
             m.put("id", id);
             m.put("strategies", strategies);
+            m.put("strategySpecIds", strategySpecIds);
             m.put("start", start);
             m.put("end", end);
             m.put("capital", capital);

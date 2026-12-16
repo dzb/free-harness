@@ -220,8 +220,20 @@ public final class BacktestRunService {
         return executePinned(effective, pinned, null);
     }
 
+    /** 供多策略解析单个 StrategySpec（受控覆盖冲突/未知 spec → IAE）。 */
+    Map<String, Object> resolveSpecParams(String specId, Map<String, Object> overrides) {
+        if (strategyRegistry == null) {
+            throw new IllegalArgumentException("策略注册表未配置: strategySpecId=" + specId);
+        }
+        return strategyRegistry.resolveBacktestParams(specId, overrides);
+    }
+
+    Map<String, Object> resolveStrategySpec(String specId, Map<String, Object> overrides) {
+        return resolveSpecParams(specId, overrides);
+    }
+
     /** strategySpecId 解析：有则返回 resolveBacktestParams 结果（未知/冲突 IAE→400），否则原 p。 */
-    private Map<String, Object> applyStrategySpec(Map<String, Object> p) {
+    Map<String, Object> applyStrategySpec(Map<String, Object> p) {
         String specId = str(p, "strategySpecId", null);
         if (specId == null) return p;
         if (strategyRegistry == null) {

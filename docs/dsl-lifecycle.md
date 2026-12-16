@@ -308,7 +308,7 @@ factor_purge       # admin-only
 3. `factor_usage` + 策略/回测引用登记
 4. `factor_publish/deprecate/restore/disable`
 5. `factor_retire` + GC dry-run/purge
-6. `StrategySpec` 复用同一 registry（不在本切片）
+6. `StrategySpec` 独立注册表（E6/E7 已落地；版本化/GC 未接入本基座）
 
 ### 非目标
 

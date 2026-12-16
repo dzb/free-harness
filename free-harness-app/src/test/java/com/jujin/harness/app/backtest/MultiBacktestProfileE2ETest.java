@@ -174,6 +174,29 @@ class MultiBacktestProfileE2ETest {
         return last;
     }
 
+    private static void assertProfilePinWithWeights(JsonObject pin, String fp,
+                                                    double customWeight, double momentumWeight,
+                                                    String context) {
+        assertNotNull(pin, context + " profilePin 缺失");
+        assertEquals("mp", pin.getString("profileId"), context);
+        assertEquals(fp, pin.getString("fingerprint"), context);
+        assertEquals(3, pin.getObject("params").getObject(REF).getInt("w"), context);
+        var weights = pin.getObject("weights");
+        assertEquals(customWeight, weights.getDouble(REF), 1e-9, context);
+        assertEquals(momentumWeight, weights.getDouble("momentum"), 1e-9, context);
+        var refs = pin.getArray("refs");
+        assertNotNull(refs, context);
+        boolean found = false;
+        for (Object o : refs.toList()) {
+            if (o instanceof Map<?, ?> m && REF.equals(m.get("ref"))) {
+                found = true;
+                assertEquals(CustomFactorPanelStore.paramsHash(Map.of("w", 3)),
+                    m.get("paramsHash"), context);
+            }
+        }
+        assertTrue(found, context + " refs 缺 " + REF + ": " + refs);
+    }
+
     private static void assertSpecPin(JsonObject pin, String fp, double customWeight,
                                       double momentumWeight) {
         assertNotNull(pin, "profilePin 缺失");
@@ -194,6 +217,60 @@ class MultiBacktestProfileE2ETest {
             }
         }
         assertTrue(found, "refs 缺 " + REF + ": " + refs);
+    }
+
+    private static JsonObject specBodyOf(String response) {
+        var o = JsonUtils.parseObject(response);
+        assertNotNull(o, "响应应为 JSON: " + response);
+        var s = o.getObject("strategy");
+        if (s == null) s = o.getObject("spec");
+        return s != null ? s : o;
+    }
+
+    private static JsonObject jobProfilePin(Map<?, ?> result) {
+        Object pin = result.get("profilePin");
+        if (pin == null) return null;
+        return JsonUtils.parseObject(JsonUtils.toJson(pin));
+    }
+
+    private static void assertFactorPinWithParams(JsonObject pin, String fp, double customWeight,
+                                                 double momentumWeight, int w, String context) {
+        assertNotNull(pin, context + " profilePin 缺失");
+        assertEquals("mp", pin.getString("profileId"), context);
+        assertEquals(fp, pin.getString("fingerprint"), context);
+        assertEquals(w, pin.getObject("params").getObject(REF).getInt("w"), context);
+        var weights = pin.getObject("weights");
+        assertEquals(customWeight, weights.getDouble(REF), 1e-9, context);
+        assertEquals(momentumWeight, weights.getDouble("momentum"), 1e-9, context);
+        var refs = pin.getArray("refs");
+        assertNotNull(refs, context);
+        boolean found = false;
+        for (Object o : refs.toList()) {
+            if (o instanceof Map<?, ?> m && REF.equals(m.get("ref"))) {
+                found = true;
+                assertEquals(CustomFactorPanelStore.paramsHash(Map.of("w", w)),
+                    m.get("paramsHash"), context);
+            }
+        }
+        assertTrue(found, context + " refs 缺 " + REF + ": " + refs);
+    }
+
+    private static long countSyncRefs(FactorDslRegistry registry) {
+        return ((List<?>) registry.usageReport("wf", 1).get("historical")).stream()
+            .filter(o -> o instanceof Map<?, ?> m && "backtest-run".equals(m.get("kind"))
+                && String.valueOf(m.get("ref")).startsWith("backtest:sync-"))
+            .count();
+    }
+
+    private static List<String> multiJobRefs(FactorDslRegistry registry, String jobId) {
+        var out = new ArrayList<String>();
+        for (Object o : (List<?>) registry.usageReport("wf", 1).get("historical")) {
+            if (o instanceof Map<?, ?> m && "backtest-run".equals(m.get("kind"))) {
+                String ref = String.valueOf(m.get("ref"));
+                if (ref.contains(jobId)) out.add(ref);
+            }
+        }
+        return out;
     }
 
     private static void assertSamePin(JsonObject expected, JsonObject actual, String context) {
@@ -308,11 +385,13 @@ class MultiBacktestProfileE2ETest {
                     () -> index.allCnCodes());
                 var runService = new DefaultFactorRunService(registry, provider,
                     DataLayout.factorsDir().resolve("values"), panels);
-                String runId = runService.submit(new FactorRunRequest(REF,
-                    startDate.toString(), endDate.toString(), "CN", Map.of("w", 3), List.of()));
-                assertEquals(FactorRunState.COMPLETED, awaitRun(runService, runId).state());
-                assertTrue(panels.has(panels.key(REF, Map.of("w", 3), "CN"),
-                    startDate.toString()));
+                for (int w : List.of(3, 4)) {
+                    String runId = runService.submit(new FactorRunRequest(REF,
+                        startDate.toString(), endDate.toString(), "CN", Map.of("w", w), List.of()));
+                    assertEquals(FactorRunState.COMPLETED, awaitRun(runService, runId).state());
+                    assertTrue(panels.has(panels.key(REF, Map.of("w", w), "CN"),
+                        startDate.toString()), "panel w=" + w + " 应已生成");
+                }
             } finally {
                 db.close();
             }
@@ -572,6 +651,333 @@ class MultiBacktestProfileE2ETest {
             assertTrue(((List<?>) usageSpec.get("active")).stream().noneMatch(o ->
                     o instanceof Map<?, ?> m && "backtest-run".equals(m.get("kind"))),
                 "strategySpecId job 不得登记 active: " + usageSpec.get("active"));
+
+            // ── E7：多策略回测支持 strategySpecIds（多 spec 各自 pin/usage/baseStrategy） ──
+            // 当前 profile mp 为 E6 改后的 custom:wf@1=0.7 + momentum=0.3。
+            String e7Fp = CustomScoringProfileStore.fingerprint(
+                new CustomScoringProfile("mp", "mp", Map.of(REF, 0.7, "momentum", 0.3)));
+            var e7CreateA = post(port, "/api/strategies",
+                "{\"id\":\"e7a\",\"name\":\"e7a\",\"baseStrategy\":\"momentum\","
+                    + "\"profileId\":\"mp\",\"params\":{\"w\":3},"
+                    + "\"strategyParams\":{\"capital\":500000,\"warmupDays\":0}}");
+            assertEquals(201, e7CreateA.statusCode(), e7CreateA.body());
+            assertEquals(e7Fp, specBodyOf(e7CreateA.body()).getString("profileFingerprint"));
+            var e7CreateB = post(port, "/api/strategies",
+                "{\"id\":\"e7b\",\"name\":\"e7b\",\"baseStrategy\":\"value\","
+                    + "\"strategyParams\":{\"capital\":300000,\"warmupDays\":0}}");
+            assertEquals(201, e7CreateB.statusCode(), e7CreateB.body());
+
+            int e7HistBefore = 0;
+            for (Object o : (List<?>) registry.usageReport("wf", 1).get("historical")) {
+                if (o instanceof Map<?, ?> m && "backtest-run".equals(m.get("kind"))) e7HistBefore++;
+            }
+            String e7Base = "/api/backtest/multi?start=" + startDate + "&end=" + endDate
+                + "&capital=1000000";
+            // 400 边界：与 strategies 同传 / 与单数 strategySpecId 同传 / 未知或不合法 spec /
+            // 超过 8 个 / 受控键覆盖。
+            for (String path : List.of(
+                    e7Base + "&strategySpecIds=e7a,e7b&strategies=value,momentum",
+                    e7Base + "&strategySpecIds=e7a&strategySpecId=sp1",
+                    e7Base + "&strategySpecIds=e7a,missing",
+                    e7Base + "&strategySpecIds=BAD",
+                    e7Base + "&strategySpecIds=e7a,e7b,e7a,e7b,e7a,e7b,e7a,e7b,e7a",
+                    e7Base + "&strategySpecIds=e7a&strategy=value",
+                    e7Base + "&strategySpecIds=e7a&profileId=mp",
+                    e7Base + "&strategySpecIds=e7a&profileFingerprint=" + enc(e7Fp),
+                    e7Base + "&strategySpecIds=e7a&params=" + enc("{\"w\":4}"))) {
+                var bad = post(port, path, "");
+                assertEquals(400, bad.statusCode(), "E7 非法多策略请求应 400: " + path
+                    + " -> " + bad.statusCode() + " " + bad.body());
+            }
+            var e7BodyControlled = post(port,
+                e7Base + "&strategySpecIds=e7a", "{\"strategy\":\"value\"}");
+            assertEquals(400, e7BodyControlled.statusCode(),
+                "E7 body 受控键 strategy 应 400: " + e7BodyControlled.body());
+            var e7BodyParams = post(port,
+                e7Base + "&strategySpecIds=e7a", "{\"params\":{\"w\":4}}");
+            assertEquals(400, e7BodyParams.statusCode(),
+                "E7 body 受控键 params 应 400: " + e7BodyParams.body());
+            int e7HistAfterBad = 0;
+            for (Object o : (List<?>) registry.usageReport("wf", 1).get("historical")) {
+                if (o instanceof Map<?, ?> m && "backtest-run".equals(m.get("kind"))) e7HistAfterBad++;
+            }
+            assertEquals(e7HistBefore, e7HistAfterBad, "E7 400 请求不得登记 usage");
+
+            // 成功提交：两个不同 spec（e7a 带 profile+params；e7b built-in 无 profile），
+            // 全局 overrides capital/warmupDays 覆盖 spec.strategyParams。
+            long e7SyncBefore = ((List<?>) registry.usageReport("wf", 1).get("historical"))
+                .stream().filter(o -> o instanceof Map<?, ?> m
+                    && "backtest-run".equals(m.get("kind"))
+                    && String.valueOf(m.get("ref")).startsWith("backtest:sync-"))
+                .count();
+            String e7SuccessBase = "/api/backtest/multi?start=" + startDate
+                + "&end=" + endDate;
+            var e7Submit = post(port, e7SuccessBase + "&strategySpecIds=" + enc("e7a,e7b")
+                + "&capital=777777&warmupDays=10", "");
+            assertEquals(202, e7Submit.statusCode(), e7Submit.body());
+            var e7SubmitJob = JsonUtils.parseObject(e7Submit.body());
+            String e7JobId = e7SubmitJob.getString("id");
+            assertNotNull(e7JobId);
+            // 提交后立刻修改 spec e7a（换 baseStrategy/params/strategyParams）与 profile mp 权重：
+            // 已提交 job 必须保持提交时快照。
+            var updE7a = req(port, "PUT", "/api/strategies/e7a",
+                "{\"id\":\"e7a\",\"name\":\"e7a-changed\",\"baseStrategy\":\"garp\","
+                    + "\"profileId\":\"mp\",\"params\":{\"w\":4},"
+                    + "\"strategyParams\":{\"capital\":900000}}");
+            assertEquals(200, updE7a.statusCode(), updE7a.body());
+            var e7PutProfile = req(port, "PUT", "/api/factors/profiles/mp",
+                "{\"name\":\"mp\",\"weights\":{\"custom:wf@1\":0.9,\"momentum\":0.1}}");
+            assertEquals(200, e7PutProfile.statusCode(), e7PutProfile.body());
+
+            var e7Done = awaitMulti(port, e7JobId);
+            assertEquals("completed", e7Done.getString("status"), JsonUtils.toJson(e7Done));
+            var e7IdsArr = e7Done.getArray("strategySpecIds");
+            assertNotNull(e7IdsArr, "GET multi job 应返回 strategySpecIds: " + JsonUtils.toJson(e7Done));
+            assertEquals(List.of("e7a", "e7b"),
+                e7IdsArr.toList().stream().map(String::valueOf).toList(),
+                "strategySpecIds 应保持提交列表");
+            var e7Results = e7Done.getArray("results");
+            assertNotNull(e7Results);
+            assertEquals(2, e7Results.size(), JsonUtils.toJson(e7Done));
+            Map<String, Map<?, ?>> bySpec = new LinkedHashMap<>();
+            for (Object o : e7Results.toList()) {
+                assertTrue(o instanceof Map<?, ?>, "result 项应为对象: " + o);
+                Map<?, ?> r = (Map<?, ?>) o;
+                String sid = String.valueOf(r.get("strategySpecId"));
+                bySpec.put(sid, r);
+            }
+            assertEquals(Set.of("e7a", "e7b"), bySpec.keySet(), "结果应含两个 spec: " + bySpec.keySet());
+
+            // e7a：momentum + profile（pin 为提交时 0.7/0.3）
+            var rA = bySpec.get("e7a");
+            assertEquals("e7a", String.valueOf(rA.get("strategy")),
+                "E7 result.strategy 应为 specId: " + rA);
+            assertEquals("momentum", String.valueOf(rA.get("baseStrategy")),
+                "提交后 PUT spec 不得影响已提交 baseStrategy: " + rA);
+            String stA = String.valueOf(rA.get("status"));
+            assertTrue("completed".equals(stA) || "stopped".equals(stA), "e7a: " + rA);
+            JsonObject pinA = jobProfilePin(rA);
+            assertProfilePinWithWeights(pinA, e7Fp, 0.7, 0.3, "e7a job result");
+            Path fileA = Path.of(String.valueOf(rA.get("resultFile")));
+            assertTrue(Files.isRegularFile(fileA), "e7a resultFile 不存在: " + fileA);
+            var fileJsonA = JsonUtils.parseObject(Files.readString(fileA, StandardCharsets.UTF_8));
+            assertProfilePinWithWeights(fileJsonA.getObject("profilePin"), e7Fp, 0.7, 0.3,
+                "e7a result file");
+            var cfgA = fileJsonA.getObject("config");
+            assertNotNull(cfgA, "result 应含 config");
+            assertEquals(777777.0, cfgA.get("initialCapital") instanceof Number n
+                ? n.doubleValue() : -1, 1e-6, "capital override 应覆盖 spec 默认: " + cfgA);
+            assertEquals(10, cfgA.getInt("warmupDays"), "warmupDays override 应生效: " + cfgA);
+            assertEquals(startDate.toString(), cfgA.getString("startDate"));
+            assertEquals(endDate.toString(), cfgA.getString("endDate"));
+
+            // e7b：built-in value，无 profile，无 pin
+            var rB = bySpec.get("e7b");
+            assertEquals("e7b", String.valueOf(rB.get("strategy")), "result.strategy=specId: " + rB);
+            assertEquals("value", String.valueOf(rB.get("baseStrategy")), "e7b baseStrategy: " + rB);
+            String stB = String.valueOf(rB.get("status"));
+            assertTrue("completed".equals(stB) || "stopped".equals(stB), "e7b: " + rB);
+            JsonObject pinB = jobProfilePin(rB);
+            assertTrue(pinB == null, "无 profile spec 结果不应有 profilePin: " + rB);
+            Path fileB = Path.of(String.valueOf(rB.get("resultFile")));
+            assertTrue(Files.isRegularFile(fileB), "e7b resultFile 不存在: " + fileB);
+            var fileJsonB = JsonUtils.parseObject(Files.readString(fileB, StandardCharsets.UTF_8));
+            assertNull(fileJsonB.getObject("profilePin"),
+                "无 profile spec 结果文件 profilePin 应为 null/省略: " + fileJsonB.keySet());
+            var cfgB = fileJsonB.getObject("config");
+            assertNotNull(cfgB);
+            assertEquals(777777.0, cfgB.get("initialCapital") instanceof Number n
+                ? n.doubleValue() : -1, 1e-6, "capital override 应覆盖 e7b 默认: " + cfgB);
+            assertEquals(10, cfgB.getInt("warmupDays"), "warmupDays override: " + cfgB);
+
+            // usage：e7a 恰好一条 backtest:<jobId>:e7a，无 active/sync；e7b 无 custom ref 不产生 wf 记录。
+            Map<String, Object> usageAfterE7 = registry.usageReport("wf", 1);
+            var e7JobRefs = new ArrayList<String>();
+            var e7AllRefs = new ArrayList<String>();
+            for (Object o : (List<?>) usageAfterE7.get("historical")) {
+                if (o instanceof Map<?, ?> m && "backtest-run".equals(m.get("kind"))) {
+                    String ref = String.valueOf(m.get("ref"));
+                    e7AllRefs.add(ref);
+                    if (ref.contains(e7JobId)) e7JobRefs.add(ref);
+                }
+            }
+            assertEquals(List.of("backtest:" + e7JobId + ":e7a"), e7JobRefs,
+                "E7 成功策略应各登记一条 backtest:<jobId>:<specId>: " + e7JobRefs);
+            assertTrue(e7JobRefs.stream().noneMatch(r -> r.contains("sync")),
+                "E7 job 不得有 sync 重复: " + e7JobRefs);
+            long e7SyncAfter = e7AllRefs.stream()
+                .filter(r -> r.startsWith("backtest:sync-")).count();
+            assertEquals(e7SyncBefore, e7SyncAfter,
+                "E7 成功 job 不得新增 sync 记录: " + e7AllRefs);
+            assertTrue(((List<?>) usageAfterE7.get("active")).stream().noneMatch(o ->
+                    o instanceof Map<?, ?> m && "backtest-run".equals(m.get("kind"))),
+                "E7 不得登记 active: " + usageAfterE7.get("active"));
+
+            // 失败 E7 job（start 早于因子覆盖 → 各策略失败）：不登记任何 usage。
+            // profile 已被改，先刷新 e7a 的 profileFingerprint 以便通过 submit 校验。
+            var refreshA = req(port, "PUT", "/api/strategies/e7a",
+                "{\"id\":\"e7a\",\"name\":\"e7a\",\"baseStrategy\":\"momentum\","
+                    + "\"profileId\":\"mp\",\"params\":{\"w\":3}}");
+            assertEquals(200, refreshA.statusCode(), refreshA.body());
+            var e7FailResp = post(port, "/api/backtest/multi?strategySpecIds=" + enc("e7a,e7b")
+                + "&start=2000-01-01&end=2000-02-28", "");
+            assertEquals(202, e7FailResp.statusCode(), e7FailResp.body());
+            String e7FailId = JsonUtils.parseObject(e7FailResp.body()).getString("id");
+            assertNotNull(e7FailId);
+            var e7FailDone = awaitMulti(port, e7FailId);
+            assertEquals("failed", e7FailDone.getString("status"), JsonUtils.toJson(e7FailDone));
+            var e7FailResults = e7FailDone.getArray("results");
+            assertNotNull(e7FailResults);
+            assertEquals(2, e7FailResults.size(), JsonUtils.toJson(e7FailDone));
+            for (Object o : e7FailResults.toList()) {
+                assertTrue(o instanceof Map<?, ?>);
+                Map<?, ?> r = (Map<?, ?>) o;
+                assertEquals("failed", String.valueOf(r.get("status")), String.valueOf(r));
+                assertNotNull(r.get("strategySpecId"), "失败结果也应带 strategySpecId: " + r);
+            }
+            Map<String, Object> usageAfterE7Fail = registry.usageReport("wf", 1);
+            long e7FailSync = 0;
+            for (Object o : (List<?>) usageAfterE7Fail.get("historical")) {
+                if (o instanceof Map<?, ?> m && "backtest-run".equals(m.get("kind"))) {
+                    String ref = String.valueOf(m.get("ref"));
+                    assertFalse(ref.contains(e7FailId), "失败策略不得登记 usage: " + ref);
+                    if (ref.startsWith("backtest:sync-")) e7FailSync++;
+                }
+            }
+            assertEquals(e7SyncBefore, e7FailSync,
+                "失败 E7 job 不得新增 sync 记录: " + usageAfterE7Fail.get("historical"));
+            assertTrue(((List<?>) usageAfterE7Fail.get("active")).stream().noneMatch(o ->
+                    o instanceof Map<?, ?> m && "backtest-run".equals(m.get("kind"))),
+                "失败 E7 job 不得登记 active: " + usageAfterE7Fail.get("active"));
+
+            // ── E7 复审 P1：同 profile 不同 params 不得共享顶层 pin ──
+            String p1Fp = CustomScoringProfileStore.fingerprint(
+                new CustomScoringProfile("mp", "mp", Map.of(REF, 0.9, "momentum", 0.1)));
+            var spaCreate = post(port, "/api/strategies",
+                "{\"id\":\"spa\",\"name\":\"spa\",\"baseStrategy\":\"momentum\","
+                    + "\"profileId\":\"mp\",\"params\":{\"w\":3},"
+                    + "\"strategyParams\":{\"capital\":500000}}");
+            assertEquals(201, spaCreate.statusCode(), spaCreate.body());
+            var spbCreate = post(port, "/api/strategies",
+                "{\"id\":\"spb\",\"name\":\"spb\",\"baseStrategy\":\"momentum\","
+                    + "\"profileId\":\"mp\",\"params\":{\"w\":4},"
+                    + "\"strategyParams\":{\"capital\":500000}}");
+            assertEquals(201, spbCreate.statusCode(), spbCreate.body());
+            assertEquals(p1Fp, specBodyOf(spaCreate.body()).getString("profileFingerprint"));
+            assertEquals(p1Fp, specBodyOf(spbCreate.body()).getString("profileFingerprint"));
+
+            long syncBeforeP1 = countSyncRefs(registry);
+            String p1Base = "/api/backtest/multi?start=" + startDate + "&end=" + endDate;
+            var p1Submit = post(port, p1Base + "&strategySpecIds=" + enc("spa,spb")
+                + "&capital=1000000", "");
+            assertEquals(202, p1Submit.statusCode(), p1Submit.body());
+            String p1JobId = JsonUtils.parseObject(p1Submit.body()).getString("id");
+            assertNotNull(p1JobId);
+            var p1Done = awaitMulti(port, p1JobId);
+            Thread.sleep(100);
+            assertEquals("completed", p1Done.getString("status"), JsonUtils.toJson(p1Done));
+            assertNull(p1Done.getObject("profilePin"),
+                "同 profile 不同 params 的 spec 不得共享顶层 profilePin: "
+                    + JsonUtils.toJson(p1Done).substring(0,
+                        Math.min(500, JsonUtils.toJson(p1Done).length())));
+            var p1Results = p1Done.getArray("results");
+            assertEquals(2, p1Results.size(), JsonUtils.toJson(p1Done));
+            Map<String, Map<?, ?>> p1BySpec = new LinkedHashMap<>();
+            for (Object o : p1Results.toList()) {
+                assertTrue(o instanceof Map<?, ?>);
+                Map<?, ?> r = (Map<?, ?>) o;
+                p1BySpec.put(String.valueOf(r.get("strategySpecId")), r);
+            }
+            assertEquals(Set.of("spa", "spb"), p1BySpec.keySet(), JsonUtils.toJson(p1Done));
+            JsonObject pinW3 = jobProfilePin(p1BySpec.get("spa"));
+            JsonObject pinW4 = jobProfilePin(p1BySpec.get("spb"));
+            assertFactorPinWithParams(pinW3, p1Fp, 0.9, 0.1, 3, "spa result");
+            assertFactorPinWithParams(pinW4, p1Fp, 0.9, 0.1, 4, "spb result");
+            assertNotEquals(pinW3.getObject("params").getObject(REF).getInt("w"),
+                pinW4.getObject("params").getObject(REF).getInt("w"),
+                "spa/spb pin params 应不同");
+            for (var e : p1BySpec.entrySet()) {
+                Map<?, ?> r = e.getValue();
+                String st = String.valueOf(r.get("status"));
+                assertTrue("completed".equals(st) || "stopped".equals(st), e.getKey() + ": " + r);
+                var fileObj = r.get("resultFile");
+                assertNotNull(fileObj, e.getKey() + " resultFile 缺失");
+                Path persisted = Path.of(String.valueOf(fileObj));
+                assertTrue(Files.isRegularFile(persisted), "结果文件不存在: " + persisted);
+                var fileJson = JsonUtils.parseObject(Files.readString(persisted,
+                    StandardCharsets.UTF_8));
+                if ("spa".equals(e.getKey())) {
+                    assertFactorPinWithParams(fileJson.getObject("profilePin"), p1Fp,
+                        0.9, 0.1, 3, "spa result file");
+                } else {
+                    assertFactorPinWithParams(fileJson.getObject("profilePin"), p1Fp,
+                        0.9, 0.1, 4, "spb result file");
+                }
+            }
+            var p1Refs = multiJobRefs(registry, p1JobId);
+            assertEquals(new LinkedHashSet<>(List.of("backtest:" + p1JobId + ":spa",
+                    "backtest:" + p1JobId + ":spb")), new LinkedHashSet<>(p1Refs),
+                "spa/spb 各登记一条 historical: " + p1Refs);
+            assertEquals(2, p1Refs.size(), "不得重复/sync: " + p1Refs);
+            assertTrue(p1Refs.stream().noneMatch(r -> r.contains("sync")), p1Refs.toString());
+            assertEquals(syncBeforeP1, countSyncRefs(registry), "P1 job 不得新增 sync");
+            assertTrue(((List<?>) registry.usageReport("wf", 1).get("active")).stream()
+                    .noneMatch(o -> o instanceof Map<?, ?> m
+                        && "backtest-run".equals(m.get("kind"))),
+                "P1 job 不得 active");
+
+            // ── E7 复审 P1：JSON body 数组/逗号字符串 + 严格空段 + 重复 query/去重 ──
+            for (String badIds : List.of("e7a,,e7b", "e7a,", ",e7a")) {
+                var badEmpty = post(port, p1Base + "&strategySpecIds=" + enc(badIds), "");
+                assertEquals(400, badEmpty.statusCode(),
+                    "strategySpecIds 空段应 400: " + badIds + " -> " + badEmpty.body());
+            }
+            var bodyArr = post(port, "/api/backtest/multi", "{\"strategySpecIds\":[\"e7a\",\"e7b\"],"
+                + "\"start\":\"" + startDate + "\",\"end\":\"" + endDate + "\"}");
+            assertEquals(202, bodyArr.statusCode(), bodyArr.body());
+            var bodyArrJob = JsonUtils.parseObject(bodyArr.body());
+            assertEquals(List.of("e7a", "e7b"),
+                bodyArrJob.getArray("strategySpecIds").toList().stream().map(String::valueOf).toList(),
+                bodyArr.body());
+            var bodyArrDone = awaitMulti(port, bodyArrJob.getString("id"));
+            Thread.sleep(100);
+            assertEquals("completed", bodyArrDone.getString("status"), JsonUtils.toJson(bodyArrDone));
+            assertEquals(2, bodyArrDone.getArray("results").size(), JsonUtils.toJson(bodyArrDone));
+
+            var bodyCsv = post(port, "/api/backtest/multi", "{\"strategySpecIds\":\"e7a,e7b\","
+                + "\"start\":\"" + startDate + "\",\"end\":\"" + endDate + "\"}");
+            assertEquals(202, bodyCsv.statusCode(), bodyCsv.body());
+            var bodyCsvJob = JsonUtils.parseObject(bodyCsv.body());
+            assertEquals(List.of("e7a", "e7b"),
+                bodyCsvJob.getArray("strategySpecIds").toList().stream().map(String::valueOf).toList(),
+                bodyCsv.body());
+            var bodyCsvDone = awaitMulti(port, bodyCsvJob.getString("id"));
+            Thread.sleep(100);
+            assertEquals("completed", bodyCsvDone.getString("status"), JsonUtils.toJson(bodyCsvDone));
+            assertEquals(2, bodyCsvDone.getArray("results").size(), JsonUtils.toJson(bodyCsvDone));
+
+            // 重复 specId 去重 + 重复 query capital 取最后一个。
+            var dupSubmit = post(port, p1Base
+                + "&strategySpecIds=e7b,e7b,e7b&capital=111111&capital=222222", "");
+            assertEquals(202, dupSubmit.statusCode(), dupSubmit.body());
+            var dupJob = JsonUtils.parseObject(dupSubmit.body());
+            assertEquals(List.of("e7b"),
+                dupJob.getArray("strategySpecIds").toList().stream().map(String::valueOf).toList(),
+                dupSubmit.body());
+            assertEquals(222222.0, ((Number) dupJob.toMap().get("capital")).doubleValue(), 1e-6,
+                "重复 query capital 应取最后一个: " + dupSubmit.body());
+            var dupDone = awaitMulti(port, dupJob.getString("id"));
+            Thread.sleep(100);
+            assertEquals("completed", dupDone.getString("status"), JsonUtils.toJson(dupDone));
+            var dupResults = dupDone.getArray("results");
+            assertEquals(1, dupResults.size(), JsonUtils.toJson(dupDone));
+            Object dupR = dupResults.toList().get(0);
+            assertTrue(dupR instanceof Map<?, ?>);
+            Path dupFile = Path.of(String.valueOf(((Map<?, ?>) dupR).get("resultFile")));
+            var dupFileJson = JsonUtils.parseObject(Files.readString(dupFile, StandardCharsets.UTF_8));
+            assertEquals(222222.0, ((Number) dupFileJson.getObject("config").toMap()
+                .get("initialCapital")).doubleValue(), 1e-6,
+                "capital 覆盖应取最后一个 query 值");
 
             // 工具 schema/描述 + 文档断言 + chat 89。
             var jobs = app.get(BacktestRunService.class);

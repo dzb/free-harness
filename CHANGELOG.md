@@ -22,6 +22,22 @@
 - 新增 `CustomBacktestScoreServiceContractTest`（PIT/partial/排序 limit/参数/universe/
   cacheKey 完整性/去重）；strategy 196 绿。
 
+## Unreleased — E7 多策略回测 strategySpecIds
+
+- `BacktestRunService`：`applyStrategySpec` 改包可见，新增包可见 `resolveSpecParams/
+  resolveStrategySpec(specId, overrides)` 与 `resolveProfile/executePinned` 供多策略复用。
+- `MultiBacktestService`：支持 `strategySpecIds`（逗号 1–8，原始条数/空校验；与显式 strategies、
+  单数 strategySpecId 互斥 → 400）；submit 时逐 spec `resolveSpecParams` + `resolveProfile` 固定
+  每 plan 的 specId/baseStrategy/params/pinned 快照（未知/受控覆盖 400 不建 job/不登记 usage）；
+  Job 增 `strategySpecIds`/`plans`，顶层 profile 字段仅全 plan 共享同一 pin 时填；Phase1 按
+  baseStrategy interval 预热，Phase2 逐 plan `executePinned(plan.params, plan.pinned)`（不登记
+  sync），结果落盘成功后登记 `backtest:<jobId>:<specId>`；StrategyResult 增 strategySpecId/
+  baseStrategy/profilePin；普通 strategies 模式行为不变且保留单数 strategySpecId 400。
+- `MultiBacktestHandlers.Submit` 转发 `strategySpecIds`/`strategy`/重复 query 取最后一个，
+  body 补齐；错误映射 400/409/500。
+- 文档：docs/strategy-spec.md E7 段、docs/ops-api.md multi 行、AGENTS、CHANGELOG、roadmap E7 ✅；
+  工具面保持 89 不变。
+
 ## Unreleased — E6 StrategySpec 策略规格
 
 - 新增 strategy `spec.StrategySpec`（不可变深拷贝 record、toJson 新副本、fromMap/validateShape）

@@ -86,6 +86,7 @@ Track E  Research Factor Lab
     E5c-3 DSL 生命周期管理面（usage/HTTP 状态操作/GC）           ✅
     E5c-4 多策略回测画像贯通 + 工具/文档描述收口                 ✅
   E6 StrategySpec 策略规格（/api/strategies + 回测 strategySpecId） ✅
+  E7 多策略回测 strategySpecIds 接入 StrategySpec ✅
 ```
 
 ## 已完成切片与提交

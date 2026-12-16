@@ -72,8 +72,8 @@ Bearer，建议用带鉴权的 loopback 反代；TUI 会读取 `HARNESS_ADMIN_TO
 | `GET /api/admin/factor-panel/build/progress` | 当前/最近一次构建进度 | `done/total`、`currentDate`、`elapsedMs` |
 | `GET /api/admin/factor-panel/status?lag=90` | 面板版本/修订/覆盖/占用 | 当前版本与修订目录；`maxBytes` 为清理上限；`stats` 为进程内命中/构建统计 |
 | `POST /api/admin/factor-panel/invalidate` | 手工失效面板 | 递增数据修订号，下一次读取立即切换新目录；回测/构建运行中返回 409 |
-| `POST /api/backtest/multi?strategies=value,momentum,garp,aigu&start=&end=&capital=[&profileId=&profileFingerprint=&params=]` | 异步多策略回测 | 先同步校验画像（profileId/profileFingerprint/params，非法 400 不创建 job/usage），submit 时固定 pin 快照；先求评分日期并集并预热内置面板，再逐策略运行（每策略一条 historical usage `backtest:<jobId>:<strategy>`，不产生 sync 重复） |
-| `GET /api/backtest/multi/{id}` | 多策略 job 状态 | 返回 `phase/panelDone/panelMs`、逐策略 `elapsedMs/metrics/resultFile` 及顶层 `profileId/profileFingerprint/profilePin`（无画像为 null）；结果文件含 `profilePin` |
+| `POST /api/backtest/multi?strategies=...&start=&end=&capital=[&profileId=&profileFingerprint=&params=]` 或 `strategySpecIds=a,b` | 异步多策略回测 | 普通模式同步校验画像并固定单 pin；E7 `strategySpecIds`（逗号 1–8，互斥 strategies/单数 strategySpecId）逐 spec 解析（未知/受控覆盖 400 不建 job/不登记 usage）并固定每 plan 的 specId/baseStrategy/params/pinned 快照；逐策略/逐 plan 执行，结果落盘后各登记一条 historical usage `backtest:<jobId>:<strategy|specId>`（无 active/sync 重复） |
+| `GET /api/backtest/multi/{id}` | 多策略 job 状态 | 返回 `phase/panelDone/panelMs`、逐策略 `elapsedMs/metrics/resultFile` 及 `strategySpecIds`（普通模式 null）、顶层 `profileId/profileFingerprint/profilePin`（spec 模式仅所有 plan 共享同一 pin 时填，否则 null）、结果项 `strategySpecId/baseStrategy/profilePin`（普通模式 null）；结果文件含 `profilePin` |
 
 多策略 job 与单策略 job 共用 `BacktestGuard`：同一时间只跑一轮；面板关闭时自动退化为顺序运行。
 

@@ -21,10 +21,18 @@ public final class MultiBacktestHandlers {
 
         @Override public void handle(HttpExchange ctx) throws Exception {
             var p = new LinkedHashMap<String, Object>();
-            var keys = List.of("strategies", "start", "end", "capital", "warmupDays",
+            var keys = List.of("strategies", "strategySpecIds", "strategy", "start", "end",
+                "capital", "warmupDays", "maxDrawdown", "trailingStop", "reentryConfirmDays",
+                "bearExitConfirmDays", "heldDailyScoring", "weeklyTrendConfirm", "baseLots",
+                "addProfit", "addInterval", "addMax", "firstAddPct", "stopLoss", "trailing",
+                "trailingExit", "fullExitBelow", "wideStop",
                 "profileId", "profileFingerprint", "params", "strategySpecId");
             for (String k : keys) {
-                ctx.queryParam(k).ifPresent(v -> p.put(k, v));
+                var vals = ctx.queryParams(k);
+                if (vals != null && !vals.isEmpty()) {
+                    // 重复 query 参数取最后一个（与常见覆盖语义一致）
+                    p.put(k, vals.get(vals.size() - 1));
+                }
             }
             // 兼容 JSON body 传参（query 优先/body 补齐）
             String bodyText = ctx.bodyText();
