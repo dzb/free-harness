@@ -1,16 +1,14 @@
 name: Nightly Live
 
-# 夜间 live 集（R4 残留 #5 收口）：真实行情源/子进程用例的定时验证。
-# 定位是"报数"不是"门禁"——数据源行为漂移（CDN 拦截/限流窗口/惩罚期）早发现，
-# 失败不红仓（continue-on-error），产物留 surefire 报告供排查。
-# 触发：工作日 13:30 UTC（21:30 CST，盘后数据已结算）+ 手动。
+# Live 集（R4 残留 #5 收口）：真实行情源/子进程用例验证。
+# 定位是"报数"不是"门禁"——失败不红仓（continue-on-error），产物留 surefire 报告供排查。
+# 触发：与 CI 一致，仅 push `v*` tag 时运行；不再定时触发。
 # 注意：runner 出口 IP 与本机不同，个别源对数据中心 IP 更敏感——单次失败
-# 请先看报告再判断是否真回归（连续多日失败才是信号）。
+# 请先看报告再判断是否真回归。
 
 on:
-  schedule:
-    - cron: '30 13 * * 1-5'
-  workflow_dispatch:
+  push:
+    tags: ['v*']
 
 concurrency:
   group: nightly-live

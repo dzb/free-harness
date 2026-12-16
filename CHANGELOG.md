@@ -29,7 +29,7 @@
 
 ## Unreleased — CI 触发收敛
 
-- `.github/workflows/ci.yml` 仅 `push` `v*` tag 触发；移除 main push / pull_request 自动触发，避免日常提交频繁跑 CI。
+- `.github/workflows/ci.yml` 与 `.github/workflows/nightly-live.yml` 均仅 `push` `v*` tag 触发；移除 main push / pull_request / schedule / workflow_dispatch 自动触发，避免频繁跑 Actions。
 
 ## Unreleased — 全面审计修复（clean/consistency/solid）
 
