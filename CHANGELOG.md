@@ -22,6 +22,11 @@
 - 新增 `CustomBacktestScoreServiceContractTest`（PIT/partial/排序 limit/参数/universe/
   cacheKey 完整性/去重）；strategy 196 绿。
 
+## Unreleased — 仓库 public + CI 恢复
+
+- 仓库 `dzb/free-harness` 由 private 转为 public，GitHub Actions 恢复可用。
+- 手工触发 `main` CI 全绿（structure / research / backend / frontend 4/4，run 49715597759）。
+
 ## Unreleased — E7 多策略回测 strategySpecIds
 
 - `BacktestRunService`：`applyStrategySpec` 改包可见，新增包可见 `resolveSpecParams/
