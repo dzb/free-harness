@@ -473,6 +473,9 @@ public final class DataLayout {
     /** 自定义因子/DSL 资产（draft/validations/usage/archive）。 */
     public static Path factorsDir() { return dataRoot().resolve("factors"); }
 
+    /** 策略规格（StrategySpec）持久化目录：strategies/{id}.json。 */
+    public static Path strategiesDir() { return dataRoot().resolve("strategies"); }
+
     /** 实验产物（可再生）。 */
     public static Path outputsDir() { return dataRoot().resolve("outputs"); }
 

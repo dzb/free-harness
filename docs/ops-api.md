@@ -151,3 +151,18 @@ curl -s "$BASE/api/data/backfill/progress"
 | `GET /api/roles` | 诊断角色目录 |
 
 `build-info` 由 `build.sh` 在构建时写入；本地直接 `jeno build` 没有该资源时回退 `dev`。
+
+## StrategySpec 策略规格（E6）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/strategies` | 列表 `{ok,count,strategies}`（AdminAuth.requireStrict） |
+| POST | `/api/strategies` | 创建策略规格 201 `{ok,strategy}`；重复 409；非法 400 |
+| GET | `/api/strategies/{id}` | 详情 / 404 |
+| PUT | `/api/strategies/{id}` | 更新 200；不存在 404；body id 不一致/非法 400 |
+| DELETE | `/api/strategies/{id}` | 删除 `{ok,deleted:true}` / 404 |
+
+单策略回测 `POST /api/backtest/run` / `POST /api/backtest/jobs` / `submit_backtest` 支持可选
+`strategySpecId`：提交时解析 `resolveBacktestParams`（未知策略或覆盖受控键 strategy/profileId/
+profileFingerprint/params → 400，不创建 job/usage），解析结果固定进入 job（baseStrategy、画像
+pin、params、strategyParams + 运行 overrides）；`/api/backtest/multi` 暂不支持 strategySpecId。

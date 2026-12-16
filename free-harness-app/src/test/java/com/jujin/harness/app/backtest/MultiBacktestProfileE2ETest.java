@@ -158,6 +158,44 @@ class MultiBacktestProfileE2ETest {
         return last;
     }
 
+    private static JsonObject awaitSingleJob(int port, String jobId) throws Exception {
+        long end = System.currentTimeMillis() + 120_000;
+        JsonObject last = null;
+        while (System.currentTimeMillis() < end) {
+            var resp = req(port, "GET", "/api/backtest/jobs/" + jobId, null);
+            assertEquals(200, resp.statusCode(), resp.body());
+            last = JsonUtils.parseObject(resp.body());
+            String status = last.getString("status");
+            if ("completed".equals(status) || "failed".equals(status)
+                || "stopped".equals(status) || "cancelled".equals(status)) return last;
+            Thread.sleep(50);
+        }
+        fail("单策略回测 job 未在超时内结束: " + last);
+        return last;
+    }
+
+    private static void assertSpecPin(JsonObject pin, String fp, double customWeight,
+                                      double momentumWeight) {
+        assertNotNull(pin, "profilePin 缺失");
+        assertEquals("mp", pin.getString("profileId"));
+        assertEquals(fp, pin.getString("fingerprint"));
+        assertEquals(3, pin.getObject("params").getObject(REF).getInt("w"));
+        var weights = pin.getObject("weights");
+        assertEquals(customWeight, weights.getDouble(REF), 1e-9);
+        assertEquals(momentumWeight, weights.getDouble("momentum"), 1e-9);
+        var refs = pin.getArray("refs");
+        assertNotNull(refs);
+        boolean found = false;
+        for (Object o : refs.toList()) {
+            if (o instanceof Map<?, ?> m && REF.equals(m.get("ref"))) {
+                found = true;
+                assertEquals(CustomFactorPanelStore.paramsHash(Map.of("w", 3)),
+                    m.get("paramsHash"));
+            }
+        }
+        assertTrue(found, "refs 缺 " + REF + ": " + refs);
+    }
+
     private static void assertSamePin(JsonObject expected, JsonObject actual, String context) {
         assertNotNull(actual, context + " profilePin 缺失");
         assertEquals(expected.getString("profileId"), actual.getString("profileId"), context);
@@ -322,6 +360,17 @@ class MultiBacktestProfileE2ETest {
             var badNoProfile = post(port, base, "{bad");
             assertEquals(400, badNoProfile.statusCode(),
                 "无 profile 默认请求 + 畸形 JSON body 也必须 400: " + badNoProfile.body());
+            // P1-1: /api/backtest/multi 不支持 strategySpecId（query 与 JSON body 均 400，不建 job）。
+            var specQuery = post(port, withProfile + "&strategySpecId=s1", "");
+            assertEquals(400, specQuery.statusCode(),
+                "multi query strategySpecId 应 400: " + specQuery.body());
+            var specBody = post(port, base, "{\"strategySpecId\":\"s1\"}");
+            assertEquals(400, specBody.statusCode(),
+                "multi body strategySpecId 应 400: " + specBody.body());
+            var specBodyWithProfile = post(port, base + "&profileId=mp&profileFingerprint="
+                + enc(fp) + paramsQ, "{\"strategySpecId\":\"s1\"}");
+            assertEquals(400, specBodyWithProfile.statusCode(),
+                "multi query 画像 + body strategySpecId 应 400: " + specBodyWithProfile.body());
             var usageAfterMalformed = registry.usageReport("wf", 1);
             assertTrue(((List<?>) usageAfterMalformed.get("historical")).stream()
                     .noneMatch(o -> o instanceof Map<?, ?> m
@@ -464,6 +513,66 @@ class MultiBacktestProfileE2ETest {
                         && "backtest-run".equals(m.get("kind"))),
                 "失败 job 不得登记 active: " + usageAfterFail.get("active"));
 
+            // E6：strategySpecId 单策略回测（run 同步 + jobs 异步），profilePin/usage 与普通画像一致。
+            var createSpec = post(port, "/api/strategies",
+                "{\"id\":\"sp1\",\"name\":\"sp1\",\"description\":\"e6\","
+                    + "\"baseStrategy\":\"momentum\",\"profileId\":\"mp\","
+                    + "\"params\":{\"w\":3},\"strategyParams\":{\"capital\":500000}}");
+            assertEquals(201, createSpec.statusCode(), createSpec.body());
+            // 直接 executePinned 不得绕过 strategySpecId（冲突覆盖 / 与 pinned 同传 / 未知 spec）。
+            var jobsSvc = app.get(BacktestRunService.class);
+            assertThrows(IllegalArgumentException.class, () -> jobsSvc.executePinned(
+                Map.of("strategySpecId", "sp1", "strategy", "value",
+                    "start", startDate.toString(), "end", endDate.toString()), null),
+                "executePinned(strategySpecId, null) 不得绕过 spec 覆盖校验");
+            assertThrows(IllegalArgumentException.class, () -> jobsSvc.executePinned(
+                Map.of("strategySpecId", "missing",
+                    "start", startDate.toString(), "end", endDate.toString()), null),
+                "executePinned 未知 strategySpecId 应 IAE");
+            assertThrows(IllegalArgumentException.class, () -> jobsSvc.executePinned(
+                Map.of("strategySpecId", "sp1",
+                    "start", startDate.toString(), "end", endDate.toString()),
+                new BacktestRunService.PinnedProfile(
+                    new CustomScoringProfile("mp", "mp", Map.of()), null, Map.of())),
+                "executePinned 同时传 strategySpecId 与 pinned 应 IAE");
+            var syncResp = post(port, "/api/backtest/run?strategySpecId=sp1&start="
+                + startDate + "&end=" + endDate, "");
+            assertEquals(200, syncResp.statusCode(), syncResp.body());
+            var syncJson = JsonUtils.parseObject(syncResp.body());
+            var syncResult = syncJson.getObject("result") != null
+                ? syncJson.getObject("result") : syncJson;
+            assertSpecPin(syncResult.getObject("profilePin"), newFp, 0.5, 0.5);
+
+            var specJobResp = post(port, "/api/backtest/jobs",
+                "{\"strategySpecId\":\"sp1\",\"start\":\"" + startDate
+                    + "\",\"end\":\"" + endDate + "\"}");
+            assertEquals(202, specJobResp.statusCode(), specJobResp.body());
+            String specJobId = JsonUtils.parseObject(specJobResp.body()).getString("id");
+            assertNotNull(specJobId);
+            // 提交后立刻 PUT profile 改成另一组权重：job 必须仍用提交时 pin。
+            var putAgain = req(port, "PUT", "/api/factors/profiles/mp",
+                "{\"name\":\"mp\",\"weights\":{\"custom:wf@1\":0.7,\"momentum\":0.3}}");
+            assertEquals(200, putAgain.statusCode(), putAgain.body());
+            var specJobDone = awaitSingleJob(port, specJobId);
+            assertEquals("completed", specJobDone.getString("status"), JsonUtils.toJson(specJobDone));
+            var specJobResult = specJobDone.getObject("result");
+            assertNotNull(specJobResult, JsonUtils.toJson(specJobDone));
+            assertSpecPin(specJobResult.getObject("profilePin"), newFp, 0.5, 0.5);
+
+            Map<String, Object> usageSpec = registry.usageReport("wf", 1);
+            var specRefs = new ArrayList<String>();
+            for (Object o : (List<?>) usageSpec.get("historical")) {
+                if (o instanceof Map<?, ?> m && "backtest-run".equals(m.get("kind"))
+                    && String.valueOf(m.get("ref")).contains(specJobId)) {
+                    specRefs.add(String.valueOf(m.get("ref")));
+                }
+            }
+            assertEquals(List.of("backtest:" + specJobId), specRefs,
+                "strategySpecId job 应只登记一条 backtest:<jobId>: " + specRefs);
+            assertTrue(((List<?>) usageSpec.get("active")).stream().noneMatch(o ->
+                    o instanceof Map<?, ?> m && "backtest-run".equals(m.get("kind"))),
+                "strategySpecId job 不得登记 active: " + usageSpec.get("active"));
+
             // 工具 schema/描述 + 文档断言 + chat 89。
             var jobs = app.get(BacktestRunService.class);
             var ability = new com.jujin.harness.app.backtest.BacktestAbility(jobs, null, null, dir);
@@ -472,11 +581,17 @@ class MultiBacktestProfileE2ETest {
             Object props = tool.inputSchemaMap().get("properties");
             assertTrue(props instanceof Map<?, ?>);
             var names = ((Map<?, ?>) props).keySet().stream().map(String::valueOf).toList();
-            assertTrue(names.containsAll(List.of("profileId", "profileFingerprint", "params")),
-                "submit_backtest schema 缺画像参数: " + names);
+            assertTrue(names.containsAll(List.of("profileId", "profileFingerprint", "params",
+                    "strategySpecId")),
+                "submit_backtest schema 缺画像/策略规格参数: " + names);
             assertTrue(tool.description().contains("画像")
                     || tool.description().contains("profile"),
                 "submit_backtest 描述应说明画像参数: " + tool.description());
+            assertTrue(tool.description().contains("strategySpecId")
+                    || tool.description().contains("策略预设")
+                    || tool.description().contains("策略规格")
+                    || tool.description().contains("策略配置"),
+                "submit_backtest 描述应说明 strategySpecId: " + tool.description());
             Path docs = Files.isRegularFile(Path.of("docs/ops-api.md"))
                 ? Path.of("docs/ops-api.md") : Path.of("../docs/ops-api.md");
             assertTrue(Files.isRegularFile(docs), "找不到 docs/ops-api.md");

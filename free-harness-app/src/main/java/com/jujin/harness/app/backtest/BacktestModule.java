@@ -100,6 +100,12 @@ public final class BacktestModule implements ModuleEx {
                 c.get(com.jujin.harness.factor.dsl.FactorDslRegistry.class)));
         b.bind(com.jujin.harness.factor.score.CustomFactorScorer.class)
             .to(c -> c.get(com.jujin.harness.factor.score.DefaultCustomFactorScorer.class));
+        b.bind(com.jujin.harness.strategy.spec.StrategyRegistry.class)
+            .to(c -> new com.jujin.harness.strategy.spec.StrategyRegistry(
+                com.jujin.harness.kernel.DataLayout.strategiesDir(),
+                c.get(com.jujin.harness.backtest.plugin.StrategyPluginRegistry.class),
+                c.get(com.jujin.harness.factor.score.CustomScoringProfileStore.class),
+                c.get(com.jujin.harness.factor.dsl.FactorDslRegistry.class)));
         b.bind(com.jujin.harness.factor.panel.CustomFactorPanelStore.class)
             .to(c -> new com.jujin.harness.factor.panel.CustomFactorPanelStore(
                 com.jujin.harness.kernel.DataLayout.factorsDir().resolve("values").resolve("panels"),
@@ -182,6 +188,17 @@ public final class BacktestModule implements ModuleEx {
             com.jujin.harness.app.factor.FactorLifecycleHandlers.Retire.class));
         routes.add(Route.delete("/api/factors/{id}/draft",
             com.jujin.harness.app.factor.FactorLifecycleHandlers.DeleteDraft.class));
+        // E6 StrategySpec 管理面（AdminAuth.requireStrict；不新增 chat 工具）
+        routes.add(Route.get("/api/strategies",
+            com.jujin.harness.app.factor.StrategyHandlers.ListStrategies.class));
+        routes.add(Route.post("/api/strategies",
+            com.jujin.harness.app.factor.StrategyHandlers.CreateStrategy.class));
+        routes.add(Route.get("/api/strategies/{id}",
+            com.jujin.harness.app.factor.StrategyHandlers.GetStrategy.class));
+        routes.add(Route.put("/api/strategies/{id}",
+            com.jujin.harness.app.factor.StrategyHandlers.UpdateStrategy.class));
+        routes.add(Route.delete("/api/strategies/{id}",
+            com.jujin.harness.app.factor.StrategyHandlers.DeleteStrategy.class));
         routes.add(Route.post("/api/backtest/calibrate", BacktestHandlers.BacktestCalibrate.class));
         routes.add(Route.get("/api/backtest/calibrate", BacktestHandlers.BacktestCalibrateList.class));
         routes.add(Route.get("/api/calibration/proposals", BacktestHandlers.CalibrationProposalsList.class));

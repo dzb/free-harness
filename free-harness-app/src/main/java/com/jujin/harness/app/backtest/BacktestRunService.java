@@ -83,6 +83,7 @@ public final class BacktestRunService {
     private final com.jujin.harness.factor.dsl.FactorDslRegistry dslRegistry;
     private final com.jujin.harness.factor.score.CustomFactorScorer customScorer;
     private final com.jujin.harness.factor.panel.CustomFactorPanelStore customPanelStore;
+    private final com.jujin.harness.strategy.spec.StrategyRegistry strategyRegistry;
     /** 已校验的画像快照（按 job id 固定，submit 后 PUT 改画像不影响在途 job）。 */
     private final ConcurrentHashMap<String, PinnedProfile> jobProfiles = new ConcurrentHashMap<>();
 
@@ -101,7 +102,25 @@ public final class BacktestRunService {
                               com.jujin.harness.market.store.FundamentalsStore fundamentals,
                               int keepJobs) {
         this(engine, marketData, serializer, eventBus, registry, runStore, universe,
-            fundamentals, keepJobs, null, null, null, null);
+            fundamentals, keepJobs, null, null, null, null, null);
+    }
+
+    /** 兼容旧测试的 13 参构造（无 StrategyRegistry）。 */
+    public BacktestRunService(BacktestEngine engine, KLineMarketDataAccess marketData,
+                              BacktestResultWriter serializer,
+                              EventBus eventBus,
+                              StrategyPluginRegistry registry,
+                              com.jujin.harness.market.store.BacktestRunRepository runStore,
+                              com.jujin.harness.market.service.UniverseSnapshotService universe,
+                              com.jujin.harness.market.store.FundamentalsStore fundamentals,
+                              int keepJobs,
+                              com.jujin.harness.factor.score.CustomScoringProfileStore profileStore,
+                              com.jujin.harness.factor.dsl.FactorDslRegistry dslRegistry,
+                              com.jujin.harness.factor.score.CustomFactorScorer customScorer,
+                              com.jujin.harness.factor.panel.CustomFactorPanelStore customPanelStore) {
+        this(engine, marketData, serializer, eventBus, registry, runStore, universe,
+            fundamentals, keepJobs, profileStore, dslRegistry, customScorer, customPanelStore,
+            null);
     }
 
     @Inject
@@ -116,7 +135,8 @@ public final class BacktestRunService {
                               com.jujin.harness.factor.score.CustomScoringProfileStore profileStore,
                               com.jujin.harness.factor.dsl.FactorDslRegistry dslRegistry,
                               com.jujin.harness.factor.score.CustomFactorScorer customScorer,
-                              com.jujin.harness.factor.panel.CustomFactorPanelStore customPanelStore) {
+                              com.jujin.harness.factor.panel.CustomFactorPanelStore customPanelStore,
+                              com.jujin.harness.strategy.spec.StrategyRegistry strategyRegistry) {
         this.engine = engine;
         this.marketData = marketData;
         this.serializer = serializer;
@@ -130,6 +150,7 @@ public final class BacktestRunService {
         this.dslRegistry = dslRegistry;
         this.customScorer = customScorer;
         this.customPanelStore = customPanelStore;
+        this.strategyRegistry = strategyRegistry;
         this.universe = universe;
         this.fundamentals = fundamentals;
         // 插件注册表内容观测移到 RuntimeHook.start（2026-11-19 S4：@SubModule 声明式
@@ -190,12 +211,23 @@ public final class BacktestRunService {
     }
 
     public BacktestResult execute(Map<String, Object> p) throws Exception {
-        var pinned = resolveProfile(p);
+        var effective = applyStrategySpec(p);
+        var pinned = resolveProfile(effective);
         if (pinned != null) {
             recordBacktestUsage("backtest:sync-"
                 + java.util.UUID.randomUUID().toString().substring(0, 8), pinned);
         }
-        return executePinned(p, pinned, null);
+        return executePinned(effective, pinned, null);
+    }
+
+    /** strategySpecId 解析：有则返回 resolveBacktestParams 结果（未知/冲突 IAE→400），否则原 p。 */
+    private Map<String, Object> applyStrategySpec(Map<String, Object> p) {
+        String specId = str(p, "strategySpecId", null);
+        if (specId == null) return p;
+        if (strategyRegistry == null) {
+            throw new IllegalArgumentException("策略注册表未配置: strategySpecId=" + specId);
+        }
+        return strategyRegistry.resolveBacktestParams(specId, p);
     }
 
     /** 解析并校验 profileId/profileFingerprint 与 custom ref 可运行性；未提供 profileId 返回 null。 */
@@ -268,6 +300,13 @@ public final class BacktestRunService {
 
     BacktestResult executePinned(Map<String, Object> p, PinnedProfile pinned,
                                  String usageRef) throws Exception {
+        if (p != null && str(p, "strategySpecId", null) != null) {
+            if (pinned != null) {
+                throw new IllegalArgumentException("strategySpecId 不能与已解析 profile 同时使用");
+            }
+            p = applyStrategySpec(p);
+            pinned = resolveProfile(p);
+        }
         if (pinned == null) pinned = resolveProfile(p);
         PinnedProfile resolved = pinned;
         if (resolved != null && usageRef != null && !usageRef.isBlank()) {
@@ -367,6 +406,8 @@ public final class BacktestRunService {
      * 提交回测 job（202 语义）。Guard 忙或维护中抛 {@link IllegalStateException}（409 由路由翻译）。
      */
     public Job submit(Map<String, Object> p) {
+        final Map<String, Object> effective = applyStrategySpec(p);
+        p = effective;
         if (BacktestGuard.isRunning()) {
             throw new IllegalStateException("回测已在运行中 — 组合回测串行执行，请等待完成");
         }
@@ -397,7 +438,7 @@ public final class BacktestRunService {
                 "queued", queued.submittedAt(), null, null, null, null);
             if (pinned != null) recordBacktestUsage("backtest:" + id, pinned);
             LOG.info("Backtest job {} submitted: {} {}→{}", id, strategyId, queued.start(), queued.end());
-            Thread.ofVirtual().name("backtest-" + id).start(() -> runJob(id, p, lease));
+            Thread.ofVirtual().name("backtest-" + id).start(() -> runJob(id, effective, lease));
             return queued;
         } catch (RuntimeException e) {
             // 提交失败（落库/线程启动）必须归还配额，避免后续回测永久被拒。

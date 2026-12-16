@@ -119,3 +119,10 @@ Do not package host classes, and do not depend on `free-harness-app`,
 - Keep defaults/validation in the plugin package.
 - Keep construction deterministic for the same data/config/seed.
 - Add tests for metadata, duplicate-id rejection, point-in-time data and orders.
+
+## StrategySpec（E6）
+
+可用 `POST /api/strategies` 保存“baseStrategy + 可选自定义画像/参数 + strategyParams + tags”的
+策略规格（存储 `dataRoot/strategies/{id}.json`，0600）；单策略回测/工具 `submit_backtest` 以
+`strategySpecId` 引用并 pin 提交时配置（未知/冲突覆盖 400）。baseStrategy 仍委托本文件描述的
+策略插件执行，不复制/执行任意策略逻辑。详见 `docs/strategy-spec.md`。

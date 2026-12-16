@@ -78,7 +78,7 @@ public final class BacktestHandlers {
                 "heldDailyScoring", "weeklyTrendConfirm", "baseLots", "addProfit",
                 "addInterval", "addMax", "firstAddPct", "stopLoss", "trailing",
                 "trailingExit", "fullExitBelow", "wideStop", "maxDrawdown",
-                "profileId", "profileFingerprint", "params")) {
+                "profileId", "profileFingerprint", "params", "strategySpecId")) {
             String v = ctx.queryParam(k).orElse(null);
             if (v != null) p.put(k, v);
         }

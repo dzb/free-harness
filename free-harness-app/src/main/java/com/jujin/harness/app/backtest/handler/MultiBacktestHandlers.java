@@ -22,7 +22,7 @@ public final class MultiBacktestHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             var p = new LinkedHashMap<String, Object>();
             var keys = List.of("strategies", "start", "end", "capital", "warmupDays",
-                "profileId", "profileFingerprint", "params");
+                "profileId", "profileFingerprint", "params", "strategySpecId");
             for (String k : keys) {
                 ctx.queryParam(k).ifPresent(v -> p.put(k, v));
             }

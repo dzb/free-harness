@@ -66,6 +66,8 @@ public final class BacktestAbility implements Ability {
                 + "策略: value(逆向价值)|momentum(动量)|garp|aigu。"
                 + "可选自定义评分画像 profileId + profileFingerprint + params（pin 快照；params 为扁平 "
                 + "{w:10} 或按 custom ref {custom:fa@1:{w:10}}，与 factor_run/筛选同口径）；"
+                + "或传 strategySpecId（已保存策略规格，固定 baseStrategy/画像/参数；不能再传冲突的 "
+                + "strategy/profileId/params）；"
                 + "同一配置不要重复提交。")
             .param("strategy", "策略 id，缺省 momentum")
             .param("start", "开始日期 YYYY-MM-DD，缺省 2025-01-01")
@@ -75,13 +77,15 @@ public final class BacktestAbility implements Ability {
                 "可选：画像指纹（须与 profileId 当前指纹一致）")
             .param("params", "object", false,
                 "可选：自定义因子参数对象（扁平 {w:10} 或按 ref {custom:fa@1:{w:10}}）；作用于画像 custom refs")
+            .param("strategySpecId", "string", false,
+                "可选：已保存 StrategySpec id（固定 baseStrategy/画像 pin/参数；与 strategy/profileId/params 互斥冲突由 IAE 拒绝）")
             .timeoutMs(10_000)
             .executor(args -> {
                 if (jobs == null) return "回测服务不可用";
                 var p = new LinkedHashMap<String, Object>();
                 if (args != null) {
                     for (String k : List.of("strategy", "start", "end", "capital", "warmupDays",
-                            "profileId", "profileFingerprint")) {
+                            "profileId", "profileFingerprint", "strategySpecId")) {
                         if (args.getString(k) != null) p.put(k, args.getString(k));
                     }
                     if (args.get("params") != null) p.put("params", args.get("params"));

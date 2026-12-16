@@ -59,6 +59,9 @@ public final class MultiBacktestService {
     }
 
     public Job submit(Map<String, Object> params) {
+        if (str(params, "strategySpecId", null) != null) {
+            throw new IllegalArgumentException("多策略回测暂不支持 strategySpecId（请用 profileId/strategies）");
+        }
         var strategies = parseStrategies(params);
         // 画像/profileFingerprint/params 校验在创建 job/登记 usage 之前同步完成（IAE → 400）。
         var pinned = runService.resolveProfile(params);

@@ -22,6 +22,22 @@
 - 新增 `CustomBacktestScoreServiceContractTest`（PIT/partial/排序 limit/参数/universe/
   cacheKey 完整性/去重）；strategy 196 绿。
 
+## Unreleased — E6 StrategySpec 策略规格
+
+- 新增 strategy `spec.StrategySpec`（不可变深拷贝 record、toJson 新副本、fromMap/validateShape）
+  与 `StrategyRegistry`（`strategies/{id}.json` 0600 原子写；校验 baseStrategy 插件 id/画像存在/
+  CustomProfilePin refs+params/指纹/profileId 与 params/fingerprint 互斥/strategyParams 白名单
+  标量；create/update/delete + usage active 登记（fail-closed 回滚）；resolveBacktestParams 合并
+  strategyParams+overrides，禁止覆盖 strategy/profileId/profileFingerprint/params）。
+- 新增 `StrategyHandlers` 与路由：POST/GET `/api/strategies`、GET/PUT/DELETE
+  `/api/strategies/{id}`（AdminAuth.requireStrict、malformed body 400、重复 409、不存在 404）。
+- 回测接入：BacktestModule 绑定 StrategyRegistry；BacktestRunService 14 参 @Inject 构造（保留
+  9/13 参兼容），execute/submit 入口解析 `strategySpecId`（未知/冲突 400 不建 job/usage），
+  submit 固定解析结果给 job（不二次解析）；BacktestHandlers/BacktestAbility 透传
+  `strategySpecId`；工具面保持 89；Multi 暂不支持（显式 400）。
+- 文档：新增 docs/strategy-spec.md；dsl-lifecycle/strategy-plugin/ops-api/STORAGE/AGENTS/
+  CHANGELOG/roadmap E6 ✅。
+
 ## Unreleased — E5c-4 多策略回测画像贯通
 
 - `BacktestRunService.executePinned(Map, PinnedProfile[, usageRef])` 改包可见：单策略同步

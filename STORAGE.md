@@ -44,6 +44,7 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 │   └── attachments/{userId}/          #   chat 附件（chat 附件支持；内容不进会话历史）
 ├── profiles/{userId}.json             # 用户画像
 ├── audit/factors.jsonl                # E5c-3 DSL 审计（created/validated/published/...；0600；含 actor/sourceLength，不含 source）
+├── strategies/{id}.json               # E6 StrategySpec 策略规格（0600 原子写）
 ├── factors/                           # 因子 DSL 资产（registry.json + custom/{id}/v*.json；0600）
 │   ├── profiles/{id}.json             # E3 自定义评分画像（0600）
 │   ├── usage/{id}.json                # E5c-3 引用索引（active/historical，0600）
