@@ -27,6 +27,12 @@
 - 仓库 `dzb/free-harness` 由 private 转为 public，GitHub Actions 恢复可用。
 - 手工触发 `main` CI 全绿（structure / research / backend / frontend 4/4，run 49715597759）。
 
+## 0.1.12 — 2026-12-16
+
+- Research Factor Lab E1–E9 收口：因子 DSL/全市场 PIT 面板/自定义画像筛选与回测、DSL 生命周期 usage/GC、多策略 strategySpecIds、StrategySpec 版本化 publish/retire/GC；剩余债务 D3–D12 收口。
+- 全面审计修复：部署脚本 XDG/legacy 路径对齐、前端 truncate 失败回滚一致、MCP 审批默认 ask、Nightly/MCP 测试卫生、弱断言与临时文件清理；未使用 imports/死私有成员/旧默认日期清理。
+- 构建与 CI：升级 jeno 0.3.19；仓库转 public；CI 与 Nightly Live 均仅在 push `v*` tag 时触发。
+
 ## Unreleased — CI 触发收敛
 
 - `.github/workflows/ci.yml` 与 `.github/workflows/nightly-live.yml` 均仅 `push` `v*` tag 触发；移除 main push / pull_request / schedule / workflow_dispatch 自动触发，避免频繁跑 Actions。
