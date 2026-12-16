@@ -51,6 +51,8 @@ public final class BacktestAbility implements Ability {
         return "对某个策略（value/momentum/garp/aigu）在指定时间段跑组合回测："
             + "提交后返回 job id（异步，跑完可查），查询 job 状态与结果指标"
             + "（收益/回撤/夏普/交易次数），以及列出历史回测。分钟级任务，不要重复提交。"
+            + "支持自定义评分画像：可选 profileId + profileFingerprint + params（pin 快照，扁平/per-ref，"
+            + "与 factor_run/筛选同口径；提交后画像修改不影响该任务）。"
             + "另有标定实验闭环：propose_experiment（对白名单旋钮提出假设并跑对照网格）"
             + "→ read_experiment（读矩阵对比基线/候选）→ save_calibration（结论落提案"
             + "待人工审批——产线参数不会自动修改）。";
@@ -62,6 +64,8 @@ public final class BacktestAbility implements Ability {
         out.add(ToolDef.builder("submit_backtest").heavy()
             .description("提交一轮组合回测（异步，分钟级）。返回 job id，稍后用 get_backtest_job 查结果。"
                 + "策略: value(逆向价值)|momentum(动量)|garp|aigu。"
+                + "可选自定义评分画像 profileId + profileFingerprint + params（pin 快照；params 为扁平 "
+                + "{w:10} 或按 custom ref {custom:fa@1:{w:10}}，与 factor_run/筛选同口径）；"
                 + "同一配置不要重复提交。")
             .param("strategy", "策略 id，缺省 momentum")
             .param("start", "开始日期 YYYY-MM-DD，缺省 2025-01-01")

@@ -22,6 +22,20 @@
 - 新增 `CustomBacktestScoreServiceContractTest`（PIT/partial/排序 limit/参数/universe/
   cacheKey 完整性/去重）；strategy 196 绿。
 
+## Unreleased — E5c-4 多策略回测画像贯通
+
+- `BacktestRunService.executePinned(Map, PinnedProfile[, usageRef])` 改包可见：单策略同步
+  `execute` 仍只登记一次 `backtest:sync-<uuid>`；job submit 仍只登记 `backtest:<jobId>`；
+  Multi 传已 pin 快照并按 `backtest:<jobId>:<strategy>` 每策略登记一条 historical。
+- `MultiBacktestService`：submit 先同步 `resolveProfile`（非法 IAE→400，不建 job/不登记 usage）；
+  Job 固定保存 `PinnedProfile` 快照（画像 PUT 不影响运行中 job）；逐策略用同一 pin 执行，结果
+  JSON 含 profilePin；Job/toJson 增加 `profileId/profileFingerprint/profilePin`（无画像 null）。
+- `MultiBacktestHandlers.Submit` 转发 profileId/profileFingerprint/params（query 或 JSON body），
+  错误映射 400/409/500；Status 返回新字段。
+- 工具/文档描述收口：`submit_backtest`/`BacktestAbility.whenToUse` 画像参数说明，factor-lab/
+  factor-run 说明 PIT 面板供筛选与单/多策略回测；docs/ops-api.md 多策略行、docs/factor-screen.md
+  E5c-4 段、AGENTS/roadmap E5c/E5c-4 ✅、CHANGELOG；不新增 chat 工具（工具面 89）。
+
 ## Unreleased — E5c-3 DSL 生命周期管理面
 
 - `FactorDslRegistry` 落地 usage 引用索引（`factors/usage/{id}.json`；recordUsage/usage/

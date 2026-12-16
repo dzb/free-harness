@@ -221,3 +221,21 @@ custom ref `{custom:fa@1:{w:10}}`，与 factor_run/回测同义），executor �
   restore,disable,retire}`、`DELETE /api/factors/{id}/draft`、`/api/factors/purge/preview`、
   `POST /api/factors/purge`、`POST /api/factors/gc`（dryRun 必须显式 boolean）；详见
   `docs/dsl-lifecycle.md` 第十三节。
+
+## E5c-4 多策略回测画像贯通
+
+- `MultiBacktestService.submit(params)`：先 `runService.resolveProfile(params)`（校验 profileId/
+  profileFingerprint/params → 非法 IAE → HTTP 400，不创建 job、不登记 usage）；Job 固定保存该
+  `PinnedProfile` 快照（含不可变 profilePin），所有策略执行共用同一 pin，运行中 PUT 修改画像
+  不影响该 job。
+- 每策略调用 `BacktestRunService.executePinned(p, pinned, "backtest:"+jobId+":"+sid)`：
+  结果经 `BacktestResult.withProfilePin` 落盘（multi 结果文件含 `profilePin`）；usage 每策略一条
+  historical `backtest-run / backtest:<jobId>:<strategy>`（active=false），无额外 sync 记录。
+- Job `toJson` 增加 `profileId`、`profileFingerprint`、`profilePin`（无画像 null）；`GET
+  /api/backtest/multi/{id}` 返回新字段。`POST /api/backtest/multi` 转发 `profileId/profileFingerprint/
+  params`（query 或 JSON body；错误映射 IAE 400 / ISE 409 / 其他 500）。
+- 单策略同步 `execute` 仍只登记一次 `backtest:sync-<uuid>`；job submit 仍只登记
+  `backtest:<jobId>`；多策略按策略登记。
+- 工具描述：`submit_backtest` / `BacktestAbility.whenToUse` 说明自定义画像 pin 参数；`factor-lab`/
+  `factor-run` 说明 validated/published 因子经 factor_run 生成 PIT 面板供筛选/单策略及多策略回测；
+  不新增 chat 工具，工具面保持 89。

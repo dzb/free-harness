@@ -37,7 +37,8 @@ public final class FactorRunAbility implements Ability {
 
     @Override
     public String whenToUse() {
-        return "需要异步运行已校验/已发布的自定义因子、查询状态，或按自定义评分画像筛选时使用。";
+        return "需要异步运行已校验/已发布的自定义因子（factor_run 生成 PIT 面板，供自定义画像筛选/"
+            + "单策略及多策略回测使用）、查询状态，或按自定义评分画像筛选时使用。";
     }
 
     @Override

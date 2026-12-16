@@ -60,6 +60,8 @@ public final class MultiBacktestService {
 
     public Job submit(Map<String, Object> params) {
         var strategies = parseStrategies(params);
+        // 画像/profileFingerprint/params 校验在创建 job/登记 usage 之前同步完成（IAE → 400）。
+        var pinned = runService.resolveProfile(params);
         if (BacktestGuard.isRunning()) {
             throw new IllegalStateException("回测已在运行中 — 组合回测串行执行，请等待完成");
         }
@@ -71,7 +73,7 @@ public final class MultiBacktestService {
         String end = str(params, "end", com.jujin.harness.market.TimeUtils.nowCn().toString());
         double capital = dbl(params, "capital", 1_000_000);
         var job = new Job("mb-" + UUID.randomUUID().toString().substring(0, 8),
-            strategies, start, end, capital, Instant.now().toString());
+            strategies, start, end, capital, Instant.now().toString(), pinned);
         current.set(job);
         Thread.ofVirtual().name("multi-backtest-" + job.id).start(() -> run(job, params));
         return job;
@@ -137,8 +139,10 @@ public final class MultiBacktestService {
             try {
                 var p = new LinkedHashMap<>(params);
                 p.put("strategy", sid);
-                var result = runService.execute(p);
+                var result = runService.executePinned(p, job.pinnedProfile);
                 String file = serializer.persist(result, job.id + "-" + sid);
+                runService.recordBacktestUsage("backtest:" + job.id + ":" + sid,
+                    job.pinnedProfile);
                 var m = result.metrics();
                 var metrics = new LinkedHashMap<String, Object>();
                 metrics.put("totalReturn", m != null ? m.totalReturn() : null);
@@ -243,6 +247,11 @@ public final class MultiBacktestService {
         public final String end;
         public final double capital;
         public final String submittedAt;
+        /** submit 时固定的画像快照（含 pin）；无画像为 null。 */
+        final BacktestRunService.PinnedProfile pinnedProfile;
+        public final String profileId;
+        public final String profileFingerprint;
+        private final Map<String, Object> profilePin;
         public volatile String status = "queued";
         public volatile String phase = "queued";
         public volatile String currentStrategy;
@@ -260,13 +269,53 @@ public final class MultiBacktestService {
             Collections.synchronizedList(new ArrayList<>());
 
         Job(String id, List<String> strategies, String start, String end,
-            double capital, String submittedAt) {
+            double capital, String submittedAt, BacktestRunService.PinnedProfile pinned) {
             this.id = id;
             this.strategies = strategies;
             this.start = start;
             this.end = end;
             this.capital = capital;
             this.submittedAt = submittedAt;
+            this.pinnedProfile = pinned;
+            this.profileId = pinned == null ? null : pinned.profile().id();
+            this.profileFingerprint = pinned == null ? null : pinned.pin().fingerprint();
+            this.profilePin = pinned == null ? null : immutableCopy(pinned.pin().toJson());
+        }
+
+        private static Map<String, Object> immutableCopy(Map<String, Object> src) {
+            var out = new LinkedHashMap<String, Object>();
+            for (var e : src.entrySet()) out.put(e.getKey(), immutableCopyValue(e.getValue()));
+            return Collections.unmodifiableMap(out);
+        }
+
+        private static Object immutableCopyValue(Object v) {
+            if (v instanceof Map<?, ?> m) {
+                var out = new LinkedHashMap<String, Object>();
+                for (var e : m.entrySet()) out.put(String.valueOf(e.getKey()),
+                    immutableCopyValue(e.getValue()));
+                return Collections.unmodifiableMap(out);
+            }
+            if (v instanceof Iterable<?> it) {
+                var list = new ArrayList<Object>();
+                for (Object o : it) list.add(immutableCopyValue(o));
+                return Collections.unmodifiableList(list);
+            }
+            return v;
+        }
+
+        private static Object mutableCopyValue(Object v) {
+            if (v instanceof Map<?, ?> m) {
+                var out = new LinkedHashMap<String, Object>();
+                for (var e : m.entrySet()) out.put(String.valueOf(e.getKey()),
+                    mutableCopyValue(e.getValue()));
+                return out;
+            }
+            if (v instanceof Iterable<?> it) {
+                var list = new ArrayList<Object>();
+                for (Object o : it) list.add(mutableCopyValue(o));
+                return list;
+            }
+            return v;
         }
 
         void fail(String message) {
@@ -296,6 +345,9 @@ public final class MultiBacktestService {
             m.put("finishedAt", finishedAt);
             m.put("elapsedMs", elapsedMs);
             m.put("error", error);
+            m.put("profileId", profileId);
+            m.put("profileFingerprint", profileFingerprint);
+            m.put("profilePin", profilePin == null ? null : mutableCopyValue(profilePin));
             synchronized (results) {
                 m.put("results", results.stream().map(StrategyResult::toJson).toList());
             }

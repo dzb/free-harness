@@ -21,8 +21,28 @@ public final class MultiBacktestHandlers {
 
         @Override public void handle(HttpExchange ctx) throws Exception {
             var p = new LinkedHashMap<String, Object>();
-            for (String k : List.of("strategies", "start", "end", "capital", "warmupDays")) {
+            var keys = List.of("strategies", "start", "end", "capital", "warmupDays",
+                "profileId", "profileFingerprint", "params");
+            for (String k : keys) {
                 ctx.queryParam(k).ifPresent(v -> p.put(k, v));
+            }
+            // 兼容 JSON body 传参（query 优先/body 补齐）
+            String bodyText = ctx.bodyText();
+            if (bodyText != null && !bodyText.isBlank()) {
+                com.jujin.freeway.commons.json.JsonObject body;
+                try {
+                    body = com.jujin.freeway.commons.json.JsonUtils.parseObject(bodyText);
+                } catch (RuntimeException e) {
+                    ctx.sendJson(400, Map.of("error", "JSON body 非法"));
+                    return;
+                }
+                if (body == null) {
+                    ctx.sendJson(400, Map.of("error", "JSON body 必须为对象"));
+                    return;
+                }
+                for (String k : keys) {
+                    if (!p.containsKey(k) && body.get(k) != null) p.put(k, body.get(k));
+                }
             }
             try {
                 var job = service.submit(p);

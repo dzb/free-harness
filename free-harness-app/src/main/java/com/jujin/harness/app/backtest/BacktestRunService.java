@@ -195,7 +195,7 @@ public final class BacktestRunService {
             recordBacktestUsage("backtest:sync-"
                 + java.util.UUID.randomUUID().toString().substring(0, 8), pinned);
         }
-        return executePinned(p, pinned);
+        return executePinned(p, pinned, null);
     }
 
     /** 解析并校验 profileId/profileFingerprint 与 custom ref 可运行性；未提供 profileId 返回 null。 */
@@ -243,7 +243,7 @@ public final class BacktestRunService {
         return new PinnedProfile(profile, pin, pin.paramsByRef());
     }
 
-    private void recordBacktestUsage(String subjectRef, PinnedProfile pinned) {
+    void recordBacktestUsage(String subjectRef, PinnedProfile pinned) {
         if (pinned == null || dslRegistry == null) return;
         try {
             var refs = new java.util.ArrayList<String>();
@@ -261,9 +261,18 @@ public final class BacktestRunService {
         return com.jujin.harness.app.factor.FactorParams.parse(raw);
     }
 
-    private BacktestResult executePinned(Map<String, Object> p, PinnedProfile pinned) throws Exception {
+    /** 包可见：供多策略复用已 pin 的画像快照；usageRef 非空时登记一条 historical。 */
+    BacktestResult executePinned(Map<String, Object> p, PinnedProfile pinned) throws Exception {
+        return executePinned(p, pinned, null);
+    }
+
+    BacktestResult executePinned(Map<String, Object> p, PinnedProfile pinned,
+                                 String usageRef) throws Exception {
         if (pinned == null) pinned = resolveProfile(p);
         PinnedProfile resolved = pinned;
+        if (resolved != null && usageRef != null && !usageRef.isBlank()) {
+            recordBacktestUsage(usageRef, resolved);
+        }
         String strategyId = str(p, "strategy", "momentum");
         // 插件 id 精确命中优先（aigu2 这类新策略不能先被评分别名归并成 aigu）；
         // 其余别名（艾古/trend 等）仍按评分 profile 归一。
