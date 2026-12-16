@@ -1,6 +1,6 @@
-name: Nightly Live
+name: Live Release
 
-# Live 集（R4 残留 #5 收口）：真实行情源/子进程用例验证。
+# Live Release：真实行情源/子进程用例验证（发布 tag 时运行；report-only，不阻断 tag）。
 # 定位是"报数"不是"门禁"——失败不红仓（continue-on-error），产物留 surefire 报告供排查。
 # 触发：与 CI 一致，仅 push `v*` tag 时运行；不再定时触发。
 # 注意：runner 出口 IP 与本机不同，个别源对数据中心 IP 更敏感——单次失败

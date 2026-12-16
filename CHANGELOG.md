@@ -31,7 +31,7 @@
 
 - Research Factor Lab E1–E9 收口：因子 DSL/全市场 PIT 面板/自定义画像筛选与回测、DSL 生命周期 usage/GC、多策略 strategySpecIds、StrategySpec 版本化 publish/retire/GC；剩余债务 D3–D12 收口。
 - 全面审计修复：部署脚本 XDG/legacy 路径对齐、前端 truncate 失败回滚一致、MCP 审批默认 ask、Nightly/MCP 测试卫生、弱断言与临时文件清理；未使用 imports/死私有成员/旧默认日期清理。
-- 构建与 CI：升级 jeno 0.3.19；仓库转 public；CI 与 Nightly Live 均仅在 push `v*` tag 时触发。
+- 构建与 CI：升级 jeno 0.3.19；仓库转 public；CI 与 Live Release 均仅在 push `v*` tag 时触发。
 
 ## Unreleased — CI 触发收敛
 
@@ -45,7 +45,7 @@
 - D10 补全：ChatAgent HITL 挂起显式标记 `end:suspended`（此前仅 resume 路径标记）。
 - Docs 收口：factor-dsl/factor-screen/strategy-spec/known-debt/README 等更新至 E9；修 `.gitignore` 行内注释失效；多处脚本端口路径改读 `harness_layout.port_file_candidates()`；AcpServer 版本改读 BuildInfo；README 策略/模块清单校正；修正 factor 运行状态测试竞态。
 - 前端资源重建（sourceHash 更新），ChatPanel 单测 127 全绿。
-- 复核补修：Nightly Live workflow 升级 jeno 0.3.19；MCP 配置解析/规范化 15 个纯内存测试移出 live 门禁（infra CI 覆盖 146 通过/4 skip）；清理弱断言测试（BacktestMetrics/LiveBacktestMetrics、DiagnosticContext、ToolLoopGuard）与 HiThink 无 key 假绿（改 assume skip）；修复 DiagnosisMemory 测试 sysprop 泄漏；`audit_data_consistency.py` 默认输出走 outputs_dir；pm_eval 旧路径注释修正。
+- 复核补修：Live Release workflow 升级 jeno 0.3.19；MCP 配置解析/规范化 15 个纯内存测试移出 live 门禁（infra CI 覆盖 146 通过/4 skip）；清理弱断言测试（BacktestMetrics/LiveBacktestMetrics、DiagnosticContext、ToolLoopGuard）与 HiThink 无 key 假绿（改 assume skip）；修复 DiagnosisMemory 测试 sysprop 泄漏；`audit_data_consistency.py` 默认输出走 outputs_dir；pm_eval 旧路径注释修正。
 
 ## Unreleased — E9 剩余债务收口（D3/D6/D7/D9/D10/D12）
 
@@ -2050,7 +2050,7 @@
 
 ### 夜间 live 集（R4 残留 #5 收口）
 
-- 新增 `.github/workflows/nightly-live.yml`：工作日 21:30 CST 跑 `@Tag("live")`
+- 新增 `.github/workflows/live-release.yml`（原名 nightly-live.yml）：跑 `@Tag("live")`
   全集（真实行情源/子进程），**报数不门禁**（continue-on-error），surefire
   产物留 14 天。定位：数据源行为漂移（CDN 拦截/限流窗口）早发现；runner 出口
   IP 与本机不同，单次失败先看报告再判断（连续多日失败才是信号）

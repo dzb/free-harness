@@ -67,6 +67,7 @@ python3 scripts/walk_forward.py --start 2024-01-01 --end 2025-12-31 --test-days 
 3. `research` — `python3 -m unittest discover -s scripts/tests`
 4. `frontend` — `vue-tsc` + `eslint`（0 error）+ `npm test` + `vite build` + **源码哈希/逻辑 chunk 一致**
 
+`live-release.yml`（report-only live 集）同样仅 push `v*` tag 触发，不设定时。
 live 集（真实行情源 / LLM / 子进程）由 `HARNESS_LIVE=1 jeno test` 开启；未设时自动跳过。
 新增触网或启动子进程的测试**必须**贴 `@Tag("live")` 并带 `HARNESS_LIVE` 门控，否则会进 PR 门禁。
 
