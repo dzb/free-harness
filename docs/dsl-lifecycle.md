@@ -1,9 +1,9 @@
 # DSL 生命周期管理基座
 
-> 状态：**E5c-3 已实现**（2026-12-16）：`FactorDslRegistry` 的 create/get/list/状态迁移、usage 引用索引、审计、GC/purge、HTTP 生命周期管理面均已落地（`FactorLifecycleHandlers`）；**E6 StrategySpec 已落地**（`StrategySpec`/`StrategyRegistry`/`/api/strategies`，见 `docs/strategy-spec.md`，尚未复用版本号/GC/audit）；不新增 chat 工具（工具面保持 89）。
+> 状态：**E5c-3 + E8 已实现**（2026-12-16）：`FactorDslRegistry` 的 create/get/list/状态迁移、usage 引用索引、审计、GC/purge、HTTP 生命周期管理面均已落地（`FactorLifecycleHandlers`）；**E6/E8 StrategySpec** 已落地版本化存储、publish/retire/GC/审计与 `/api/strategies`（见 `docs/strategy-spec.md`）；不新增 chat 工具（工具面保持 89）。
 > 目标：为因子 DSL（以及后续 StrategySpec）提供统一的识别、版本、状态、引用、
 > 废弃和清理能力；不让每个消费方各自维护一套“哪些定义还能用”的判断。
-> 当前范围：`factor-dsl` 已落地（E1–E5c）；`strategy-spec` 由 E6 `StrategySpec`/`StrategyRegistry` 落地基础声明/校验/回灌，复用独立注册表，未接入因子 DSL 的 GC 版本链。
+> 当前范围：`factor-dsl` 已落地（E1–E5c）；`strategy-spec` 由 E6/E8 `StrategySpec`/`StrategyRegistry` 落地声明/校验/版本化/publish/retire/GC/审计（独立注册表与存储，不复用 factor registry 文件结构）。
 
 ## 一、为什么需要独立基座
 
@@ -308,7 +308,7 @@ factor_purge       # admin-only
 3. `factor_usage` + 策略/回测引用登记
 4. `factor_publish/deprecate/restore/disable`
 5. `factor_retire` + GC dry-run/purge
-6. `StrategySpec` 独立注册表（E6/E7 已落地；版本化/GC 未接入本基座）
+6. `StrategySpec` 独立注册表（E6/E7/E8 已落地版本化与 GC）
 
 ### 非目标
 

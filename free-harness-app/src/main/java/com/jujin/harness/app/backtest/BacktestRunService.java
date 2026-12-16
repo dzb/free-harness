@@ -40,7 +40,14 @@ public final class BacktestRunService {
     /** Job 快照 — result 在 completed/stopped 时非空（BacktestResult.toJson 全量）。 */
     public record Job(String id, String strategyId, String start, String end, double capital,
                       String status, String submittedAt, String finishedAt,
-                      Map<String, Object> result, String error) {
+                      Map<String, Object> result, String error, String strategySpecId) {
+        /** 兼容旧 10 参构造（无 strategySpecId）。 */
+        public Job(String id, String strategyId, String start, String end, double capital,
+                   String status, String submittedAt, String finishedAt,
+                   Map<String, Object> result, String error) {
+            this(id, strategyId, start, end, capital, status, submittedAt, finishedAt, result,
+                error, null);
+        }
         /** 只有 completed 且 outcome 未截断的结果才能进入排名/对照。 */
         public boolean rankingEligible() {
             if (!"completed".equals(status)) return false;
@@ -56,6 +63,7 @@ public final class BacktestRunService {
             m.put("id", id);
             m.put("rankingEligible", rankingEligible());
             m.put("strategyId", strategyId);
+            if (strategySpecId != null) m.put("strategySpecId", strategySpecId);
             m.put("start", start);
             m.put("end", end);
             m.put("capital", capital);
@@ -418,6 +426,7 @@ public final class BacktestRunService {
      * 提交回测 job（202 语义）。Guard 忙或维护中抛 {@link IllegalStateException}（409 由路由翻译）。
      */
     public Job submit(Map<String, Object> p) {
+        String requestedSpecRef = str(p, "strategySpecId", null);
         final Map<String, Object> effective = applyStrategySpec(p);
         p = effective;
         if (BacktestGuard.isRunning()) {
@@ -442,7 +451,7 @@ public final class BacktestRunService {
         Job queued = new Job(id, strategyId,
             str(p, "start", "2025-01-01"), str(p, "end", com.jujin.harness.market.TimeUtils.nowCn().toString()),
             dbl(p, "capital", 1_000_000),
-            "queued", java.time.Instant.now().toString(), null, null, null);
+            "queued", java.time.Instant.now().toString(), null, null, null, requestedSpecRef);
         try {
             jobs.put(id, queued);
             if (pinned != null) jobProfiles.put(id, pinned);
@@ -502,7 +511,7 @@ public final class BacktestRunService {
         if (!BacktestGuard.beginAfterCollection(java.time.Duration.ofMinutes(30))) {
             update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
                 "failed", j.submittedAt(), java.time.Instant.now().toString(), null,
-                "回测/采集占用超时 — 请重试"));
+                "回测/采集占用超时 — 请重试", j.strategySpecId()));
             return;
         }
         try {
@@ -519,7 +528,7 @@ public final class BacktestRunService {
      */
     private void runJobUnderLease(String id, Map<String, Object> p) {
         update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
-            "running", j.submittedAt(), null, null, null));
+            "running", j.submittedAt(), null, null, null, j.strategySpecId()));
         runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
             "running", j_submittedAt(id), null, null, null, null);
         try {
@@ -541,7 +550,7 @@ public final class BacktestRunService {
             String status = stopped ? "stopped" : "completed";
             update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
                 status, j.submittedAt(), java.time.Instant.now().toString(),
-                r.toJson(), null));
+                r.toJson(), null, j.strategySpecId()));
             runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
                 status, j_submittedAt(id), java.time.Instant.now().toString(),
                 metrics, resultFile, persisted.sha256(), null);
@@ -553,14 +562,16 @@ public final class BacktestRunService {
             // queued 窗口内进入维护：job 落 failed 而不是静默消失
             LOG.warn("Backtest job {} rejected by maintenance window", id);
             update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
-                "failed", j.submittedAt(), java.time.Instant.now().toString(), null, e.getMessage()));
+                "failed", j.submittedAt(), java.time.Instant.now().toString(), null, e.getMessage(),
+                j.strategySpecId()));
             runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
                 "failed", j_submittedAt(id), java.time.Instant.now().toString(),
                 null, null, e.getMessage());
         } catch (Exception e) {
             LOG.error("Backtest job {} failed: {}", id, e.getMessage(), e);
             update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
-                "failed", j.submittedAt(), java.time.Instant.now().toString(), null, e.getMessage()));
+                "failed", j.submittedAt(), java.time.Instant.now().toString(), null, e.getMessage(),
+                j.strategySpecId()));
             runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
                 "failed", j_submittedAt(id), java.time.Instant.now().toString(),
                 null, null, e.getMessage());
@@ -573,7 +584,8 @@ public final class BacktestRunService {
         jobs.computeIfPresent(id, (k, j) -> {
             if ("queued".equals(j.status())) {
                 ref.set(new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
-                    "cancelled", j.submittedAt(), java.time.Instant.now().toString(), null, null));
+                    "cancelled", j.submittedAt(), java.time.Instant.now().toString(), null, null,
+                    j.strategySpecId()));
                 runStore.upsert(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
                     "cancelled", j.submittedAt(), java.time.Instant.now().toString(),
                     null, null, null);

@@ -598,6 +598,8 @@ class MultiBacktestProfileE2ETest {
                     + "\"baseStrategy\":\"momentum\",\"profileId\":\"mp\","
                     + "\"params\":{\"w\":3},\"strategyParams\":{\"capital\":500000}}");
             assertEquals(201, createSpec.statusCode(), createSpec.body());
+            var pubSp1 = post(port, "/api/strategies/sp1/publish", "{}");
+            assertEquals(200, pubSp1.statusCode(), pubSp1.body());
             // 直接 executePinned 不得绕过 strategySpecId（冲突覆盖 / 与 pinned 同传 / 未知 spec）。
             var jobsSvc = app.get(BacktestRunService.class);
             assertThrows(IllegalArgumentException.class, () -> jobsSvc.executePinned(
@@ -666,6 +668,8 @@ class MultiBacktestProfileE2ETest {
                 "{\"id\":\"e7b\",\"name\":\"e7b\",\"baseStrategy\":\"value\","
                     + "\"strategyParams\":{\"capital\":300000,\"warmupDays\":0}}");
             assertEquals(201, e7CreateB.statusCode(), e7CreateB.body());
+            assertEquals(200, post(port, "/api/strategies/e7a/publish", "{}").statusCode());
+            assertEquals(200, post(port, "/api/strategies/e7b/publish", "{}").statusCode());
 
             int e7HistBefore = 0;
             for (Object o : (List<?>) registry.usageReport("wf", 1).get("historical")) {
@@ -819,6 +823,9 @@ class MultiBacktestProfileE2ETest {
                 "{\"id\":\"e7a\",\"name\":\"e7a\",\"baseStrategy\":\"momentum\","
                     + "\"profileId\":\"mp\",\"params\":{\"w\":3}}");
             assertEquals(200, refreshA.statusCode(), refreshA.body());
+            // E8：update published 产生新 draft（v2），需发布后才能回测。
+            var publishA2 = post(port, "/api/strategies/e7a/publish", "{}");
+            assertEquals(200, publishA2.statusCode(), publishA2.body());
             var e7FailResp = post(port, "/api/backtest/multi?strategySpecIds=" + enc("e7a,e7b")
                 + "&start=2000-01-01&end=2000-02-28", "");
             assertEquals(202, e7FailResp.statusCode(), e7FailResp.body());
@@ -863,6 +870,8 @@ class MultiBacktestProfileE2ETest {
                     + "\"profileId\":\"mp\",\"params\":{\"w\":4},"
                     + "\"strategyParams\":{\"capital\":500000}}");
             assertEquals(201, spbCreate.statusCode(), spbCreate.body());
+            assertEquals(200, post(port, "/api/strategies/spa/publish", "{}").statusCode());
+            assertEquals(200, post(port, "/api/strategies/spb/publish", "{}").statusCode());
             assertEquals(p1Fp, specBodyOf(spaCreate.body()).getString("profileFingerprint"));
             assertEquals(p1Fp, specBodyOf(spbCreate.body()).getString("profileFingerprint"));
 
@@ -978,6 +987,101 @@ class MultiBacktestProfileE2ETest {
             assertEquals(222222.0, ((Number) dupFileJson.getObject("config").toMap()
                 .get("initialCapital")).doubleValue(), 1e-6,
                 "capital 覆盖应取最后一个 query 值");
+
+            // ── E8：版本化 StrategySpec 的 PUBLISHED 解析与 id@N 回测 ──
+            var e8Create = post(port, "/api/strategies",
+                "{\"id\":\"e8v\",\"name\":\"e8v\",\"baseStrategy\":\"momentum\","
+                    + "\"profileId\":\"mp\",\"params\":{\"w\":3},"
+                    + "\"strategyParams\":{\"capital\":500000}}");
+            assertEquals(201, e8Create.statusCode(), e8Create.body());
+            assertEquals(p1Fp, specBodyOf(e8Create.body()).getString("profileFingerprint"));
+            assertEquals(1, ((Number) specBodyOf(e8Create.body()).toMap().get("version")).intValue());
+            assertEquals("draft", specBodyOf(e8Create.body()).getString("status"));
+            // 未 publish → 回测 400。
+            var e8StartEnd = "&start=" + startDate + "&end=" + endDate;
+            assertEquals(400, post(port, "/api/backtest/run?strategySpecId=e8v" + e8StartEnd, "")
+                .statusCode(), "DRAFT spec 不得回测");
+            assertEquals(200, post(port, "/api/strategies/e8v/publish?version=1", "{}").statusCode());
+
+            var e8Sync1 = post(port, "/api/backtest/run?strategySpecId=e8v" + e8StartEnd, "");
+            assertEquals(200, e8Sync1.statusCode(), e8Sync1.body());
+            var e8Sync1Json = JsonUtils.parseObject(e8Sync1.body());
+            var e8Sync1Result = e8Sync1Json.getObject("result") != null
+                ? e8Sync1Json.getObject("result") : e8Sync1Json;
+            assertFactorPinWithParams(e8Sync1Result.getObject("profilePin"), p1Fp,
+                0.9, 0.1, 3, "E8 sync v1");
+
+            // PUT published → 新 DRAFT v2（value）；默认仍解析最新 PUBLISHED v1，@2 draft 拒绝。
+            var e8Put = req(port, "PUT", "/api/strategies/e8v",
+                "{\"id\":\"e8v\",\"name\":\"e8v2\",\"baseStrategy\":\"value\","
+                    + "\"profileId\":\"mp\",\"params\":{\"w\":3},"
+                    + "\"strategyParams\":{\"capital\":600000}}");
+            assertEquals(200, e8Put.statusCode(), e8Put.body());
+            assertEquals(2, ((Number) specBodyOf(e8Put.body()).toMap().get("version")).intValue());
+            assertEquals("draft", specBodyOf(e8Put.body()).getString("status"));
+            assertEquals("published", specBodyOf(req(port, "GET", "/api/strategies/e8v?version=1", null).body())
+                .getString("status"));
+            assertEquals(400, post(port, "/api/backtest/run?strategySpecId=e8v@2" + e8StartEnd, "")
+                .statusCode(), "draft v2 不得回测");
+            assertEquals(400, post(port, "/api/backtest/multi?strategySpecIds=e8v@2" + e8StartEnd, "")
+                .statusCode(), "multi draft v2 不得回测");
+
+            // publish v2 → v1 DEPRECATED，id@1 拒绝，id@2 成功（baseStrategy value）。
+            var e8Pub2 = post(port, "/api/strategies/e8v/publish", "{}");
+            assertEquals(200, e8Pub2.statusCode(), e8Pub2.body());
+            assertEquals("deprecated", specBodyOf(req(port, "GET", "/api/strategies/e8v?version=1", null).body())
+                .getString("status"));
+            assertEquals(400, post(port, "/api/backtest/run?strategySpecId=e8v@1" + e8StartEnd, "")
+                .statusCode(), "DEPRECATED v1 不得回测");
+            assertEquals(400, post(port, "/api/backtest/multi?strategySpecIds=e8v@1" + e8StartEnd, "")
+                .statusCode(), "multi DEPRECATED v1 不得回测");
+            var e8Sync2 = post(port, "/api/backtest/run?strategySpecId=e8v@2" + e8StartEnd, "");
+            assertEquals(200, e8Sync2.statusCode(), e8Sync2.body());
+            var e8Sync2Json = JsonUtils.parseObject(e8Sync2.body());
+            var e8Sync2Result = e8Sync2Json.getObject("result") != null
+                ? e8Sync2Json.getObject("result") : e8Sync2Json;
+            assertFactorPinWithParams(e8Sync2Result.getObject("profilePin"), p1Fp,
+                0.9, 0.1, 3, "E8 sync v2");
+            assertEquals(600000.0, e8Sync2Result.getObject("config").get("initialCapital") instanceof Number n
+                ? n.doubleValue() : -1, 1e-6, "v2 strategyParams.capital 应生效");
+
+            // multi strategySpecIds=e8v@2：保留原 ref，结果 pin/usage 语义不变。
+            long e8SyncBefore = countSyncRefs(registry);
+            var e8MultiResp = post(port, "/api/backtest/multi?strategySpecIds="
+                + enc("e8v@2") + e8StartEnd, "");
+            assertEquals(202, e8MultiResp.statusCode(), e8MultiResp.body());
+            var e8MultiJob = JsonUtils.parseObject(e8MultiResp.body());
+            String e8MultiId = e8MultiJob.getString("id");
+            assertNotNull(e8MultiId);
+            var e8MultiDone = awaitMulti(port, e8MultiId);
+            Thread.sleep(100);
+            assertEquals("completed", e8MultiDone.getString("status"), JsonUtils.toJson(e8MultiDone));
+            assertEquals(List.of("e8v@2"), e8MultiDone.getArray("strategySpecIds")
+                .toList().stream().map(String::valueOf).toList(), "job 应保留原 ref");
+            var e8Results = e8MultiDone.getArray("results");
+            assertEquals(1, e8Results.size(), JsonUtils.toJson(e8MultiDone));
+            assertTrue(e8Results.toList().get(0) instanceof Map<?, ?>);
+            Map<?, ?> e8R = (Map<?, ?>) e8Results.toList().get(0);
+            assertEquals("e8v@2", String.valueOf(e8R.get("strategySpecId")),
+                "结果 strategySpecId 应保留原 ref: " + e8R);
+            assertEquals("value", String.valueOf(e8R.get("baseStrategy")), "v2 baseStrategy: " + e8R);
+            String e8St = String.valueOf(e8R.get("status"));
+            assertTrue("completed".equals(e8St) || "stopped".equals(e8St), "E8 multi: " + e8R);
+            JsonObject e8Pin = jobProfilePin(e8R);
+            assertFactorPinWithParams(e8Pin, p1Fp, 0.9, 0.1, 3, "E8 multi result");
+            Path e8File = Path.of(String.valueOf(e8R.get("resultFile")));
+            assertTrue(Files.isRegularFile(e8File), "E8 resultFile 不存在: " + e8File);
+            var e8FileJson = JsonUtils.parseObject(Files.readString(e8File, StandardCharsets.UTF_8));
+            assertFactorPinWithParams(e8FileJson.getObject("profilePin"), p1Fp,
+                0.9, 0.1, 3, "E8 multi result file");
+            var e8Refs = multiJobRefs(registry, e8MultiId);
+            assertEquals(List.of("backtest:" + e8MultiId + ":e8v@2"), e8Refs,
+                "E8 multi usage 应保留原 ref: " + e8Refs);
+            assertEquals(e8SyncBefore, countSyncRefs(registry), "E8 multi 不得新增 sync");
+            assertTrue(((List<?>) registry.usageReport("wf", 1).get("active")).stream()
+                    .noneMatch(o -> o instanceof Map<?, ?> m
+                        && "backtest-run".equals(m.get("kind"))),
+                "E8 multi 不得 active");
 
             // 工具 schema/描述 + 文档断言 + chat 89。
             var jobs = app.get(BacktestRunService.class);

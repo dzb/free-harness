@@ -87,6 +87,7 @@ Track E  Research Factor Lab
     E5c-4 多策略回测画像贯通 + 工具/文档描述收口                 ✅
   E6 StrategySpec 策略规格（/api/strategies + 回测 strategySpecId） ✅
   E7 多策略回测 strategySpecIds 接入 StrategySpec ✅
+  E8 StrategySpec 版本化 + publish/retire/GC ✅
 ```
 
 ## 已完成切片与提交

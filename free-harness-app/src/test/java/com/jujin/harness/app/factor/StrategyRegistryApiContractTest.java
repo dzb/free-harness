@@ -234,13 +234,17 @@ class StrategyRegistryApiContractTest {
             var tsGet = specBody(get(port, "/api/strategies/ts1").body());
             assertEquals(createdTs, ((Number) tsGet.toMap().get("createdAt")).longValue());
             assertEquals(updatedTs, ((Number) tsGet.toMap().get("updatedAt")).longValue());
-            Path tsFile = null;
-            try (var walk = Files.walk(DataLayout.strategiesDir())) {
-                tsFile = walk.filter(Files::isRegularFile)
-                    .filter(x -> x.getFileName().toString().equals("ts1.json"))
-                    .findFirst().orElse(null);
+            Path tsFile = DataLayout.strategiesDir().resolve("ts1/v1.json");
+            if (!Files.isRegularFile(tsFile)) {
+                try (var walk = Files.walk(DataLayout.strategiesDir())) {
+                    tsFile = walk.filter(Files::isRegularFile)
+                        .filter(x -> x.getFileName().toString().equals("v1.json")
+                            && x.getParent() != null
+                            && x.getParent().getFileName().toString().equals("ts1"))
+                        .findFirst().orElse(null);
+                }
             }
-            assertNotNull(tsFile, "ts1.json 应落盘");
+            assertNotNull(tsFile, "strategies/ts1/v1.json 应落盘");
             var tsDisk = JsonUtils.parseObject(Files.readString(tsFile, StandardCharsets.UTF_8));
             assertEquals(createdTs, ((Number) tsDisk.toMap().get("createdAt")).longValue(),
                 "落盘 createdAt 应为服务端时间");
@@ -289,6 +293,10 @@ class StrategyRegistryApiContractTest {
             assertEquals(400, put(port, "/api/strategies/s1",
                 specJson("s1", "nope", "p1", "{\"w\":4}", null, null)).statusCode());
 
+            // E8：回测解析需要 published 版本；先把 s1 发布。
+            var pubS1 = post(port, "/api/strategies/s1/publish", "{}");
+            assertEquals(200, pubS1.statusCode(), pubS1.body());
+
             // 单策略入口：未知 spec / 禁止覆盖项 → 400，且不创建 job。
             var jobsBefore = JsonUtils.parseObject(get(port, "/api/backtest/jobs").body());
             int countBefore = jobsBefore.getArray("jobs") == null
@@ -316,10 +324,16 @@ class StrategyRegistryApiContractTest {
                 ? 0 : jobsAfter.getArray("jobs").size();
             assertEquals(countBefore, countAfter, "400 失败请求不得创建 job");
 
-            // DELETE 200 → 404；再次 DELETE 404。
-            assertEquals(200, delete(port, "/api/strategies/s1").statusCode());
-            assertEquals(404, get(port, "/api/strategies/s1").statusCode());
-            assertEquals(404, delete(port, "/api/strategies/s1").statusCode());
+            // E8：最新为 published 时 DELETE →400 INVALID_ARGUMENT，不删除；draft 才可删。
+            var delPublished = delete(port, "/api/strategies/s1");
+            assertEquals(400, delPublished.statusCode(), delPublished.body());
+            assertEquals(200, get(port, "/api/strategies/s1").statusCode(),
+                "published 策略不得被删除");
+            assertEquals(201, post(port, "/api/strategies",
+                specJson("sdraft", "momentum", "p1", "{\"w\":3}", null, null)).statusCode());
+            assertEquals(200, delete(port, "/api/strategies/sdraft").statusCode());
+            assertEquals(404, get(port, "/api/strategies/sdraft").statusCode());
+            assertEquals(404, delete(port, "/api/strategies/sdraft").statusCode());
 
             // submit_backtest 工具新增 strategySpecId 参数/描述。
             var ability = new com.jujin.harness.app.backtest.BacktestAbility(null, null, null, dir);

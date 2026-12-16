@@ -27,6 +27,27 @@
 - 仓库 `dzb/free-harness` 由 private 转为 public，GitHub Actions 恢复可用。
 - 手工触发 `main` CI 全绿（structure / research / backend / frontend 4/4，run 49715597759）。
 
+## Unreleased — E8 StrategySpec 版本化与生命周期
+
+- `StrategySpec` 末尾新增 `version`/`status`；保留 11 参构造默认 v1/DRAFT；旧文件 fromMap 缺字段
+  默认 v1/PUBLISHED；toJson 含两字段；`withVersion/withStatus`；fromMap 严格字段类型校验。
+- `StrategyRegistry` 存储改 `strategies/{id}/v{version}.json`（0600 原子写），兼容旧
+  `strategies/{id}.json`（视为 v1/PUBLISHED，新写走新目录）；create v1 DRAFT 不登记 active；
+  update 最新 DRAFT 原地改/否则新版本 DRAFT；createVersion；get(id)/get(id,version)/versions/list；
+  publish 仅 DRAFT→PUBLISHED 并自动 DEPRECATED 其它 published、同步 active usage（失败回滚）；
+  retire PUBLISHED/DEPRECATED→RETIRED 清 active；delete 仅最新 DRAFT（及 delete(id,version) 限
+  DRAFT）；resolveBacktestParams 支持 id（最新 PUBLISHED）/id@N（必须 PUBLISHED）；
+  gcPreview/gc（strategy.gc.draftDays=30/retiredDays=365、tombstones.jsonl、audit/strategies.jsonl、
+  warnings/errors）；auditFile 0600 JSONL（created/updated/version_created/published/retired/
+  deleted/purged，无源码）。
+- `StrategyHandlers`：POST /api/strategies v1 DRAFT、GET list 全版本、GET {id}[?version]、PUT、
+  DELETE 仅最新 DRAFT、POST /{id}/versions、POST /{id}/publish[?version]、POST /{id}/retire[?version]、
+  GET /gc/preview、POST /gc（显式 boolean dryRun）；gc 静态路由先于 /{id}。
+- 回测：BacktestRunService Job 保留请求 strategySpecId ref；Multi 以请求 specRef 作为 plan
+  label/usage ref/result strategySpecId；单策略与多策略均要求 PUBLISHED。
+- 文档：docs/strategy-spec.md E8 段、dsl-lifecycle、STORAGE、ops-api、AGENTS、CHANGELOG、
+  roadmap E8 ✅；工具面保持 89。
+
 ## Unreleased — E7 多策略回测 strategySpecIds
 
 - `BacktestRunService`：`applyStrategySpec` 改包可见，新增包可见 `resolveSpecParams/

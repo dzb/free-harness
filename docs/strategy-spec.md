@@ -1,7 +1,7 @@
 # StrategySpec 策略规格（E6）
 
-> 状态：已实现（2026-12-16）。模型/校验/存储/HTTP/usage/回测解析见下；不执行任意策略逻辑，
-> `baseStrategy` 委托 `StrategyPlugin` 插件。
+> 状态：已实现（E6/E8，2026-12-16）。模型/校验/版本化存储/生命周期/GC/HTTP/usage/回测解析见下；
+> 不执行任意策略逻辑，`baseStrategy` 委托 `StrategyPlugin` 插件。
 
 ## 模型
 
@@ -101,3 +101,46 @@ FactorDslRegistry dslRegistry)`；默认构造 `DataLayout.strategiesDir()`（�
   `baseStrategy`=插件 id；普通模式三者为 null）；结果文件仍含 `BacktestResult.profilePin`。
 - 普通 `strategies` 插件列表模式行为保持（单 pin、usage `backtest:<jobId>:<strategy>`）。
 - `MultiBacktestHandlers.Submit` 转发 `strategySpecIds`（query 重复键取最后一个 / JSON body 补齐）。
+
+## E8 版本化与生命周期
+
+- `StrategySpec` 末尾新增 `version`（≥1）与 `status`（`DslStatus`）；保留 11 参构造（默认
+  v1/DRAFT）；旧文件 `fromMap` 缺字段默认 v1/PUBLISHED；`toJson` 含 version/status wire；
+  提供 `withVersion(int)` / `withStatus(DslStatus[, now])`。`fromMap` 严格校验字段类型（错误类型
+  → null → HTTP 400）。
+- 存储：新写走 `strategies/{id}/v{version}.json`（0600 原子写）；读取兼容旧
+  `strategies/{id}.json`（视为 v1/PUBLISHED；不强制迁移，新目录优先）；旧版本被状态转换时
+  新状态写入新目录（旧文件保留但被新目录遮蔽）；purge/delete v1 时同时清理旧单文件。
+- `create`：v1 DRAFT；重复 id（任何版本）→ CONFLICT；不登记 active。
+- `update(id, spec)`：最新为 DRAFT 原地更新该版本；否则新建下一版本 DRAFT（原 PUBLISHED 不变）；
+  `createVersion(id, spec)` 显式新建下一 DRAFT。
+- `get(id)` 最新版本、`get(id, version)` 指定版本、`versions(id)`、`list()` 所有版本（id+version 升序）。
+- `publish(id, version)`：仅 DRAFT→PUBLISHED；同 id 其它 PUBLISHED 自动 DEPRECATED（单 published）；
+  原子写状态并同步 active usage 到新 published 的 profile custom refs（失败按快照恢复所有文件，
+  返回 STORE_ERROR）。
+- `retire(id, version)`：PUBLISHED/DEPRECATED→RETIRED；退役当前 PUBLISHED 清 active usage；
+  usage 同步失败回滚文件。
+- `delete(id)`：仅删最新 DRAFT（未知 id 404/NOT_FOUND；最新非 DRAFT → INVALID_ARGUMENT→400）；
+  `delete(id, version)` 删除指定 DRAFT 版本；usage 失败恢复文件。
+- usage：仅当前 PUBLISHED 版本的 profile custom refs 以 `strategy / strategy:<id>` active；
+  publish/retire/delete 后同步；同 id 只反映当前 published（create/update draft 不改变 active）。
+- 回测解析：`resolveBacktestParams(specRef, overrides)` 中 specRef 支持 `id`（默认最新 PUBLISHED）
+  或 `id@N`（必须 PUBLISHED）；未知/无 published/版本非 PUBLISHED/受控覆盖（strategy/profileId/
+  profileFingerprint/params）→ IAE→400。单策略 run/jobs 与多策略 `strategySpecIds` 均经此；
+  job/多策略结果 `strategySpecId` 保留请求 ref（如 `e8v@2`），usage ref 为
+  `backtest:<jobId>:<请求 ref>`。
+- GC：系统属性 `strategy.gc.draftDays`(30) / `strategy.gc.retiredDays`(365)（负数/非法回落）；
+  `gcPreview([nowMillis])` candidates：DRAFT 过期 → `delete`，RETIRED 过期 → `purge`
+  （`{id,version,ref:"id@version",status,action,ageDays,reason}`，`counts:{delete,purge}`）；
+  `gc(dryRun, actor)` dryRun 不改动返回 `{dryRun,candidates,applied:[],warnings,errors}`；执行删除
+  vN 文件（v1 同时清理旧单文件）、写 `strategies/tombstones.jsonl` 与 `audit/strategies.jsonl`；
+  tombstone/audit 写入失败进入 `warnings`，删除失败进入 `errors`，dry-run 与 applied 清单一致。
+- 审计：`auditFile()` = strategies 同级 `audit/strategies.jsonl`（root 无 parent 时 root/audit/...），
+  0600 JSONL；字段 `{action,id,version,status,oldStatus,newStatus,actor,ts}`，无源码；action：
+  created/updated/version_created/published/retired/deleted/purged；追加失败 WARN。
+- HTTP（AdminAuth.requireStrict；静态 `gc` 路由先于 `/{id}`）：
+  `POST /api/strategies` 201 DRAFT；`GET /api/strategies` 全部版本；`GET /api/strategies/{id}[?version=N]`
+  默认最新；`PUT /{id}` update 语义 200；`DELETE /{id}` 仅最新 DRAFT（否则 400）；
+  `POST /{id}/versions`（body 可空/字段叠加最新版本，改 profileId/params 未显式给指纹时重算）201；
+  `POST /{id}/publish[?version=N]`（缺省最新 DRAFT）200；`POST /{id}/retire[?version=N]`（缺省最新）200；
+  `GET /api/strategies/gc/preview`；`POST /api/strategies/gc`（body 必须显式 boolean dryRun，否则 400）。

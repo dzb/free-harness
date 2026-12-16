@@ -193,12 +193,23 @@ public final class BacktestModule implements ModuleEx {
             com.jujin.harness.app.factor.StrategyHandlers.ListStrategies.class));
         routes.add(Route.post("/api/strategies",
             com.jujin.harness.app.factor.StrategyHandlers.CreateStrategy.class));
+        // 静态段 gc 先于 /{id}
+        routes.add(Route.get("/api/strategies/gc/preview",
+            com.jujin.harness.app.factor.StrategyHandlers.GcPreview.class));
+        routes.add(Route.post("/api/strategies/gc",
+            com.jujin.harness.app.factor.StrategyHandlers.Gc.class));
         routes.add(Route.get("/api/strategies/{id}",
             com.jujin.harness.app.factor.StrategyHandlers.GetStrategy.class));
         routes.add(Route.put("/api/strategies/{id}",
             com.jujin.harness.app.factor.StrategyHandlers.UpdateStrategy.class));
         routes.add(Route.delete("/api/strategies/{id}",
             com.jujin.harness.app.factor.StrategyHandlers.DeleteStrategy.class));
+        routes.add(Route.post("/api/strategies/{id}/versions",
+            com.jujin.harness.app.factor.StrategyHandlers.CreateVersion.class));
+        routes.add(Route.post("/api/strategies/{id}/publish",
+            com.jujin.harness.app.factor.StrategyHandlers.PublishVersion.class));
+        routes.add(Route.post("/api/strategies/{id}/retire",
+            com.jujin.harness.app.factor.StrategyHandlers.RetireVersion.class));
         routes.add(Route.post("/api/backtest/calibrate", BacktestHandlers.BacktestCalibrate.class));
         routes.add(Route.get("/api/backtest/calibrate", BacktestHandlers.BacktestCalibrateList.class));
         routes.add(Route.get("/api/calibration/proposals", BacktestHandlers.CalibrationProposalsList.class));

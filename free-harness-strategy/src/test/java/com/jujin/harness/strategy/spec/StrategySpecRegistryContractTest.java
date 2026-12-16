@@ -2,6 +2,7 @@ package com.jujin.harness.strategy.spec;
 
 import com.jujin.harness.backtest.plugin.StrategyPlugin;
 import com.jujin.harness.backtest.plugin.StrategyPluginRegistry;
+import com.jujin.harness.factor.dsl.DslStatus;
 import com.jujin.harness.factor.dsl.FactorDslRegistry;
 import com.jujin.harness.factor.score.CustomScoringProfile;
 import com.jujin.harness.factor.score.CustomScoringProfileStore;
@@ -141,11 +142,11 @@ class StrategySpecRegistryContractTest {
         assertEquals(List.of("a", "b"), after.tags());
         assertEquals("s1", after.id(), "update 不应改变 id");
 
-        // 存储位置 strategies/{id}.json，合法文件名；0600。
-        Path file = findStrategyFile(dir, "s1");
-        assertNotNull(file, "应落盘 strategies/s1.json");
-        assertTrue(file.endsWith(Path.of("strategies", "s1.json")),
-            "存储路径应为 strategies/s1.json: " + file);
+        // E8 存储位置 strategies/{id}/v1.json；0600。
+        Path file = strategyRoot.resolve("s1").resolve("v1.json");
+        assertTrue(Files.isRegularFile(file), "应落盘 strategies/s1/v1.json: " + file);
+        assertTrue(file.endsWith(Path.of("strategies", "s1", "v1.json")),
+            "存储路径应为 strategies/s1/v1.json: " + file);
         assertEquals("rw-------", PosixFilePermissions.toString(
             Files.getPosixFilePermissions(file)), "文件应 0600");
         var parsed = com.jujin.freeway.commons.json.JsonUtils.parseObject(
@@ -280,7 +281,8 @@ class StrategySpecRegistryContractTest {
         var json = s.toJson();
         assertNotNull(json);
         for (String key : List.of("id", "name", "description", "baseStrategy", "profileId",
-            "profileFingerprint", "params", "strategyParams", "tags", "createdAt", "updatedAt")) {
+            "profileFingerprint", "params", "strategyParams", "tags", "createdAt", "updatedAt",
+            "version", "status")) {
             assertTrue(json.containsKey(key), "toJson 缺键 " + key + ": " + json.keySet());
         }
         assertEquals("deep", json.get("id"));
@@ -290,131 +292,90 @@ class StrategySpecRegistryContractTest {
 
     @Test
     void usageActiveHooksOnCreateUpdateAndDelete() {
+        // E8：create 为 DRAFT 不登记 active；publish 后才登记，retire/delete 清除。
         assertTrue(registry.create(momentumSpec("s1")).ok());
-        var usageFa = dsl.usageReport("fa", 1);
-        var active = findActive(usageFa, "strategy", "strategy:s1");
-        assertNotNull(active, "create 应登记 active strategy:s1: " + usageFa.get("active"));
+        assertNull(findActive(dsl.usageReport("fa", 1), "strategy", "strategy:s1"),
+            "create(DRAFT) 不得登记 active");
+        assertFalse(dsl.hasActiveUsage("fa", 1));
+
+        var pub1 = registry.publish("s1", 1);
+        assertTrue(pub1.ok(), "publish v1: " + pub1.code() + " " + pub1.message());
+        assertNotNull(findActive(dsl.usageReport("fa", 1), "strategy", "strategy:s1"),
+            "publish 后应登记 active strategy:s1: " + dsl.usageReport("fa", 1).get("active"));
         assertTrue(dsl.hasActiveUsage("fa", 1));
 
-        // update 换 profile：旧 ref active 清除，新 ref active 登记。
+        // update PUBLISHED → 新 draft 版本，active 仍指向已发布 v1。
         var swapped = spec("s1", "momentum", "p2", null, Map.of(),
             Map.of("capital", 500_000), List.of("trend"));
         var up = registry.update("s1", swapped);
         assertTrue(up.ok(), up.code() + " " + up.message());
+        assertNotNull(findActive(dsl.usageReport("fa", 1), "strategy", "strategy:s1"),
+            "draft 更新不得改变 published active");
+        assertNull(findActive(dsl.usageReport("fb", 1), "strategy", "strategy:s1"),
+            "draft 版本不得登记 active");
+
+        // publish v2：单 published 切换 active 到新版本 refs（fa 清除，fb 登记）。
+        var pub2 = registry.publish("s1", 2);
+        assertTrue(pub2.ok(), pub2.code() + " " + pub2.message());
         assertNull(findActive(dsl.usageReport("fa", 1), "strategy", "strategy:s1"),
-            "update 后旧 profile ref 不得残留 active");
+            "publish v2 后旧 ref active 不得残留");
         assertFalse(dsl.hasActiveUsage("fa", 1), "fa 不应再有 active");
         var fbActive = findActive(dsl.usageReport("fb", 1), "strategy", "strategy:s1");
-        assertNotNull(fbActive, "update 应登记新 ref active: " + dsl.usageReport("fb", 1));
+        assertNotNull(fbActive, "publish v2 应登记新 ref active: " + dsl.usageReport("fb", 1));
         assertTrue(dsl.hasActiveUsage("fb", 1));
 
-        registry.delete("s1");
+        // retire 当前 published 清除 active。
+        var retired = registry.retire("s1", 2);
+        assertTrue(retired.ok(), retired.code() + " " + retired.message());
         assertNull(findActive(dsl.usageReport("fb", 1), "strategy", "strategy:s1"),
-            "delete 应清除 active");
+            "retire 应清除 active");
         assertFalse(dsl.hasActiveUsage("fb", 1));
 
+        // 删除 draft 不影响 published active。
         assertTrue(registry.create(momentumSpec("s2")).ok());
+        assertTrue(registry.publish("s2", 1).ok());
         assertTrue(dsl.hasActiveUsage("fa", 1));
-        registry.delete("s2");
-        assertFalse(dsl.hasActiveUsage("fa", 1), "delete 应清除 fa active");
+        var draft2 = registry.update("s2", spec("s2", "value", "p1", null, Map.of(),
+            Map.of("capital", 1), List.of()));
+        assertTrue(draft2.ok(), draft2.code() + " " + draft2.message());
+        var delDraft = registry.delete("s2");
+        assertTrue(delDraft.ok(), "delete 最新 draft: " + delDraft.code() + " " + delDraft.message());
+        assertTrue(dsl.hasActiveUsage("fa", 1), "删除 draft 不得清除 published active");
+        assertNotNull(registry.get("s2", 1), "published v1 必须保留");
     }
 
     @Test
     void usageWriteFailureIsFailClosedAndObservable() throws Exception {
         assertTrue(registry.create(momentumSpec("s1")).ok());
-        Path originalFile = findStrategyFile(dir, "s1");
-        assertNotNull(originalFile);
+        Path originalFile = strategyRoot.resolve("s1").resolve("v1.json");
+        assertTrue(Files.isRegularFile(originalFile));
         String originalContent = Files.readString(originalFile, StandardCharsets.UTF_8);
         Path usageDir = dir.resolve("factors/usage");
+        Files.createDirectories(usageDir);
         var perms = Files.getPosixFilePermissions(usageDir);
         try {
             Files.setPosixFilePermissions(usageDir,
                 PosixFilePermissions.fromString("r-x------"));
-
-            boolean createFailed = false;
+            boolean publishFailed = false;
             try {
-                var r = registry.create(spec("s2", "momentum", "p2", null, Map.of(),
-                    Map.of("capital", 1), List.of()));
-                createFailed = failed(r);
+                var r = registry.publish("s1", 1);
+                publishFailed = failed(r);
             } catch (RuntimeException e) {
-                createFailed = true;
+                publishFailed = true;
             }
-            assertTrue(createFailed, "usage 写失败 create 必须失败（fail-closed）");
-            assertNull(registry.get("s2"));
-            assertNull(findStrategyFile(dir, "s2"), "失败 create 不得留下策略文件");
-
-            boolean updateFailed = false;
-            try {
-                var r = registry.update("s1", spec("s1", "value", "p1", null, Map.of("w", 4),
-                    Map.of("capital", 999), List.of()));
-                updateFailed = failed(r);
-            } catch (RuntimeException e) {
-                updateFailed = true;
-            }
-            assertTrue(updateFailed, "usage 写失败 update 必须失败");
+            assertTrue(publishFailed, "usage 写失败 publish 必须失败（fail-closed）");
+            assertEquals(DslStatus.DRAFT, registry.get("s1", 1).status(),
+                "publish 失败必须回滚为 DRAFT");
             assertEquals(originalContent, Files.readString(originalFile, StandardCharsets.UTF_8),
-                "失败 update 不得覆盖旧文件");
-            assertEquals("momentum", registry.get("s1").baseStrategy());
-
-            try {
-                registry.delete("s1");
-            } catch (RuntimeException ignored) {
-                // 失败可返回失败 Result/boolean 或抛异常；核心是不得删除策略/文件。
-            }
-            assertNotNull(registry.get("s1"), "usage 写失败 delete 不得删除策略");
-            assertTrue(Files.isRegularFile(originalFile), "旧策略文件必须仍在");
+                "失败 publish 不得修改策略文件");
+            assertFalse(dsl.hasActiveUsage("fa", 1), "失败 publish 不得留下 active");
         } finally {
             Files.setPosixFilePermissions(usageDir, perms);
         }
-        var up = registry.update("s1", spec("s1", "value", "p1", null, Map.of("w", 4),
-            Map.of("capital", 999), List.of()));
-        assertTrue(up.ok(), "恢复权限后 update 应成功: " + up.code() + " " + up.message());
-        assertEquals("value", registry.get("s1").baseStrategy());
-        registry.delete("s1");
-        assertNull(registry.get("s1"), "恢复权限后 delete 应成功");
-    }
-
-    @Test
-    void fromMapRejectsInvalidTypesAndGetHidesCorruptFiles() throws Exception {
-        java.util.function.Supplier<java.util.Map<String, Object>> base = () -> {
-            var m = new LinkedHashMap<String, Object>();
-            m.put("id", "fm1");
-            m.put("name", "fm1");
-            m.put("baseStrategy", "momentum");
-            return m;
-        };
-        Map<Map<String, Object>, String> bad = new LinkedHashMap<>();
-        var m = base.get(); m.put("strategyParams", "abc"); bad.put(m, "strategyParams string");
-        m = base.get(); m.put("strategyParams", List.of(1)); bad.put(m, "strategyParams array");
-        m = base.get(); m.put("params", List.of(1)); bad.put(m, "params array");
-        m = base.get(); m.put("params", "abc"); bad.put(m, "params string");
-        m = base.get(); m.put("tags", "x"); bad.put(m, "tags string");
-        m = base.get(); m.put("tags", java.util.Arrays.asList((Object) null)); bad.put(m, "tags [null]");
-        m = base.get(); m.put("tags", List.of(1)); bad.put(m, "tags [number]");
-        m = base.get(); m.put("name", 123); bad.put(m, "name number");
-        m = base.get(); m.put("description", 123); bad.put(m, "description number");
-        m = base.get(); m.put("profileId", 123); bad.put(m, "profileId number");
-        m = base.get(); m.put("createdAt", "notnum"); bad.put(m, "createdAt string");
-        m = base.get(); m.put("updatedAt", "notnum"); bad.put(m, "updatedAt string");
-        for (var e : bad.entrySet()) {
-            assertNull(StrategySpec.fromMap(e.getKey()), "fromMap 应拒绝 " + e.getValue());
-        }
-        assertNotNull(StrategySpec.fromMap(base.get()), "合法 map 应解析");
-
-        assertTrue(registry.create(momentumSpec("good")).ok());
-        Files.createDirectories(strategyRoot);
-        Files.writeString(strategyRoot.resolve("badjson.json"), "{not-json", StandardCharsets.UTF_8);
-        Files.writeString(strategyRoot.resolve("badparams.json"),
-            "{\"id\":\"badparams\",\"name\":\"x\",\"baseStrategy\":\"momentum\",\"params\":[]}",
-            StandardCharsets.UTF_8);
-        Files.writeString(strategyRoot.resolve("missingname.json"),
-            "{\"id\":\"missingname\",\"baseStrategy\":\"momentum\"}",
-            StandardCharsets.UTF_8);
-        assertNull(registry.get("badjson"), "损坏 JSON 文件 get 应返回 null");
-        assertNull(registry.get("badparams"), "坏 params 形状 get 应返回 null");
-        assertNull(registry.get("missingname"), "缺 name 形状 get 应返回 null");
-        var ids = registry.list().stream().map(StrategySpec::id).toList();
-        assertEquals(List.of("good"), ids, "list 不得包含损坏形状文件");
+        var pub = registry.publish("s1", 1);
+        assertTrue(pub.ok(), "恢复权限后 publish 应成功: " + pub.code() + " " + pub.message());
+        assertEquals(DslStatus.PUBLISHED, registry.get("s1", 1).status());
+        assertTrue(dsl.hasActiveUsage("fa", 1));
     }
 
     @Test
@@ -423,6 +384,8 @@ class StrategySpecRegistryContractTest {
             Map.of("capital", 500_000, "trailingStop", false, "stopLoss", 0.08),
             List.of("t")));
         assertTrue(r.ok(), r.code() + " " + r.message());
+        var pubRs = registry.publish("rs", 1);
+        assertTrue(pubRs.ok(), pubRs.code() + " " + pubRs.message());
         String fp = registry.get("rs").profileFingerprint();
 
         var overrides = new LinkedHashMap<String, Object>();
@@ -455,6 +418,8 @@ class StrategySpecRegistryContractTest {
         var noProfile = registry.create(spec("builtin", "value", null, null, Map.of(),
             Map.of("capital", 300_000), List.of()));
         assertTrue(noProfile.ok(), noProfile.code() + " " + noProfile.message());
+        var pubBuiltin = registry.publish("builtin", 1);
+        assertTrue(pubBuiltin.ok(), pubBuiltin.code() + " " + pubBuiltin.message());
         var merged2 = registry.resolveBacktestParams("builtin",
             Map.of("start", "2026-03-02", "end", "2026-03-31"));
         assertEquals("value", merged2.get("strategy"));

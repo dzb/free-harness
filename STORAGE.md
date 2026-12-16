@@ -44,7 +44,9 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 │   └── attachments/{userId}/          #   chat 附件（chat 附件支持；内容不进会话历史）
 ├── profiles/{userId}.json             # 用户画像
 ├── audit/factors.jsonl                # E5c-3 DSL 审计（created/validated/published/...；0600；含 actor/sourceLength，不含 source）
-├── strategies/{id}.json               # E6 StrategySpec 策略规格（0600 原子写）
+├── strategies/{id}/v{version}.json    # E6/E8 StrategySpec 版本文件（0600 原子写；旧 strategies/{id}.json 兼容只读视为 v1/PUBLISHED）
+├── strategies/tombstones.jsonl        # E8 策略 GC purge tombstone（0600 追加）
+├── audit/strategies.jsonl             # E8 策略生命周期审计（created/updated/version_created/published/retired/deleted/purged；0600；无源码）
 ├── factors/                           # 因子 DSL 资产（registry.json + custom/{id}/v*.json；0600）
 │   ├── profiles/{id}.json             # E3 自定义评分画像（0600）
 │   ├── usage/{id}.json                # E5c-3 引用索引（active/historical，0600）

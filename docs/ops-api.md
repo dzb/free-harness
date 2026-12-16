@@ -156,13 +156,21 @@ curl -s "$BASE/api/data/backfill/progress"
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/strategies` | 列表 `{ok,count,strategies}`（AdminAuth.requireStrict） |
-| POST | `/api/strategies` | 创建策略规格 201 `{ok,strategy}`；重复 409；非法 400 |
-| GET | `/api/strategies/{id}` | 详情 / 404 |
-| PUT | `/api/strategies/{id}` | 更新 200；不存在 404；body id 不一致/非法 400 |
-| DELETE | `/api/strategies/{id}` | 删除 `{ok,deleted:true}` / 404 |
+| GET | `/api/strategies` | 全部 id 所有版本 `{ok,count,strategies}`（AdminAuth.requireStrict） |
+| POST | `/api/strategies` | 创建 v1 DRAFT 201 `{ok,strategy}`；重复 id 409；非法 400 |
+| GET | `/api/strategies/{id}?version=N` | 缺省最新版本 / 指定版本；不存在 404 |
+| PUT | `/api/strategies/{id}` | 最新为 DRAFT 原地改，否则新建下一 DRAFT 版本；200；不存在 404；body id 不一致/非法 400 |
+| DELETE | `/api/strategies/{id}` | 仅删最新 DRAFT（非 DRAFT 400）；`{ok,deleted:true}` / 404 |
+| POST | `/api/strategies/{id}/versions` | 基于最新版本叠加 body 字段新建下一 DRAFT（body 可空）201 |
+| POST | `/api/strategies/{id}/publish[?version=N]` | 缺省最新 DRAFT → PUBLISHED；同 id 其它 PUBLISHED 自动 DEPRECATED；同步 active usage |
+| POST | `/api/strategies/{id}/retire[?version=N]` | PUBLISHED/DEPRECATED → RETIRED；退役当前 PUBLISHED 清 active |
+| GET | `/api/strategies/gc/preview` | GC 预演 `{generatedAt,candidates,counts}`（DRAFT 过期 delete / RETIRED 过期 purge；保留期 `strategy.gc.draftDays=30`/`retiredDays=365`） |
+| POST | `/api/strategies/gc` | body `{dryRun:boolean[,actor]}`（必须显式 boolean，否则 400）→ `{dryRun,candidates,applied,warnings,errors}` |
 
 单策略回测 `POST /api/backtest/run` / `POST /api/backtest/jobs` / `submit_backtest` 支持可选
-`strategySpecId`：提交时解析 `resolveBacktestParams`（未知策略或覆盖受控键 strategy/profileId/
+`strategySpecId`：支持 `id`（默认最新 PUBLISHED）或 `id@N`（必须 PUBLISHED）；提交时解析
+`resolveBacktestParams`（无 published/未知/版本非 PUBLISHED 或覆盖受控键 strategy/profileId/
 profileFingerprint/params → 400，不创建 job/usage），解析结果固定进入 job（baseStrategy、画像
-pin、params、strategyParams + 运行 overrides）；`/api/backtest/multi` 暂不支持 strategySpecId。
+pin、params、strategyParams + 运行 overrides），job/多策略结果 `strategySpecId` 保留请求 ref。
+`/api/backtest/multi` 使用 `strategySpecIds`（1–8 个 specRef，同样要求 PUBLISHED；单数
+strategySpecId 仍 400）。
