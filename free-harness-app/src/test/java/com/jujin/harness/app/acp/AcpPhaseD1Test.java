@@ -75,7 +75,7 @@ class AcpPhaseD1Test {
 
         @Override public void cancel(String chatSessionId) {
             cancelled.add(chatSessionId);
-            release.countDown();
+            // 由测试在断言 cancel notification 无回包后显式 release，避免与结果输出竞态。
         }
 
         @Override public void close(String chatSessionId) {
