@@ -932,7 +932,9 @@ async function submitEdit(i: number) {
     }
     const data = await res.json().catch(() => ({}))
     if (data.persisted === false) {
-      messageApi.warning('截断未落盘：重启前若没有成功写盘，旧消息可能恢复')
+      // 服务端已回滚内存：不得继续本地截断或发送，否则前后端历史分叉。
+      messageApi.warning('截断未落盘：已保留原消息，请重试')
+      return
     }
   } catch { messageApi.warning('截断失败（网络）'); return }
   editingIndex.value = null
@@ -1362,7 +1364,9 @@ async function regenerate() {
     serverText = data.message || text
     attachmentIds = Array.isArray(data.attachmentIds) ? data.attachmentIds : []
     if (data.persisted === false) {
-      messageApi.warning('重新生成前的截断未落盘：重启前若没有成功写盘，旧消息可能恢复')
+      // 服务端回滚内存，保留原消息；不得继续丢弃本地回复或发起生成。
+      messageApi.warning('重新生成前的截断未落盘：已保留原消息，请重试')
+      return
     }
   } catch { messageApi.warning('重新生成失败（网络）'); return }
   messages.value.splice(messages.value.length - 1, 1)   // 丢弃旧回复

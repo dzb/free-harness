@@ -75,7 +75,7 @@ Track D  Protocol & Isolation
 
 Track E  Research Factor Lab
   E1 Factor DSL registry + factor_create/validate/get/list   ✅
-  E2 factor_run + DefaultCustomFactorScorer（500 code cap）  ✅
+  E2 factor_run + DefaultCustomFactorScorer（E5a 后 6000 codes） ✅
   E3 screen_factor + custom profile 接入 BatchScoreEngine     ✅
   E4 factor_run 状态持久化 + 重启恢复                         ✅
   E5a 全市场自定义因子面板 + partial 过滤                     ✅

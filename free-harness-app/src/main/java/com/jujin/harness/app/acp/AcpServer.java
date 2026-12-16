@@ -83,7 +83,7 @@ final class AcpServer {
         caps.put("mcpCapabilities", Map.of("stdio", false, "http", false));
         var agentInfo = new LinkedHashMap<String, Object>();
         agentInfo.put("name", "free-harness");
-        agentInfo.put("version", "0.1.11");
+        agentInfo.put("version", com.jujin.harness.app.BuildInfo.current().version());
         var result = new LinkedHashMap<String, Object>();
         result.put("protocolVersion", AcpProtocol.VERSION);
         result.put("agentCapabilities", caps);

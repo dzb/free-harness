@@ -469,9 +469,9 @@ describe('ChatPanel', () => {
     const regenIdx = calls.findIndex(([url]) => String(url).includes('/api/chat/session/regenerate'))
     const streamIdx = calls.findIndex(([url]) => String(url) === '/api/chat/stream')
     expect(regenIdx).toBeGreaterThanOrEqual(0)
-    expect(streamIdx).toBeGreaterThan(regenIdx)
-    expect(JSON.parse(String(calls[streamIdx][1]?.body)).message).toBe('旧问题')
+    expect(streamIdx).toBe(-1)
     expect(document.body.textContent).toContain('重新生成前的截断未落盘')
+    expect(document.body.textContent).toContain('旧回答')
     stream.close()
     wrapper.unmount()
   })
@@ -584,7 +584,7 @@ describe('ChatPanel', () => {
     wrapper.unmount()
   })
 
-  it('编辑重发：先按 content+index 截断，再发送新文本', async () => {
+  it('编辑重发 persisted=false：截断请求带 content+index，保留原消息不发送', async () => {
     const stream = new ControlledSse()
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input)
@@ -624,11 +624,10 @@ describe('ChatPanel', () => {
     const cutUrl = new URL(String(cut![0]), 'http://localhost')
     expect(cutUrl.searchParams.get('content')).toBe('要编辑')
     expect(cutUrl.searchParams.get('index')).toBe('2')
-    const cutCall = calls.indexOf(cut!)
     const streamIdx = calls.findIndex(([url]) => String(url) === '/api/chat/stream')
-    expect(streamIdx).toBeGreaterThan(cutCall)
-    expect(JSON.parse(String(calls[streamIdx][1]?.body)).message).toBe('改后的问题')
+    expect(streamIdx).toBe(-1)
     expect(document.body.textContent).toContain('截断未落盘')
+    expect(document.body.textContent).toContain('答二')
     stream.close()
     wrapper.unmount()
   })

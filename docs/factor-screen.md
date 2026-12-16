@@ -212,8 +212,8 @@ custom ref `{custom:fa@1:{w:10}}`，与 factor_run/回测同义），executor �
   `factor.gc.*Days` 默认 90/180/365/730/730；retired/deleted → purge 写
   `tombstones.jsonl` 并删 artifact 文件、保留 registry tombstone）；`deprecate` reason 必填、
   `retire/delete` 有 active 引用返回 `IN_USE`。
-- 引用登记：`CustomScoringProfileStore(root, registry)` create/update 登记 active
-  `scoring-profile/profile:<id>`（fail-open（WARN 日志）；1 参构造 registry=null）；回测
+- 引用登记：`CustomScoringProfileStore(root, registry)` create/update/delete 登记/清理 active
+  `scoring-profile/profile:<id>`（fail-closed：写入前校验 refs，usage 失败回滚画像文件并抛可观测异常；1 参构造 registry=null）；回测
   submit/同步 execute 登记 historical `backtest-run`；全市场 factor_run 写面板后登记
   historical `factor-panel`。
 - HTTP（AdminAuth.requireStrict，不新增 chat 工具，工具面仍 89）：`/api/factors`（列表/创建）、
@@ -228,9 +228,9 @@ custom ref `{custom:fa@1:{w:10}}`，与 factor_run/回测同义），executor �
   profileFingerprint/params → 非法 IAE → HTTP 400，不创建 job、不登记 usage）；Job 固定保存该
   `PinnedProfile` 快照（含不可变 profilePin），所有策略执行共用同一 pin，运行中 PUT 修改画像
   不影响该 job。
-- 每策略调用 `BacktestRunService.executePinned(p, pinned, "backtest:"+jobId+":"+sid)`：
-  结果经 `BacktestResult.withProfilePin` 落盘（multi 结果文件含 `profilePin`）；usage 每策略一条
-  historical `backtest-run / backtest:<jobId>:<strategy>`（active=false），无额外 sync 记录。
+- 每策略调用 `BacktestRunService.executePinned(p, pinned)` 执行，结果经
+  `BacktestResult.withProfilePin` 落盘（multi 结果文件含 `profilePin`）；仅在结果落盘成功后登记
+  usage 一条 historical `backtest-run / backtest:<jobId>:<strategy>`（失败不登记，active=false），无额外 sync 记录。
 - Job `toJson` 增加 `profileId`、`profileFingerprint`、`profilePin`（无画像 null）；`GET
   /api/backtest/multi/{id}` 返回新字段。`POST /api/backtest/multi` 转发 `profileId/profileFingerprint/
   params`（query 或 JSON body；错误映射 IAE 400 / ISE 409 / 其他 500）。

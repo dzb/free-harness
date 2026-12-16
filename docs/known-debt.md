@@ -14,8 +14,8 @@
 
 ### D1. JUnit 并行默认关闭，`@ResourceLock` 只是防御性标注
 
-- **现状**：仓库没有 `junit-platform.properties`，jeno 测试执行器按串行运行。只有
-  `AgentAppSmokeTest` / `ChatTruncateSealTest` 标了
+- **现状**：仓库没有 `junit-platform.properties`，jeno 测试执行器按串行运行。部分测试
+  （`AgentAppSmokeTest`、`ChatTruncateSealTest` 及 E3/E5–E8 若干新契约测试）标了
   `@ResourceLock(Resources.SYSTEM_PROPERTIES)`；全仓仍有二十多个测试类会改
   `harness.*`、`freeway.*`、`user.home` 等系统属性，部分用 `clearProperty` 而不是恢复原值。
 - **影响**：一旦启用 JUnit 并行，未加锁的测试会与 smoke 沙箱交换属性，可能把测试写到
@@ -30,37 +30,10 @@
   `XDG_CONFIG_HOME`、`user.home` 等仍会影响 `AppConfigLoaderTest` /
   `ConfigBootstrapTest` / `AdminAuthTest` 等既有测试；这些测试不在 smoke 的 guard 内。
 - **影响**：开发者 shell 导出真实配置目录或数据库地址时，测试可能读到真实
-  `config.toml` / 数据库；billing 恢复后的 clean CI 不会复现本机问题。
+  `config.toml` / 数据库；clean CI 不会复现本机问题。
 - **退出条件**：统一测试沙箱夹具，覆盖全部会改变 `DataLayout` / `ConfigCascade` 输入的
   env；clean-env 命令纳入 CI。
 
-### D3. smoke 在同一 JVM 启动两次完整 composition
-
-- **现状**：`AgentAppSmokeTest` 为隔离 truncate 约定拆成两个 `@Test`，每个都启动 14 个
-  模块的容器。当前串行安全；采集、限流、维护窗口等进程级静态量在两次 boot 间不会归零。
-- **影响**：若未来任一 smoke 路径开始触网、采集或进入维护窗口，第二个 boot 会继承
-  第一个的状态；测试时长也约翻倍。
-- **退出条件**：需要覆盖这些路径时，为进程级静态量提供测试重置，或改为每次 fork 新 JVM。
-
-## 会话历史 / journal
-
-### D7. `recoverIncompleteRuns` 仍是 check-then-act
-
-- **现状**：`ChatAgent` 先检查 `sessionRuns.active(sessionId) == null`，再扫描 journal 文件；
-  两步之间新 run 可能刚创建 journal。
-- **影响**：极小窗口内会把正在生成的 journal 当作上次中断恢复，追加一条重复的
-  「上次运行中断」。
-- **退出条件**：按 session 的 journal 锁，或把 active 检查下沉到
-  `ChatRunJournal.start/recover` 的同一临界区。
-
-### D10. HITL 挂起 run 的 journal 按已收尾处理
-
-- **现状**：`ApprovalResponse` 不落 assistant 消息，`ActiveRun.lastAppendPersisted` 默认
-  true，`finally` 会写 `end:closed`。
-- **影响**：挂起前已流出的正文不会靠 journal 恢复；审批态由 `hitl-pending` 重建。
-- **退出条件**：明确区分 `closed` / `suspended`，需要恢复挂起前增量时再实现。
-
-## 会话 HTTP / UI
 
 ## 产品/其他
 

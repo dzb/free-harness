@@ -31,6 +31,7 @@ trap cleanup EXIT
 
 echo "[1/3] 沙箱启动 $JAR（data=$DATA app=$APP）"
 java -Dharness.data.dir="$DATA" -Dharness.app.dir="$APP" \
+     -Dharness.runtime.dir="$DATA/runtime" -Dharness.log.dir="$SB/logs" \
      -Duser.home="$SB" -XX:+UseZGC -Xmx512m -jar "$JAR" >"$LOG" 2>&1 &
 JPID=$!
 

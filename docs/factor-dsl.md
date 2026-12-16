@@ -1,6 +1,6 @@
 # 因子 DSL v1 设计
 
-> 状态：**v1 部分实现**（2026-12-14）：`factor_create`/`factor_validate`/`factor_get`/`factor_list` 已接入；E2 的 `factor_run` 与自定义评分器已接入，`screen_factor` 与自定义评分筛选已接入；因子面板/回测链路尚未完成。
+> 状态：**v1 已落地（E1–E7，2026-12-16）**：`factor_create`/`factor_validate`/`factor_get`/`factor_list`、`factor_run`/状态/取消、`screen_factor`、自定义评分与全市场 PIT 面板、自定义画像回测（单策略/多策略）均已接入；生命周期/GC 见 `docs/dsl-lifecycle.md`，策略规格见 `docs/strategy-spec.md`。
 > 范围：Agent 在对话中设计、校验、保存**因子表达式**；不包含任意 Python/JS 脚本执行，
 > 也不包含自定义策略的完整执行规则。
 > 目标：把“用户描述 → Agent 写 DSL → 静态校验 → 样本数据校验 → 保存 draft”做成
@@ -514,7 +514,7 @@ factor_validate
 - 求值在宿主进程内，但只执行白名单 AST；**不调用 shell、不加载用户类、不反射**。
 - 截面函数按 `date` 分组；时间序列按 `code` 分组；两者不混用。
 - `factor_run` 已在 E2 接入异步 job（E5a 批算上限 6000 个代码，日期按 50 个交易日分批；显式 codes 可限定）；`screen_factor` 已接 `CustomScreenService`。
-- 自定义评分已有 `DefaultCustomFactorScorer`，但尚未接入 `BatchScoreEngine`/因子面板；`CustomFactorPanelStore` 的面板 key 为
+- 自定义评分已经接入 `BatchScoreEngine`/`CustomScreenService`/`ScoringSignalProvider`（E5a–E7）；`CustomFactorPanelStore` 的面板 key 为
   `sourceHash + version + dslVersion + fieldRegistry + paramsHash + universe + dataRevision`。当前 draft
   **不可被评分/回测引用**，Agent 不得向用户承诺“已可用于评分”。
 
@@ -547,16 +547,15 @@ factor_validate
 
 ## 十三、非目标与后续
 
-本切片不做：
+明确不做（边界）：
 
 - 任意 Python/JS 脚本（需要 D2e Sandbox，另行设计）
-- 自定义策略执行规则（后续 `StrategySpec`）
-- 自动发布、因子市场
-- 全市场面板回填与 `ScoringProfile` 接入
+- 因子市场/公开分享/自动发布
+- 多租户认证与账户级授权（D13，单用户本地模型）
 
-后续优先级：
+已落地（E1–E8，2026-12-16）：
 
-1. `factor_run` + 自定义因子面板
-2. `StrategySpec` + `StrategyRegistry`
-3. 自定义 profile 接入评分/回测
-4. 只有确实需要任意脚本时，才引入 D2e Sandbox
+1. `factor_run` + 自定义因子面板（E2/E5a）
+2. `StrategySpec` + `StrategyRegistry` 版本化/生命周期/GC（E6–E8）
+3. 自定义 profile 接入评分/单策略/多策略回测（E3/E5b/E5c/E7）
+4. 只有确实需要任意脚本时，才引入 D2e Sandbox（当前不排期）

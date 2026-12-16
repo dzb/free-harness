@@ -306,6 +306,7 @@ class FactorRunStatusPersistenceContractTest {
         var svc = new DefaultFactorRunService(registry, new Fake(false), valuesRoot);
         String runId = svc.submit(request());
         assertEquals(FactorRunState.COMPLETED, awaitTerminal(svc, runId).state());
+        awaitStatusFile(valuesRoot, runId, FactorRunState.COMPLETED);
         assertFalse(svc.values(REF, D1).isEmpty());
         Path pointer = valuesRoot.resolve("latest")
             .resolve(DefaultFactorRunService.hashRef(REF) + ".json");

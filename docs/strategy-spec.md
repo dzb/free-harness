@@ -1,4 +1,4 @@
-# StrategySpec 策略规格（E6）
+# StrategySpec 策略规格（E6–E8）
 
 > 状态：已实现（E6/E8，2026-12-16）。模型/校验/版本化存储/生命周期/GC/HTTP/usage/回测解析见下；
 > 不执行任意策略逻辑，`baseStrategy` 委托 `StrategyPlugin` 插件。
@@ -25,11 +25,13 @@
 baseStrategy/strategyParams 白名单与标量类型）。无 `profileId` 时 `params` 必须空且
 `profileFingerprint` 必须为 null。
 
-## 存储
+## 存储（E8 版本化）
 
-- `strategies/{id}.json`（`DataLayout.strategiesDir()`：`dataRoot()/strategies`），0600 原子写
-  （`AtomicWrite.writePrivate` 写 pretty JSON）；根目录按需创建；损坏文件读取返回 null、列表忽略。
-- 单文件即可（无独立 registry 索引）。
+- `strategies/{id}/v{version}.json`（`DataLayout.strategiesDir()`：`dataRoot()/strategies`），0600 原子写
+  （`AtomicWrite.writePrivate` 写 pretty JSON）；旧 `strategies/{id}.json` 兼容只读视为 v1/PUBLISHED；
+  并发版本分配/发布由 `.locks/{id}.lock` + 原子占位协调。
+- tombstone 落 `strategies/tombstones.jsonl`；生命周期审计落同级 `audit/strategies.jsonl`；
+  损坏/版本不一致文件读取返回 null、列表忽略。
 
 ## StrategyRegistry
 
@@ -78,7 +80,6 @@ FactorDslRegistry dslRegistry)`；默认构造 `DataLayout.strategiesDir()`（�
 ## 边界
 
 - 只声明配置（baseStrategy 委托插件），不执行任意策略逻辑、不复制策略实现。
-- StrategySpec 暂不复用 DSL 生命周期版本/GC/audit（无版本号，仅单文件 CRUD + usage active）。
 - strategyParams 白名单为回测可运行参数（不含受控键 strategy/profileId/profileFingerprint/
   params/strategySpecId）；未知键/非标量/非有限数拒绝。
 

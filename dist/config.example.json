@@ -2,7 +2,7 @@
   "LLM_API_KEY": "",
   "LLM_BASE_URL": "https://api.deepseek.com/v1",
   "LLM_FAST_MODEL": "deepseek-v4-flash",
-  "LLM_DEEP_MODEL": "deepseek-v4-flash",
+  "LLM_DEEP_MODEL": "deepseek-v4-pro",
   "DIAGNOSIS_DEBATE_ROUNDS": 2,
   "LLM_FAST_MAX_TOKENS": 16384,
   "LLM_THINKING_MAX_TOKENS": 32768,

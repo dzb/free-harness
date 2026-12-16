@@ -11,7 +11,7 @@ SQLite；行情/财务等外部数据源经限流采集（腾讯/新浪/东财/�
   → PM 五档决策，产出投资计划、仓位与可观测的失效条件
 - **两种诊断形态**：对话诊股走 PM 编排（工具循环，落账本但标记 orchestration=pm-loop，
   不进正式序列）；正式诊断走固定 DAG（可复现，用于批量与回测对照）
-- **策略回测**：momentum / value / garp / aigu 四个内置策略，组合级回测、权重标定、回测 job 历史
+- **策略回测**：momentum / value / garp / aigu / aigu2 五个内置策略，组合级回测、权重标定、回测 job 历史
 - **批量评分与自选股每日诊断**；账户/持仓/成交；失效条件 → 验证账本 + 自动预警
 - **对话**：意图分流 + 工具循环 + 审批恢复（HITL）+ 会话目标（Goal）+ 文档 RAG（上传/网页片段检索）+ 多模态输入（图片/拍照/语音转文字）+ 崩溃可恢复的会话历史 + 完整设置页 + 暗/亮/跟随系统与强调色主题 + 对话/诊断/组合/回测导出 + 全局快捷键 + 跨会话消息搜索，可调用行情、组合、诊断历史、联网检索、MCP
 
@@ -19,10 +19,11 @@ SQLite；行情/财务等外部数据源经限流采集（腾讯/新浪/东财/�
 
 Java 25 + Freeway IoC（jeno 多模块，jeno 0.3.19）· SQLite（WAL）· Vue 3 + Vite 8（Web）· JLine 3（TUI）
 
-模块：`free-harness-agent`（域无关 agent 框架）· `free-harness-market`（行情/存储/共享原语）·
-`free-harness-infra`（web 检索/MCP/长期记忆）· `free-harness-strategy`（评分与策略插件）·
-`free-harness-diagnosis`（LLM 诊断）· `free-harness-backtest`（回测基座）·
-`free-harness-app`（入口/HTTP/chat/TUI，按域分 diagnosis/backtest/portfolio/ops）
+模块（9 个）：`free-harness-kernel`（数据布局/原子写/配置/脱敏）· `free-harness-agent`（域无关 agent 框架）·
+`free-harness-market`（行情/存储/共享原语）· `free-harness-infra`（web 检索/MCP/长期记忆）·
+`free-harness-strategy`（评分/策略插件/因子 DSL）· `free-harness-diagnosis`（LLM 诊断）·
+`free-harness-backtest`（回测基座）· `free-harness-app`（入口/HTTP/chat/TUI，按域分 diagnosis/backtest/portfolio/ops）·
+`free-harness-testkit`（测试共享 fixture，仅 dev）
 
 ## 构建与运行
 

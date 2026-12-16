@@ -37,7 +37,7 @@ public final class CustomScoringProfileStore {
 
     public CustomScoringProfileStore(Path root) { this(root, null); }
 
-    /** 带 registry：create/update/delete 同步登记/清除 scoring-profile active 引用（fail-open）。 */
+    /** 带 registry：create/update/delete 同步登记/清除 scoring-profile active 引用（fail-closed：失败回滚并抛异常）。 */
     public CustomScoringProfileStore(Path root,
             com.jujin.harness.factor.dsl.FactorDslRegistry registry) {
         this.root = root;

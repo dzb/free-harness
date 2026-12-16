@@ -71,7 +71,7 @@ cd free-harness-app && jeno run
 | `collect.tencent.minIntervalMs` | 腾讯全局限速的**基础间隔**（钳 200–5000）；显式配置才覆盖限流器（未配置沿用 `ratelimit.tencentMinIntervalMs`）。恢复期用 `-Dcollect.tencent.minIntervalMs=1000` 以 1 req/s 慢速补齐，避免把唯一可用入口打到 501 | `500` |
 | `collect.backfill.source` | 强制深补源：`tencent`/`eastmoney`/`tickflow`（空=按优先级自动） | 空 |
 | `collect.eastmoney.banWindowMs` | 东财（`source=eastmoney`）封禁恢复窗口，按 `(source, op)` 分槽、只作用于被记录失败的 op；钳 1 分钟–24 小时，到期重探仍失败 → 6h→12h→24h 顺延。2026-11-21 实测阻断为**单接口签名级**（`kline/get`、行业 `clist?fs=m:90+t:2` 被封；同 host 其它接口正常） | `21600000`（6h） |
-| `TICKFLOW_API_KEY` | TickFlow 深源密钥。优先读 `~/.free-harness/config.json`（600 权限），env/sysprop 兜底；**任何日志不输出** | 空（无 key 时 TickFlow 不可用） |
+| `TICKFLOW_API_KEY` | TickFlow 深源密钥。优先读 `DataLayout.configJson()`（legacy `~/.free-harness/config.json` / 新装 XDG 配置目录，600 权限），env/sysprop 兜底；**任何日志不输出** | 空（无 key 时 TickFlow 不可用） |
 | `minute.store.enabled` | 分钟线文件存储开关（`$DATA/store/minute`）；关闭时不读不写不建目录。分钟线只用于事后校验/诊断佐证，不影响回测 | `true` |
 
 ### 2. 诊断行为(全可选,有默认)
@@ -88,10 +88,10 @@ cd free-harness-app && jeno run
 | `SEARCH_API_BASE` | DeepSeek search/fetch 端点（与 LLM_BASE_URL 解耦——网关可能不代理） | `https://api.deepseek.com` |
 | `SEARCH_API_KEY` | search/fetch 专用 key。**不回退** `LLM_API_KEY`（搜索端点与 LLM 网关不是同一个服务，拿网关 key 打必然 401）；没配 → deepseek 后端跳过，只剩 ddg | 空 |
 | `MCP_ENABLED` | MCP 外部工具总开关 | `true` |
-| `MCP_CONFIG_FILE` | mcp.json 路径（空=缺省 `~/.free-harness/mcp.json`） | 空 |
+| `MCP_CONFIG_FILE` | mcp.json 路径（空=缺省 `DataLayout.mcpJson()`：legacy `~/.free-harness/mcp.json` / 新装 XDG 配置目录） | 空 |
 | `MCP_SERVERS` | 内联 MCP 配置 JSON（容器化部署；非空则忽略文件） | 空 |
 | `MCP_MAX_TOOLS` | MCP 工具数安全天花板（防失控；细粒度降级自动进行） | `200` |
-| `MCP_APPROVAL` | MCP 外部工具审批：`allow`（缺省，无审批 UI 前保证可用）/ `ask`（fail-closed，全部待审批） | `allow` |
+| `MCP_APPROVAL` | MCP 外部工具审批：`ask`（缺省，fail-closed，全部待审批）/ `allow`（显式放行只读与写入） | `ask` |
 | `freeway.data.universe.autoseed`（sysprop-only） | 启动时按 90% 覆盖率自愈采集域 universe（只增不删） | `true` |
 | `freeway.data.firstboot.skip`（sysprop-only） | 跳过首次启动自举（空库自动补基本面/新闻/资金流/公告） | `false` |
 | `MEMORY_MAX_ENTRIES` | 记忆最大条目数 | `50` |
@@ -297,7 +297,7 @@ com.jujin.harness.backtest.level = FINE
 | 10 | 环境变量 | `FREEWAY_` 前缀映射进 `freeway.*` 命名空间(如 `FREEWAY_HTTP_SERVER_PORT` → `freeway.http.server.port`) |
 | 15 | 应用补全 | `LLM_API_KEY` / `NOTIFY_WEBHOOK_URL` 经 `ConfigBootstrap` 全级联解析(含 `DEEPSEEK_API_KEY` 回退) |
 | 20 | 配置文件 | `application.*`(classpath → 工作目录 → profile 变体,热重载) |
-| 30 | 应用配置 | `~/.free-harness/config.toml`（优先）或 `config.json`(嵌套扁平 + `UPPER_SNAKE` 别名,最低层) |
+| 30 | 应用配置 | `DataLayout.configDir()` 下 `config.toml`（优先）或 `config.json`（legacy `~/.free-harness` / 新装 XDG，嵌套扁平 + `UPPER_SNAKE` 别名，最低层） |
 
 此外:
 
@@ -317,8 +317,10 @@ com.jujin.harness.backtest.level = FINE
 
 ```bash
 export LLM_API_KEY=sk-xxxx
-export LLM_DEEP_MODEL=deepseek-v4-pro
 export NOTIFY_WEBHOOK_URL=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx
+# 其余配置（含模型名/路径）请写 config.toml/config.json，或 JVM -D 传入：
+#   java -DLLM_DEEP_MODEL=deepseek-v4-pro ...
+# 裸环境变量仅 LLM_API_KEY / DEEPSEEK_API_KEY / SEARCH_API_KEY / NOTIFY_WEBHOOK_URL 等补全类生效。
 ```
 
 ### `~/.free-harness/config.json` 示例

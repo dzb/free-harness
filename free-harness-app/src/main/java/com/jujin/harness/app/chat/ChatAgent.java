@@ -1150,7 +1150,13 @@ public final class ChatAgent {
      */
     private void rememberAssistant(String sessionId, ChatResponse response) {
         if (sessionId == null || response == null
-            || response instanceof ChatResponse.ApprovalResponse) return;
+            || response instanceof ChatResponse.ApprovalResponse) {
+            if (response instanceof ChatResponse.ApprovalResponse) {
+                var current = coordinator.current();
+                if (current != null) current.markSuspended();
+            }
+            return;
+        }
         var blocks = blocksOf(response);
         if (!blocks.isEmpty()) {
             appendMessage(sessionId, ChatMessage.assistantOf(blocks));

@@ -27,6 +27,15 @@
 - 仓库 `dzb/free-harness` 由 private 转为 public，GitHub Actions 恢复可用。
 - 手工触发 `main` CI 全绿（structure / research / backend / frontend 4/4，run 49715597759）。
 
+## Unreleased — 全面审计修复（clean/consistency/solid）
+
+- 部署脚本 `dist/bin/start.sh`/`stop.sh` 与 DataLayout/XDG 路径对齐（runtime/logs/last-launch），移除废弃 store 目录；`setup.sh` 新装配置落 XDG 配置目录；`smoke-boot.sh` 固定 runtime/log 沙箱。
+- `MCP_APPROVAL` 文档/注释统一为缺省 `ask`；`docs/configuration.md` 修正裸 env 示例仅 API key 生效；`dist/config.example.json` deep 模型改回 `deepseek-v4-pro`。
+- D11 前端：truncate/regenerate `persisted=false` 时保留原消息并中止发送（与服务端内存回滚一致），更新 ChatPanel 单测。
+- D10 补全：ChatAgent HITL 挂起显式标记 `end:suspended`（此前仅 resume 路径标记）。
+- Docs 收口：factor-dsl/factor-screen/strategy-spec/known-debt/README 等更新至 E9；修 `.gitignore` 行内注释失效；多处脚本端口路径改读 `harness_layout.port_file_candidates()`；AcpServer 版本改读 BuildInfo；README 策略/模块清单校正；修正 factor 运行状态测试竞态。
+- 前端资源重建（sourceHash 更新），ChatPanel 单测 127 全绿。
+
 ## Unreleased — E9 剩余债务收口（D3/D6/D7/D9/D10/D12）
 
 - D3：`AgentAppSmokeTest` 截断/regenerate 契约与完整 composition 共用同一次启动，不再同 JVM 二次 boot。

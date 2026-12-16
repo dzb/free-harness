@@ -53,7 +53,7 @@ public final class McpExternalAbility implements Ability {
             + "（行情/基本面/新闻/资金流）无法回答时使用。工具集随 ~/.free-harness/mcp.json 配置变化。";
     }
 
-    /** MCP_APPROVAL=allow（缺省）全放行；ask = 全部待审批（cindy fail-closed）。 */
+    /** MCP_APPROVAL=ask（缺省）全部待审批（fail-closed）；allow = 显式放行。 */
     @Override
     public boolean autoAllow(String toolName, boolean readOnly) {
         return autoAllowWrites || readOnly;
