@@ -411,17 +411,16 @@ class AgentAppSmokeTest {
                 .GET().build(), HttpResponse.BodyHandlers.ofString());
             assertEquals(200, pfExport.statusCode(), pfExport.body());
             assertTrue(pfExport.body().contains("type,id,date,code"), pfExport.body());
+            truncatePersistenceContract(client, port, app, dir);
         } finally {
             app.close();   // 完整停机路径：scheduler exec / FlowDriver executor / 缓存 hook
         }
     }
 
-    @Test
-    void truncatePersistenceContract(@TempDir Path dir) throws Exception {
-        AppRuntime app = startApp(dir);
-        try {
-            int port = app.get(HttpServer.class).port();
-            var client = HttpClient.newHttpClient();
+    // D3：截断/regenerate 契约与完整 composition 共用同一次启动（不再同 JVM 二次 boot）。
+    private void truncatePersistenceContract(HttpClient client, int port, AppRuntime app,
+                                             Path dir) throws Exception {
+        {
             HttpResponse<String> newSession = client.send(HttpRequest.newBuilder(
                     URI.create("http://127.0.0.1:" + port
                         + "/api/chat/session/new?userId=local&accountId=default"))
@@ -519,8 +518,6 @@ class AgentAppSmokeTest {
             assertTrue(truncateIndex.body().contains("\"persisted\":true"),
                 truncateIndex.body());
 
-        } finally {
-            app.close();
         }
     }
 

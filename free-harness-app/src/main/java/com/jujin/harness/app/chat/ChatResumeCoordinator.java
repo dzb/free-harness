@@ -84,9 +84,13 @@ public final class ChatResumeCoordinator {
             journal = journals.start(peek.sessionId(),
                 resumeUser == null ? defaultUserId : resumeUser, "[审批恢复]");
             listener = journals.wrap(journal, listener);
-            return admitted(toolCallId, decision, sessionId, listener);
+            var response = admitted(toolCallId, decision, sessionId, listener);
+            if (response instanceof ChatAgent.ChatResponse.ApprovalResponse) {
+                run.markSuspended();
+            }
+            return response;
         } finally {
-            journals.finish(journal, sessionId, run.lastAppendPersisted());
+            journals.finish(journal, sessionId, run.lastAppendPersisted(), run.suspended());
             Thread.interrupted();
             coordinator.clearCurrent();
             run.close();

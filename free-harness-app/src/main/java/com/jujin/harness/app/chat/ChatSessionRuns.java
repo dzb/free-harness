@@ -45,10 +45,22 @@ public final class ChatSessionRuns {
      */
     public ActiveRun tryAcquire(String sessionId) {
         if (sessionId == null || sessionId.isBlank()) return null;
-        active(sessionId);   // 清理陈旧占位
-        var run = new ActiveRun(sessionId, "run-" + seq.incrementAndGet());
-        var prev = active.putIfAbsent(sessionId, run);
-        return prev == null ? run : null;
+        synchronized (active) {
+            active(sessionId);   // 清理陈旧占位
+            var run = new ActiveRun(sessionId, "run-" + seq.incrementAndGet());
+            var prev = active.putIfAbsent(sessionId, run);
+            return prev == null ? run : null;
+        }
+    }
+
+    /** D7：同一临界区内判定空闲并执行（恢复 journal 与新 run 占位互斥）。 */
+    public boolean ifIdle(String sessionId, Runnable action) {
+        if (sessionId == null || sessionId.isBlank() || action == null) return false;
+        synchronized (active) {
+            if (active(sessionId) != null) return false;
+            action.run();
+            return true;
+        }
     }
 
     /** 当前活跃运行；陈旧（异常退出未释放）占位在这里清理。 */
@@ -100,6 +112,7 @@ public final class ChatSessionRuns {
         private volatile boolean steerable;
         /** 最近一次历史追加是否真正落盘；决定 journal 收尾还是保留可恢复态。 */
         private volatile boolean lastAppendPersisted = true;
+        private volatile boolean suspended;
 
         private ActiveRun(String sessionId, String runId) {
             this.sessionId = sessionId;
@@ -113,6 +126,8 @@ public final class ChatSessionRuns {
         public boolean steerable() { return steerable; }
         public boolean lastAppendPersisted() { return lastAppendPersisted; }
         public void setLastAppendPersisted(boolean persisted) { lastAppendPersisted = persisted; }
+        public boolean suspended() { return suspended; }
+        public void markSuspended() { suspended = true; }
         /** 进入可插话路径（AgentRunner 工具循环）时置位；一旦置位在本 run 内保持。 */
         public void markSteerable() { steerable = true; }
 

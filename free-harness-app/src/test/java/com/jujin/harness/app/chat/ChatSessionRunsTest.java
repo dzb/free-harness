@@ -84,6 +84,20 @@ class ChatSessionRunsTest {
     }
 
     @Test
+    void ifIdleIsAtomicWithAcquire() {
+        var runs = new ChatSessionRuns();
+        var run = runs.tryAcquire("s1");
+        assertNotNull(run);
+        assertFalse(runs.ifIdle("s1", () -> fail("忙时不得执行恢复动作")),
+            "运行中 ifIdle 返回 false");
+        run.close();
+        var executed = new java.util.concurrent.atomic.AtomicBoolean();
+        assertTrue(runs.ifIdle("s1", () -> executed.set(true)));
+        assertTrue(executed.get());
+        assertNotNull(runs.tryAcquire("s1"), "ifIdle 结束后可正常占位");
+    }
+
+    @Test
     void unknownSessionIsIdle() {
         var runs = new ChatSessionRuns();
         assertFalse(runs.status("missing").busy());

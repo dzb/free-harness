@@ -55,6 +55,8 @@ public final class ChatSessionStore implements ChatSessionRepository {
 
     // sessionId -> metadata
     private final Map<String, SessionMetadata> sessionMetadata = new ConcurrentHashMap<>();
+    private final java.util.Set<String> metaWriteFailed =
+        java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /** 会话落盘目录（sessions/；null = 不落盘——测试用）。 */
     private final java.nio.file.Path persistDir;
@@ -393,10 +395,10 @@ public final class ChatSessionStore implements ChatSessionRepository {
      * 会话 json 只存消息数组（历史格式，不动）；多会话切换器需要跨重启的
      * 归属关系，sidecar 是最低侵入的载体（索引文件只指向"当前"会话）。
      */
-    private void writeMeta(String sessionId) {
-        if (persistDir == null) return;
+    private boolean writeMeta(String sessionId) {
+        if (persistDir == null) return true;
         var md = sessionMetadata.get(sessionId);
-        if (md == null) return;
+        if (md == null) return true;
         try {
             var o = new java.util.LinkedHashMap<String, Object>();
             o.put("userId", md.userId);
@@ -414,9 +416,23 @@ public final class ChatSessionStore implements ChatSessionRepository {
             com.jujin.harness.kernel.AtomicWrite.writeForce(
                 persistDir.resolve(safeName(sessionId) + ".meta.json"),
                 com.jujin.freeway.commons.json.JsonUtils.toJson(o));
+            metaWriteFailed.remove(sessionId);
+            return true;
         } catch (Exception e) {
+            metaWriteFailed.add(sessionId);
             LOG.warn("会话 {} meta 落盘失败（不影响对话）: {}", sessionId, e.getMessage());
+            return false;
         }
+    }
+
+    /** D6：最近一次 meta sidecar 写入是否成功（独立于主消息 persisted 的可观测状态）。 */
+    public boolean metaPersisted(String sessionId) {
+        return !metaWriteFailed.contains(sessionId);
+    }
+
+    /** D6：当前 meta 写失败待恢复的会话快照（测试/观测）。 */
+    public java.util.Set<String> metaWriteFailedSessions() {
+        return java.util.Set.copyOf(metaWriteFailed);
     }
 
     /** meta sidecar 读回（内存缺失时）；无 sidecar 的存量会话保持 null。 */

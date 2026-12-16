@@ -27,6 +27,16 @@
 - 仓库 `dzb/free-harness` 由 private 转为 public，GitHub Actions 恢复可用。
 - 手工触发 `main` CI 全绿（structure / research / backend / frontend 4/4，run 49715597759）。
 
+## Unreleased — E9 剩余债务收口（D3/D6/D7/D9/D10/D12）
+
+- D3：`AgentAppSmokeTest` 截断/regenerate 契约与完整 composition 共用同一次启动，不再同 JVM 二次 boot。
+- D6：`writeMeta` 返回结果并暴露 `metaPersisted(sessionId)` / `metaWriteFailedSessions()`；失败可观测。
+- D7：`ChatSessionRuns.ifIdle` 与 `tryAcquire` 同临界区，`recoverIncompleteRuns` 不再 check-then-act。
+- D9：run 收尾与读路径在会话空闲时对账 sidecar，孤儿文件不长期积累。
+- D10：HITL 挂起写 `end:suspended`（不再混为 closed），恢复扫描跳过。
+- D12：recover 标记写失败改为归档 `.marker-failed`，不删除 journal 审计。
+- 测试：meta 写失败独立状态、ifIdle 互斥、end:suspended 不可恢复；`docs/known-debt.md` 仅余 D1/D2/D13 与 TOCTOU 边界。
+
 ## Unreleased — 债务收口（D4/D5/D8/D11）
 
 - D4：`AgentAppSmokeTest` 对全部非受管 `freeway.*`/`harness.*` sysprop 做键值集合比对。

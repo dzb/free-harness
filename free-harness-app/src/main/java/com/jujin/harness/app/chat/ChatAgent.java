@@ -438,10 +438,12 @@ public final class ChatAgent {
                     com.jujin.harness.diagnosis.LlmErrors.classify(e)));
         }
         } finally {
-            journals.finish(journal, sessionId, run.lastAppendPersisted());
+            journals.finish(journal, sessionId, run.lastAppendPersisted(),
+                run.suspended());
             Thread.interrupted();   // 清掉 stop() 留下的中断位，避免污染复用的服务线程
             coordinator.clearCurrent();
             run.close();
+            reconcileSidecars(sessionId);
             maybeStartQueued(sessionId);
         }
         } finally {
@@ -1239,19 +1241,20 @@ public final class ChatAgent {
     public java.util.List<ChatMessage> messages(String sessionId) {
         recoverIncompleteRuns(sessionId);
         var messages = chatMemory.getMessages(sessionId);
-        // 懒对账：独立标记，不占 chat run 槽位（否则 status/queue 会看到幽灵 run）。
-        if (blockStore != null && coordinator.active(sessionId) == null
-            && sidecarReconciling.add(sessionId)) {
-            try {
-                if (coordinator.active(sessionId) == null && approvals.pending(sessionId).isEmpty()) {
-                    // 快照必须在标记内重取：不要用进入前的旧视图删新 sidecar。
-                    blockStore.reconcile(sessionId, chatMemory.getMessages(sessionId));
-                }
-            } finally {
-                sidecarReconciling.remove(sessionId);
-            }
-        }
+        reconcileSidecars(sessionId);
         return messages;
+    }
+
+    /** D9：会话空闲时对账 sidecar（读路径 + run 收尾都触发，孤儿不再长期积累）。 */
+    private void reconcileSidecars(String sessionId) {
+        if (blockStore == null || sessionId == null || sessionId.isBlank()) return;
+        if (!sidecarReconciling.add(sessionId)) return;
+        try {
+            coordinator.ifIdle(sessionId, () ->
+                blockStore.reconcile(sessionId, chatMemory.getMessages(sessionId)));
+        } finally {
+            sidecarReconciling.remove(sessionId);
+        }
     }
 
     /**
@@ -1260,16 +1263,17 @@ public final class ChatAgent {
      */
     private void recoverIncompleteRuns(String sessionId) {
         if (sessionsDir == null || sessionId == null || sessionId.isBlank()) return;
-        if (coordinator.active(sessionId) != null) return;
-        // 服务内部过滤本进程已 abandon 的 run（保留无 end 的 journal 给下次进程）
-        journals.recover(sessionId, r -> {
-            String head = "⚠️ 上次运行在生成中中断"
-                + (r.startedAt().isBlank() ? "" : "（开始于 " + r.startedAt() + "）")
-                + "。以下为已生成的部分内容：\n\n";
-            String tools = r.tools().isEmpty() ? ""
-                : "\n\n工具轨迹：\n- " + String.join("\n- ", r.tools());
-            return appendRecoveredMessage(sessionId, ChatMessage.assistant(head + r.text() + tools));
-        });
+        // D7：active 检查与 journal 扫描在同一临界区，防止新 run 刚创建 journal 被当成上次中断。
+        coordinator.ifIdle(sessionId, () ->
+            journals.recover(sessionId, r -> {
+                String head = "⚠️ 上次运行在生成中中断"
+                    + (r.startedAt().isBlank() ? "" : "（开始于 " + r.startedAt() + "）")
+                    + "。以下为已生成的部分内容：\n\n";
+                String tools = r.tools().isEmpty() ? ""
+                    : "\n\n工具轨迹：\n- " + String.join("\n- ", r.tools());
+                return appendRecoveredMessage(sessionId,
+                    ChatMessage.assistant(head + r.text() + tools));
+            }));
     }
 
     /** 显式新建会话并切为当前（多会话切换器）。 */

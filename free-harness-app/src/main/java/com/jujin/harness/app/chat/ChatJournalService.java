@@ -33,7 +33,17 @@ public final class ChatJournalService {
      * 等下次进程恢复），并写 abandon 标记。
      */
     public void finish(ChatRunJournal journal, String sessionId, boolean persisted) {
+        finish(journal, sessionId, persisted, false);
+    }
+
+    public void finish(ChatRunJournal journal, String sessionId, boolean persisted,
+                       boolean suspended) {
         if (journal == null || sessionId == null || sessionId.isBlank()) return;
+        if (suspended) {
+            // D10：HITL 挂起 run 明确记 end:suspended；审批态由 hitl-pending 恢复。
+            journal.finish("suspended");
+            return;
+        }
         if (persisted) {
             journal.finish("closed");
             return;

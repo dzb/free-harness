@@ -316,4 +316,23 @@ class ChatSessionStoreTest {
         assertNotNull(lastEvicted);
         assertEquals("消息19", lastEvicted.content(), "淘汰消息必须返回给 sidecar 清理方");
     }
+
+    @Test
+    void metaWriteFailureIsExposedAsIndependentState(@TempDir Path dir) throws Exception {
+        Path sessions = sandbox(dir);
+        var m = new ChatSessionStore(true);
+        String sid = m.getOrCreateSession("metaUser");
+        assertTrue(m.metaPersisted(sid));
+        Path blocker = sessions.resolve(sid + ".meta.json.tmp");
+        java.nio.file.Files.createDirectories(blocker);
+        try {
+            m.addMessage(sid, ChatMessage.user("meta-fail"));
+            assertFalse(m.metaPersisted(sid), "meta 写失败必须独立暴露为 false");
+            assertTrue(m.metaWriteFailedSessions().contains(sid));
+        } finally {
+            java.nio.file.Files.deleteIfExists(blocker);
+        }
+        m.addMessage(sid, ChatMessage.user("meta-ok"));
+        assertTrue(m.metaPersisted(sid), "后续 meta 写成功后恢复 true");
+    }
 }

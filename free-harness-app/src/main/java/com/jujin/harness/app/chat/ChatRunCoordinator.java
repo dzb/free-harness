@@ -45,6 +45,11 @@ public final class ChatRunCoordinator {
         return runs.active(sessionId);
     }
 
+    /** D7：会话空闲时在同一临界区执行动作（与 tryAcquire 互斥）。 */
+    public boolean ifIdle(String sessionId, Runnable action) {
+        return runs.ifIdle(sessionId, action);
+    }
+
     /** 当前线程占住的运行。 */
     public ChatSessionRuns.ActiveRun current() {
         return current.get();

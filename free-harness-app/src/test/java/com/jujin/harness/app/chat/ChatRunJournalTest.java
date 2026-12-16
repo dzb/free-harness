@@ -261,6 +261,22 @@ class ChatRunJournalTest {
     }
 
     @Test
+    void suspendedFinishWritesSuspendedAndIsNotRecovered() throws Exception {
+        var service = new ChatJournalService(dir);
+        var journal = service.start("sess_12b", "local", "分析");
+        assertNotNull(journal);
+        service.finish(journal, "sess_12b", true, true);
+        Path file;
+        try (var files = java.nio.file.Files.list(dir.resolve("runs").resolve("sess_12b"))) {
+            file = files.filter(p -> p.toString().endsWith(".jsonl")).findFirst().orElseThrow();
+        }
+        var text = java.nio.file.Files.readString(file, StandardCharsets.UTF_8);
+        assertTrue(text.contains("\"status\":\"suspended\""), "挂起应写 end:suspended: " + text);
+        assertTrue(ChatRunJournal.recover(dir, "sess_12b").isEmpty(),
+            "end:suspended 不应作为崩溃中断恢复");
+    }
+
+    @Test
     void lateDeltaContainingEndSubstringCannotBypassFinishedGuard() throws Exception {
         var journal = ChatRunJournal.start(dir, "sess_12", "local", "分析");
         assertNotNull(journal);
