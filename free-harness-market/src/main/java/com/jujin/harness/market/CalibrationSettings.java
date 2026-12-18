@@ -36,6 +36,36 @@ public final class CalibrationSettings {
         return Boolean.parseBoolean(System.getProperty(key, String.valueOf(def)));
     }
 
+    /**
+     * 标定旋钮指纹：收集 System.getProperties 中以任一 prefix 开头的 key（排序），
+     * 计算 SHA-256 短 hex（16 位）；无匹配 key 时也为稳定默认指纹。
+     */
+    public static String fingerprint(String... prefixes) {
+        var keys = new java.util.TreeSet<String>();
+        if (prefixes != null) {
+            for (String k : System.getProperties().stringPropertyNames()) {
+                for (String p : prefixes) {
+                    if (p != null && !p.isEmpty() && k.startsWith(p)) {
+                        keys.add(k);
+                        break;
+                    }
+                }
+            }
+        }
+        var sb = new StringBuilder();
+        for (String k : keys) sb.append(k).append('=').append(System.getProperty(k, "")).append('\n');
+        if (keys.isEmpty()) sb.append("default\n");
+        try {
+            var d = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            var hex = new StringBuilder();
+            for (int i = 0; i < 8; i++) hex.append(String.format("%02x", d[i]));
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            return Integer.toHexString(sb.toString().hashCode());
+        }
+    }
+
     /** 标定运行是否在进行（全局旋钮正在被实验值覆盖）。 */
     public static boolean anySet(String... keys) {
         for (String k : keys) {

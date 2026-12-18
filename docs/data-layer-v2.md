@@ -126,16 +126,22 @@ CREATE TABLE IF NOT EXISTS adjustment_factors (
 // KLineStore 新增口径参数查询：读 raw bars + 因子 → 本地计算前复权/后复权
 List<KLineBar> query(code, market, period, from, to, adjust)   // NONE 直读 / QFQ 前复权 / HFQ 后复权
 
-// 前复权（QFQ）：以最新交易日为锚，历史价 × 累计因子
+// 前复权（QFQ）：asOf=null 以最新交易日为锚，历史价 × 累计因子
 // 后复权（HFQ）：以最早数据为锚
 // 周/月线：仍由日线派生（deriver 跟随日线口径，天然兼容）
+
+// B6 PIT 重载：评分/回测必须用 asOf 锚定
+query(code, market, period, from, to, adjust, LocalDate adjustAsOf)
+batchQuery(market, period, from, to, adjust, LocalDate adjustAsOf)
+// QFQ + asOf：raw(t) × f(t) / f(asOf)（t ≤ asOf；未来除权事件在分子分母抵消）
+// 存量非 NONE（QFQ/HFQ）行无法重锚：adjustAsOf 非空时显式抛 AdjustmentMismatchException
 ```
 
 ### 4.4 消费方改造
 
 | 消费方 | 改动 |
 |---|---|
-| `FactorEngine` / `ScoringSignalProvider` | query 显式传 `ADJUST_QFQ`（动量/52周计算必须复权价） |
+| `FactorEngine` / `ScoringSignalProvider` / `BatchFactorPipeline` / `BatchScoreEngine` | query 显式传 `ADJUST_QFQ` + `adjustAsOf`（动量/52周/估值 PIT 复权价） |
 | `KLineMarketDataAccess`（回测） | 显式传口径；回测口径策略可配置（默认 QFQ） |
 | `DataHandlers`（图表） | 图表默认 QFQ（与现状一致） |
 | `PeriodKLineDeriver` | 无改动（跟随日线口径） |

@@ -36,11 +36,12 @@ public enum ScoringProfile {
      * 客观因子强度经哲学符号加权后归一化为 0-100。
      */
     public double score(StockFactors factors) {
-        return factors.score(factorWeights);
+        return factors.score(weights());
     }
 
-    /** 策略权重（只读）— 供评分覆盖度/缺项诊断使用。 */
+    /** 策略权重（只读）；AIGU 的 aigu.weight.* 每次按当前 CalibrationSettings 计算。 */
     public Map<Factor, Double> weights() {
+        if (this == AIGU) return java.util.Collections.unmodifiableMap(aiguFactors());
         return java.util.Collections.unmodifiableMap(factorWeights);
     }
 
@@ -70,7 +71,7 @@ public enum ScoringProfile {
      * 只含本 profile 的权重（标定值在枚举初始化时已固化进权重）。
      */
     public String cacheFingerprint() {
-        return cacheFingerprint(id, factorWeights);
+        return cacheFingerprint(id, weights());
     }
 
     static String cacheFingerprint(String id, java.util.Map<Factor, Double> weights) {

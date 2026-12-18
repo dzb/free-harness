@@ -84,6 +84,7 @@ public final class BatchScoreEngine {
         long start = System.currentTimeMillis();
         long rejectedBefore = DbContention.count();
         var results = new ArrayList<StockScore>(all.size());
+        var asOf = com.jujin.harness.market.TimeUtils.nowCn();
         int failed = 0;
         // 因 DB 事务竞争被跳过（≠ 数据不足/正常过滤）——这是"结果残缺"的真实影响面
         int dbRejectedStocks = 0;
@@ -94,7 +95,6 @@ public final class BatchScoreEngine {
                 break;
             }
             try {
-                var asOf = com.jujin.harness.market.TimeUtils.nowCn();
                 var identity = stockInfoIndex.getIdentity(code, asOf);
                 if (identity == null) continue;
                 // 与批量回测面板同口径：VALUE/AIGU 剔除北交所，MOMENTUM/GARP 保留。
@@ -102,7 +102,7 @@ public final class BatchScoreEngine {
                 if (isStStock(identity.name())) continue;
                 // 一次取够因子窗口的 K 线，流动性过滤复用同一批（旧实现要查两次）
                 var bars = kline.query(code, Market.CN, KLineStore.Period.DAILY,
-                    asOf.minusDays(400), asOf, KLineStore.ADJUST_QFQ);
+                    asOf.minusDays(400), asOf, KLineStore.ADJUST_QFQ, asOf);
                 if (!UniverseFilter.isLiquid(code, asOf, bars)) continue;
                 // 严格版：被拒时抛 DbRejectedException，而不是静默返回空列表被当成"没财报"
                 var fundLines = fin.queryHistoryStrict(code, asOf, 90, 16);
@@ -120,7 +120,8 @@ public final class BatchScoreEngine {
 
         if (def == ScoringProfile.VALUE) {
             results = new ArrayList<>(normalizeValueScores(results,
-                code -> sectorHeatService != null ? sectorHeatService.getConceptTags(code) : List.of()));
+                code -> sectorHeatService != null
+                    ? sectorHeatService.getConceptTags(code, asOf) : List.of()));
         }
         results.sort((a, b) -> Double.compare(b.compositeFor(strategy), a.compositeFor(strategy)));
 
@@ -219,7 +220,7 @@ public final class BatchScoreEngine {
         var fin = readPool.fundamentalsStore();
         var results = new ArrayList<com.jujin.harness.factor.score.CustomStockScore>();
         int scanned = 0, skipped = 0, errors = 0, dbRejected = 0;
-        for (String code : stockInfoIndex.allCnCodes()) {
+        for (String code : stockInfoIndex.allCnCodes(asOf)) {
             if (cancelled != null && cancelled.getAsBoolean()) break;
             scanned++;
             try {
@@ -227,7 +228,7 @@ public final class BatchScoreEngine {
                 if (identity == null) { skipped++; continue; }
                 if (isStStock(identity.name())) { skipped++; continue; }
                 var bars = kline.query(code, Market.CN, KLineStore.Period.DAILY,
-                    asOf.minusDays(400), asOf, KLineStore.ADJUST_QFQ);
+                    asOf.minusDays(400), asOf, KLineStore.ADJUST_QFQ, asOf);
                 if (!UniverseFilter.isLiquid(code, asOf, bars)) { skipped++; continue; }
                 var fundLines = fin.queryHistoryStrict(code, asOf, 90, 16);
                 StockFactors factors = factorEngine.compute(identity, asOf, bars, fundLines);

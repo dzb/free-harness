@@ -29,7 +29,7 @@ import sys
 from pathlib import Path
 
 # 与 Java FactorPanelStore.PANEL_VERSION 同步。
-FACTOR_PANEL_VERSION = "v8"
+FACTOR_PANEL_VERSION = "v9"
 _DEFAULT_DATA_ROOT = Path.home() / ".free-harness"
 
 

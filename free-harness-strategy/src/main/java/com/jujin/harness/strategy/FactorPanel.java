@@ -18,8 +18,14 @@ public record FactorPanel(
     int publishLagDays,
     LocalDate asOf,
     String dataRevision,
-    Map<String, Row> rows
+    Map<String, Row> rows,
+    String universeFingerprint
 ) {
+    /** 兼容旧 5 参构造（无 universe 指纹，legacy 空）。 */
+    public FactorPanel(String version, int publishLagDays, LocalDate asOf, String dataRevision,
+                       Map<String, Row> rows) {
+        this(version, publishLagDays, asOf, dataRevision, rows, "");
+    }
 
     /** 一只股票的稳定因子 + 门禁快照。 */
     public record Row(

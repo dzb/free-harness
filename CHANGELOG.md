@@ -3,6 +3,14 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — B6 回测 PIT/成交假设/缓存可复现性审计
+
+- PIT QFQ：`KLineStore.query/batchQuery` 新增 asOf 锚定重载，QFQ 按 `raw(t)×f(t)/f(asOf)` 重锚（t > asOf 不返回；HFQ/NONE 与 asOf=null 旧语义不变）；存量 QFQ/HFQ 数据对 `adjustAsOf` 显式抛 `AdjustmentMismatchException`（custom 路径不再静默回退 legacy）。`FactorEngine`/`BatchFactorPipeline`/`BatchScoreEngine`/custom 评分全部走 asOf 锚定；滚动面板增量窗口按因子比值对全部旧 code 重锚（停牌/无重叠/gap 无该股不混锚）；`PANEL_VERSION` v9、`SCORE_CACHE_VERSION` v19。
+- 参数标定动态化：`ValueStrategy` 旋钮改实例字段、`GateRules` 每次求值读 `CalibrationSettings`、AIGU 权重动态计算；新增 `CalibrationSettings.fingerprint`；score cache 文件名纳入 calibration、universe（含名称/ST）、taxonomy（sectors/news/fundflow/industryHistory）与 publishLag；`FactorPanel` marker 记录并校验 calibration/universe/size/sha，保存校验 revision 且只捕获一次修订号。
+- 历史宇宙/分类：`StockInfoIndex.allCnCodes(asOf)`/`universeFingerprint(asOf)` 按 `universe_history` 最近快照成员+名称+ST（无快照回退当前并 WARN 非 PIT）；serial/custom/batch/panel 使用同一 asOf 宇宙；`SectorHeatService` 历史 asOf 无 conceptTagHistory 不回退当前；serial 行业走 `IndustryHistoryStore`；5 个内置策略插件注入行业历史源。
+- 回测复现与成交：`SignalProvider.resetRunCaches` 清 FactorCache/FactorEngine 分红缓存/SectorHeat 缓存/score cache，`FactorCache` key 加 dataRevision+calibration；停牌按当日 exact bar 判定（未预加载 code 走 fallback）；`loadScoreCache` 逐行容错跳过坏行/缺字段行；公司行动零股后 Exit 卖出全部持仓（不再丢零股）。
+- 新增回归：`AdjustmentFactorAsOfTest`、`ZeroShareExitRegressionTest`、`B6PitBacktestContractTest`、`B6ReviewRegressionTest`、`B6P1CFinalRegressionTest`、`B6CustomStoredAdjustRegressionTest`；reviewer 复审无 P1，剩余 P2 见 `docs/known-debt.md`。
+
 ## Unreleased — jeno 0.3.19 构建链
 
 - 构建链升级到 jeno 0.3.19（lockfile v4）；8 个测试模块显式声明

@@ -65,7 +65,10 @@ public record MarketSnapshot(
     }
 
     public boolean isSuspended(String code) {
-        return suspensions.getOrDefault(code, false);
+        var v = suspensions.get(code);
+        if (v != null) return v;
+        // 未预加载 code：有 fallback 时按精确当日 bar 判定（无未来泄漏）；无 fallback 保持旧默认 false
+        return fallback != null && !fallback.hasBarOn(code, market, date);
     }
 
     /** 飞刀判定 — 委托 fallback(默认不拦)。艾古量价: 价跌量增=下跌中继, 价跌量缩=吸筹。 */

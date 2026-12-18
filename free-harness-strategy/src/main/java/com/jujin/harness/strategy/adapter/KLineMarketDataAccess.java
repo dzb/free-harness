@@ -181,12 +181,10 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
             .limit(SNAPSHOT_PRELOAD_LIMIT).toList();
         for (String code : topCodes) {
             double price = getCachedClosePrice(code, market, date);
-            if (price > 0) {
-                prices.put(code, price);
-                suspensions.put(code, false);
-            } else {
-                suspensions.put(code, true);
-            }
+            if (price > 0) prices.put(code, price);
+            // 停牌判定用 exact-day bar：当日无 bar（价格回溯到旧收盘）也算停牌，broker 拒绝交易
+            boolean suspended = price <= 0 || !hasBarOn(code, market, date);
+            suspensions.put(code, suspended);
         }
 
         // 择时分 + 60日回撤: 对基准指数做技术分析
@@ -207,6 +205,26 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
         snapshotCache.keySet().removeIf(d -> d.isBefore(date.minusDays(1)));
         snapshotCache.put(date, snapshot);
         return snapshot;
+    }
+
+    @Override
+    public boolean hasBarOn(String code, Market market, LocalDate date) {
+        var bars = executionCache.get(code);
+        if (bars == null || bars.isEmpty()
+            || date.isBefore(bars.get(0).date()) || date.isAfter(bars.get(bars.size() - 1).date())) {
+            var loaded = rawQuery(code, market, date.minusDays(460),
+                date.plusDays(CACHE_AHEAD_DAYS));
+            if (loaded != null && !loaded.isEmpty()) {
+                bars = loaded;
+                executionCache.put(code, bars);
+            }
+        }
+        if (bars != null) {
+            for (var b : bars) {
+                if (b.date().equals(date)) return true;
+            }
+        }
+        return false;
     }
 
     @Override

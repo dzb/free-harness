@@ -68,6 +68,7 @@
   - 面板统计：hits 357 / misses 129 / hitRate 73.5% / errors 0。
 - 内存：滚动窗口常驻全市场 400 日 K 线（约 220 万根），6g 堆实测稳定。
 - 不做：逐日 stamp（修订号已覆盖失效语义）、定长二进制格式（gzip 1.09MB/日、读取 <1s，收益不足）。
+- B6（2026-12-18）：面板版本 v9；`FactorPanel` 增加 universe 指纹（成员+名称+ST+来源），marker 记录并校验 calibration/universe/size/sha；`save` 只捕获一次 revision 并拒绝跨修订写入；滚动窗口按 `anchor(old)/anchor(new)` 因子比值重锚全部旧 code（停牌/无重叠不混锚）；增量 gap 只追加 loadedThrough 之后的新 bar。
 - **运维清理（2026-11-26）**：启动 + 每日 `cleanup` 自动删除旧公式版本/旧修订目录，
   并按 `factor.panel.maxBytes`（默认 5GB）最旧优先裁剪；回测/采集运行中跳过。详见 §8.3。
 
@@ -93,7 +94,7 @@ BacktestPipeline.runDay(date)
 
 ### 1.2 为什么分数缓存解决不了多策略/调权
 
-分数缓存键是 `策略 + 日期 + SCORE_CACHE_VERSION`，存的是**最终排名**：
+分数缓存键是 `策略 + 日期 + SCORE_CACHE_VERSION + profileFp + calibration + dataRevision + universe(含名称/ST) + taxonomy(sectors/news/fundflow/industry) + publishLag`，存的是**最终排名**：
 
 - 换策略 → 缓存不可用（门禁、权重、行业标准化都不同）
 - 只改权重/因子方向 → 缓存必须作废（本次 v11→v12 就是一次全量冷启动）
@@ -450,9 +451,9 @@ stamp(asOf) = hash(
 
 | 缓存 | 键 | 存什么 | 何时失效 |
 |---|---|---|---|
-| FactorCache（内存） | code+date+lag | StockFactors | 进程退出；LRU 3 个日期 |
-| **FactorPanel（新）** | version+lag+date+revision | 稳定因子+gates | 公式版本/数据修订 |
-| ScoreCache（磁盘） | strategy+date+scoreVersion | 最终 StockScore 排名 | 策略权重/排序逻辑 |
+| FactorCache（内存） | code+date+lag+dataRevision+calibration | StockFactors | 每轮回测 resetRunCaches；LRU 3 个日期 |
+| **FactorPanel（新）** | version(v9)+lag+date+revision + marker calibration/universe | 稳定因子+gates | 公式版本/数据修订/标定旋钮/宇宙(成员+名称+ST)变化 |
+| ScoreCache（磁盘） | strategy+date+scoreVersion(v19)+profileFp+calibration+dataRevision+universe+taxonomy+sectors/news/fundflow 指纹+lag | 最终 StockScore 排名 | 策略权重/排序逻辑/标定/宇宙/分类或瞬时输入变化 |
 
 三层各司其职：面板解决"多策略/调权"，分数缓存解决"同策略重跑"，内存缓存解决"同日多策略"。
 `SCORE_CACHE_VERSION` 与 `FACTOR_PANEL_VERSION` **独立递增**：调权只 bump 前者，改公式两者都 bump。

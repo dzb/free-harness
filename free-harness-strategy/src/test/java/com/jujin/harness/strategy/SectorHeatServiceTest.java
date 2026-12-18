@@ -89,8 +89,28 @@ class SectorHeatServiceTest {
     private void writeTags(String code, List<String> tags) throws Exception {
         Files.createDirectories(infoFile.getParent());
         var arr = tags.stream().map(t -> "\"" + t + "\"").toList();
-        Files.writeString(infoFile, "{\"code\":\"" + code + "\",\"conceptTags\":["
-            + String.join(",", arr) + "]}\n");
+        String json = "{\"code\":\"" + code + "\",\"conceptTags\":["
+            + String.join(",", arr) + "]}";
+        Files.writeString(infoFile, json + "\n");
+        // P1-4：历史 asOf 查询必须命中 conceptTagHistory（不再回退当前 cache）
+        Path hist = infoFile.resolveSibling("stock_info_history.jsonl");
+        String line = "{\"code\":\"" + code + "\",\"industry\":\"\",\"conceptTags\":["
+            + String.join(",", arr) + "],\"effectiveFrom\":\"2020-01-01T00:00:00Z\"}\n";
+        if (Files.exists(hist)) Files.writeString(hist,
+            Files.readString(hist) + line, java.nio.file.StandardOpenOption.TRUNCATE_EXISTING);
+        else Files.writeString(hist, line);
+    }
+
+    @Test
+    void historicalAsOfWithoutConceptHistoryDoesNotFallbackCurrent() throws Exception {
+        Files.createDirectories(infoFile.getParent());
+        Files.writeString(infoFile,
+            "{\"code\":\"000099\",\"conceptTags\":[\"当前新板块\"]}\n");
+        var service = new SectorHeatService();
+        assertEquals(List.of(), service.getConceptTags("000099",
+            LocalDate.of(2025, 1, 10)), "历史 asOf 无 conceptTagHistory 不得回退当前 cache");
+        assertEquals(List.of("当前新板块"), service.getConceptTags("000099"),
+            "asOf=null 保持当前行为");
     }
 
     @Test

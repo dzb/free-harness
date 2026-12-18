@@ -67,6 +67,7 @@ public final class BacktestEngine {
 
         // 新一轮 = 干净缓存（审计 F-5：单例实现的跨运行缓存泄漏/串味）
         market.resetRunCaches();
+        if (provider != null) provider.resetRunCaches();
 
         String sid = provider.strategyId();
         BacktestLog.init(sid, config.startDate());

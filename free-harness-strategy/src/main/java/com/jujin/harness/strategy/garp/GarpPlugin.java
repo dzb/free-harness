@@ -21,14 +21,24 @@ public final class GarpPlugin implements StrategyProvider {
     private final FundamentalsStore finDataStore;
     private final SectorHeatService sectorHeatService;
     private final BatchFactorPipeline batchPipeline;
+    private final com.jujin.harness.market.store.IndustryHistoryStore industryHistory;
 
     private final GarpParams params = GarpParams.defaults();
+
+    public GarpPlugin(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
+                      KLineStore klineStore, FundamentalsStore finDataStore,
+                      SectorHeatService sectorHeatService,
+                      BatchFactorPipeline batchPipeline) {
+        this(stockInfoIndex, factorEngine, klineStore, finDataStore, sectorHeatService, batchPipeline, null);
+    }
 
     @Inject
     public GarpPlugin(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
                       KLineStore klineStore, FundamentalsStore finDataStore,
                       SectorHeatService sectorHeatService,
-                      BatchFactorPipeline batchPipeline) {
+                      BatchFactorPipeline batchPipeline,
+                          com.jujin.harness.market.store.IndustryHistoryStore industryHistory) {
+        this.industryHistory = industryHistory;
         this.stockInfoIndex = stockInfoIndex;
         this.factorEngine = factorEngine;
         this.klineStore = klineStore;
@@ -50,6 +60,7 @@ public final class GarpPlugin implements StrategyProvider {
     @Override
     public ScoringSignalProvider createScoringProvider(TradingStrategy strategy) {
         return new ScoringSignalProvider(strategy, stockInfoIndex, factorEngine,
-            klineStore, finDataStore, sectorHeatService, batchPipeline);
+            klineStore, finDataStore, sectorHeatService, batchPipeline,
+            null, null, null, java.util.Map.of(), industryHistory);
     }
 }

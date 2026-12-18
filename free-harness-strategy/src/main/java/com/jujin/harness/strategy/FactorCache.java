@@ -34,7 +34,11 @@ public final class FactorCache {
     }
 
     private static String key(String code, LocalDate asOf, int publishLagDays) {
-        return code + "|" + asOf + "|lag=" + publishLagDays;
+        String rev = com.jujin.harness.kernel.FactorPanelRevision.current(
+            com.jujin.harness.kernel.DataLayout.runtimeDir());
+        String cal = com.jujin.harness.market.CalibrationSettings
+            .fingerprint("value.", "aigu.", "collect.");
+        return code + "|" + asOf + "|lag=" + publishLagDays + "|rev=" + rev + "|cal=" + cal;
     }
 
     public synchronized Optional<StockFactors> get(String code, LocalDate asOf, int publishLagDays) {

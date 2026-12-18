@@ -243,6 +243,7 @@ class ScoringSignalProviderCustomPathTest {
             for (int ci = 0; ci < CODES.size(); ci++) {
                 String code = CODES.get(ci);
                 var bars = new ArrayList<KLineStore.Bar>();
+                var factors = new ArrayList<AdjustmentFactorStore.Factor>();
                 LocalDate start = D2.minusDays(159);
                 for (int i = 0; i < 160; i++) {
                     double close = 10.0 + ci * 5.0 + i * 0.05;
@@ -250,9 +251,13 @@ class ScoringSignalProviderCustomPathTest {
                     var price = BigDecimal.valueOf(close);
                     bars.add(new KLineStore.Bar(start.plusDays(i), price, price, price, price,
                         volume, BigDecimal.valueOf(close * volume)));
+                    factors.add(new AdjustmentFactorStore.Factor(start.plusDays(i),
+                        BigDecimal.ONE));
                 }
+                // raw + factor PIT 数据（NONE bars + 每日 factor=1.0），query(...,QFQ,date) 可重锚
                 assertTrue(kline.upsert(bars, code, Market.CN, KLineStore.Period.DAILY,
-                    KLineStore.ADJUST_QFQ) > 0);
+                    KLineStore.ADJUST_NONE) > 0);
+                factorStore.upsertFactors(code, Market.CN, factors);
             }
 
             var news = new NewsCache(cacheDir);

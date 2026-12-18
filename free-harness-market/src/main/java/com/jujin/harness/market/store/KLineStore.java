@@ -212,10 +212,25 @@ public final class KLineStore {
      */
     public List<KLineBar> query(String code, Market market, Period period,
                                 LocalDate from, LocalDate to, String adjust) {
+        return query(code, market, period, from, to, adjust, null);
+    }
+
+    /**
+     * 口径参数 + PIT 锚定查询：QFQ 且 adjustAsOf 非空时按
+     * raw(t) × factor(t) ÷ factor(adjustAsOf) 计算（t≤adjustAsOf；未来事件不污染历史）；
+     * adjustAsOf=null 保持旧行为（锚最新）。
+     */
+    public List<KLineBar> query(String code, Market market, Period period,
+                                LocalDate from, LocalDate to, String adjust,
+                                LocalDate adjustAsOf) {
         List<KLineBar> bars = queryRaw(code, market, period, from, to);
         if (bars.isEmpty() || adjust == null || ADJUST_NONE.equals(adjust)) return bars;
         String stored = bars.get(0).adjust();
         if (ADJUST_QFQ.equals(stored) || ADJUST_HFQ.equals(stored)) {
+            if (adjustAsOf != null) {
+                throw new AdjustmentMismatchException("存量 " + stored + " bars 无法按 asOf="
+                    + adjustAsOf + " PIT 重锚（缺 raw/factor 口径，" + market + ":" + code + "）");
+            }
             if (stored.equals(adjust)) return bars; // 存量已是所请求口径 — 直读
             // 存量 QFQ 不能冒充 HFQ（反之亦然）：口径转换必须有因子表参与，不能静默返回另一种口径。
             throw new AdjustmentMismatchException("K线存量口径 " + stored + " 与请求口径 " + adjust
@@ -231,7 +246,7 @@ public final class KLineStore {
             throw new IllegalStateException("复权因子查询失败（" + market + ":" + code + "）", e);
         }
         try {
-            return AdjustmentFactorStore.applyFactors(bars, factors, adjust);
+            return AdjustmentFactorStore.applyFactors(bars, factors, adjust, adjustAsOf);
         } catch (IllegalStateException e) {
             throw new FactorCoverageException("复权序列不可用（" + market + ":" + code + "）: "
                 + e.getMessage(), e);
@@ -869,6 +884,12 @@ public final class KLineStore {
      */
     public BatchResult batchQuery(Market market, Period period, LocalDate from, LocalDate to,
                                   String adjust) {
+        return batchQuery(market, period, from, to, adjust, null);
+    }
+
+    /** 批量查询 + PIT 锚定 QFQ（adjustAsOf 非空时 raw×f(t)÷f(asOf)，仅保留 t≤asOf）。 */
+    public BatchResult batchQuery(Market market, Period period, LocalDate from, LocalDate to,
+                                  String adjust, LocalDate adjustAsOf) {
         if (adjust == null || ADJUST_NONE.equals(adjust)) {
             return batchQuery(market, period, from, to);
         }
@@ -882,9 +903,15 @@ public final class KLineStore {
         try {
             // 滚动面板按 gap 分段查询：本批首行缺因子时，用该段起点前最近因子续上，
             // 否则整只股票会从这一段消失（warm 面板与冷路径分叉）。
+            Map<String, BigDecimal> anchors = (adjustAsOf != null && ADJUST_QFQ.equals(adjust))
+                ? anchorFactors(market, adjustAsOf) : Map.of();
             return new BatchResult(db.query(sql, market.name(), from, to).list(Row.class),
-                adjust, carryFactors(market, from));
+                adjust, carryFactors(market, from), adjustAsOf, anchors);
         } catch (Exception e) {
+            if (adjustAsOf != null && ADJUST_QFQ.equals(adjust)) {
+                throw new IllegalStateException("K线批量 PIT 查询失败(" + market + ",asOf="
+                    + adjustAsOf + "): " + e.getMessage(), e);
+            }
             LOG.warn("KLineStore batchQuery({}) failed: {}", adjust, e.getMessage());
             return new BatchResult(List.of());
         }
@@ -912,6 +939,28 @@ public final class KLineStore {
         }
     }
 
+    /** 每只股票不晚于 asOf 的最近复权因子（PIT QFQ 锚）；查询失败上抛不静默空 Map。 */
+    public Map<String, BigDecimal> anchorFactors(Market market, LocalDate asOf) {
+        String sql = "SELECT code, factor FROM ("
+            + " SELECT code, factor, ROW_NUMBER() OVER"
+            + "   (PARTITION BY code ORDER BY trade_date DESC) AS rn"
+            + " FROM " + AdjustmentFactorStore.TABLE
+            + " WHERE market = :market AND trade_date <= :asOf"
+            + ") WHERE rn = 1";
+        try {
+            var out = new HashMap<String, BigDecimal>();
+            for (Row r : db.query(sql, market.name(), asOf).list(Row.class)) {
+                var f = r.asBigDecimal("factor");
+                if (f != null && f.signum() > 0) out.put(r.asString("code"), f);
+            }
+            return out;
+        } catch (Exception e) {
+            throw new IllegalStateException("复权锚因子查询失败(" + market + ",asOf=" + asOf
+                + "): " + e.getMessage(), e);
+        }
+    }
+
+    /** 批量查询（原始存储口径，不套复权因子）。 */
     public BatchResult batchQuery(Market market, Period period, LocalDate from, LocalDate to) {
         var sql = "SELECT code, trade_date, open, high, low, close, volume, amount, adjust FROM " + period.table
                 // 复合索引是 (market, trade_date)；先按日期读取避免全量结果再按 code 排序超时。
@@ -936,7 +985,14 @@ public final class KLineStore {
 
         /** 带上一批末尾因子：gap 批次首行缺因子时继承，避免跨批整只丢失。 */
         BatchResult(List<Row> rows, String adjust, Map<String, BigDecimal> carryFactors) {
+            this(rows, adjust, carryFactors, null, Map.of());
+        }
+
+        /** PIT 锚定 QFQ：raw(t)×f(t)÷f(asOf)，仅保留 t≤asOf；缺少锚因子代码整只剔除。 */
+        BatchResult(List<Row> rows, String adjust, Map<String, BigDecimal> carryFactors,
+                    LocalDate adjustAsOf, Map<String, BigDecimal> anchorFactors) {
             boolean hfq = ADJUST_HFQ.equals(adjust);
+            boolean qfqAsOf = !hfq && adjustAsOf != null && ADJUST_QFQ.equals(adjust);
             var minFactor = new HashMap<String, BigDecimal>();
             if (hfq) {
                 for (var r : rows) {
@@ -973,12 +1029,21 @@ public final class KLineStore {
                 } else {
                     prevFactor.put(code, factor);
                 }
-                if (hfq) {
+                var tradeDate = r.asLocalDate("trade_date");
+                if (qfqAsOf && tradeDate.isAfter(adjustAsOf)) continue;
+                if (qfqAsOf) {
+                    var anchor = anchorFactors.get(code);
+                    if (anchor == null || anchor.signum() <= 0) {
+                        missing.add(code);
+                        continue;
+                    }
+                    factor = factor.divide(anchor, 12, RoundingMode.HALF_UP);
+                } else if (hfq) {
                     var base = minFactor.getOrDefault(code, BigDecimal.ONE);
                     if (base.signum() > 0) factor = factor.divide(base, 12, RoundingMode.HALF_UP);
                 }
                 var bar = new Bar(
-                    r.asLocalDate("trade_date"),
+                    tradeDate,
                     scale4(r.asBigDecimal("open"), factor),
                     scale4(r.asBigDecimal("high"), factor),
                     scale4(r.asBigDecimal("low"), factor),

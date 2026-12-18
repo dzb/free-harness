@@ -22,6 +22,7 @@ public final class Aigu2Plugin implements StrategyProvider {
     private final FundamentalsStore finDataStore;
     private final SectorHeatService sectorHeatService;
     private final BatchFactorPipeline batchPipeline;
+    private final com.jujin.harness.market.store.IndustryHistoryStore industryHistory;
 
     // 与 AiguPlugin 同：标定窗口会改 aigu2.* 系统属性，参数必须按 run 读取。
     private static TimingPolicy timingFor(int holdCount) {
@@ -30,11 +31,20 @@ public final class Aigu2Plugin implements StrategyProvider {
             new int[]{4, 4, 5}, holdCount);
     }
 
-    @Inject
     public Aigu2Plugin(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
                        KLineStore klineStore, FundamentalsStore finDataStore,
                        SectorHeatService sectorHeatService,
                        BatchFactorPipeline batchPipeline) {
+        this(stockInfoIndex, factorEngine, klineStore, finDataStore, sectorHeatService, batchPipeline, null);
+    }
+
+    @Inject
+    public Aigu2Plugin(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
+                       KLineStore klineStore, FundamentalsStore finDataStore,
+                       SectorHeatService sectorHeatService,
+                       BatchFactorPipeline batchPipeline,
+                          com.jujin.harness.market.store.IndustryHistoryStore industryHistory) {
+        this.industryHistory = industryHistory;
         this.stockInfoIndex = stockInfoIndex;
         this.factorEngine = factorEngine;
         this.klineStore = klineStore;
@@ -64,7 +74,8 @@ public final class Aigu2Plugin implements StrategyProvider {
     public ScoringSignalProvider createScoringProvider(TradingStrategy strategy) {
         // 持仓退出由框架否决驱动，不需要每日重算持仓因子分
         return new ScoringSignalProvider(strategy, stockInfoIndex, factorEngine,
-            klineStore, finDataStore, sectorHeatService, batchPipeline)
+            klineStore, finDataStore, sectorHeatService, batchPipeline,
+            null, null, null, java.util.Map.of(), industryHistory)
             .withHeldDailyScoring(false);
     }
 }

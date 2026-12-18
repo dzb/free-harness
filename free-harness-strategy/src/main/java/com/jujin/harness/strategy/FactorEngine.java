@@ -125,7 +125,7 @@ public final class FactorEngine {
         List<? extends KLineBar> bars = preFetchedBars != null
             ? preFetchedBars
             : klineStore.query(stock.code(), Market.CN, KLineStore.Period.DAILY,
-                asOf.minusDays(400), asOf, KLineStore.ADJUST_QFQ); // V2: 显式前复权口径
+                asOf.minusDays(400), asOf, KLineStore.ADJUST_QFQ, asOf); // V2: asOf 锚定 PIT QFQ
 
         Map<Factor, Double> f = computeStable(stock, asOf, bars, fundLines);
         double stockChg20 = bars != null && bars.size() >= 20
@@ -218,6 +218,67 @@ public final class FactorEngine {
      *
      * @param stockChg20 个股近 20 日收益；数据不足时传 {@link Double#NaN}
      */
+    /**
+     * 瞬时评分输入指纹（P1-C）：板块快照目录内容 + news/fundflow 缓存目录（相对路径+size+mtime）
+     * + 分类历史指纹；任一实际评分输入变化都会改变指纹，使 score cache 失效。
+     */
+    public String transientInputFingerprint(LocalDate asOf) {
+        String sectorFiles = sectorHeatService == null ? "none"
+            : sectorHeatService.sectorFilesFingerprint();
+        String taxonomy = sectorHeatService == null ? "none"
+            : sectorHeatService.taxonomyFingerprint(asOf);
+        String newsSig = directorySignature(newsCache == null ? null : newsCache.directory());
+        String flowSig = directorySignature(fundFlowCache == null ? null
+            : fundFlowCache.directory());
+        String material = "sectorFiles=" + sectorFiles + "|taxonomy=" + taxonomy
+            + "|news=" + newsSig + "|flow=" + flowSig;
+        try {
+            var d = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(material.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            var sb = new StringBuilder();
+            for (int i = 0; i < 8; i++) sb.append(String.format("%02x", d[i]));
+            return sb.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(material.hashCode());
+        }
+    }
+
+    /** 目录签名：递归文件相对路径 + size + mtime（含纳秒），排序后哈希；不读大文件内容。 */
+    private static String directorySignature(java.nio.file.Path dir) {
+        if (dir == null) return "none";
+        try {
+            if (!java.nio.file.Files.isDirectory(dir)) return "missing";
+            var entries = new java.util.ArrayList<String>();
+            try (var walk = java.nio.file.Files.walk(dir)) {
+                for (java.nio.file.Path p : walk.toList()) {
+                    if (!java.nio.file.Files.isRegularFile(p)) continue;
+                    String rel = dir.relativize(p).toString().replace('\\', '/');
+                    long size = java.nio.file.Files.size(p);
+                    String mtime = java.nio.file.Files.getLastModifiedTime(p).toInstant().toString();
+                    entries.add(rel + "|" + size + "|" + mtime);
+                }
+            }
+            java.util.Collections.sort(entries);
+            try {
+                var d = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(String.join("\n", entries)
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                var sb = new StringBuilder();
+                for (int i = 0; i < 8; i++) sb.append(String.format("%02x", d[i]));
+                return sb.toString();
+            } catch (Exception e) {
+                return Integer.toHexString(entries.hashCode());
+            }
+        } catch (Exception e) {
+            return "error";
+        }
+    }
+
+    /** 清空跨回测内存缓存（分红事件缓存等），下一次按需加载。 */
+    public void resetRunCaches() {
+        dividendEventCache.clear();
+    }
+
     void applyTransient(StockIdentity stock, LocalDate asOf, Map<Factor, Double> f,
                         double stockChg20) {
         applyTransient(stock, asOf, f, stockChg20, null, null);

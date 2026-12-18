@@ -292,6 +292,17 @@ public final class AdjustmentFactorStore {
      */
     public static List<KLineBar> applyFactors(List<? extends KLineBar> rawBars,
                                               List<Factor> factors, String adjust) {
+        return applyFactors(rawBars, factors, adjust, null);
+    }
+
+    /**
+     * 复权计算（PIT）：QFQ 且 asOf 非空时锚定 asOf —— raw(t) × factor(t) ÷ factor(asOf)
+     * （factor(asOf) 取不晚于 asOf 的最近因子；t ≤ asOf；未来事件在分子/分母抵消，不污染历史）。
+     * HFQ/NONE 与 asOf==null 保持旧语义。
+     */
+    public static List<KLineBar> applyFactors(List<? extends KLineBar> rawBars,
+                                              List<Factor> factors, String adjust,
+                                              LocalDate asOf) {
         if (rawBars == null || rawBars.isEmpty()) return List.copyOf(rawBars);
         if (adjust == null || KLineStore.ADJUST_NONE.equals(adjust)) return List.copyOf(rawBars);
         if (factors == null || factors.isEmpty()) {
@@ -308,15 +319,24 @@ public final class AdjustmentFactorStore {
             throw new IllegalStateException("复权因子全为非法值，无法计算 " + adjust + " 序列");
         }
         final boolean hfq = KLineStore.ADJUST_HFQ.equals(adjust);
-        final BigDecimal baseline;
+        final boolean qfqAsOf = !hfq && asOf != null;
+        final BigDecimal anchor;
         if (hfq) {
-            baseline = factorByDate.firstEntry().getValue();
+            anchor = factorByDate.firstEntry().getValue();
+        } else if (qfqAsOf) {
+            var floorAnchor = factorByDate.floorEntry(asOf);
+            if (floorAnchor == null) {
+                throw new IllegalStateException("复权因子表未覆盖锚定日 " + asOf
+                    + "（首个因子日 " + factorByDate.firstKey() + "）");
+            }
+            anchor = floorAnchor.getValue();
         } else {
-            baseline = BigDecimal.ONE;
+            anchor = BigDecimal.ONE;
         }
         var out = new ArrayList<KLineBar>(rawBars.size());
         int filled = 0;
         for (var b : rawBars) {
+            if (qfqAsOf && b.date().isAfter(asOf)) continue;
             BigDecimal f = factorByDate.get(b.date());
             if (f == null) {
                 // 因子表缺日（采集缺口）：用最近已知因子补齐；若连前置因子都没有，
@@ -329,12 +349,20 @@ public final class AdjustmentFactorStore {
                 f = floor.getValue();
                 filled++;
             }
-            if (hfq) {
-                f = f.divide(baseline, 12, RoundingMode.HALF_UP);
+            BigDecimal open, high, low, close;
+            if (qfqAsOf) {
+                open = scale(b.open().multiply(f).divide(anchor, 12, RoundingMode.HALF_UP));
+                high = scale(b.high().multiply(f).divide(anchor, 12, RoundingMode.HALF_UP));
+                low = scale(b.low().multiply(f).divide(anchor, 12, RoundingMode.HALF_UP));
+                close = scale(b.close().multiply(f).divide(anchor, 12, RoundingMode.HALF_UP));
+            } else {
+                BigDecimal g = hfq ? f.divide(anchor, 12, RoundingMode.HALF_UP) : f;
+                open = scale(b.open().multiply(g));
+                high = scale(b.high().multiply(g));
+                low = scale(b.low().multiply(g));
+                close = scale(b.close().multiply(g));
             }
-            out.add(new KLineStore.Bar(b.date(),
-                scale(b.open().multiply(f)), scale(b.high().multiply(f)),
-                scale(b.low().multiply(f)), scale(b.close().multiply(f)),
+            out.add(new KLineStore.Bar(b.date(), open, high, low, close,
                 b.volume(), b.amount(), adjust));
         }
         if (filled > 0) {

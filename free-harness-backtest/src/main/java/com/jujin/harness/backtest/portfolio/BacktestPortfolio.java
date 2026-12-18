@@ -499,9 +499,8 @@ public final class BacktestPortfolio {
             return;
         }
 
-        // A股整手交易: 按 100 股整数倍卖出; 持仓不足 1 手(零股)时一次性全部卖出
-        long lots = (long) Math.floor(pos.shares() / 100);
-        double sellShares = lots > 0 ? lots * 100 : pos.shares();
+        // A 股零股可随一次性清仓全部卖出：Exit 卖出全部持仓（含送股产生的零股）
+        double sellShares = pos.shares();
         double proceeds = sellShares * price;
         double fee = broker.sellFee(proceeds);
         double realizedRet = pos.avgCost() > 0 ? (price - pos.avgCost()) / pos.avgCost() : 0;

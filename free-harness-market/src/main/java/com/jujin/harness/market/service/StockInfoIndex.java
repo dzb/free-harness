@@ -279,6 +279,82 @@ public final class StockInfoIndex {
         return result;
     }
 
+    /**
+     * 时点宇宙指纹（P1-B）：与 allCnCodes(asOf) 同一套选择（历史非 live 用 universe_history
+     * 最近快照，live/无快照用当前索引），对排序后的 code|name|st 与来源做 SHA-256 短 hex；
+     * 名称/ST/成员/来源变化都会改变指纹。
+     */
+    public String universeFingerprint(LocalDate asOf) {
+        ensureLoaded();
+        var sb = new StringBuilder();
+        if (history != null && asOf != null) {
+            var today = com.jujin.harness.market.TimeUtils.nowCn();
+            boolean live = useCurrentIndexForLive(asOf, today, !entries.isEmpty());
+            var snap = history.latestOnOrBefore(asOf);
+            if (snap.isPresent() && !live) {
+                sb.append("history:").append(snap.get().date()).append('\n');
+                var names = snap.get().nameByCode();
+                var codes = new java.util.ArrayList<>(names.keySet());
+                java.util.Collections.sort(codes);
+                for (String code : codes) {
+                    String name = names.get(code);
+                    sb.append(code).append('|').append(name == null ? "" : name).append('|')
+                        .append(snap.get().isSt(code) ? "1" : "0").append('\n');
+                }
+                return shortSha(sb.toString());
+            }
+        }
+        sb.append("current\n");
+        var codes = new java.util.ArrayList<String>();
+        var byCode = new java.util.HashMap<String, CoreEntry>();
+        for (var e : entries) {
+            if (e.market == Market.CN) {
+                codes.add(e.code);
+                byCode.put(e.code, e);
+            }
+        }
+        java.util.Collections.sort(codes);
+        for (String code : codes) {
+            var e = byCode.get(code);
+            sb.append(code).append('|').append(e.name == null ? "" : e.name).append('|')
+                .append(UniverseFilter.isStStock(e.name) ? "1" : "0").append('\n');
+        }
+        return shortSha(sb.toString());
+    }
+
+    private static String shortSha(String text) {
+        try {
+            var d = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            var sb = new StringBuilder();
+            for (int i = 0; i < 8; i++) sb.append(String.format("%02x", d[i]));
+            return sb.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(text.hashCode());
+        }
+    }
+
+    /**
+     * 时点宇宙成员（P1-3）：历史 asOf（非 live）从 universe_history 最近 ≤asOf 快照取成员
+     * （包含当时退市/ST 股，避免幸存者偏差）；live 才用当前索引。无任何历史快照覆盖时保留
+     * 旧 fallback 到当前索引，但明确记录 WARN（非 PIT，结果 coverage 应为 NONE/非 COVERED）。
+     */
+    public List<String> allCnCodes(LocalDate asOf) {
+        ensureLoaded();
+        if (history == null || asOf == null) return allCnCodes();
+        var today = com.jujin.harness.market.TimeUtils.nowCn();
+        boolean live = useCurrentIndexForLive(asOf, today, !entries.isEmpty());
+        var snap = history.latestOnOrBefore(asOf);
+        if (snap.isPresent() && !live) {
+            return new ArrayList<>(snap.get().codes());
+        }
+        if (snap.isEmpty() && !live) {
+            LOG.warn("universe_history 无 {} 及之前快照 — 回退当前索引（非 PIT，存在幸存者偏差）",
+                asOf);
+        }
+        return allCnCodes();
+    }
+
     // ═══════════════════════════════════════════════════════════════
     // 内部 — 加载
     // ═══════════════════════════════════════════════════════════════

@@ -66,7 +66,7 @@ public final class ValueStrategy implements TradingStrategy {
     private static final double OVERVALUATION_EXIT = 25;
     /** 入场"不贵"门槛 — 旧实现写死 OVERVALUATION_EXIT+30=55; 门禁复核(2026-11-01)
      *  下调为 45（与 valueScore 门 45 同步），可经 -Dvalue.valuationMin 覆盖。 */
-    private static final double VALUATION_ENTRY_MIN = Double.parseDouble(
+    private final double VALUATION_ENTRY_MIN = Double.parseDouble(
         com.jujin.harness.market.CalibrationSettings.str("value.valuationMin", "45"));
 
     /**
@@ -77,10 +77,10 @@ public final class ValueStrategy implements TradingStrategy {
      * 平均部署 20%。改为"当日截面前 p 分位"后，选股面随市况自适应，年份无关。
      * {@code value.entryPct} 默认 0 = 关闭(保持旧绝对门)，标定用 0.98(=前2%)。
      */
-    private static final double ENTRY_PCT = Double.parseDouble(
+    private final double ENTRY_PCT = Double.parseDouble(
         com.jujin.harness.market.CalibrationSettings.str("value.entryPct", "0"));
     /** 分位门的地板分 — 防止"矮子里拔将军"把明显不好的票买进来。 */
-    private static final double ENTRY_PCT_FLOOR = Double.parseDouble(
+    private final double ENTRY_PCT_FLOOR = Double.parseDouble(
         com.jujin.harness.market.CalibrationSettings.str("value.entryPctFloor", "45"));
 
     /** 右侧翻转确认: 从持仓期最低价反弹该比例视为趋势翻转。 */
@@ -153,38 +153,38 @@ public final class ValueStrategy implements TradingStrategy {
     //
     //   默认关闭（保留原状态机模型），标定用 -Dvalue.model=brick 打开。
     // ═══════════════════════════════════════════════════════════════
-    private static final boolean BRICK_MODEL =
+    private final boolean BRICK_MODEL =
         !"off".equalsIgnoreCase(com.jujin.harness.market.CalibrationSettings.str("value.model", "brick"));
-    private static final double BRICK_PCT =
+    private final double BRICK_PCT =
         com.jujin.harness.market.CalibrationSettings.num("value.brickPct", 0.03);      // 单砖 = 净值 3%
-    private static final double BRICK_DROP =
+    private final double BRICK_DROP =
         com.jujin.harness.market.CalibrationSettings.num("value.brickDrop", 0.06);      // 每跌 6% 补一砖
-    private static final int BRICK_MAX =
+    private final int BRICK_MAX =
         Integer.getInteger("value.brickMax", 8);                                // 最多 8 砖
-    private static final int BRICK_GAP_DAYS =
+    private final int BRICK_GAP_DAYS =
         Integer.getInteger("value.brickGap", 2);                                // 砖间隔（交易日）
-    private static final double BRICK_SCORE_MIN =
+    private final double BRICK_SCORE_MIN =
         com.jujin.harness.market.CalibrationSettings.num("value.brickScore", 45);       // 补砖时价值分下限
-    private static final double BRICK_FUND_MIN =
+    private final double BRICK_FUND_MIN =
         com.jujin.harness.market.CalibrationSettings.num("value.brickFund", 40);        // 补砖时基本面分下限
-    private static final double BRICK_VAL_MIN =
+    private final double BRICK_VAL_MIN =
         com.jujin.harness.market.CalibrationSettings.num("value.brickVal", 45);         // 补砖时"仍不贵"下限
-    private static final double BRICK_STRIKE_MUL =
+    private final double BRICK_STRIKE_MUL =
         com.jujin.harness.market.CalibrationSettings.num("value.brickStrikeMul", 2.0);  // 逆击砖倍数
-    private static final int BRICK_STRIKE_COOLDOWN =
+    private final int BRICK_STRIKE_COOLDOWN =
         Integer.getInteger("value.brickStrikeCooldown", 5);                     // 逆击加速冷却（交易日）
-    private static final int BRICK_HOLD =
+    private final int BRICK_HOLD =
         Integer.getInteger("value.brickHold", 8);                               // 垒砖模型持仓上限
 
     // ── 组合级回撤闸门（2026-11-01）────────────────────────────────
     // 逆向价值没有个股硬止损，熊市年靠"越跌越买"会把回撤放大（2022 实测 47%）。
     // 闸门不是止损个股，而是组合层面的风险预算：净值从峰值回撤到阈值时降半仓并停手，
     // 等回撤修复到 recovery 才重新允许建仓（滞回，避免阈值附近来回交易）。
-    private static final double DD_GUARD =
+    private final double DD_GUARD =
         com.jujin.harness.market.CalibrationSettings.num("value.ddGuard", 0.20);
-    private static final double DD_GUARD_DEEP =
+    private final double DD_GUARD_DEEP =
         com.jujin.harness.market.CalibrationSettings.num("value.ddGuard2", 0.30);
-    private static final double DD_RECOVER =
+    private final double DD_RECOVER =
         com.jujin.harness.market.CalibrationSettings.num("value.ddRecover", 0.10);
 
     /**
@@ -720,7 +720,8 @@ public final class ValueStrategy implements TradingStrategy {
 
     /** 取截面 valueScore 的 p 分位（0-1），列表为空回落地板分。 */
     private static double quantileValue(List<StockScore> ranked, double p) {
-        if (ranked == null || ranked.isEmpty()) return ENTRY_PCT_FLOOR;
+        if (ranked == null || ranked.isEmpty()) return Double.parseDouble(
+            com.jujin.harness.market.CalibrationSettings.str("value.entryPctFloor", "45"));
         double[] vs = ranked.stream().mapToDouble(StockScore::valueScore).sorted().toArray();
         int idx = (int) Math.min(vs.length - 1, Math.max(0, Math.round(p * (vs.length - 1))));
         return vs[idx];

@@ -41,7 +41,7 @@ public final class FactorPanelStore {
     private static final Logger LOG = LoggerFactory.getLogger(FactorPanelStore.class);
 
     /** 因子公式/门禁口径版本。任何 FactorEngine 稳定因子变更必须递增。 */
-    static final String PANEL_VERSION = "v8";
+    static final String PANEL_VERSION = "v9";
 
     private final Path root;
     private final String fixedRevision;
@@ -254,35 +254,92 @@ public final class FactorPanelStore {
 
     /** 面板文件路径（测试与运维用）。 */
     Path file(LocalDate asOf, int publishLagDays) {
+        return file(asOf, publishLagDays, revision());
+    }
+
+    Path file(LocalDate asOf, int publishLagDays, String rev) {
         return root.resolve(PANEL_VERSION)
             .resolve("lag" + publishLagDays)
-            .resolve(revision())
+            .resolve(rev)
             .resolve(asOf + ".jsonl.gz");
     }
 
-    /** 轻量命中检查：只读完成标记和文件大小，不解压整份面板。 */
+    /** 当前标定旋钮指纹（value./aigu./collect.）；面板与 gatePass 仅在同标定下可复用。 */
+    public static String calibrationFingerprint() {
+        return com.jujin.harness.market.CalibrationSettings
+            .fingerprint("value.", "aigu.", "collect.");
+    }
+
+    /** 读取完成标记；返回 {size, sha256, calibration}（缺失字段为 null）。 */
+    private static String[] readMarker(Path marker) throws Exception {
+        String size = null, sha = null, cal = null, universe = "";
+        for (String line : Files.readAllLines(marker)) {
+            if (line.startsWith("size=")) size = line.substring(5);
+            else if (line.startsWith("sha256=")) sha = line.substring(7);
+            else if (line.startsWith("calibration=")) cal = line.substring("calibration=".length());
+            else if (line.startsWith("universe=")) universe = line.substring("universe=".length());
+        }
+        return new String[]{size, sha, cal, universe};
+    }
+
+    /** 轻量命中检查（旧 2 参：只校验 calibration/size/sha，不校验 universe 指纹）。 */
     public boolean exists(LocalDate asOf, int publishLagDays) {
+        return exists(asOf, publishLagDays, null);
+    }
+
+    /** 轻量命中检查（P1-B：expectedUniverseFp 非空时还要求 marker universe 完全一致）。 */
+    public boolean exists(LocalDate asOf, int publishLagDays, String expectedUniverseFp) {
         if (!enabled) return false;
         Path f = file(asOf, publishLagDays);
         Path marker = f.resolveSibling(f.getFileName() + ".ok");
         if (!Files.isRegularFile(f) || !Files.isRegularFile(marker)) return false;
         try {
-            long size = -1;
-            String sha = null;
-            for (String line : Files.readAllLines(marker)) {
-                if (line.startsWith("size=")) size = Long.parseLong(line.substring(5));
-                if (line.startsWith("sha256=")) sha = line.substring(7);
-            }
+            var m = readMarker(marker);
+            long size = m[0] == null ? -1 : Long.parseLong(m[0]);
+            String sha = m[1];
+            String cal = m[2];
+            String universe = m[3] == null ? "" : m[3];
+            if (!calibrationFingerprint().equals(cal)) return false;
+            if (expectedUniverseFp != null && !expectedUniverseFp.equals(universe)) return false;
             return size >= 0 && size == Files.size(f)
                 && sha != null && sha.equals(sha256(f));
         } catch (Exception ignored) { }
         return false;
     }
 
+    /** 旧 2 参 load：校验 calibration/size/sha，不校验 universe 指纹（legacy 兼容）。 */
     public Optional<FactorPanel> load(LocalDate asOf, int publishLagDays) {
+        return load(asOf, publishLagDays, null);
+    }
+
+    /** P1-B：expectedUniverseFp 非空时还要求 marker universe 一致，否则 miss 让调用方重建。 */
+    public Optional<FactorPanel> load(LocalDate asOf, int publishLagDays,
+                                      String expectedUniverseFp) {
         if (!enabled) return Optional.empty();
         Path f = file(asOf, publishLagDays);
         if (!Files.isRegularFile(f)) return Optional.empty();
+        Path marker = f.resolveSibling(f.getFileName() + ".ok");
+        if (!Files.isRegularFile(marker)) return Optional.empty();
+        String markerUniverse = "";
+        try {
+            var m = readMarker(marker);
+            // 标定旋钮变化（valuationMin/classOn 等）→ 面板 gatePass 不可跨旋钮复用，视为未命中
+            if (!calibrationFingerprint().equals(m[2])) return Optional.empty();
+            long size = m[0] == null ? -1 : Long.parseLong(m[0]);
+            String sha = m[1];
+            markerUniverse = m[3] == null ? "" : m[3];
+            long actualSize = Files.size(f);
+            if (size < 0 || size != actualSize || sha == null || !sha.equals(sha256(f))) {
+                try { Files.deleteIfExists(f); } catch (Exception ignored) { }
+                try { Files.deleteIfExists(marker); } catch (Exception ignored) { }
+                return Optional.empty();
+            }
+            if (expectedUniverseFp != null && !expectedUniverseFp.equals(markerUniverse)) {
+                return Optional.empty();
+            }
+        } catch (Exception e) {
+            return Optional.empty();
+        }
 
         var rows = new LinkedHashMap<String, FactorPanel.Row>();
         try (var in = new BufferedReader(new InputStreamReader(
@@ -305,17 +362,25 @@ public final class FactorPanelStore {
             try { Files.deleteIfExists(f.resolveSibling(f.getFileName() + ".ok")); } catch (Exception ignored) { }
             return Optional.empty();
         }
-        return Optional.of(new FactorPanel(PANEL_VERSION, publishLagDays, asOf, revision(), rows));
+        return Optional.of(new FactorPanel(PANEL_VERSION, publishLagDays, asOf, revision(), rows,
+            markerUniverse));
     }
 
-    public void save(FactorPanel panel) {
-        if (!enabled || panel == null || panel.rows().isEmpty()) return;
+    public boolean save(FactorPanel panel) {
+        if (!enabled || panel == null || panel.rows().isEmpty()) return false;
         if (!PANEL_VERSION.equals(panel.version())) {
             LOG.warn("FactorPanel: 版本不一致（panel={}, store={}），拒绝写入",
                 panel.version(), PANEL_VERSION);
-            return;
+            return false;
         }
-        Path f = file(panel.asOf(), panel.publishLagDays());
+        String rev = revision();
+        if (!rev.equals(panel.dataRevision())) {
+            LOG.warn("FactorPanel: 修订号不一致（panel={}, store={}），拒绝写入",
+                panel.dataRevision(), rev);
+            return false;
+        }
+        Path f = file(panel.asOf(), panel.publishLagDays(), rev);
+        String calFp = calibrationFingerprint();
         Path tmp = f.resolveSibling(f.getFileName() + ".tmp-" + ProcessHandle.current().pid()
             + "-" + System.nanoTime());
         try {
@@ -336,11 +401,16 @@ public final class FactorPanelStore {
             com.jujin.harness.kernel.AtomicWrite.write(
                 f.resolveSibling(f.getFileName() + ".ok"),
                 "size=" + Files.size(f) + "\nrows=" + panel.rows().size()
-                    + "\nsha256=" + sha256(f) + "\n");
+                    + "\nsha256=" + sha256(f) + "\ncalibration="
+                    + calFp + "\nuniverse="
+                    + (panel.universeFingerprint() == null ? "" : panel.universeFingerprint())
+                    + "\n");
             LOG.info("FactorPanel: saved {} rows → {}", panel.rows().size(), f);
+            return true;
         } catch (Exception e) {
             LOG.warn("FactorPanel: 写入失败（不影响回测）{}: {}", f, e.getMessage());
             try { Files.deleteIfExists(tmp); } catch (Exception ignored) { /* best effort */ }
+            return false;
         }
     }
 

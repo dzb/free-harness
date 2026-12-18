@@ -390,20 +390,95 @@ public final class SectorHeatService {
         return loadConceptTags(code, asOf);
     }
 
+    /** 板块快照目录 cacheDir/sectors/*.jsonl 内容指纹（按文件名排序 hash 内容；变化即失效）。 */
+    public String sectorFilesFingerprint() {
+        try {
+            if (!Files.isDirectory(marketDir)) return "missing";
+            var sb = new StringBuilder();
+            var files = new java.util.ArrayList<Path>();
+            try (var s = Files.list(marketDir)) {
+                for (Path p : s.toList()) {
+                    if (Files.isRegularFile(p) && p.getFileName().toString().endsWith(".jsonl")) {
+                        files.add(p);
+                    }
+                }
+            }
+            files.sort(java.util.Comparator.comparing(p -> p.getFileName().toString()));
+            for (Path f : files) {
+                byte[] bytes = Files.readAllBytes(f);
+                sb.append(f.getFileName()).append('|').append(bytes.length).append('|')
+                    .append(sha256HexBytes(bytes)).append('\n');
+            }
+            return sha256HexText(sb.toString());
+        } catch (Exception e) {
+            return "error";
+        }
+    }
+
+    /**
+     * 分类历史指纹（P1-C）：确定性哈希 stock_info_history.jsonl 与 stock_info.jsonl 内容
+     * （文件不存在用稳定空值）；文件内容变更即变化。
+     */
+    public String taxonomyFingerprint(LocalDate asOf) {
+        var sb = new StringBuilder();
+        for (Path f : List.of(historyFile, infoFile)) {
+            sb.append(f.getFileName()).append(':');
+            try {
+                if (Files.isRegularFile(f)) {
+                    byte[] bytes = Files.readAllBytes(f);
+                    sb.append(bytes.length).append(':').append(sha256HexBytes(bytes));
+                } else {
+                    sb.append("missing");
+                }
+            } catch (Exception e) {
+                sb.append("error");
+            }
+            sb.append('\n');
+        }
+        return sha256HexText(sb.toString());
+    }
+
+    private static String sha256HexBytes(byte[] bytes) {
+        try {
+            var d = java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
+            var sb = new StringBuilder();
+            for (int i = 0; i < 8; i++) sb.append(String.format("%02x", d[i]));
+            return sb.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(java.util.Arrays.hashCode(bytes));
+        }
+    }
+
+    private static String sha256HexText(String text) {
+        return sha256HexBytes(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /** 清空跨回测内存缓存（热度/概念标签/历史/行业历史），下一次按需懒加载。 */
+    public void resetRunCaches() {
+        heatCache = null;
+        heatDate = null;
+        conceptTagsCache.clear();
+        conceptTagHistory.clear();
+        historyCache = null;
+        historyFrom = null;
+        historyTo = null;
+        historyLoaded = false;
+    }
+
     private List<String> loadConceptTags(String code, LocalDate asOf) {
         if (asOf != null) {
             ensureHistoryLoaded();
             var versions = conceptTagHistory.get(code);
-            if (versions != null) {
-                List<String> chosen = null;
-                for (var v : versions) {
-                    if (!v.effectiveFrom().isAfter(asOf)) chosen = v.tags();
-                    else break;
-                }
-                if (chosen != null) return chosen;
-                // 该股有历史记录但窗口早于首条记录：不能用当前分类倒推历史。
-                if (!versions.isEmpty()) return List.of();
+            if (versions == null || versions.isEmpty()) {
+                // 历史 asOf 无该股概念历史记录：不得回退当前 stock_info cache（未来函数），返回空
+                return List.of();
             }
+            List<String> chosen = null;
+            for (var v : versions) {
+                if (!v.effectiveFrom().isAfter(asOf)) chosen = v.tags();
+                else break;
+            }
+            return chosen != null ? chosen : List.of();
         }
         var cached = conceptTagsCache.get(code);
         if (cached != null) return cached;

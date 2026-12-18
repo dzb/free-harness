@@ -134,17 +134,6 @@ public final class GateRules {
     //   ④ 盈利质量底线：ROE 强度 ≥ roeMin（默认 15 ≈ ROE≥6%），缺失不拦
     // 全部可用 -Dvalue.class* 覆盖；-Dvalue.classOn=0 关闭（回到旧口径）。
     // ═══════════════════════════════════════════════════════════════
-    private static final boolean VALUE_CLASS_ON =
-        !"0".equals(com.jujin.harness.market.CalibrationSettings.str("value.classOn", "1"));
-    private static final double VALUE_CLASS_CHEAP =
-        com.jujin.harness.market.CalibrationSettings.num("value.classCheap", 60);
-    private static final double VALUE_CLASS_DIV =
-        com.jujin.harness.market.CalibrationSettings.num("value.classDiv", 20);
-    private static final double VALUE_CLASS_PS_MAX =
-        com.jujin.harness.market.CalibrationSettings.num("value.classPsMax", 65);
-    private static final double VALUE_CLASS_ROE =
-        com.jujin.harness.market.CalibrationSettings.num("value.classRoe", 15);
-
     /**
      * 价值类标的门禁 — 见上。因子强度口径: PE/PB/PS 均为"绝对估值强度"(0 便宜 / 100 贵)，
      * DIVIDEND/ROE 为"越高越好"的强度。
@@ -165,20 +154,27 @@ public final class GateRules {
     }
 
     public static ValueClassReject valueClassRejectReason(StockFactors f) {
-        if (!VALUE_CLASS_ON) return ValueClassReject.OFF;
+        // 每次求值动态读取标定旋钮（不固化在 static final，标定/回归可即时生效）
+        boolean classOn = !"0".equals(
+            com.jujin.harness.market.CalibrationSettings.str("value.classOn", "1"));
+        double cheap = com.jujin.harness.market.CalibrationSettings.num("value.classCheap", 60);
+        double div = com.jujin.harness.market.CalibrationSettings.num("value.classDiv", 20);
+        double psMax = com.jujin.harness.market.CalibrationSettings.num("value.classPsMax", 65);
+        double roe = com.jujin.harness.market.CalibrationSettings.num("value.classRoe", 15);
+        if (!classOn) return ValueClassReject.OFF;
         if (f == null) return ValueClassReject.MISSING_VALUATION;
         boolean hasPe = f.has(Factor.PE), hasPb = f.has(Factor.PB);
         if (!hasPe && !hasPb) return ValueClassReject.MISSING_VALUATION;
         double sum = 0; int n = 0;
         if (hasPe) { sum += 100 - f.get(Factor.PE); n++; }
         if (hasPb) { sum += 100 - f.get(Factor.PB); n++; }
-        if (n == 0 || sum / n < VALUE_CLASS_CHEAP) return ValueClassReject.NOT_CHEAP;
-        if (f.has(Factor.PS) && f.get(Factor.PS) > VALUE_CLASS_PS_MAX)
+        if (n == 0 || sum / n < cheap) return ValueClassReject.NOT_CHEAP;
+        if (f.has(Factor.PS) && f.get(Factor.PS) > psMax)
             return ValueClassReject.PS_TOO_HIGH;
         if (!f.has(Factor.DIVIDEND)) return ValueClassReject.MISSING_DIVIDEND;
-        if (f.get(Factor.DIVIDEND) < VALUE_CLASS_DIV)
+        if (f.get(Factor.DIVIDEND) < div)
             return ValueClassReject.DIVIDEND_TOO_LOW;
-        if (f.has(Factor.ROE) && f.get(Factor.ROE) < VALUE_CLASS_ROE)
+        if (f.has(Factor.ROE) && f.get(Factor.ROE) < roe)
             return ValueClassReject.ROE_TOO_LOW;
         return ValueClassReject.PASS;
     }

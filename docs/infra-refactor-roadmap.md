@@ -1,6 +1,6 @@
 # Harness 吸收与 Infra 重构路线
 
-> 状态：2026-12-16；Track A–C 收口（B/C/D1/D2a–D2d），Track E E1–E9 已收口；CI/Live 已恢复（均仅打 `v*` tag 触发）。
+> 状态：2026-12-18；Track A–C 收口（B/C/D1/D2a–D2d），Track E E1–E9 已收口；CI/Live 已恢复（均仅打 `v*` tag 触发）。
 > 本文替代此前临时使用的 Phase 0–6 编号；后续统一用 **Track / Slice** 编号，
 > 避免“Phase 1”同时指吸收计划、Infra 接缝和 ChatAgent 拆分。
 
@@ -47,6 +47,7 @@ Track B  Session & Run Infra
   B5c TuiChatView + TuiApprovalView                          ✅
   B5d TuiCommandRouter / 分域命令                            ✅
   B5e TuiMain 只留输入循环                                   ✅
+  B6 回测 PIT/成交假设/缓存可复现性审计                      ✅
 
 Track C  Program Runtime
   C1 ProgramScheduler + claimDue                            ✅
@@ -101,6 +102,7 @@ Track E  Research Factor Lab
 | B2 | ChatRunCoordinator 抽取 | `c503badb` |
 | C3 | GoalAutoState / GoalAutoService / goal_auto | `af42cd16` |
 | C4 | SubagentProfile / task / SubagentRunTest | `05acf269` |
+| B6 | 回测 PIT QFQ 锚定、宇宙/分类历史、标定动态化与缓存指纹、零股 Exit/停牌 | 本轮审计修复（见 CHANGELOG B6） |
 
 > 吸收之前还有一段对话管线加固（#159–#205），属于 Track B 的前置清理，
 > 不在本文逐条展开；历史见 `CHANGELOG.md`。

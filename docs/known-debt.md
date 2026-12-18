@@ -35,6 +35,13 @@
   env；clean-env 命令纳入 CI。
 
 
+## 回测/缓存剩余边界（B6 复审 P2）
+
+- **成交模型仍是简化近似**：`DefaultBroker` 固定比例滑点+佣金/印花税，无最低佣金 5 元/过户费、无成交量/参与率上限与部分成交、未处理 ST ±5%/新股无涨跌幅；`BacktestPortfolio.applyEnter` 只读 `targetLots` 忽略 `Enter.intendedCash`。影响：大单/ST 回测偏乐观。退出条件：明确成交模型版本与契约后按需补齐并补费用/流动性边界测试。
+- **历史宇宙无快照区间**：`universe_history` 首个快照之前/断档日仍回退当前索引（WARN，非 PIT）；`StockInfoIndex` 对 `today-1` 走当前索引；`ParameterCalibrationService`/`SchedulerModule.runBacktest` 尚未 attach UniverseCoverage。影响：覆盖外区间不能宣称无幸存者偏差。退出条件：补齐历史快照/数据源，或回测入口统一显式拒绝/降级并附 coverage。
+- **缓存指纹/诊断边界**：news/fundflow 目录指纹为路径+size+mtime（非内容哈希），同 size/mtime 替换不失效；每次评分日重算 taxonomy/industry/目录遍历有重复 I/O；`loadScoreCache` 仅要求至少一个核心分数字段存在、不还原 scoreCoverage/missingFactors/factorContributions；`FactorPanelStore` 2 参 legacy exists/load 不校验 universe（生产已全走 3 参）。影响：极端文件时间戳保留场景或缓存诊断字段缺口。退出条件：改为内容/版本号指纹、缓存摘要，收紧缓存字段契约并移除 legacy 2 参读路径。
+- **剩余旧 QFQ 调用点/边界**：`ScoringSignalProvider` 逆击/周K/持仓刷新、`ValueStrategy` counterStrike、`KLineMarketDataAccess.barsThrough`、`AiguEngine`、`BatchScoreEngine.scoreStock` 仍有无 asOf 的 QFQ query（多为比例型指标）；`BatchFactorPipeline` 对存量非 NONE bars 整只剔除（WARN）、`BatchResult` 缺锚整只剔除、`carryFactors` 吞查询异常；`KLineStore.hasBarOn` 零成交量 bar 仍视为可交易；`SectorHeatService` effectiveFrom UTC substring 可能提前 1 日、`ensureHistoryLoaded` 先置 loaded；`MultiBacktestService` 面板预热固定 lag=90；runStore 重启恢复仍丢 result/strategySpecId/metrics 明细。退出条件：逐项迁移到 asOf 重载/严格失败语义并补齐恢复契约。
+
 ## 产品/其他
 
 ### D13. 本地单用户模型没有真正认证层

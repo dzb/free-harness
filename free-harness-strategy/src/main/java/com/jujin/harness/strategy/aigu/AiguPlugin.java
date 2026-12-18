@@ -23,6 +23,7 @@ public final class AiguPlugin implements StrategyProvider {
     private final FundamentalsStore finDataStore;
     private final SectorHeatService sectorHeatService;
     private final BatchFactorPipeline batchPipeline;
+    private final com.jujin.harness.market.store.IndustryHistoryStore industryHistory;
 
     // 槽位结构定稿: maxSlots=12(2026-11-01 由 8 上调, 右尾分散实测), NEUTRAL 等比缩放 {5,3,3,3}→{12,10,12}
     // -Daigu.maxSlots 覆盖仅用于单变量扫描（默认=定稿值）。
@@ -34,11 +35,20 @@ public final class AiguPlugin implements StrategyProvider {
             new int[]{4, 4, 5}, maxSlots);
     }
 
-    @Inject
     public AiguPlugin(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
                       KLineStore klineStore, FundamentalsStore finDataStore,
                       SectorHeatService sectorHeatService,
                       BatchFactorPipeline batchPipeline) {
+        this(stockInfoIndex, factorEngine, klineStore, finDataStore, sectorHeatService, batchPipeline, null);
+    }
+
+    @Inject
+    public AiguPlugin(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
+                      KLineStore klineStore, FundamentalsStore finDataStore,
+                      SectorHeatService sectorHeatService,
+                      BatchFactorPipeline batchPipeline,
+                          com.jujin.harness.market.store.IndustryHistoryStore industryHistory) {
+        this.industryHistory = industryHistory;
         this.stockInfoIndex = stockInfoIndex;
         this.factorEngine = factorEngine;
         this.klineStore = klineStore;
@@ -68,7 +78,8 @@ public final class AiguPlugin implements StrategyProvider {
         // 形态信号按日刷新；候选池综合分只作预排序。持仓出场用周度缓存分
         // （heldDailyScoring=false，避免回测每天重算全市场持仓因子）。
         return new ScoringSignalProvider(strategy, stockInfoIndex, factorEngine,
-            klineStore, finDataStore, sectorHeatService, batchPipeline)
+            klineStore, finDataStore, sectorHeatService, batchPipeline,
+            null, null, null, java.util.Map.of(), industryHistory)
             .withHeldDailyScoring(false);
     }
 }

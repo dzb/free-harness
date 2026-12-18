@@ -31,6 +31,11 @@ public interface MarketDataAccess {
     /** 获取单只股票在指定日期的收盘价 */
     OptionalDouble closingPrice(String code, Market market, LocalDate date);
 
+    /** 当日是否 exact-day 有 bar（停牌判定用；默认按 closingPrice 是否有值）。 */
+    default boolean hasBarOn(String code, Market market, LocalDate date) {
+        return closingPrice(code, market, date).isPresent();
+    }
+
     /** 获取单只股票在指定日期的开盘价（用于 NextOpenFill）。 */
     OptionalDouble openPrice(String code, Market market, LocalDate date);
 

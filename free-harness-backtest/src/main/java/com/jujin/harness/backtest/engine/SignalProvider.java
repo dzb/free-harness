@@ -22,6 +22,9 @@ public interface SignalProvider {
      */
     default String strategyId() { return "custom"; }
 
+    /** 跨回测内存缓存清理（引擎每轮 runPipelined 开始时调用）。 */
+    default void resetRunCaches() {}
+
     /**
      * 每个交易日调用一次，返回当日操作指令。
      *

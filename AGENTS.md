@@ -94,7 +94,7 @@ live 集（真实行情源 / LLM / 子进程）由 `HARNESS_LIVE=1 jeno test` �
 **Data layer:**
 - 统一 HTTP 门面 = `market.http.HttpClientFacade`（单例、无状态；重试仅 IOException、charset per-request、超时挂 HttpRequest、限流由客户端调用；`RequestOptions` 提供 per-request 重试/编码覆盖）。
 - 两套采集模式：直接客户端（own HTTP/TCP）与 `SourceAdapter` SPI → `DataFeed`（parallel collect + failover chain + health-aware routing）。`DataModule` 注册 **17 个 adapter**；`HiThinkSignalAdapter` = 同花顺官方龙虎榜+异动（cred 8，正常时压过东财）；`HiThinkQuoteAdapter`/`HiThinkKLineAdapter` = CN 行情/日线替补，需 `HITHINK_FINANCE_API_KEY`（2s 限流）。
-- CN 日线 = **raw 原始价 + 复权因子表**（`factor=qfq/raw`，与腾讯/同花顺官方 forward 一致；详见 `docs/data-layer-v2.md`）：`DataCollector`/`DataBackfillService` 写入 NONE 口径 + 每日因子；读取侧 `KLineStore.query(..., adjust)` 本地计算复权价，消费方显式 QFQ（评分/回测/诊断/图表）；`corporate_events` 开放事件表支持任意事件源（hithink/手动 POST）经事件法生成因子；周/月线 100% 由日线派生（`POST /api/data/periods/rebuild` 重建）。
+- CN 日线 = **raw 原始价 + 复权因子表**（`factor=qfq/raw`，与腾讯/同花顺官方 forward 一致；详见 `docs/data-layer-v2.md`）：`DataCollector`/`DataBackfillService` 写入 NONE 口径 + 每日因子；读取侧 `KLineStore.query(..., adjust)` 本地计算复权价，消费方显式 QFQ（评分/回测/诊断/图表）；**评分/回测使用 asOf 锚定 QFQ**（`query/batchQuery(..., QFQ, asOf)` = `raw(t)×f(t)/f(asOf)`，t>asOf 不返回；存量 QFQ/HFQ 对 asOf 显式拒绝）；`corporate_events` 开放事件表支持任意事件源（hithink/手动 POST）经事件法生成因子；周/月线 100% 由日线派生（`POST /api/data/periods/rebuild` 重建）。
 - 全部源限流：腾讯 500ms+熔断、Baidu 500ms、东财 1s（`EmRateLimiter`）、hithink 2s，`ratelimit.*` 可配置。板块采集 `SectorDerivedService` 用腾讯行情 API（qt.gtimg.cn）从成分股价反推兜底。`TradingCalendar` 启动时经 `HiThinkCalendarSync` 同步官方交易日历 CN 休市覆盖层（含周末补班，静态表 2022-2027 兜底）。
 
 **Diagnosis 两条执行策略：**
@@ -270,7 +270,8 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - HITL 续跑沿用初始 chat run 的剩余轮次/墙钟；批准批次执行耗时也计入墙钟（最多回拨到 deadline 前 30s），链式挂起把各段已用预算累加，不因每次审批重置 8 轮 / 15 分钟。
 - CN 日线唯一写入方 = DataCollector（read-through 亦委托之），口径切换单事务；评分/回测价格口径一致性由 `KlineAdjustConsistencyTest` 钉死（QFQ ≤ raw）。
 - 调度：per-task 互斥（定时与手动 trigger 共用，撞车 409/skipped）；**30s 墙钟 tick** 判定（`过点 && 今天没跑过`；休眠/挂起后醒来首拍即补跑）；状态文件原子写；心跳 tick 5 分钟（独立线程，节拍判定在 `HeartbeatClock`）。
-- 复权不变量：HFQ=raw×factor(t)/factor(t₀)；周/月线仅由日线派生（回补周一/月首 + 范围删旧自愈）。
+- 复权不变量：HFQ=raw×factor(t)/factor(t₀)；QFQ asOf=raw(t)×f(t)/f(asOf)（t≤asOf，未来除权事件被锚抵消）；周/月线仅由日线派生（回补周一/月首 + 范围删旧自愈）。
+- 回测 PIT/缓存不变量：面板 v9、评分缓存 v19；每次回测 `resetRunCaches` 清 FactorCache/FactorEngine 分红缓存/SectorHeat 缓存；score/panel 缓存键含 calibration、universe（含名称/ST）、分类+瞬时数据指纹（sectors/news/fundflow/industryHistory）与 dataRevision；panel marker 校验 calibration/universe/size/sha；停牌按当日 exact bar 判定；Exit 卖出全部持仓（含零股）。
 - 长任务运维：`setsid` + 写 `~/.free-harness/logs/`——app 进程退出会带走同组子进程，`/tmp` 可能被系统重启清空。
 
 **安全/一致性**
@@ -303,8 +304,8 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 
 **研究/策略边界**
 
-- `universe_history(trade_date, code, name, is_st)` 前向快照：启动自举/盘前/收盘采集后写入；同日覆盖，幂等。评分读取身份用 `StockInfoIndex.getIdentity(code, asOf)`：有快照覆盖按快照名称/成员过滤 ST，无覆盖回退当前索引；候选集仍来自当前索引（退市股缺口待补）。
-- `BacktestResult.universeCoverage` 暴露 COVERED/PARTIAL/NONE/UNKNOWN 与首末快照；`COVERED` 不宣称候选集无偏。
+- `universe_history(trade_date, code, name, is_st)` 前向快照：启动自举/盘前/收盘采集后写入；同日覆盖，幂等。`StockInfoIndex.allCnCodes(asOf)/getIdentity(code, asOf)` 历史非 live 使用最近快照成员/名称/ST（含当时退市股），serial/custom/batch/panel 统一同一 asOf 宇宙；无快照覆盖时回退当前索引并 WARN 非 PIT（`universeCoverage` 为 NONE/PARTIAL，不宣称 COVERED）。`universeFingerprint(asOf)` 含 code|name|st 与来源，用于 panel/score cache 失效。
+- `BacktestResult.universeCoverage` 暴露 COVERED/PARTIAL/NONE/UNKNOWN 与首末快照；`COVERED` 不宣称候选集无偏；无快照历史区间仍属非 PIT fallback。
 - `AiguEngine` 是唯一决策引擎；`AiguPolicy.production` / `research` 是 `aigu` / `aigu2` 两个 preset，插件 id 与 `strategyId` 不变。`AiguStrategy` / `Aigu2Strategy` 只剩薄适配（`@Deprecated`），不再各自维护决策逻辑；旧 `aigu.*` / `aigu2.*` 配置键继续生效。策略优化只在 policy 层做消融，不再复制引擎。
 - 价值策略标定（`GateRules`）：三层门 = 质量门 `valueQualityPass`（ROE>0 / 净利 YoY 跌幅>30% 两次拒 / opCFps÷eps≥0.3 / 资产负债比≤10）+ 入场评分门 + 走势门；入场门之上叠**资产类别门** `valueClassPass`（便宜度≥60 / 股息率≥1% / PS强度≤65 / ROE强度≥15）。旋钮 `-Dvalue.entryValueMin` 等 + `-Dvalue.class{On,Cheap,Div,PsMax,Roe}`；类别门开启后入池收窄，批量评分可能跌穿 `MIN_BATCH_COVERAGE=400` 回退逐股串行。细节与标定结论见 `docs/strategy-design.md`。
 

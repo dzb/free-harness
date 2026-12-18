@@ -123,14 +123,16 @@ public final class BatchFactorPipeline {
         // 必须与逐股路径同口径：BatchFactorPipeline 曾直读原始价(NONE)，而 FactorEngine 走 QFQ，
         // 同一策略两条流水线算出不同因子/不同排名（2026-11-01 修）。
         var klineBatch = klineStore.batchQuery(Market.CN, KLineStore.Period.DAILY,
-            asOf.minusDays(MAX_LOOKBACK_DAYS), asOf, KLineStore.ADJUST_QFQ);
+            asOf.minusDays(MAX_LOOKBACK_DAYS), asOf, KLineStore.ADJUST_QFQ, asOf);
 
         LOG.info("BatchFactor: kline batch loaded {} stocks × {} bars ({}ms)",
             klineBatch.stockCount(), klineBatch.totalRows(),
             (System.nanoTime() - t0) / 1_000_000);
 
-        // 基本面预加载（批量查询所有股票）
+        // 基本面预加载（批量查询所有股票；按 asOf 时点宇宙成员对齐，避免幸存者偏差）
+        var memberCodes = new java.util.HashSet<>(stockInfoIndex.allCnCodes(asOf));
         var allCodes = klineBatch.codes().stream()
+            .filter(memberCodes::contains)
             .filter(c -> stockInfoIndex.getIdentity(c, asOf) != null)
             .toList();
 
@@ -167,7 +169,7 @@ public final class BatchFactorPipeline {
         List<Map.Entry<StockScore, Double>> ranked = scored;
         if (def == ScoringProfile.VALUE) {
             ranked = IndustryScoreNormalizer.normalize(scored,
-                code -> sectorHeatService.getConceptTags(code));
+                code -> sectorHeatService.getConceptTags(code, asOf));
         }
         ranked.sort(Map.Entry.<StockScore, Double>comparingByValue().reversed());
 
@@ -231,7 +233,8 @@ public final class BatchFactorPipeline {
      */
     public FactorPanel ensurePanel(LocalDate asOf, int publishLagDays) {
         if (!panelStore.enabled() || !panelEligible(asOf)) return null;
-        var cached = panelStore.load(asOf, publishLagDays);
+        String universeFp = stockInfoIndex.universeFingerprint(asOf);
+        var cached = panelStore.load(asOf, publishLagDays, universeFp);
         if (cached.isPresent()) {
             FactorPanelMetrics.hit();
             LOG.info("BatchFactor: panel hit {} rows for {} (lag={})",
@@ -242,16 +245,22 @@ public final class BatchFactorPipeline {
         try {
             long t0 = System.nanoTime();
             var batch = klineStore.batchQuery(Market.CN, KLineStore.Period.DAILY,
-                asOf.minusDays(MAX_LOOKBACK_DAYS), asOf, KLineStore.ADJUST_QFQ);
+                asOf.minusDays(MAX_LOOKBACK_DAYS), asOf, KLineStore.ADJUST_QFQ, asOf);
+            var members = new java.util.HashSet<>(stockInfoIndex.allCnCodes(asOf));
             var codes = batch.codes().stream()
+                .filter(members::contains)
                 .filter(c -> stockInfoIndex.getIdentity(c, asOf) != null)
                 .toList();
             var panel = buildPanel(codes, batch::forCode, asOf, publishLagDays, null);
-            panelStore.save(panel);
+            boolean saved = panelStore.save(panel);
             long ms = (System.nanoTime() - t0) / 1_000_000;
-            FactorPanelMetrics.built(ms, panel.size());
-            LOG.info("BatchFactor: panel ensured {} rows for {} in {}ms",
-                panel.size(), asOf, ms);
+            if (saved) {
+                FactorPanelMetrics.built(ms, panel.size());
+                LOG.info("BatchFactor: panel ensured {} rows for {} in {}ms",
+                    panel.size(), asOf, ms);
+            } else {
+                LOG.warn("BatchFactor: panel 写入被拒绝/失败 {} (rev mismatch?)", asOf);
+            }
             return panel.rows().isEmpty() ? null : panel;
         } catch (Exception e) {
             FactorPanelMetrics.error();
@@ -287,7 +296,7 @@ public final class BatchFactorPipeline {
                 LOG.info("BatchFactor: panel skip {} — 当日数据未定稿，走实时计算", d);
                 continue;
             }
-            if (panelStore.exists(d, publishLagDays)) {
+            if (panelStore.exists(d, publishLagDays, stockInfoIndex.universeFingerprint(d))) {
                 FactorPanelMetrics.hit();
                 continue;
             }
@@ -304,27 +313,40 @@ public final class BatchFactorPipeline {
                 long t0 = System.nanoTime();
                 if (window == null) {
                     var batch = klineStore.batchQuery(Market.CN, KLineStore.Period.DAILY,
-                        d.minusDays(MAX_LOOKBACK_DAYS), d, KLineStore.ADJUST_QFQ);
+                        d.minusDays(MAX_LOOKBACK_DAYS), d, KLineStore.ADJUST_QFQ, d);
                     window = new KLineWindow();
                     window.append(batch);
                     window.loadedThrough = d;
                 } else if (d.isAfter(window.loadedThrough)) {
+                    // PIT 锚定日从旧 loadedThrough 变为 d：用复权因子比值重锚窗口内**所有**旧 code：
+                    // ratio = anchor(old)/anchor(d)（仅依赖因子，停牌/无重叠 bar 也能正确重锚；
+                    // 任一锚缺失则移除该 code 避免混锚），再追加 gap 新 bar（新上市 code 可加入）。
+                    LocalDate oldDate = window.loadedThrough;
+                    var oldAnchors = klineStore.anchorFactors(Market.CN, oldDate);
+                    var newAnchors = klineStore.anchorFactors(Market.CN, d);
+                    window.reanchor(oldAnchors, newAnchors);
                     var gap = klineStore.batchQuery(Market.CN, KLineStore.Period.DAILY,
-                        window.loadedThrough.plusDays(1), d, KLineStore.ADJUST_QFQ);
+                        oldDate.plusDays(1), d, KLineStore.ADJUST_QFQ, d);
                     window.append(gap);
                     window.loadedThrough = d;
                 }
                 window.trimBefore(d.minusDays(MAX_LOOKBACK_DAYS));
+                var members = new java.util.HashSet<>(stockInfoIndex.allCnCodes(d));
                 var codes = window.codes().stream()
+                    .filter(members::contains)
                     .filter(c -> stockInfoIndex.getIdentity(c, d) != null)
                     .toList();
                 var panel = buildPanel(codes, window::bars, d, publishLagDays, allFundamentals);
-                panelStore.save(panel);
+                boolean saved = panelStore.save(panel);
                 long ms = (System.nanoTime() - t0) / 1_000_000;
-                FactorPanelMetrics.built(ms, panel.size());
-                built++;
-                LOG.info("BatchFactor: panel ensured {} rows for {} in {}ms (window {} codes)",
-                    panel.size(), d, ms, window.codes().size());
+                if (saved) {
+                    FactorPanelMetrics.built(ms, panel.size());
+                    built++;
+                    LOG.info("BatchFactor: panel ensured {} rows for {} in {}ms (window {} codes)",
+                        panel.size(), d, ms, window.codes().size());
+                } else {
+                    LOG.warn("BatchFactor: panel 写入被拒绝/失败 {} (rev mismatch?)", d);
+                }
             } catch (Exception e) {
                 FactorPanelMetrics.error();
                 LOG.warn("FactorPanel: build failed for {} — 中止批量构建: {}",
@@ -346,6 +368,40 @@ public final class BatchFactorPipeline {
                 byCode.computeIfAbsent(code, k -> new ArrayList<>())
                     .addAll(batch.forCode(code));
             }
+        }
+
+        /** 因子比值重锚窗口内所有旧 code：ratio=oldAnchor/newAnchor；任一锚缺失移除该 code。 */
+        void reanchor(Map<String, java.math.BigDecimal> oldAnchors,
+                      Map<String, java.math.BigDecimal> newAnchors) {
+            var it = byCode.entrySet().iterator();
+            while (it.hasNext()) {
+                var e = it.next();
+                String code = e.getKey();
+                java.math.BigDecimal oldA = oldAnchors.get(code);
+                java.math.BigDecimal newA = newAnchors.get(code);
+                if (oldA == null || newA == null || oldA.signum() <= 0 || newA.signum() <= 0) {
+                    it.remove(); // 任一锚缺失：移除该 code，避免混锚
+                    continue;
+                }
+                java.math.BigDecimal ratio = oldA.divide(newA, 12,
+                    java.math.RoundingMode.HALF_UP);
+                if (ratio.compareTo(java.math.BigDecimal.ONE) != 0) {
+                    var list = e.getValue();
+                    for (int i = 0; i < list.size(); i++) {
+                        var b = list.get(i);
+                        list.set(i, new KLineStore.Bar(b.date(),
+                            scale(b.open(), ratio), scale(b.high(), ratio),
+                            scale(b.low(), ratio), scale(b.close(), ratio),
+                            b.volume(), b.amount(), b.adjust()));
+                    }
+                }
+            }
+        }
+
+        private static java.math.BigDecimal scale(java.math.BigDecimal v,
+                                                   java.math.BigDecimal ratio) {
+            if (v == null) return null;
+            return v.multiply(ratio).setScale(4, java.math.RoundingMode.HALF_UP);
         }
 
         void trimBefore(LocalDate cutoff) {
@@ -451,7 +507,7 @@ public final class BatchFactorPipeline {
                 failed.get(), codes.size());
         }
         return new FactorPanel(FactorPanelStore.PANEL_VERSION, lag, asOf,
-            panelStore.revision(), rows);
+            panelStore.revision(), rows, stockInfoIndex.universeFingerprint(asOf));
     }
 
     /**
@@ -465,12 +521,15 @@ public final class BatchFactorPipeline {
         int gatePassed = 0;
         var industryAsOf = industryHistory != null
             ? industryHistory.snapshotAt(asOf) : Map.<String, String>of();
+        var members = new java.util.HashSet<>(stockInfoIndex.allCnCodes(asOf));
 
         for (var row : panel.rows().values()) {
+            // 不信任旧面板成员/ST：按当前 asOf 成员集合交集过滤，ST 用当前 identity.name 判断
+            if (!members.contains(row.code())) continue;
             var id = stockInfoIndex.getIdentity(row.code(), asOf);
             if (id == null) continue;
             if ((def == ScoringProfile.VALUE || def == ScoringProfile.AIGU) && row.bse()) continue;
-            if (row.st() || !row.liquid()) continue;
+            if (UniverseFilter.isStStock(id.name()) || !row.liquid()) continue;
 
             boolean gate = switch (def) {
                 case VALUE, GARP -> row.valueGatePass();
@@ -504,7 +563,7 @@ public final class BatchFactorPipeline {
         List<Map.Entry<StockScore, Double>> ranked = scored;
         if (def == ScoringProfile.VALUE) {
             ranked = IndustryScoreNormalizer.normalize(scored,
-                code -> sectorHeatService.getConceptTags(code));
+                code -> sectorHeatService.getConceptTags(code, asOf));
         }
         ranked.sort(Map.Entry.<StockScore, Double>comparingByValue().reversed());
         return ranked;

@@ -57,6 +57,8 @@ public final class ScoringSignalProvider implements SignalProvider {
     private final KLineStore klineStore;
     private final FundamentalsStore finDataStore;
     private final SectorHeatService sectorHeatService;
+    /** 行业分类历史（P1-4；可空，无则历史 industry 为空，不回退当前索引）。 */
+    private final com.jujin.harness.market.store.IndustryHistoryStore industryHistory;
 
     /** 批量因子管道 — 非空时启用批量 I/O 模式替代逐股票循环。 */
     private final BatchFactorPipeline batchPipeline;
@@ -98,8 +100,8 @@ public final class ScoringSignalProvider implements SignalProvider {
         return com.jujin.harness.kernel.DataLayout.outputsDir().resolve("score-cache");
     }
     /** 因子/排序逻辑变更时隔离旧缓存，避免回测悄悄继续使用旧权重。 */
-    // v18：财报同日修订优先级已修正，旧评分可能使用了提前可见的更正值。
-    private static final String SCORE_CACHE_VERSION = "v18";
+    // v19：QFQ 改 asOf 锚定 + 评分缓存键纳入标定/宇宙/分类与瞬时数据指纹。
+    private static final String SCORE_CACHE_VERSION = "v19";
 
     /**
      * 清理已被当前版本淘汰的缓存文件（版本 < SCORE_CACHE_VERSION 且不在 legacy 迁移白名单）。
@@ -214,12 +216,28 @@ public final class ScoringSignalProvider implements SignalProvider {
                                   CustomFactorScorer customScorer,
                                   CustomFactorPanelStore customPanels,
                                   Map<String, ?> customParams) {
+        this(strategy, stockInfoIndex, factorEngine, klineStore, finDataStore, sectorHeatService,
+            batchPipeline, customProfile, customScorer, customPanels, customParams, null);
+    }
+
+    public ScoringSignalProvider(TradingStrategy strategy, StockInfoIndex stockInfoIndex,
+                                  FactorEngine factorEngine,
+                                  KLineStore klineStore,
+                                  FundamentalsStore finDataStore,
+                                  SectorHeatService sectorHeatService,
+                                  BatchFactorPipeline batchPipeline,
+                                  CustomScoringProfile customProfile,
+                                  CustomFactorScorer customScorer,
+                                  CustomFactorPanelStore customPanels,
+                                  Map<String, ?> customParams,
+                                  com.jujin.harness.market.store.IndustryHistoryStore industryHistory) {
         this.strategy = strategy;
         this.stockInfoIndex = stockInfoIndex;
         this.factorEngine = factorEngine;
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
         this.sectorHeatService = sectorHeatService;
+        this.industryHistory = industryHistory;
         this.batchPipeline = batchPipeline;
         this.customProfile = customProfile;
         this.customScorer = customScorer;
@@ -260,7 +278,8 @@ public final class ScoringSignalProvider implements SignalProvider {
                                                    Map<String, ?> params) {
         if (profile == null) throw new IllegalArgumentException("custom profile 不能为空");
         var copy = new ScoringSignalProvider(strategy, stockInfoIndex, factorEngine, klineStore,
-            finDataStore, sectorHeatService, batchPipeline, profile, scorer, panels, params);
+            finDataStore, sectorHeatService, batchPipeline, profile, scorer, panels, params,
+            industryHistory);
         copy.counterStrikeBuyBack = this.counterStrikeBuyBack;
         copy.weeklyTrendConfirm = this.weeklyTrendConfirm;
         copy.heldDailyScoring = this.heldDailyScoring;
@@ -271,6 +290,15 @@ public final class ScoringSignalProvider implements SignalProvider {
                                                    CustomFactorScorer scorer,
                                                    CustomFactorPanelStore panels) {
         return withCustomScoring(profile, scorer, panels, Map.of());
+    }
+
+    @Override
+    public void resetRunCaches() {
+        scoreCacheDate = null;
+        scoreCache = null;
+        com.jujin.harness.strategy.FactorCache.GLOBAL.clear();
+        if (factorEngine != null) factorEngine.resetRunCaches();
+        if (sectorHeatService != null) sectorHeatService.resetRunCaches();
     }
 
     @Override
@@ -403,7 +431,7 @@ public final class ScoringSignalProvider implements SignalProvider {
                 if (identity == null) continue;
                 var factors = factorEngine.compute(identity, asOf);
                 if (factors.available() < 3) continue;
-                var ss = StockScore.fromFactors(pos.code(), identity.name(), industryOf(identity), factors);
+                var ss = StockScore.fromFactors(pos.code(), identity.name(), industryOf(identity, asOf), factors);
                 for (int i = 0; i < out.size(); i++) {
                     if (out.get(i).code().equals(pos.code())) {
                         out.set(i, ss);
@@ -486,8 +514,14 @@ public final class ScoringSignalProvider implements SignalProvider {
         var profileFp = ScoringProfile.fromId(sid).cacheFingerprint();
         var dataRev = com.jujin.harness.kernel.FactorPanelRevision.current(
             com.jujin.harness.kernel.DataLayout.runtimeDir());
+        String calFp = com.jujin.harness.market.CalibrationSettings
+            .fingerprint("value.", "aigu.", "collect.");
+        var universeCodes = stockInfoIndex.allCnCodes(asOf);
+        String universeFp = stockInfoIndex.universeFingerprint(asOf);
+        String taxFp = taxonomyFingerprint(asOf);
         Path cacheFile = scoreCacheDir().resolve(
-            sid + "_" + SCORE_CACHE_VERSION + "_" + profileFp + "_" + dataRev + "_" + asOf
+            sid + "_" + SCORE_CACHE_VERSION + "_" + profileFp + "_" + calFp + "_" + dataRev
+                + "_u" + universeFp + "_tax" + taxFp + "_lag" + publishLagDays + "_" + asOf
                 + ".jsonl");
 
         // 1. 持久化缓存优先: 历史日期评分永不变化, 直接复用避免全市场重算
@@ -528,8 +562,8 @@ public final class ScoringSignalProvider implements SignalProvider {
                 scored.size(), coverage, MIN_BATCH_COVERAGE);
         }
 
-        // 3. 缓存与批量管道均不可用 — 从 FactorEngine 实时计算
-        var codes = stockInfoIndex.allCnCodes();
+        // 3. 缓存与批量管道均不可用 — 从 FactorEngine 实时计算（时点宇宙成员）
+        var codes = universeCodes;
         var scored = new ArrayList<Map.Entry<StockScore, Double>>();
 
         // 单轮评分缓存: 避免门禁+FactorEngine重复查询同一份H2基本面
@@ -567,15 +601,20 @@ public final class ScoringSignalProvider implements SignalProvider {
 
                 double custom = strategy.score(factors);
 
-                var ss = StockScore.fromFactors(code, identity.name(), industryOf(identity), factors);
+                var ss = StockScore.fromFactors(code, identity.name(), industryOf(identity, asOf), factors);
 
                 scored.add(new AbstractMap.SimpleEntry<>(ss, custom));
+            } catch (RuntimeException e) {
+                if (e instanceof KLineStore.AdjustmentMismatchException
+                    || e instanceof KLineStore.FactorCoverageException) {
+                    throw e;  // PIT 数据错误不得被 per-code skip 吞掉
+                }
             } catch (Exception e) { /* skip */ }
         }
 
         // 跨行业标准化: 同行业内的PE/PB才有可比性
         if (strategy.applyIndustryNormalization()) {
-            applyIndustryNormalization(scored);
+            applyIndustryNormalization(scored, asOf);
         }
         scored.sort(Map.Entry.<StockScore, Double>comparingByValue().reversed());
 
@@ -607,7 +646,7 @@ public final class ScoringSignalProvider implements SignalProvider {
         if (customScorer == null || customPanels == null) {
             throw new IllegalStateException("自定义画像缺少 scorer/panels");
         }
-        var codes = stockInfoIndex.allCnCodes();
+        var codes = stockInfoIndex.allCnCodes(asOf);
         var fps = new LinkedHashMap<String, String>();
         var refs = customProfile.weights().keySet().stream()
             .filter(k -> k.startsWith("custom:")).sorted().toList();
@@ -617,9 +656,14 @@ public final class ScoringSignalProvider implements SignalProvider {
                 + "|" + key.fieldRegistry() + "|" + key.paramsHash() + "|" + key.universe()
                 + "|" + key.dataRevision());
         }
+        String calFp = com.jujin.harness.market.CalibrationSettings
+            .fingerprint("value.", "aigu.", "collect.");
         String cacheKey = CustomBacktestScoreService.cacheKey(
             customProfile, fps, customRefParams, "CN", codes, 0, asOf, dataRev)
-            + "|v=" + SCORE_CACHE_VERSION;
+            + "|v=" + SCORE_CACHE_VERSION + "|cal=" + calFp
+            + "|u=" + stockInfoIndex.universeFingerprint(asOf)
+            + "|tax=" + taxonomyFingerprint(asOf)
+            + "|lag=" + publishLagDays;
         Path cacheFile = scoreCacheDir().resolve("custom")
             .resolve(SCORE_CACHE_VERSION + "_" + sha256Hex(cacheKey) + ".jsonl");
         if (Files.exists(cacheFile)) {
@@ -636,11 +680,16 @@ public final class ScoringSignalProvider implements SignalProvider {
                 if (UniverseFilter.isStStock(identity.name())) return null;
                 if (strategy.excludeBse() && UniverseFilter.isBseCode(code)) return null;
                 var bars = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
-                    date.minusDays(400), date, KLineStore.ADJUST_QFQ);
+                    date.minusDays(400), date, KLineStore.ADJUST_QFQ, date);
                 if (!UniverseFilter.isLiquid(code, date, bars)) return null;
                 var fundLines = finDataStore.queryHistory(code, date, publishLagDays, 16);
                 return factorEngine.compute(identity, date, bars, fundLines);
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
+                // PIT 数据错误（存量 QFQ/HFQ 无法重锚/因子覆盖不足）必须上抛，不静默丢股票
+                if (e instanceof KLineStore.AdjustmentMismatchException
+                    || e instanceof KLineStore.FactorCoverageException) {
+                    throw e;
+                }
                 return null;
             }
         };
@@ -660,6 +709,37 @@ public final class ScoringSignalProvider implements SignalProvider {
         saveScoreCache(cacheFile, result);
         LOG.info("CustomScore: {} stocks scored for {}@{}", result.size(), sid, asOf);
         return result;
+    }
+
+    /** 行业/概念分类历史指纹（P1-C）：sector 分类文件内容 + industryHistory asOf 快照。 */
+    private String taxonomyFingerprint(LocalDate asOf) {
+        String sectorPart = sectorHeatService == null ? "none"
+            : sectorHeatService.taxonomyFingerprint(asOf);
+        String indPart = "none";
+        if (industryHistory != null && asOf != null) {
+            try {
+                var snap = industryHistory.snapshotAt(asOf);
+                var entries = new java.util.ArrayList<>(snap.entrySet());
+                entries.sort(java.util.Map.Entry.comparingByKey());
+                var sb = new StringBuilder();
+                for (var e : entries) {
+                    sb.append(e.getKey()).append('=').append(e.getValue()).append('\n');
+                }
+                indPart = sha256Hex(sb.toString()).substring(0, 12);
+            } catch (RuntimeException e) {
+                indPart = "error";
+            }
+        }
+        String transientPart = factorEngine == null ? "none"
+            : factorEngine.transientInputFingerprint(asOf);
+        return sha256Hex(sectorPart + "|" + indPart + "|" + transientPart).substring(0, 12);
+    }
+
+    /** 宇宙成员集合指纹（排序后 SHA-256 前 12 hex）；成员变化则缓存失效。 */
+    static String universeFingerprint(java.util.Collection<String> codes) {
+        var sorted = new java.util.ArrayList<>(codes);
+        java.util.Collections.sort(sorted);
+        return sha256Hex(String.join(",", sorted)).substring(0, 12);
     }
 
     private static String sha256Hex(String text) {
@@ -683,28 +763,55 @@ public final class ScoringSignalProvider implements SignalProvider {
             var scores = new ArrayList<StockScore>();
             for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
                 if (line.isBlank()) continue;
-                var o = JsonUtils.parseObject(line);
-                if (o == null) continue;
-                var valuationFactors = new EnumMap<Factor, Double>(Factor.class);
-                var vfObj = o.getObject("valuationFactors");
-                if (vfObj != null) {
-                    for (var entry : vfObj.toMap().entrySet()) {
-                        try {
-                            valuationFactors.put(Factor.valueOf(entry.getKey()),
-                                Double.parseDouble(String.valueOf(entry.getValue())));
-                        } catch (RuntimeException ignored) { }
+                try {
+                    var o = JsonUtils.parseObject(line);
+                    if (o == null) continue;
+                    if (!(o.get("code") instanceof String codeStr) || codeStr.isBlank()) {
+                        throw new IllegalArgumentException("code 非字符串");
                     }
+                    int coreNumeric = 0;
+                    for (String ck : List.of("techScore", "fundamentalScore", "sentimentScore",
+                            "flowScore", "valueScore", "momentumScore", "garpScore",
+                            "valuationScore", "aiguScore")) {
+                        Object cv = o.get(ck);
+                        if (cv != null) {
+                            if (!(cv instanceof Number cn) || !Double.isFinite(cn.doubleValue())) {
+                                throw new IllegalArgumentException(ck + " 非有限数字");
+                            }
+                            coreNumeric++;
+                        }
+                    }
+                    if (coreNumeric == 0) {
+                        throw new IllegalArgumentException("缺少核心评分类字段");
+                    }
+                    var valuationFactors = new EnumMap<Factor, Double>(Factor.class);
+                    var vfObj = o.getObject("valuationFactors");
+                    if (vfObj != null) {
+                        for (var entry : vfObj.toMap().entrySet()) {
+                            try {
+                                valuationFactors.put(Factor.valueOf(entry.getKey()),
+                                    Double.parseDouble(String.valueOf(entry.getValue())));
+                            } catch (RuntimeException ignored) { }
+                        }
+                    }
+                    scores.add(new StockScore(
+                        codeStr,
+                        o.get("name") instanceof String ns ? ns : null,
+                        o.get("industry") instanceof String is ? is : null,
+                        strictDbl(o, "techScore"), strictDbl(o, "fundamentalScore"),
+                        strictDbl(o, "sentimentScore"), strictDbl(o, "flowScore"),
+                        strictDbl(o, "valueScore"), strictDbl(o, "momentumScore"),
+                        strictDbl(o, "garpScore"),
+                        strictDbl(o, "valuationScore"), strictDbl(o, "roadmapStage"),
+                        strictDbl(o, "aiguScore"),
+                        strictDbl(o, "entryTimingScore"), valuationFactors));
+                } catch (RuntimeException badLine) {
+                    LOG.warn("Skip corrupt score cache line in {}: {}", file, badLine.getMessage());
                 }
-                scores.add(new StockScore(
-                    o.getString("code"), o.getString("name"), o.getString("industry"),
-                    dbl(o, "techScore"), dbl(o, "fundamentalScore"),
-                    dbl(o, "sentimentScore"), dbl(o, "flowScore"),
-                    dbl(o, "valueScore"), dbl(o, "momentumScore"), dbl(o, "garpScore"),
-                    dbl(o, "valuationScore"), dbl(o, "roadmapStage"), dbl(o, "aiguScore"),
-                    dbl(o, "entryTimingScore"), valuationFactors));
             }
             return scores;
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
+            // 坏 JSON/类型错误等损坏缓存：WARN 并视为未命中（调用方会重算），不炸整轮回测
             LOG.warn("Failed to load score cache {}: {}", file, e.getMessage());
             return List.of();
         }
@@ -723,6 +830,15 @@ public final class ScoringSignalProvider implements SignalProvider {
         }
     }
 
+    private static double strictDbl(com.jujin.freeway.commons.json.JsonObject o, String k) {
+        Object v = o.get(k);
+        if (v == null) return 0;
+        if (!(v instanceof Number n) || !Double.isFinite(n.doubleValue())) {
+            throw new IllegalArgumentException(k + " 非有限数字");
+        }
+        return n.doubleValue();
+    }
+
     private static double dbl(com.jujin.freeway.commons.json.JsonObject o, String k) {
         Object v = o.get(k);
         if (v == null) return 0;
@@ -730,16 +846,20 @@ public final class ScoringSignalProvider implements SignalProvider {
     }
 
     /** 价值型: 行业内PE/PB标准化 — 银行5x和芯片50x不可直接比较（与批量管线共用实现）。 */
-    private void applyIndustryNormalization(ArrayList<Map.Entry<StockScore, Double>> scored) {
+    private void applyIndustryNormalization(ArrayList<Map.Entry<StockScore, Double>> scored,
+                                            LocalDate asOf) {
         var normalized = com.jujin.harness.strategy.IndustryScoreNormalizer.normalize(scored,
-            code -> sectorHeatService.getConceptTags(code));
+            code -> sectorHeatService.getConceptTags(code, asOf));
         scored.clear();
         scored.addAll(normalized);
     }
 
-    private String industryOf(StockIdentity id) {
-        try { return stockInfoIndex.getCore(id).industry(); }
-        catch (Exception e) { return ""; }
+    private String industryOf(StockIdentity id, LocalDate asOf) {
+        if (industryHistory == null || id == null || asOf == null) return "";
+        try {
+            String ind = industryHistory.industryAt(id.code(), asOf);
+            return ind == null ? "" : ind;
+        } catch (Exception e) { return ""; }
     }
 
 }
