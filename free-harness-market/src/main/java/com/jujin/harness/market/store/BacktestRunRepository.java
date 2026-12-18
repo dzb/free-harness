@@ -53,13 +53,18 @@ public final class BacktestRunRepository {
               trades       INTEGER,
               result_file  TEXT,
               content_hash TEXT,
-              error        TEXT
+              error        TEXT,
+              strategy_spec_id TEXT
             )""");
         try {
             db.execute("ALTER TABLE backtest_runs ADD COLUMN content_hash TEXT");
-        } catch (Exception alreadyPresent) {
-            // 新库/已迁移库无需重复加列
-        }
+        } catch (Exception alreadyPresent) { /* 已存在 */ }
+        try {
+            db.execute("ALTER TABLE backtest_runs ADD COLUMN strategy_spec_id TEXT");
+        } catch (Exception alreadyPresent) { /* 已存在 */ }
+        try {
+            db.execute("ALTER TABLE backtest_runs ADD COLUMN result_file TEXT");
+        } catch (Exception alreadyPresent) { /* 已存在 */ }
     }
 
     /** 指标快照（从 BacktestResult.metrics.toJson 取我们关心的列）。 */
@@ -78,12 +83,21 @@ public final class BacktestRunRepository {
     public void upsert(String id, String strategyId, String startDate, String endDate,
                        double capital, String status, String submittedAt, String finishedAt,
                        Metrics metrics, String resultFile, String contentHash, String error) {
+        upsert(id, strategyId, startDate, endDate, capital, status, submittedAt, finishedAt,
+            metrics, resultFile, contentHash, error, null);
+    }
+
+    /** 带 strategySpecId 的 upsert（重启恢复策略规格）。 */
+    public void upsert(String id, String strategyId, String startDate, String endDate,
+                       double capital, String status, String submittedAt, String finishedAt,
+                       Metrics metrics, String resultFile, String contentHash, String error,
+                       String strategySpecId) {
         db.execute("""
             INSERT OR REPLACE INTO backtest_runs
               (id, strategy_id, start_date, end_date, capital, status,
                submitted_at, finished_at, total_return, max_drawdown, sharpe,
-               win_rate, trades, result_file, content_hash, error)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               win_rate, trades, result_file, content_hash, error, strategy_spec_id)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             id, strategyId, startDate, endDate, String.valueOf(capital), status,
             submittedAt, finishedAt,
             metrics != null && metrics.totalReturn() != null ? metrics.totalReturn().toString() : null,
@@ -91,7 +105,7 @@ public final class BacktestRunRepository {
             metrics != null && metrics.sharpe() != null ? metrics.sharpe().toString() : null,
             metrics != null && metrics.winRate() != null ? metrics.winRate().toString() : null,
             metrics != null && metrics.trades() != null ? metrics.trades() : null,
-            resultFile, contentHash, error);
+            resultFile, contentHash, error, strategySpecId);
     }
 
     /** 按 id 查（job 凭据跨重启的关键）。 */
@@ -117,7 +131,8 @@ public final class BacktestRunRepository {
         var m = new LinkedHashMap<String, Object>();
         for (String k : List.of("id", "strategy_id", "start_date", "end_date", "capital",
                 "status", "submitted_at", "finished_at", "total_return", "max_drawdown",
-                "sharpe", "win_rate", "result_file", "content_hash", "error")) {
+                "sharpe", "win_rate", "result_file", "content_hash", "error",
+                "strategy_spec_id")) {
             String v = r.asString(k);
             if (v != null) m.put(k, v);
         }

@@ -362,7 +362,8 @@ class BacktestPortfolioTest {
         var pm = new BacktestPortfolio(CAPITAL);
         var snapshot = dummySnapshot(T0, "000001", 10.0);
         var config = new BacktestConfig(T0, T0, CAPITAL, "000905", 0);
-        var enter = new Order.Enter("000001", "测试", 1000, 10.0, "买入", 80);
+        // intendedCash 为含费用预算：1000 元@10 不足覆盖 100 股+最低佣金，提高到 1100
+        var enter = new Order.Enter("000001", "测试", 1100, 10.0, "买入", 80);
         pm.apply(List.of(enter), snapshot, config);
         assertTrue(pm.todayFees() > 0, "应扣除手续费");
     }

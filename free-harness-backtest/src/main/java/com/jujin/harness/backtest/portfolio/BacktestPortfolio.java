@@ -456,8 +456,24 @@ public final class BacktestPortfolio {
             return;
         }
 
-        // 建仓手数: 策略显式指定 targetLots 时按目标手数(价值首仓), 否则沿用最小手数底仓
-        double shares = e.targetLots() > 0 ? e.targetLots() * 100 : pyramid.baseLots() * 100;
+        // 建仓手数: targetLots 优先；否则 intendedCash>0 按预算买整手（含费用余量），
+        // 再否则沿用最小手数底仓。
+        double shares;
+        if (e.targetLots() > 0) {
+            shares = e.targetLots() * 100;
+        } else if (e.intendedCash() > 0) {
+            double budget = Math.min(e.intendedCash(), availableForBuys());
+            if (singleMaxPct < 1.0) budget = Math.min(budget, singleMaxPct * nav());
+            long lots = (long) Math.floor(budget / price / 100);
+            while (lots > 0) {
+                double inv = lots * 100 * price;
+                if (inv + broker.buyFee(inv) <= budget + 1e-9) break;
+                lots--;
+            }
+            shares = lots * 100;
+        } else {
+            shares = pyramid.baseLots() * 100;
+        }
         // 单票上限保护: 目标手数超过单票上限时截断
         if (singleMaxPct < 1.0) {
             double capShares = Math.floor(singleMaxPct * nav() / price / 100) * 100;
@@ -503,6 +519,13 @@ public final class BacktestPortfolio {
         double sellShares = pos.shares();
         double proceeds = sellShares * price;
         double fee = broker.sellFee(proceeds);
+        if (proceeds - fee < 0) {
+            // 极小零股所得不足以覆盖最低佣金等费用：拒绝该笔成交（现金不得为负，保留持仓）
+            LOG.warn("  跳过卖出 {}({}) — 卖出净额 {}-{} < 0，保留持仓",
+                x.code(), pos.name(), BacktestMetrics.round2(proceeds),
+                BacktestMetrics.round2(fee));
+            return;
+        }
         double realizedRet = pos.avgCost() > 0 ? (price - pos.avgCost()) / pos.avgCost() : 0;
         cash += proceeds - fee;
         todayFees += fee;

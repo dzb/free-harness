@@ -448,7 +448,8 @@ public final class BacktestRunService {
             jobs.put(id, queued);
             if (pinned != null) jobProfiles.put(id, pinned);
             runStore.upsert(id, strategyId, queued.start(), queued.end(), queued.capital(),
-                "queued", queued.submittedAt(), null, null, null, null);
+                "queued", queued.submittedAt(), null, null, null, null, null,
+                queued.strategySpecId());
             if (pinned != null) recordBacktestUsage("backtest:" + id, pinned);
             LOG.info("Backtest job {} submitted: {} {}→{}", id, strategyId, queued.start(), queued.end());
             Thread.ofVirtual().name("backtest-" + id).start(() -> runJob(id, effective, lease));
@@ -501,9 +502,17 @@ public final class BacktestRunService {
             LOG.info("Backtest job {} waiting for data collection to finish", id);
         }
         if (!BacktestGuard.beginAfterCollection(java.time.Duration.ofMinutes(30))) {
+            String err = "回测/采集占用超时 — 请重试";
             update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
                 "failed", j.submittedAt(), java.time.Instant.now().toString(), null,
-                "回测/采集占用超时 — 请重试", j.strategySpecId()));
+                err, j.strategySpecId()));
+            var after = jobs.get(id);
+            if (after != null && "failed".equals(after.status())) {
+                runStore.upsert(id, after.strategyId(), after.start(), after.end(),
+                    after.capital(), "failed", after.submittedAt(),
+                    java.time.Instant.now().toString(), null, null, null, err,
+                    after.strategySpecId());
+            }
             return;
         }
         try {
@@ -518,11 +527,25 @@ public final class BacktestRunService {
      * job 执行体全程持维护 lease——维护窗口的排空必须能看到分钟级回测在途
      * （2026-11-18-R2 A1：submit 后异步起跑，只挡 submit 不够）。
      */
+    private final Object jobStateLock = new Object();
+
+    private boolean beginRunning(String id) {
+        synchronized (jobStateLock) {
+            var cur = jobs.get(id);
+            if (cur != null && "cancelled".equals(cur.status())) return false;
+            update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
+                "running", j.submittedAt(), null, null, null, j.strategySpecId()));
+            runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
+                "running", j_submittedAt(id), null, null, null, null, null, j_specId(id));
+            return true;
+        }
+    }
+
     private void runJobUnderLease(String id, Map<String, Object> p) {
-        update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
-            "running", j.submittedAt(), null, null, null, j.strategySpecId()));
-        runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
-            "running", j_submittedAt(id), null, null, null, null);
+        if (!beginRunning(id)) {
+            LOG.info("Backtest job {} skipped — cancelled before running", id);
+            return;
+        }
         try {
             var pinned = jobProfiles.get(id);
             BacktestResult r = com.jujin.harness.app.ops.MaintenanceGuard.withLease(
@@ -545,7 +568,7 @@ public final class BacktestRunService {
                 r.toJson(), null, j.strategySpecId()));
             runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
                 status, j_submittedAt(id), java.time.Instant.now().toString(),
-                metrics, resultFile, persisted.sha256(), null);
+                metrics, resultFile, persisted.sha256(), null, j_specId(id));
             LOG.info("Backtest job {} {} resultSha256={} (observed {}→{})", id, status,
                 persisted.sha256(),
                 r.outcome() != null ? r.outcome().observedStart() : "?",
@@ -558,7 +581,7 @@ public final class BacktestRunService {
                 j.strategySpecId()));
             runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
                 "failed", j_submittedAt(id), java.time.Instant.now().toString(),
-                null, null, e.getMessage());
+                null, null, null, e.getMessage(), j_specId(id));
         } catch (Exception e) {
             LOG.error("Backtest job {} failed: {}", id, e.getMessage(), e);
             update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
@@ -566,25 +589,27 @@ public final class BacktestRunService {
                 j.strategySpecId()));
             runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
                 "failed", j_submittedAt(id), java.time.Instant.now().toString(),
-                null, null, e.getMessage());
+                null, null, null, e.getMessage(), j_specId(id));
         }
     }
 
     /** 取消：queued 可取消；running 不可（引擎无中断点，取消标记徒增歧义）。 */
     public boolean cancel(String id) {
         AtomicReference<Job> ref = new AtomicReference<>();
-        jobs.computeIfPresent(id, (k, j) -> {
-            if ("queued".equals(j.status())) {
-                ref.set(new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
-                    "cancelled", j.submittedAt(), java.time.Instant.now().toString(), null, null,
-                    j.strategySpecId()));
-                runStore.upsert(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
-                    "cancelled", j.submittedAt(), java.time.Instant.now().toString(),
-                    null, null, null);
-                return ref.get();
-            }
-            return j;
-        });
+        synchronized (jobStateLock) {
+            jobs.computeIfPresent(id, (k, j) -> {
+                if ("queued".equals(j.status())) {
+                    ref.set(new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
+                        "cancelled", j.submittedAt(), java.time.Instant.now().toString(), null, null,
+                        j.strategySpecId()));
+                    runStore.upsert(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
+                        "cancelled", j.submittedAt(), java.time.Instant.now().toString(),
+                        null, null, null, null, j.strategySpecId());
+                    return ref.get();
+                }
+                return j;
+            });
+        }
         // 只有真正走了 queued→cancelled 分支 ref 才会被 set。job 存在但已是
         // running/failed/cancelled 时 computeIfPresent 同样返回非 null——不能用
         // 「返回非 null」判定成功（此前 ref.get() 为 null 直接 NPE，run 44360661420）。
@@ -600,21 +625,90 @@ public final class BacktestRunService {
         var j = jobs.get(id);
         if (j != null) return java.util.Optional.of(j);
         // 内存淘汰后（重启/超 keepJobs）从库回落 — 凭据跨重启有效
-        return runStore.findById(id).map(BacktestRunService::dbToJob);
+        return runStore.findById(id).map(row -> dbToJob(row, true));
     }
 
     private static Job dbToJob(Map<String, Object> row) {
+        return dbToJob(row, false);
+    }
+
+    private static double parseCapital(Object v) {
+        if (v == null) return 0.0;
+        try {
+            double d = Double.parseDouble(String.valueOf(v));
+            return Double.isFinite(d) ? d : 0.0;
+        } catch (RuntimeException e) {
+            LOG.warn("Backtest row capital 非法，降级 0: {}", v);
+            return 0.0;
+        }
+    }
+
+    private static Job dbToJob(Map<String, Object> row, boolean loadResult) {
+        Map<String, Object> result = null;
+        if (loadResult) {
+            result = loadResultFile(row);
+        }
         return new Job(
             (String) row.get("id"),
             (String) row.get("strategy_id"),
             (String) row.get("start_date"),
             (String) row.get("end_date"),
-            row.get("capital") != null ? Double.parseDouble((String) row.get("capital")) : 0,
+            parseCapital(row.get("capital")),
             (String) row.get("status"),
             (String) row.get("submitted_at"),
             (String) row.get("finished_at"),
-            null,   // 完整结果 JSON 不回填（落盘文件是真源），指标列已在 row 里
-            (String) row.get("error"));
+            result,
+            (String) row.get("error"),
+            (String) row.get("strategy_spec_id"));
+    }
+
+    private static Map<String, Object> loadResultFile(Map<String, Object> row) {
+        Object fileObj = row.get("result_file");
+        if (fileObj == null || String.valueOf(fileObj).isBlank()) return null;
+        java.nio.file.Path f = null;
+        try {
+            f = java.nio.file.Path.of(String.valueOf(fileObj));
+            if (!java.nio.file.Files.isRegularFile(f)) {
+                LOG.warn("Backtest result file missing: {}", f);
+                return null;
+            }
+            byte[] bytes = java.nio.file.Files.readAllBytes(f);
+            String expected = row.get("content_hash") == null ? null
+                : String.valueOf(row.get("content_hash")).strip();
+            // 安全策略：无 content_hash 无法校验完整性 → 拒绝恢复并 WARN（旧行 result 为 null 保持兼容）
+            if (expected == null || expected.isBlank()) {
+                LOG.warn("Backtest result file {} 缺少 content_hash，拒绝恢复", f);
+                return null;
+            }
+            String actual = sha256Hex(bytes);
+            if (!expected.equalsIgnoreCase(actual)) {
+                LOG.warn("Backtest result hash mismatch for {} (expected {}, actual {})",
+                    f, expected, actual);
+                return null;
+            }
+            var obj = com.jujin.freeway.commons.json.JsonUtils.parseObject(
+                new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+            return obj == null ? null : obj.toMap();
+        } catch (Exception e) {
+            LOG.warn("Backtest result file corrupt/unreadable {}: {}", f, e.getMessage());
+            return null;
+        }
+    }
+
+    private static String sha256Hex(byte[] bytes) {
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
+            var sb = new StringBuilder();
+            for (byte b : d) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private String j_specId(String id) {
+        var j = jobs.get(id);
+        return j != null ? j.strategySpecId() : null;
     }
 
     private String j_strategyId(String id) {

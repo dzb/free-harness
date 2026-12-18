@@ -11,6 +11,13 @@
 - 回测复现与成交：`SignalProvider.resetRunCaches` 清 FactorCache/FactorEngine 分红缓存/SectorHeat 缓存/score cache，`FactorCache` key 加 dataRevision+calibration；停牌按当日 exact bar 判定（未预加载 code 走 fallback）；`loadScoreCache` 逐行容错跳过坏行/缺字段行；公司行动零股后 Exit 卖出全部持仓（不再丢零股）。
 - 新增回归：`AdjustmentFactorAsOfTest`、`ZeroShareExitRegressionTest`、`B6PitBacktestContractTest`、`B6ReviewRegressionTest`、`B6P1CFinalRegressionTest`、`B6CustomStoredAdjustRegressionTest`；reviewer 复审无 P1，剩余 P2 见 `docs/known-debt.md`。
 
+## Unreleased — B6 P2 收口（成交模型与 runStore 恢复）
+
+- `DefaultBroker` 补齐 A 股基础费用：默认最低佣金 5 元（佣金 0.025% 双边）、过户费 0.001% 双向、印花税 0.05% 仅卖、滑点保持比例；保留 3 参构造零费兼容与显式 4/5 参构造；极小持仓卖出净额<0 拒绝成交（不再让现金变负）。
+- `BacktestPortfolio.applyEnter` 支持 `Order.Enter.intendedCash`（含费用余量的整手预算，受 `singleMaxPct` 与可用现金约束；`targetLots` 仍优先，非正预算回退 baseLots）。
+- `BacktestRunRepository` 新增 `strategy_spec_id` 列（旧库 ALTER 兼容）；`BacktestRunService` 所有状态写入（queued/running/completed/stopped/failed/cancelled/超时拒绝）均落 `strategySpecId`；`get(id)` 懒加载 `result_file` 并校验 sha256 恢复 result/metrics，`list()` 不读大文件；缺失/篡改/坏 JSON/空 hash/非法路径安全降级 null；`cancel` 与 queued→running 落库同锁避免取消单被 running 覆盖。
+- 新增回归：`DefaultBrokerFeeTest`/`DefaultBrokerFeeContractTest`、`IntendedCashEnterTest`/`EnterIntendedCashContractTest`、`TinyExitFeeRegressionTest`、`BacktestRunRecoveryTest`/`BacktestRunStoreRecoveryRegressionTest`；reviewer 复审无 P1。A/B 组（剩余 QFQ 调用点/分类/宇宙/缓存指纹）留待下一轮。
+
 ## Unreleased — jeno 0.3.19 构建链
 
 - 构建链升级到 jeno 0.3.19（lockfile v4）；8 个测试模块显式声明
