@@ -1,9 +1,8 @@
 package com.jujin.harness.app.portfolio.handler;
-import com.jujin.harness.app.web.HandlerSupport;
 import static com.jujin.harness.market.DataUtils.pathVar;
 
-import com.jujin.harness.diagnosis.LlmReadiness;
 import com.jujin.harness.market.store.AccountStore;
+import com.jujin.harness.app.ops.AdminAuth;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -33,8 +32,12 @@ public final class AccountHandlers {
 
     public static final class ListAccounts implements RouteHandler {
         private final AccountStore accounts;
-        public ListAccounts(@Inject AccountStore accounts) { this.accounts = accounts; }
+        private final AdminAuth auth;
+        public ListAccounts(@Inject AccountStore accounts, @Inject AdminAuth auth) {
+            this.accounts = accounts; this.auth = auth;
+        }
         @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.requireStrict(ctx)) return;
             ctx.sendJson(200, Map.of("accounts", accounts.accounts().stream()
                 .map(AccountHandlers::view).toList()));
         }
@@ -42,9 +45,17 @@ public final class AccountHandlers {
 
     public static final class GetAccount implements RouteHandler {
         private final AccountStore accounts;
-        public GetAccount(@Inject AccountStore accounts) { this.accounts = accounts; }
+        private final AdminAuth auth;
+        public GetAccount(@Inject AccountStore accounts, @Inject AdminAuth auth) {
+            this.accounts = accounts; this.auth = auth;
+        }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            var a = accounts.account(pathVar(ctx, "id"));
+            if (!auth.requireStrict(ctx)) return;
+            String id = pathVar(ctx, "id");
+            if (id == null || !id.equals(id.strip())) {
+                ctx.sendJson(404, Map.of("error", "account not found")); return;
+            }
+            var a = accounts.account(id);
             if (a == null) ctx.sendJson(404, Map.of("error", "account not found"));
             else ctx.sendJson(200, view(a));
         }
@@ -52,53 +63,111 @@ public final class AccountHandlers {
 
     public static final class CreateAccount implements RouteHandler {
         private final AccountStore accounts;
-        private final LlmReadiness llm;
-        public CreateAccount(@Inject AccountStore accounts, @Inject LlmReadiness llm) {
-            this.accounts = accounts; this.llm = llm;
+        private final AdminAuth auth;
+        public CreateAccount(@Inject AccountStore accounts, @Inject AdminAuth auth) {
+            this.accounts = accounts; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            // 账户管理不依赖 LLM，但保持与同组路由一致的就绪门槛语义
-            if (!HandlerSupport.requireLlm(ctx, llm)) return;
-            var body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
-            String name = body != null ? body.getString("name") : null;
+            if (!auth.requireStrict(ctx)) return;
+            com.jujin.freeway.commons.json.JsonObject body;
+            try {
+                body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
+            } catch (RuntimeException e) {
+                ctx.sendJson(400, Map.of("error", "JSON body 非法")); return;
+            }
+            if (body == null) { ctx.sendJson(400, Map.of("error", "JSON body required")); return; }
+            String name = body.getString("name");
             if (name == null || name.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "name required")); return;
             }
             String style = body.getString("investStyle");
-            BigDecimal cash = body.getString("initialCash") != null
-                ? new BigDecimal(body.getString("initialCash")) : null;
-            var a = accounts.createAccount(name.strip(), style, cash);
-            ctx.sendJson(200, view(a));
+            if (style != null && !style.isBlank() && !validStyle(style)) {
+                ctx.sendJson(400, Map.of("error", "未知 investStyle: " + style)); return;
+            }
+            BigDecimal cash = null;
+            Object rawCash = body.get("initialCash");
+            if (rawCash != null) {
+                try {
+                    cash = rawCash instanceof Number n ? new BigDecimal(n.toString())
+                        : new BigDecimal(String.valueOf(rawCash).strip());
+                } catch (RuntimeException e) {
+                    ctx.sendJson(400, Map.of("error", "initialCash 必须为数字")); return;
+                }
+            }
+            try {
+                var a = accounts.createAccount(name.strip(), style, cash);
+                ctx.sendJson(200, view(a));
+            } catch (IllegalArgumentException e) {
+                ctx.sendJson(400, Map.of("error", e.getMessage()));
+            }
         }
     }
 
     public static final class UpdateAccount implements RouteHandler {
         private final AccountStore accounts;
-        public UpdateAccount(@Inject AccountStore accounts) { this.accounts = accounts; }
+        private final AdminAuth auth;
+        public UpdateAccount(@Inject AccountStore accounts, @Inject AdminAuth auth) {
+            this.accounts = accounts; this.auth = auth;
+        }
         @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.requireStrict(ctx)) return;
             String id = pathVar(ctx, "id");
-            if (accounts.account(id) == null) {
+            if (id == null || !id.equals(id.strip()) || accounts.account(id) == null) {
                 ctx.sendJson(404, Map.of("error", "account not found")); return;
             }
-            var body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
-            accounts.updateAccount(id,
-                body != null ? body.getString("name") : null,
-                body != null ? body.getString("investStyle") : null);
-            ctx.sendJson(200, view(accounts.account(id)));
+            com.jujin.freeway.commons.json.JsonObject body;
+            try {
+                body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
+            } catch (RuntimeException e) {
+                ctx.sendJson(400, Map.of("error", "JSON body 非法")); return;
+            }
+            String name = body != null ? body.getString("name") : null;
+            String style = body != null ? body.getString("investStyle") : null;
+            if (name != null && (name.isBlank() || name.strip().length() > 80)) {
+                ctx.sendJson(400, Map.of("error", "name 长度需在 1-80")); return;
+            }
+            if (style != null && !style.isBlank() && !validStyle(style)) {
+                ctx.sendJson(400, Map.of("error", "未知 investStyle: " + style)); return;
+            }
+            try {
+                accounts.updateAccount(id, name, style);
+                ctx.sendJson(200, view(accounts.account(id)));
+            } catch (IllegalArgumentException e) {
+                ctx.sendJson(400, Map.of("error", e.getMessage()));
+            }
         }
     }
 
     public static final class DeleteAccount implements RouteHandler {
         private final AccountStore accounts;
-        public DeleteAccount(@Inject AccountStore accounts) { this.accounts = accounts; }
+        private final AdminAuth auth;
+        public DeleteAccount(@Inject AccountStore accounts, @Inject AdminAuth auth) {
+            this.accounts = accounts; this.auth = auth;
+        }
         @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.requireStrict(ctx)) return;
             String id = pathVar(ctx, "id");
+            if (id == null || !id.equals(id.strip()) || accounts.account(id) == null) {
+                ctx.sendJson(404, Map.of("error", "account not found")); return;
+            }
             try {
                 accounts.deleteAccount(id);
                 ctx.sendJson(200, Map.of("deleted", id));
+            } catch (IllegalArgumentException e) {
+                ctx.sendJson(404, Map.of("error", "account not found"));
             } catch (IllegalStateException e) {
-                ctx.sendJson(409, Map.of("error", e.getMessage()));
+                boolean inUse = e.getMessage() != null && e.getMessage().contains("still holds");
+                ctx.sendJson(inUse ? 409 : 500, Map.of("error", e.getMessage()));
             }
         }
+    }
+
+    private static boolean validStyle(String raw) {
+        String s = raw == null ? "" : raw.strip().toLowerCase(java.util.Locale.ROOT);
+        return switch (s) {
+            case "momentum", "trend", "value", "valuecontrarian", "garp", "growth",
+                 "quant", "quantitative" -> true;
+            default -> false;
+        };
     }
 }

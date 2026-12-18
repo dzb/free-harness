@@ -8,6 +8,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -27,6 +30,34 @@ public final class AccountDbManager {
     private static final Logger LOG = LoggerFactory.getLogger(AccountDbManager.class);
     private final Path accountsDir;
     private final Map<String, Database> open = new LinkedHashMap<>();
+    private static final ConcurrentHashMap<String, ReentrantLock> ACCOUNT_LOCKS =
+        new ConcurrentHashMap<>();
+
+    /**
+     * A10：账户级跨实例/跨进程临界区（execute 的读改写/state/delete 共用）。
+     * 同 JVM 用 ReentrantLock 避免 FileLock 重叠异常；跨进程用 .locks/{id}.lock。
+     */
+    public <T> T withAccountLock(String id, Supplier<T> action) {
+        String safe = safeId(id);
+        String key = accountsDir.toAbsolutePath().normalize() + "|" + safe;
+        var jl = ACCOUNT_LOCKS.computeIfAbsent(key, k -> new ReentrantLock());
+        jl.lock();
+        try {
+            Path lockDir = accountsDir.resolve(".locks");
+            Files.createDirectories(lockDir);
+            Path lockFile = lockDir.resolve(safe + ".lock");
+            try (var ch = java.nio.channels.FileChannel.open(lockFile,
+                    java.nio.file.StandardOpenOption.CREATE,
+                    java.nio.file.StandardOpenOption.WRITE);
+                 var ignored = ch.lock()) {
+                return action.get();
+            }
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("账号锁获取失败: " + e.getMessage(), e);
+        } finally {
+            jl.unlock();
+        }
+    }
 
     public AccountDbManager(Path accountsDir) {
         this.accountsDir = accountsDir;
@@ -144,6 +175,7 @@ public final class AccountDbManager {
             LOG.info("账号库已删除: {}", safe);
         } catch (Exception e) {
             LOG.warn("账号库文件删除失败 {}: {}", safe, e.getMessage());
+            throw new IllegalStateException("账号库文件删除失败: " + safe + " (" + e.getMessage() + ")", e);
         }
     }
 
@@ -175,7 +207,6 @@ public final class AccountDbManager {
         // 自选语境（2026-11：不只记代码，还记为什么关注、什么条件触发复核）
         ensureColumn(d, "account_watchlist", "note", "");
         ensureColumn(d, "account_watchlist", "trigger_condition", "");
-        ensureColumn(d, "portfolio_trades", "research_decision", "");
         d.execute("""
             CREATE TABLE IF NOT EXISTS portfolio_holdings (
               id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -200,6 +231,7 @@ public final class AccountDbManager {
               research_decision TEXT NOT NULL DEFAULT '',
               created_at TEXT NOT NULL
             )""");
+        ensureColumn(d, "portfolio_trades", "research_decision", "");
         // 价格预警归账户域（原全局 alerts.json）——与自选同库，便于工具面合并与多账户隔离；
         // 独立表而非自选列：诊断闭环会为"不在自选里的代码"建失效条件预警。
         d.execute("""

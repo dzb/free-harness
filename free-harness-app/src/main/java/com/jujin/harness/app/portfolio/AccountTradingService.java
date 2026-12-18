@@ -13,8 +13,6 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -76,9 +74,6 @@ public final class AccountTradingService {
         BigDecimal priceOf(String code);
     }
 
-    /** 账户级锁（execute 串行化——现金双花防御）。 */
-    private final Map<String, Object> accountLocks = new ConcurrentHashMap<>();
-
     public record Trade(String date, String code, String name, Decision decision,
                         int position, BigDecimal price, int shares,
                         BigDecimal fee, String reason, String researchDecision) {
@@ -123,83 +118,113 @@ public final class AccountTradingService {
     public Trade execute(String accountId, DiagnosisResult result, BigDecimal currentPrice,
                          Market market) {
         if (result == null || currentPrice == null || currentPrice.signum() <= 0) return null;
+        if (result.decision() == null) return null;
         if (result.decision() == Decision.HOLD || result.position() == null) return null;
-        int targetPct = result.position().intValue();
-        if (targetPct < 0) return null;
         String code = result.ticker();
+        if (code == null || code.isBlank()) return null;
+        // 目标仓位语义（A10）：SELL 永远清仓（忽略 position 字段），其它档位限制在 0..100%。
+        BigDecimal targetPct = result.decision() == Decision.SELL
+            ? BigDecimal.ZERO
+            : result.position().max(BigDecimal.ZERO).min(BigDecimal.valueOf(100));
+        int positionPct = targetPct.setScale(0, RoundingMode.HALF_UP).intValue();
+        String aid = normalizeAccount(accountId);
+        return accounts.withAccountLock(aid,
+            () -> executeLocked(aid, code, result, currentPrice, targetPct, positionPct));
+    }
 
-        Object lock = accountLocks.computeIfAbsent(accountId, k -> new Object());
-        synchronized (lock) {
-            if (accounts.account(accountId) == null)
-                throw new IllegalArgumentException("账户不存在: " + accountId);
+    private Trade executeLocked(String accountId, String code, DiagnosisResult result,
+                                BigDecimal currentPrice, BigDecimal targetPct, int positionPct) {
+        if (accounts.account(accountId) == null)
+            throw new IllegalArgumentException("账户不存在: " + accountId);
 
-            BigDecimal cash = accounts.cashOf(accountId);
-            List<AccountStore.Lot> allLots = accounts.holdings(accountId);
-            List<AccountStore.Lot> codeLots = allLots.stream()
-                .filter(l -> l.code().equals(code)).toList();
-            BigDecimal heldValue = codeLots.stream()
-                .mapToLong(AccountStore.Lot::shares).sum() > 0
-                ? currentPrice.multiply(BigDecimal.valueOf(sharesOf(codeLots)))
-                : BigDecimal.ZERO;
-            BigDecimal totalValue = cash.add(markValue(allLots, code, currentPrice));
+        BigDecimal cash = accounts.cashOf(accountId);
+        List<AccountStore.Lot> allLots = accounts.holdings(accountId);
+        List<AccountStore.Lot> codeLots = allLots.stream()
+            .filter(l -> l.code().equals(code)).toList();
+        BigDecimal heldValue = codeLots.stream()
+            .mapToLong(AccountStore.Lot::shares).sum() > 0
+            ? currentPrice.multiply(BigDecimal.valueOf(sharesOf(codeLots)))
+            : BigDecimal.ZERO;
+        BigDecimal totalValue = cash.add(markValue(allLots, code, currentPrice));
 
-            // 目标权重差额（股数）
-            BigDecimal targetValue = totalValue.multiply(BigDecimal.valueOf(targetPct))
-                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
-            BigDecimal deltaValue = targetValue.subtract(heldValue);
-            int rawShares = deltaValue.divide(currentPrice, 0, RoundingMode.DOWN).intValue();
-
-            Trade trade;
-            if (rawShares > 0) {
-                int shares = clampBuy(code, rawShares, currentPrice, cash);
-                if (shares <= 0) {
-                    LOG.info("Portfolio[{}]: {} 买入不可成交（整手/现金/涨跌停约束）",
-                        accountId, code);
-                    return null;
-                }
-                BigDecimal fee = computeFee(currentPrice, shares, Decision.BUY);
-                BigDecimal cost = currentPrice.multiply(BigDecimal.valueOf(shares)).add(fee);
-                BigDecimal newCash = cash.subtract(cost);
-                var lotsAfter = withLot(codeLots,
-                    new AccountStore.Lot(0, code, result.tickerName(), shares, currentPrice));
-                trade = new Trade(TimeUtils.nowCn().toString(), code, result.tickerName(),
-                    Decision.BUY, targetPct, currentPrice, shares, fee, result.reasoning(),
-                    result.decision().name());
-                recordTx(accountId, trade, lotsAfter, allLots, newCash);
-                LOG.info("Portfolio[{}]: BUY {} {}股 @{} 目标仓位{}% 费用={} 余额={}",
-                    accountId, code, shares, currentPrice, targetPct, fee,
-                    newCash.setScale(0, RoundingMode.HALF_UP));
-            } else if (rawShares < 0) {
-                int shares = clampSell(code, -rawShares, codeLots, accountId, currentPrice);
-                if (shares <= 0) {
-                    LOG.info("Portfolio[{}]: {} 卖出不可成交（无持仓/T+1/跌停约束）",
-                        accountId, code);
-                    return null;
-                }
-                BigDecimal fee = computeFee(currentPrice, shares, Decision.SELL);
-                BigDecimal proceeds = currentPrice.multiply(BigDecimal.valueOf(shares))
-                    .subtract(fee);
-                BigDecimal newCash = cash.add(proceeds);
-                var lotsAfter = reduceFifo(new ArrayList<>(codeLots), shares);
-                trade = new Trade(TimeUtils.nowCn().toString(), code, result.tickerName(),
-                    Decision.SELL, targetPct, currentPrice, shares, fee, result.reasoning(),
-                    result.decision().name());
-                recordTx(accountId, trade, lotsAfter, allLots, newCash);
-                LOG.info("Portfolio[{}]: SELL {} {}股 @{} 目标仓位{}% 费用={} 余额={}",
-                    accountId, code, shares, currentPrice, targetPct, fee,
-                    newCash.setScale(0, RoundingMode.HALF_UP));
-            } else {
-                return null;   // 已在目标仓位，无操作
-            }
-            return trade;
+        // 目标权重差额（股数）
+        BigDecimal targetValue = totalValue.multiply(targetPct)
+            .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        BigDecimal deltaValue = targetValue.subtract(heldValue);
+        BigDecimal rawDec = deltaValue.divide(currentPrice, 0, RoundingMode.DOWN);
+        if (rawDec.abs().compareTo(BigDecimal.valueOf(Integer.MAX_VALUE)) > 0) {
+            LOG.warn("Portfolio[{}]: {} 目标股数超出系统上限，拒绝成交 ({})",
+                accountId, code, rawDec);
+            return null;
         }
+        int rawShares = rawDec.intValue();
+
+        Trade trade;
+        if (rawShares > 0) {
+            int shares = clampBuy(code, rawShares, currentPrice, cash);
+            if (shares <= 0) {
+                LOG.info("Portfolio[{}]: {} 买入不可成交（整手/现金/涨跌停约束）",
+                    accountId, code);
+                return null;
+            }
+            BigDecimal fee = computeFee(currentPrice, shares, Decision.BUY);
+            BigDecimal cost = currentPrice.multiply(BigDecimal.valueOf(shares)).add(fee);
+            BigDecimal newCash = cash.subtract(cost);
+            if (newCash.signum() < 0) {
+                LOG.warn("Portfolio[{}]: {} 买入现金校验失败（cost={} cash={}）",
+                    accountId, code, cost, cash);
+                return null;
+            }
+            var lotsAfter = withLot(codeLots,
+                new AccountStore.Lot(0, code, result.tickerName(), shares, currentPrice));
+            trade = new Trade(TimeUtils.nowCn().toString(), code, result.tickerName(),
+                Decision.BUY, positionPct, currentPrice, shares, fee, result.reasoning(),
+                result.decision().name());
+            recordTx(accountId, trade, lotsAfter, allLots, newCash);
+            LOG.info("Portfolio[{}]: BUY {} {}股 @{} 目标仓位{}% 费用={} 余额={}",
+                accountId, code, shares, currentPrice, targetPct, fee,
+                newCash.setScale(0, RoundingMode.HALF_UP));
+        } else if (rawShares < 0) {
+            int shares = clampSell(code, -rawShares, codeLots, accountId, currentPrice);
+            if (shares <= 0) {
+                LOG.info("Portfolio[{}]: {} 卖出不可成交（无持仓/T+1/跌停约束）",
+                    accountId, code);
+                return null;
+            }
+            BigDecimal fee = computeFee(currentPrice, shares, Decision.SELL);
+            BigDecimal proceeds = currentPrice.multiply(BigDecimal.valueOf(shares))
+                .subtract(fee);
+            if (proceeds.signum() < 0) {
+                LOG.warn("Portfolio[{}]: {} 卖出净额小于 0，拒绝成交（amount={} fee={}）",
+                    accountId, code,
+                    currentPrice.multiply(BigDecimal.valueOf(shares)), fee);
+                return null;
+            }
+            BigDecimal newCash = cash.add(proceeds);
+            var lotsAfter = reduceFifo(new ArrayList<>(codeLots), shares);
+            trade = new Trade(TimeUtils.nowCn().toString(), code, result.tickerName(),
+                Decision.SELL, positionPct, currentPrice, shares, fee, result.reasoning(),
+                result.decision().name());
+            recordTx(accountId, trade, lotsAfter, allLots, newCash);
+            LOG.info("Portfolio[{}]: SELL {} {}股 @{} 目标仓位{}% 费用={} 余额={}",
+                accountId, code, shares, currentPrice, targetPct, fee,
+                newCash.setScale(0, RoundingMode.HALF_UP));
+        } else {
+            return null;   // 已在目标仓位，无操作
+        }
+        return trade;
     }
 
     /** Portfolio state for the account (latest {@code tradeLimit} trades) — 市价估值。 */
     public PortfolioState state(String accountId, int tradeLimit) {
-        if (accounts.account(accountId) == null)
-            throw new IllegalArgumentException("账户不存在: " + accountId);
-        BigDecimal initial = accounts.account(accountId).initialCash();
+        String aid = normalizeAccount(accountId);
+        return accounts.withAccountLock(aid, () -> stateLocked(aid, tradeLimit));
+    }
+
+    private PortfolioState stateLocked(String accountId, int tradeLimit) {
+        var acct = accounts.account(accountId);
+        if (acct == null) throw new IllegalArgumentException("账户不存在: " + accountId);
+        BigDecimal initial = acct.initialCash();
         BigDecimal cash = accounts.cashOf(accountId);
         var byCode = new LinkedHashMap<String, List<AccountStore.Lot>>();
         for (AccountStore.Lot lot : accounts.holdings(accountId))
@@ -242,13 +267,16 @@ public final class AccountTradingService {
         int shares = isStar(code)
             ? Math.max(rawShares, 0)                      // 科创板以 1 股递增
             : (rawShares / BOARD_LOT) * BOARD_LOT;        // 主板/创业板整手
-        if (isStar(code) && shares < STAR_MIN_BUY) return 0;
         // 现金约束：amount×(1+佣金+过户) + 最低佣金 ≤ cash（保守近似）
         BigDecimal denom = BigDecimal.ONE.add(COMMISSION).add(TRANSFER_FEE);
         BigDecimal maxAmount = cash.subtract(MIN_COMMISSION).divide(denom, 0, RoundingMode.DOWN);
-        int affordable = maxAmount.divide(price, 0, RoundingMode.DOWN).intValue();
+        BigDecimal affordableDec = maxAmount.divide(price, 0, RoundingMode.DOWN);
+        int affordable = affordableDec.compareTo(BigDecimal.valueOf(Integer.MAX_VALUE)) > 0
+            ? Integer.MAX_VALUE : Math.max(0, affordableDec.intValue());
         shares = Math.min(shares, isStar(code) ? affordable
             : (affordable / BOARD_LOT) * BOARD_LOT);
+        // A10：科创板最低 200 必须在现金约束之后再次校验（此前现金把 199 放行）。
+        if (isStar(code) && shares < STAR_MIN_BUY) return 0;
         return shares;
     }
 
@@ -311,6 +339,12 @@ public final class AccountTradingService {
     }
 
     // ── 辅助 ─────────────────────────────────────────────
+
+    private static String normalizeAccount(String accountId) {
+        if (accountId == null) return AccountStore.DEFAULT_ID;
+        String s = accountId.strip();
+        return s.isEmpty() ? AccountStore.DEFAULT_ID : s;
+    }
 
     private static int sharesOf(List<AccountStore.Lot> lots) {
         return lots.stream().mapToInt(AccountStore.Lot::shares).sum();

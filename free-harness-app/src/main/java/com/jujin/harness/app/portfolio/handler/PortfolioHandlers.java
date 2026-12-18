@@ -5,6 +5,7 @@ import static com.jujin.harness.market.DataUtils.pathVar;
 import static com.jujin.harness.market.DataUtils.queryParam;
 
 import com.jujin.harness.app.portfolio.AccountTradingService;
+import com.jujin.harness.app.ops.AdminAuth;
 import com.jujin.harness.diagnosis.store.JsonlDiagnosisStore;
 import com.jujin.harness.market.client.FundamentalsClient;
 import com.jujin.harness.market.client.TencentQuoteClient;
@@ -30,10 +31,13 @@ public final class PortfolioHandlers {
     public static final class Sentiment implements RouteHandler {
         private final AccountStore accounts;
         private final JsonlDiagnosisStore store;
-        public Sentiment(@Inject AccountStore accounts, @Inject JsonlDiagnosisStore store) {
-            this.accounts = accounts; this.store = store;
+        private final AdminAuth auth;
+        public Sentiment(@Inject AccountStore accounts, @Inject JsonlDiagnosisStore store,
+                         @Inject AdminAuth auth) {
+            this.accounts = accounts; this.store = store; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.requireStrict(ctx)) return;
             Market m = Market.parse(pathVar(ctx, "market"));
             String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
             var stocks = accounts.watchlist(account);
@@ -56,10 +60,13 @@ public final class PortfolioHandlers {
     public static final class Pulse implements RouteHandler {
         private final DataFeed feed;
         private final JsonlDiagnosisStore store;
-        public Pulse(@Inject DataFeed feed, @Inject JsonlDiagnosisStore store) {
-            this.feed = feed; this.store = store;
+        private final AdminAuth auth;
+        public Pulse(@Inject DataFeed feed, @Inject JsonlDiagnosisStore store,
+                     @Inject AdminAuth auth) {
+            this.feed = feed; this.store = store; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.requireStrict(ctx)) return;
             String code = pathVar(ctx, "code");
             Market market = Market.detect(code);
             var pulse = new LinkedHashMap<String, Object>();
@@ -79,15 +86,19 @@ public final class PortfolioHandlers {
         private final com.jujin.harness.market.service.QuoteService quotes;
         private final JsonlDiagnosisStore store;
         private final FundamentalsClient fundamentals;
+        private final AdminAuth auth;
         public WatchlistOverview(@Inject AccountStore accounts,
                                  @Inject com.jujin.harness.market.service.QuoteService quotes,
                                  @Inject JsonlDiagnosisStore store,
-                                 @Inject FundamentalsClient fundamentals) {
+                                 @Inject FundamentalsClient fundamentals,
+                                 @Inject AdminAuth auth) {
             // 审计 2026-11-18 P2-1：走 QuoteService 统一门面（腾讯→新浪回退链），
             // 不再直连 TencentQuoteClient——腾讯限流时自选总览不再整体失效
             this.accounts = accounts; this.quotes = quotes; this.store = store; this.fundamentals = fundamentals;
+            this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.requireStrict(ctx)) return;
             Market m = Market.parse(pathVar(ctx, "market"));
             String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
             var stocks = accounts.watchlist(account);
@@ -124,10 +135,13 @@ public final class PortfolioHandlers {
     public static final class PortfolioState implements RouteHandler {
         private final AccountTradingService pf;
         private final AccountStore accounts;
-        public PortfolioState(@Inject AccountTradingService pf, @Inject AccountStore accounts) {
-            this.pf = pf; this.accounts = accounts;
+        private final AdminAuth auth;
+        public PortfolioState(@Inject AccountTradingService pf, @Inject AccountStore accounts,
+                              @Inject AdminAuth auth) {
+            this.pf = pf; this.accounts = accounts; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.requireStrict(ctx)) return;
             String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
             if (accounts.account(account) == null) {
                 ctx.sendJson(400, Map.of("error", "账户不存在: " + account)); return;
@@ -164,18 +178,28 @@ public final class PortfolioHandlers {
         private final AccountStore accounts;
         private final com.jujin.harness.market.service.QuoteService quotes;
         private final LlmReadiness llm;
+        private final AdminAuth auth;
         public PortfolioExecute(@Inject com.jujin.harness.app.diagnosis.DiagnosisRunService runService,
                                  @Inject AccountTradingService pf,
                                  @Inject AccountStore accounts,
                                  @Inject com.jujin.harness.market.service.QuoteService quotes,
-                                 @Inject LlmReadiness llm) {
+                                 @Inject LlmReadiness llm,
+                                 @Inject AdminAuth auth) {
             this.llm = llm;
             this.runService = runService; this.pf = pf; this.accounts = accounts; this.quotes = quotes;
+            this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.requireStrict(ctx)) return;
             if (!HandlerSupport.requireLlm(ctx, llm)) return;
-            String code = queryParam(ctx, "code");
-            if (code == null) { ctx.sendJson(400, Map.of("error", "code required")); return; }
+            String rawCode = queryParam(ctx, "code");
+            if (rawCode == null || rawCode.isBlank()) {
+                ctx.sendJson(400, Map.of("error", "code required")); return;
+            }
+            String code = com.jujin.harness.market.TickerNormalizer.normalize(rawCode);
+            if (code == null || code.isEmpty()) {
+                ctx.sendJson(400, Map.of("error", "非法股票代码: " + rawCode)); return;
+            }
             String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
             Market market = Market.detect(code);
             var acct = accounts.account(account);
@@ -206,9 +230,17 @@ public final class PortfolioHandlers {
                 ctx.sendJson(409, Map.of("error", e.getMessage()));
                 return;
             }
+            if (result == null || result.decision() == null) {
+                ctx.sendJson(409, Map.of("error", "诊断未产出有效决策，拒绝成交"));
+                return;
+            }
+            if (result.isFailed()) {
+                ctx.sendJson(409, Map.of("error", "诊断失败，拒绝成交"));
+                return;
+            }
 
             var price = quotes.snapshot(code);
-            if (price == null || price.curPrice() == null) {
+            if (price == null || price.curPrice() == null || price.curPrice().signum() <= 0) {
                 ctx.sendJson(503, Map.of("error", "行情不可得，无法成交",
                     "diagnosis", Map.of("decision", result.decision().name(),
                         "position", result.position())));
@@ -229,7 +261,9 @@ public final class PortfolioHandlers {
             } else {
                 // 区分"结论就是不交易"与"被交易约束拒绝"
                 boolean decisionIsNoTrade = result.decision() == com.jujin.harness.diagnosis.DiagnosisResult.Decision.HOLD
-                    || result.position() == null || result.position().signum() == 0;
+                    || ((result.decision() == com.jujin.harness.diagnosis.DiagnosisResult.Decision.BUY
+                        || result.decision() == com.jujin.harness.diagnosis.DiagnosisResult.Decision.OVERWEIGHT)
+                        && result.position() != null && result.position().signum() == 0);
                 body.put("trade", decisionIsNoTrade ? "NO_TRADE" : "REJECTED");
                 body.put("rejectedReason", decisionIsNoTrade
                     ? "诊断结论为持有/目标仓位 0，无成交动作"

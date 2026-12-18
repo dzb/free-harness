@@ -48,6 +48,7 @@ public final class AccountStore {
 
     public static final String DEFAULT_ID = "default";
     public static final BigDecimal DEFAULT_INITIAL_CASH = new BigDecimal("1000000");
+    public static final BigDecimal MAX_INITIAL_CASH = new BigDecimal("1000000000000"); // 1e12 上限防溢出
 
     private final Database marketDb;      // 公共域（universe）
     private final Path dataRoot;
@@ -97,6 +98,11 @@ public final class AccountStore {
     /** 账号域连接（account_info/account_state/watchlist/holdings/trades — 文件即隔离）。 */
     private Database adb(String accountId) {
         return accountDbs.forAccount(norm(accountId));
+    }
+
+    /** A10：execute/state/delete/update 共用的账户级临界区（跨实例/跨进程）。 */
+    public <T> T withAccountLock(String accountId, java.util.function.Supplier<T> action) {
+        return accountDbs.withAccountLock(norm(accountId), action);
     }
 
     /** 供关闭钩子：统一关闭账号库连接。 */
@@ -178,28 +184,30 @@ public final class AccountStore {
         try {
             JsonObject obj = JsonUtils.parseObject(Files.readString(file, StandardCharsets.UTF_8));
             Database adb = accountDbs.forAccount(accountId);
-            if (obj.getString("cash") != null)
-                adb.execute("INSERT OR REPLACE INTO account_state(key, value) VALUES('cash', ?)",
-                    obj.getString("cash"));
-            JsonArray trades = obj.getArray("trades");
-            if (trades != null) for (int i = 0; i < trades.size(); i++) {
-                JsonObject t = trades.getObject(i);
-                adb.execute(
-                    "INSERT INTO portfolio_trades(trade_date, code, name, decision, "
-                    + "position, price, shares, fee, reason, created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                    t.getString("date"), t.getString("code"), t.getString("name"),
-                    t.getString("decision"), t.getInt("position"), t.getString("price"),
-                    t.getInt("shares"), t.getString("fee"), t.getString("reason"), now);
-            }
-            JsonArray holdings = obj.getArray("holdings");
-            if (holdings != null) for (int i = 0; i < holdings.size(); i++) {
-                JsonObject h = holdings.getObject(i);
-                adb.execute(
-                    "INSERT INTO portfolio_holdings(code, name, shares, cost_basis, created_at) "
-                    + "VALUES(?,?,?,?,?)",
-                    h.getString("code"), h.getString("name"),
-                    h.getInt("shares"), h.getString("costBasis"), now);
-            }
+            adb.transaction(() -> {
+                if (obj.getString("cash") != null)
+                    adb.execute("INSERT OR REPLACE INTO account_state(key, value) VALUES('cash', ?)",
+                        obj.getString("cash"));
+                JsonArray trades = obj.getArray("trades");
+                if (trades != null) for (int i = 0; i < trades.size(); i++) {
+                    JsonObject t = trades.getObject(i);
+                    adb.execute(
+                        "INSERT INTO portfolio_trades(trade_date, code, name, decision, "
+                        + "position, price, shares, fee, reason, created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                        t.getString("date"), t.getString("code"), t.getString("name"),
+                        t.getString("decision"), t.getInt("position"), t.getString("price"),
+                        t.getInt("shares"), t.getString("fee"), t.getString("reason"), now);
+                }
+                JsonArray holdings = obj.getArray("holdings");
+                if (holdings != null) for (int i = 0; i < holdings.size(); i++) {
+                    JsonObject h = holdings.getObject(i);
+                    adb.execute(
+                        "INSERT INTO portfolio_holdings(code, name, shares, cost_basis, created_at) "
+                        + "VALUES(?,?,?,?,?)",
+                        h.getString("code"), h.getString("name"),
+                        h.getInt("shares"), h.getString("costBasis"), now);
+                }
+            });
             LOG.info("Migrated portfolio.json into account {}", accountId);
         } catch (Exception e) {
             LOG.warn("Failed to migrate {}: {}", file, e.getMessage());
@@ -255,11 +263,16 @@ public final class AccountStore {
         String base = slug(name);
         // 轮次 3 修复 M5：exists 检查挪进 AccountDbManager 的同步边界（此前与
         // insertAccount 之间的 TOCTOU 窗口可产生静默半建账户）
+        if (name == null || name.isBlank()) throw new IllegalArgumentException("账户名称不能为空");
+        if (name.length() > 80) throw new IllegalArgumentException("账户名称不能超过 80 字符");
+        BigDecimal cash = initialCash == null ? DEFAULT_INITIAL_CASH : initialCash;
+        if (cash.signum() <= 0) throw new IllegalArgumentException("初始资金必须大于 0");
+        if (cash.compareTo(MAX_INITIAL_CASH) > 0) throw new IllegalArgumentException("初始资金超过上限");
+        if (cash.stripTrailingZeros().scale() > 2) throw new IllegalArgumentException("初始资金最多 2 位小数");
         String id = accountDbs.claimUniqueSlug(base);
         if (id == null) throw new IllegalStateException("Cannot derive unique account id for " + name);
-        insertAccount(id, name, investStyle != null && !investStyle.isBlank() ? investStyle : "value",
-            initialCash != null && initialCash.signum() > 0 ? initialCash : DEFAULT_INITIAL_CASH,
-            Instant.now().toString());
+        insertAccount(id, name.strip(), investStyle != null && !investStyle.isBlank() ? investStyle : "value",
+            cash, Instant.now().toString());
         return account(id);
     }
 
@@ -274,7 +287,7 @@ public final class AccountStore {
     }
 
     public Account account(String id) {
-        String aid = id == null || id.isBlank() ? DEFAULT_ID : id;
+        String aid = norm(id);
         if (!accountDbs.exists(aid)) return null;
         Database adb = accountDbs.forAccount(aid);
         AccountEntity e = adb.query("SELECT * FROM account_info WHERE id = ?", aid)
@@ -300,21 +313,35 @@ public final class AccountStore {
 
     /** 更新名称/风格。cash 不在此改（只随成交变动），初始资金不变（pnl 基准）。 */
     public void updateAccount(String id, String name, String investStyle) {
-        adb(id).execute(
-            "UPDATE account_info SET name = COALESCE(?, name), "
-            + "invest_style = COALESCE(?, invest_style) WHERE id = ?",
-            name, investStyle, norm(id));
+        String aid = norm(id);
+        if (account(aid) == null) throw new IllegalArgumentException("账户不存在: " + id);
+        withAccountLock(aid, () -> {
+            String n = name == null ? null : name.strip();
+            if (n != null && (n.isBlank() || n.length() > 80)) {
+                throw new IllegalArgumentException("账户名称长度需在 1-80");
+            }
+            adb(aid).execute(
+                "UPDATE account_info SET name = COALESCE(?, name), "
+                + "invest_style = COALESCE(?, invest_style) WHERE id = ?",
+                n, investStyle == null ? null : investStyle.strip(), aid);
+            return null;
+        });
     }
 
     /** 删除账户。有持仓时拒绝（资金安全优先于便利）。删文件即删账户（文件即账号）。 */
     public void deleteAccount(String id) {
         String aid = norm(id);
-        Integer lots = adb(aid).query("SELECT COUNT(*) AS n FROM portfolio_holdings")
-            .one(Row.class).map(r -> r.asInt("n")).orElse(0);
-        if (lots != null && lots > 0)
-            throw new IllegalStateException("Account " + id + " still holds " + lots
-                + " lot(s); clear positions first");
-        accountDbs.deleteAccountDb(aid);   // 先 close 再 delete 文件（EBUSY 教训）
+        if (account(aid) == null) throw new IllegalArgumentException("账户不存在: " + id);
+        withAccountLock(aid, () -> {
+            if (account(aid) == null) throw new IllegalArgumentException("账户不存在: " + id);
+            Integer lots = adb(aid).query("SELECT COUNT(*) AS n FROM portfolio_holdings")
+                .one(Row.class).map(r -> r.asInt("n")).orElse(0);
+            if (lots != null && lots > 0)
+                throw new IllegalStateException("Account " + aid + " still holds " + lots
+                    + " lot(s); clear positions first");
+            accountDbs.deleteAccountDb(aid);   // 先 close 再 delete 文件（EBUSY 教训）
+            return null;
+        });
     }
 
     private static String slug(String name) {
@@ -353,6 +380,7 @@ public final class AccountStore {
 
     public Set<String> watchlist(String accountId) {
         var out = new LinkedHashSet<String>();
+        if (!accountDbs.exists(norm(accountId))) return out;
         for (Row r : adb(accountId)
                 .query("SELECT code FROM account_watchlist ORDER BY added_at").list(Row.class))
             out.add(r.asString("code"));
@@ -362,6 +390,7 @@ public final class AccountStore {
     /** 自选全量（含语境）；采集/诊断等只要代码的场景继续用 {@link #watchlist(String)}。 */
     public List<WatchItem> watchlistItems(String accountId) {
         var out = new ArrayList<WatchItem>();
+        if (!accountDbs.exists(norm(accountId))) return out;
         for (Row r : adb(accountId)
                 .query("SELECT code, note, trigger_condition, added_at FROM account_watchlist"
                     + " ORDER BY added_at, code").list(Row.class)) {
@@ -452,6 +481,7 @@ public final class AccountStore {
 
     public List<AlertItem> alerts(String accountId) {
         var out = new ArrayList<AlertItem>();
+        if (!accountDbs.exists(norm(accountId))) return out;
         for (Row r : adb(accountId).query(
                 "SELECT code, name, target, direction, triggered, created_at"
                     + " FROM account_alerts ORDER BY created_at, code").list(Row.class)) {
@@ -497,6 +527,7 @@ public final class AccountStore {
     /** 该账户全部持仓分批，FIFO 按 id 序。 */
     public List<Lot> holdings(String accountId) {
         List<Lot> out = new ArrayList<>();
+        if (!accountDbs.exists(norm(accountId))) return out;
         for (LotEntity e : adb(accountId).query(
                 "SELECT id, code, name, shares, cost_basis FROM portfolio_holdings ORDER BY id")
                 .list(LotEntity.class))
@@ -506,6 +537,7 @@ public final class AccountStore {
 
     public List<TradeRow> trades(String accountId, int limit) {
         List<TradeRow> out = new ArrayList<>();
+        if (!accountDbs.exists(norm(accountId))) return out;
         for (TradeEntity e : adb(accountId).query(
                 "SELECT trade_date, code, name, decision, position, price, shares, fee, reason, research_decision "
                 + "FROM portfolio_trades ORDER BY id DESC LIMIT ?",
@@ -519,6 +551,7 @@ public final class AccountStore {
     /** 当日全部成交（不截断最近 N 笔）— T+1 可卖数量必须看全量买入。 */
     public List<TradeRow> tradesOn(String accountId, String date) {
         List<TradeRow> out = new ArrayList<>();
+        if (!accountDbs.exists(norm(accountId))) return out;
         for (TradeEntity e : adb(accountId).query(
                 "SELECT trade_date, code, name, decision, position, price, shares, fee, reason, research_decision "
                 + "FROM portfolio_trades WHERE trade_date = ? ORDER BY id",
@@ -539,6 +572,17 @@ public final class AccountStore {
      * 全量重写持有分批（数量级为几十行）换实现简单与 FIFO 保序。
      */
     public void recordTradeTx(String accountId, TradeRow trade, List<Lot> allLotsAfter, BigDecimal newCash) {
+        if (account(accountId) == null) throw new IllegalArgumentException("账户不存在: " + accountId);
+        if (trade == null || newCash == null || newCash.signum() < 0) {
+            throw new IllegalArgumentException("成交/现金非法（现金不得为负）");
+        }
+        if (allLotsAfter == null) throw new IllegalArgumentException("持仓不能为空");
+        long totalShares = 0;
+        for (Lot lot : allLotsAfter) {
+            if (lot == null || lot.shares() <= 0) throw new IllegalArgumentException("持仓股数必须为正");
+            totalShares += lot.shares();
+        }
+        if (totalShares > Integer.MAX_VALUE) throw new IllegalArgumentException("持仓总股数溢出");
         Database adb = adb(accountId);
         String now = Instant.now().toString();
         // 单账号库内事务 —— trade+holdings+cash 原子性由同文件保证
@@ -565,6 +609,8 @@ public final class AccountStore {
     // ── helpers ────────────────────────────────────────────────
 
     private static String norm(String accountId) {
-        return accountId == null || accountId.isBlank() ? DEFAULT_ID : accountId;
+        if (accountId == null) return DEFAULT_ID;
+        String s = accountId.strip();
+        return s.isEmpty() ? DEFAULT_ID : s;
     }
 }

@@ -290,7 +290,9 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - 长尾目录（`tool_search`/`tool_invoke`）尊重 `AgentSpec.deniedTools`，被排除工具不会经目录复活。
 - CI 产物一致性：`build-info.json` 源码哈希 + 逻辑 chunk 集合（不比较跨平台 chunk 哈希）；`check-structure.sh` 加 `set -e`；前后端版本单源（9 个 `jeno.toml` + 前端 `package.json`）。
 - `POST /api/scheduler/trigger/*` 与 `POST /api/tools/invoke` 同受 `AdminAuth` 保护；SSRF 拒绝 ULA/文档段/组播；附件 docx 解压上限 20MB、PDF 200 页。
-- 管理端点：HTTP 默认只绑 `127.0.0.1`；显式改 `freeway.http.server.host` 时启动打 WARN；配置 `HARNESS_ADMIN_TOKEN` 后，**非 loopback** 来源访问 `/api/admin/**` 与 MCP server 管理端点必须带 `Authorization: Bearer <token>`，loopback 免 token。反代在 loopback 转发远程流量时按本机对待，这种部署需在反代层鉴权。
+- 账户/组合路由 `/api/accounts*`、`/api/portfolio*`（含 sentiment/pulse/watchlist overview）走 `AdminAuth.requireStrict`（loopback 免 token，非 loopback 需 Bearer；A10）。
+
+管理端点：HTTP 默认只绑 `127.0.0.1`；显式改 `freeway.http.server.host` 时启动打 WARN；配置 `HARNESS_ADMIN_TOKEN` 后，**非 loopback** 来源访问 `/api/admin/**` 与 MCP server 管理端点必须带 `Authorization: Bearer <token>`，loopback 免 token。反代在 loopback 转发远程流量时按本机对待，这种部署需在反代层鉴权。
 
 **数据源与补数**
 

@@ -27,6 +27,12 @@
 - 仓库 `dzb/free-harness` 由 private 转为 public，GitHub Actions 恢复可用。
 - 手工触发 `main` CI 全绿（structure / research / backend / frontend 4/4，run 49715597759）。
 
+## Unreleased — A10 交易账本与组合执行审计
+
+- A10 交易/账本一致性修复：execute/state/delete/update 共用账户级跨实例+跨进程文件锁（AccountDbManager `withAccountLock`），execute 读改写与账本保全；SELL 强制目标 0（不再反向买入）；科创板 200 股下限在现金约束后复验；卖出净额<0 拒绝；股数溢出拒绝；初始资金 >0/≤1e12/最多 2 位小数校验；账号 id 规范化/删除不存在 404/文件删除失败上抛；state 锁内快照；未知账号读路径不再建库；migrate 事务化；ensureColumn 建表顺序修正。
+- 账户/组合 HTTP：`/api/accounts*` 与 `/api/portfolio*`（含 sentiment/pulse/watchlist overview）接入 `AdminAuth.requireStrict`；账户创建移除无关 LLM 门槛；非法 JSON/initialCash/未知 investStyle/非法股票代码 400；execute 对 null/failed 决策拒绝成交；响应区分 HOLD 与 SELL 被拒。
+- 新增 A10 服务/并发/HTTP 契约测试（跨实例并发只成交一次、现金/持仓守恒、科创板边界、编码空格路径、非法输入）。
+
 ## 0.1.12 — 2026-12-16
 
 - Research Factor Lab E1–E9 收口：因子 DSL/全市场 PIT 面板/自定义画像筛选与回测、DSL 生命周期 usage/GC、多策略 strategySpecIds、StrategySpec 版本化 publish/retire/GC；剩余债务 D3–D12 收口。
