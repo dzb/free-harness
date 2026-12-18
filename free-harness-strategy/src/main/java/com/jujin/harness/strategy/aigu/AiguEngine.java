@@ -555,16 +555,11 @@ public final class AiguEngine implements TradingStrategy {
         String cacheKey = code + "@" + date; // 缓存键含 asOf 锚：不同锚不混用
         var cached = barCache.get(cacheKey);
         if (cached == null || cached.isEmpty()) {
-            try {
-                var fresh = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
-                    date.minusDays(460), date, KLineStore.ADJUST_QFQ, date);
-                if (fresh != null && !fresh.isEmpty()) {
-                    barCache.put(cacheKey, fresh);
-                    cached = fresh;
-                }
-            } catch (KLineStore.FactorCoverageException e) {
-                LOG.warning("AIGU 复权K线跳过 " + code + " @" + date + ": " + e.getMessage());
-                return null;
+            var fresh = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
+                date.minusDays(460), date, KLineStore.ADJUST_QFQ, date);
+            if (fresh != null && !fresh.isEmpty()) {
+                barCache.put(cacheKey, fresh);
+                cached = fresh;
             }
         }
         if (cached == null) return null;

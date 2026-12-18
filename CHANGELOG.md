@@ -26,6 +26,13 @@
 - Score cache：`loadScoreCache` 要求全部 9 个核心分字段且有限，使用 `StockScore.fromJson` 恢复 scoreCoverage/missingFactors/factorContributions/valuationFactors；FactorPanelStore.load 单次捕获 revision，legacy 2 参 API 标 @Deprecated；taxonomy 指纹统一由 FactorEngine.transientInputFingerprint 提供（sectors/news/fundflow + taxonomy），provider 仅追加 industryHistory 快照。
 - 新增 A/B 回归（B6FinalABStrategy/Market/App、B6SchedulerCoverage、BatchScorePitError 等）并保持既有 B6 测试全绿；reviewer 最终确认无 P1。
 
+## Unreleased — B6 P2 清零（成交模型/宇宙 coverage/缓存指纹/PIT 边界）
+
+- 成交模型：`DefaultBroker` 标准参与率上限 10%（`MarketDataAccess.volume` 合约=股，`KLineMarketDataAccess` 经 `Canonical.toShares` 换算），买卖/加仓/减仓按成交量参与率部分成交并保留剩余持仓；主板 ST ±5%，创业板/科创板 ST 仍 ±20%，北交所 ±30%；标准模式历史印花税（卖出 2023-08-28 前 0.1%/后 0.05%，买入 2008-09-19 前 0.1%/后 0）；新股无涨跌幅豁免因缺少可靠上市日数据源保守关闭，老股截断历史不误判；`realizedPnlByCode` 跨周期累计，另设持仓周期盈亏供 `winningTrades`/REDUCE 清仓计数；REDUCE 负净额拒绝、部分成交不提前消费 `reducedHalf`。
+- 宇宙/coverage：`CalibrationReport.Cell`、`MultiBacktestService.StrategyResult` 输出 `universeCoverage`；MultiBacktest progress 拆分 `scoringDates`（distinct union）与 `panelTasks`（跨 lag 预热总任务，panel 关闭为 0）。
+- 缓存/PIT：news/fundflow/sector 目录指纹改为内容 SHA-256（按 path+size+mtime+unix:ctime 缓存摘要，同 size/mtime 覆盖可通过 ctime 重算）；taxonomy 由 provider 自身区分类 + FactorEngine 数据指纹统一；`loadScoreCache` 任一坏行/缺字段整文件重算覆盖，完整行经 `StockScore.fromJson` 保留诊断字段；删除不校验 universe 的 `FactorPanelStore` 2 参 API；PIT `BatchResult` 遇存量非 NONE/缺锚/缺前置因子抛 `AdjustmentMismatchException`/`FactorCoverageException`，先过滤未来行；`AiguSignalStudy` 查询锚定查询末端保留 forward 尾部；`IndustryHistoryStore.importJsonl` 用 Asia/Shanghai。
+- 新增/更新 P2 回归（B6DebtP2/B6P2TradeModel/B6P1VolumeListing/B6P2Market/B6P2PitCache/TransientContentDigest/B6P2Coverage 及最终 P1 回归），reviewer 确认 P1 全清；`docs/known-debt.md` B6 剩余 P2 清零。
+
 ## Unreleased — jeno 0.3.19 构建链
 
 - 构建链升级到 jeno 0.3.19（lockfile v4）；8 个测试模块显式声明

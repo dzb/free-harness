@@ -746,9 +746,11 @@ public final class ScoringSignalProvider implements SignalProvider {
                 indPart = "error";
             }
         }
-        String inputPart = factorEngine != null
-            ? factorEngine.transientInputFingerprint(asOf)
-            : (sectorHeatService == null ? "none" : sectorHeatService.taxonomyFingerprint(asOf));
+        String sectorTax = sectorHeatService == null ? "none"
+            : sectorHeatService.taxonomyFingerprint(asOf);
+        String dataPart = factorEngine != null
+            ? factorEngine.transientDataFingerprint(asOf) : "none";
+        String inputPart = sha256Hex(sectorTax + "|" + dataPart).substring(0, 12);
         return sha256Hex(indPart + "|" + inputPart).substring(0, 12);
     }
 
@@ -774,40 +776,29 @@ public final class ScoringSignalProvider implements SignalProvider {
             final List<String> CORE = List.of("techScore", "fundamentalScore", "sentimentScore",
                 "flowScore", "valueScore", "momentumScore", "garpScore", "valuationScore",
                 "aiguScore");
-            int badLines = 0;
             for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
                 if (line.isBlank()) continue;
-                try {
-                    var o = JsonUtils.parseObject(line);
-                    if (o == null) throw new IllegalArgumentException("空 JSON");
-                    if (!(o.get("code") instanceof String codeStr) || codeStr.isBlank()) {
-                        throw new IllegalArgumentException("code 缺失或非字符串");
-                    }
-                    for (String ck : CORE) {
-                        Object cv = o.get(ck);
-                        if (!(cv instanceof Number cn) || !Double.isFinite(cn.doubleValue())) {
-                            throw new IllegalArgumentException("核心分字段缺失/非数字: " + ck);
-                        }
-                    }
-                    for (String ok : List.of("roadmapStage", "entryTimingScore")) {
-                        Object ov = o.get(ok);
-                        if (ov != null && (!(ov instanceof Number on)
-                                || !Double.isFinite(on.doubleValue()))) {
-                            throw new IllegalArgumentException(ok + " 非有限数字");
-                        }
-                    }
-                    var ss = StockScore.fromJson(o);
-                    if (ss != null) scores.add(ss);
-                } catch (RuntimeException badLine) {
-                    badLines++;
-                    if (badLines <= 5) {
-                        LOG.warn("Skip corrupt score cache line in {}: {}",
-                            file, badLine.getMessage());
+                var o = JsonUtils.parseObject(line);
+                if (o == null) throw new IllegalArgumentException("空 JSON");
+                if (!(o.get("code") instanceof String codeStr) || codeStr.isBlank()) {
+                    throw new IllegalArgumentException("code 缺失或非字符串");
+                }
+                for (String ck : CORE) {
+                    Object cv = o.get(ck);
+                    if (!(cv instanceof Number cn) || !Double.isFinite(cn.doubleValue())) {
+                        throw new IllegalArgumentException("核心分字段缺失/非数字: " + ck);
                     }
                 }
-            }
-            if (badLines > 5) {
-                LOG.warn("Skip corrupt score cache: total {} bad lines in {}", badLines, file);
+                for (String ok : List.of("roadmapStage", "entryTimingScore")) {
+                    Object ov = o.get(ok);
+                    if (ov != null && (!(ov instanceof Number on)
+                            || !Double.isFinite(on.doubleValue()))) {
+                        throw new IllegalArgumentException(ok + " 非有限数字");
+                    }
+                }
+                var ss = StockScore.fromJson(o);
+                if (ss == null) throw new IllegalArgumentException("StockScore 解析为空");
+                scores.add(ss);
             }
             return scores;
         } catch (IOException | RuntimeException e) {

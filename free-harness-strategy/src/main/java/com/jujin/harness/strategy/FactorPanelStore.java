@@ -282,12 +282,6 @@ public final class FactorPanelStore {
         return new String[]{size, sha, cal, universe};
     }
 
-    /** 轻量命中检查（旧 2 参：只校验 calibration/size/sha，不校验 universe 指纹）。 */
-    @Deprecated
-    public boolean exists(LocalDate asOf, int publishLagDays) {
-        return exists(asOf, publishLagDays, null);
-    }
-
     /** 轻量命中检查（P1-B：expectedUniverseFp 非空时还要求 marker universe 完全一致）。 */
     public boolean exists(LocalDate asOf, int publishLagDays, String expectedUniverseFp) {
         if (!enabled) return false;
@@ -306,12 +300,6 @@ public final class FactorPanelStore {
                 && sha != null && sha.equals(sha256(f));
         } catch (Exception ignored) { }
         return false;
-    }
-
-    /** 旧 2 参 load：校验 calibration/size/sha，不校验 universe 指纹（legacy 兼容）。 */
-    @Deprecated
-    public Optional<FactorPanel> load(LocalDate asOf, int publishLagDays) {
-        return load(asOf, publishLagDays, null);
     }
 
     /** P1-B：expectedUniverseFp 非空时还要求 marker universe 一致，否则 miss 让调用方重建。 */

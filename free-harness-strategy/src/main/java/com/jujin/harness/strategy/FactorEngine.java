@@ -219,19 +219,30 @@ public final class FactorEngine {
      * @param stockChg20 个股近 20 日收益；数据不足时传 {@link Double#NaN}
      */
     /**
-     * 瞬时评分输入指纹（P1-C）：板块快照目录内容 + news/fundflow 缓存目录（相对路径+size+mtime）
-     * + 分类历史指纹；任一实际评分输入变化都会改变指纹，使 score cache 失效。
+     * 瞬时评分输入指纹（P1-C）：板块快照 + 分类历史 + news/fundflow 内容摘要 + taxonomy。
+     * transientDataFingerprint 不含 taxonomy，供 provider 使用自身 SectorHeatService 实例的 taxonomy。
      */
     public String transientInputFingerprint(LocalDate asOf) {
-        String sectorFiles = sectorHeatService == null ? "none"
-            : sectorHeatService.sectorFilesFingerprint();
         String taxonomy = sectorHeatService == null ? "none"
             : sectorHeatService.taxonomyFingerprint(asOf);
+        String data = transientDataFingerprint(asOf);
+        return shortSha("taxonomy=" + taxonomy + "|" + data);
+    }
+
+    /** 不含 taxonomy 的瞬时数据指纹：sectors 内容 + news/fundflow 目录内容摘要。 */
+    public String transientDataFingerprint(LocalDate asOf) {
+        String sectorFiles = sectorHeatService == null ? "none"
+            : sectorHeatService.sectorFilesFingerprint();
         String newsSig = directorySignature(newsCache == null ? null : newsCache.directory());
         String flowSig = directorySignature(fundFlowCache == null ? null
             : fundFlowCache.directory());
-        String material = "sectorFiles=" + sectorFiles + "|taxonomy=" + taxonomy
-            + "|news=" + newsSig + "|flow=" + flowSig;
+        return shortSha("sectorFiles=" + sectorFiles + "|news=" + newsSig + "|flow=" + flowSig);
+    }
+
+    private static final java.util.concurrent.ConcurrentHashMap<String, String> DIGEST_CACHE =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static String shortSha(String material) {
         try {
             var d = java.security.MessageDigest.getInstance("SHA-256")
                 .digest(material.getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -243,7 +254,10 @@ public final class FactorEngine {
         }
     }
 
-    /** 目录签名：递归文件相对路径 + size + mtime（含纳秒），排序后哈希；不读大文件内容。 */
+    /**
+     * 目录签名：递归文件按相对路径+size+mtime+内容 SHA-256（内容摘要有元数据/ctime 缓存，
+     * 同一 size/mtime 覆盖在 Unix 上因 ctime 变化重算）。
+     */
     private static String directorySignature(java.nio.file.Path dir) {
         if (dir == null) return "none";
         try {
@@ -255,22 +269,42 @@ public final class FactorEngine {
                     String rel = dir.relativize(p).toString().replace('\\', '/');
                     long size = java.nio.file.Files.size(p);
                     String mtime = java.nio.file.Files.getLastModifiedTime(p).toInstant().toString();
-                    entries.add(rel + "|" + size + "|" + mtime);
+                    entries.add(rel + "|" + size + "|" + mtime + "|" + contentDigest(p, size, mtime));
                 }
             }
             java.util.Collections.sort(entries);
-            try {
-                var d = java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(String.join("\n", entries)
-                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                var sb = new StringBuilder();
-                for (int i = 0; i < 8; i++) sb.append(String.format("%02x", d[i]));
-                return sb.toString();
-            } catch (Exception e) {
-                return Integer.toHexString(entries.hashCode());
-            }
+            return shortSha(String.join("\n", entries));
         } catch (Exception e) {
-            return "error";
+            return "error:" + e.getClass().getSimpleName() + ":"
+                + Integer.toHexString(String.valueOf(e.getMessage()).hashCode());
+        }
+    }
+
+    /** 文件内容 SHA-256；元数据(size+mtime+unix:ctime)不变时复用缓存，ctime 不可用则每次重算。 */
+    static String contentDigest(java.nio.file.Path p, long size, String mtime) {
+        String ctime = null;
+        try {
+            ctime = String.valueOf(java.nio.file.Files.getAttribute(p, "unix:ctime"));
+        } catch (Exception ignored) { /* 非 Unix 或无 ctime：不缓存，保证正确性 */ }
+        String key = ctime == null ? null : p.toAbsolutePath() + "|" + size + "|" + mtime + "|" + ctime;
+        if (key != null) {
+            String hit = DIGEST_CACHE.get(key);
+            if (hit != null) return hit;
+        }
+        try {
+            byte[] bytes = java.nio.file.Files.readAllBytes(p);
+            var d = java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
+            var sb = new StringBuilder();
+            for (int i = 0; i < 8; i++) sb.append(String.format("%02x", d[i]));
+            String digest = sb.toString();
+            if (key != null) {
+                if (DIGEST_CACHE.size() >= 20000) DIGEST_CACHE.clear();
+                DIGEST_CACHE.put(key, digest);
+            }
+            return digest;
+        } catch (Exception e) {
+            return "error:" + e.getClass().getSimpleName() + ":"
+                + Integer.toHexString(String.valueOf(e.getMessage()).hashCode());
         }
     }
 

@@ -109,6 +109,8 @@ public final class BacktestPortfolio {
     private int totalExits;
     /** 已实现盈亏（按代码累计）——收益归因的"已卖出"部分。 */
     private final Map<String, Double> realizedPnlByCode = new LinkedHashMap<>();
+    /** 当前持仓周期的累计已实现盈亏（部分卖出累加；清仓判定 winningTrades 后移除）。 */
+    private final Map<String, Double> positionCyclePnl = new LinkedHashMap<>();
 
     /** 全参数: 初始资金 + 风控 + 逆向模式 + 可插拔 Broker。 */
     public BacktestPortfolio(double initialCapital, double singleMaxPct,
@@ -441,6 +443,15 @@ public final class BacktestPortfolio {
         return fillDate;
     }
 
+    /** 按日成交量参与率上限可成交的最大整手股数；不限制/未知返回 POSITIVE_INFINITY。 */
+    private double participationCapShares(String code, MarketSnapshot snapshot) {
+        if (snapshot == null || snapshot.fallback() == null) return Double.POSITIVE_INFINITY;
+        if (broker.maxParticipation() >= 1.0) return Double.POSITIVE_INFINITY;
+        double vol = snapshot.fallback().volume(code, snapshot.market(), snapshot.date());
+        if (vol < 0) return Double.POSITIVE_INFINITY;
+        return Math.floor(vol * broker.maxParticipation() / 100.0) * 100.0;
+    }
+
     private void applyEnter(Enter e, MarketSnapshot snapshot, BacktestConfig config,
                              Map<String, Double> fillPrices, Map<Order, LocalDate> signalDates,
                              Map<Order, String> orderIds,
@@ -467,7 +478,7 @@ public final class BacktestPortfolio {
             long lots = (long) Math.floor(budget / price / 100);
             while (lots > 0) {
                 double inv = lots * 100 * price;
-                if (inv + broker.buyFee(inv) <= budget + 1e-9) break;
+                if (inv + broker.buyFee(inv, snapshot.date()) <= budget + 1e-9) break;
                 lots--;
             }
             shares = lots * 100;
@@ -479,15 +490,17 @@ public final class BacktestPortfolio {
             double capShares = Math.floor(singleMaxPct * nav() / price / 100) * 100;
             shares = Math.min(shares, Math.max(0, capShares));
         }
-        if (shares <= 0) return;
+        shares = Math.min(shares, participationCapShares(e.code(), snapshot));
+        if (shares < 100) return; // 参与率截断后不足 100 股不成交
         double invest = shares * price;
-        double fee = broker.buyFee(invest);
+        double fee = broker.buyFee(invest, snapshot.date());
         if (invest + fee > availableForBuys()) return;
         cash -= (invest + fee);
         todayFees += fee;
         var pos = new Position(e.code(), e.name(), "", shares, price,
             snapshot.date(), snapshot.date().plusDays(1), price);
         holdings.put(e.code(), pos);
+        positionCyclePnl.put(e.code(), 0.0); // 新持仓周期重置；realizedPnlByCode 跨周期累计保留
         heldCodes.add(e.code());
         // 新的持仓周期：上一轮减半标记与加仓节奏不得带入
         reducedHalf.remove(e.code());
@@ -515,12 +528,20 @@ public final class BacktestPortfolio {
             return;
         }
 
-        // A 股零股可随一次性清仓全部卖出：Exit 卖出全部持仓（含送股产生的零股）
+        // A 股零股可随一次性清仓全部卖出；参与率上限触及时部分成交（持仓<100 股全卖）
+        double capShares = participationCapShares(x.code(), snapshot);
         double sellShares = pos.shares();
+        if (sellShares > capShares && sellShares >= 100) {
+            sellShares = capShares;
+            if (sellShares < 100) {
+                LOG.warn("  跳过卖出 {}({}) — 参与率上限可成交量不足 100 股",
+                    x.code(), pos.name());
+                return;
+            }
+        }
         double proceeds = sellShares * price;
-        double fee = broker.sellFee(proceeds);
+        double fee = broker.sellFee(proceeds, snapshot.date());
         if (proceeds - fee < 0) {
-            // 极小零股所得不足以覆盖最低佣金等费用：拒绝该笔成交（现金不得为负，保留持仓）
             LOG.warn("  跳过卖出 {}({}) — 卖出净额 {}-{} < 0，保留持仓",
                 x.code(), pos.name(), BacktestMetrics.round2(proceeds),
                 BacktestMetrics.round2(fee));
@@ -529,17 +550,30 @@ public final class BacktestPortfolio {
         double realizedRet = pos.avgCost() > 0 ? (price - pos.avgCost()) / pos.avgCost() : 0;
         cash += proceeds - fee;
         todayFees += fee;
-        holdings.remove(x.code());
-        reducedHalf.remove(x.code());
+        boolean fullExit = sellShares >= pos.shares() - 1e-9;
+        if (fullExit) {
+            holdings.remove(x.code());
+            reducedHalf.remove(x.code());
+        } else {
+            var updated = pos.withShares(pos.shares() - sellShares, pos.avgCost());
+            updated.markPrice(price, snapshot.isSuspended(x.code()));
+            holdings.put(x.code(), updated);
+        }
         todayOrders.add(x);
         var ftX = fillTime(x, snapshot.date(), fillTimes);
         todayFills.add(new Fill(signalDate(x, snapshot.date(), signalDates), snapshot.date(),
             orderId(x, orderIds), ftX.at(), ftX.source(),
             x.code(), pos.name(), FillType.EXIT, sellShares, price, proceeds, fee,
             x.reason().name() + (x.detail() == null ? "" : ": " + x.detail())));
-        totalExits++;
-        realizedPnlByCode.merge(x.code(), (price - pos.avgCost()) * sellShares, Double::sum);
-        if (realizedRet > 0) winningTrades++;
+        double sellPnl = (price - pos.avgCost()) * sellShares;
+        realizedPnlByCode.merge(x.code(), sellPnl, Double::sum);
+        double cyclePnl = positionCyclePnl.getOrDefault(x.code(), 0.0) + sellPnl;
+        positionCyclePnl.put(x.code(), cyclePnl);
+        if (fullExit) {
+            totalExits++;
+            if (cyclePnl > 0) winningTrades++; // 本轮持仓周期累计已实现盈亏
+            positionCyclePnl.remove(x.code());
+        }
         LOG.info("  卖出 {}({}) {}股 @{} 得{} 费{} 收益{}% 剩现金{} [{}]",
             x.code(), pos.name(), Math.round(sellShares), BacktestMetrics.round2(price), BacktestMetrics.round2(proceeds), BacktestMetrics.round2(fee), BacktestMetrics.round1(realizedRet * 100), BacktestMetrics.round2(cash), x.detail());
     }
@@ -566,14 +600,16 @@ public final class BacktestPortfolio {
             if (additionalInvest <= 0) return;
             long lots = (long) Math.floor(additionalInvest / price / 100);
             // 留出费用余量；按整手下调直到 invest+fee 不超过可用现金
-            while (lots > 0 && lots * 100.0 * price + broker.buyFee(lots * 100.0 * price)
-                    > availableForBuys()) {
+            while (lots > 0 && lots * 100.0 * price
+                    + broker.buyFee(lots * 100.0 * price, snapshot.date()) > availableForBuys()) {
                 lots--;
             }
+            long capLots = (long) Math.floor(participationCapShares(a.code(), snapshot) / 100.0);
+            lots = Math.min(lots, capLots);
             if (lots <= 0) return;
             double newShares = lots * 100;
             double invest = newShares * price;
-            double fee = broker.buyFee(invest);
+            double fee = broker.buyFee(invest, snapshot.date());
             double newAvgCost = (pos.avgCost() * pos.shares() + price * newShares) / (pos.shares() + newShares);
             var updated = pos.withShares(pos.shares() + newShares, newAvgCost);
             updated.markPrice(price, snapshot.isSuspended(pos.code()));
@@ -596,21 +632,41 @@ public final class BacktestPortfolio {
             long lots = (long) Math.floor(reduceShares / 100);
             if (lots <= 0) return;
             reduceShares = Math.min(lots * 100, pos.shares());
+            double targetShares = reduceShares;
+            double capShares = participationCapShares(a.code(), snapshot);
+            if (reduceShares > capShares) {
+                reduceShares = Math.floor(capShares / 100.0) * 100.0;
+                if (reduceShares < 100) return;
+            }
+            boolean fullyFilled = reduceShares >= targetShares - 1e-9;
             double proceeds = reduceShares * price;
-            double fee = broker.sellFee(proceeds);
+            double fee = broker.sellFee(proceeds, snapshot.date());
+            if (proceeds - fee < 0) {
+                LOG.warn("  跳过减仓 {}({}) — 净额 {}-{} < 0，保留持仓",
+                    a.code(), pos.name(), BacktestMetrics.round2(proceeds),
+                    BacktestMetrics.round2(fee));
+                return;
+            }
             cash += proceeds - fee;
             todayFees += fee;
-            realizedPnlByCode.merge(pos.code(), (price - pos.avgCost()) * reduceShares, Double::sum);
+            double sellPnl = (price - pos.avgCost()) * reduceShares;
+            realizedPnlByCode.merge(pos.code(), sellPnl, Double::sum);
+            double cyclePnl = positionCyclePnl.getOrDefault(pos.code(), 0.0) + sellPnl;
+            positionCyclePnl.put(pos.code(), cyclePnl);
             boolean trailingReduce = a.reason() != null && a.reason().contains("回撤减半");
-            if (pos.shares() - reduceShares <= 0) {
+            boolean fullClose = pos.shares() - reduceShares <= 1e-9;
+            if (fullClose) {
                 holdings.remove(pos.code());
                 reducedHalf.remove(pos.code());
+                totalExits++;
+                if (cyclePnl > 0) winningTrades++;
+                positionCyclePnl.remove(pos.code());
             } else {
                 var updated = pos.withShares(pos.shares() - reduceShares, pos.avgCost());
                 updated.markPrice(price, snapshot.isSuspended(pos.code()));
                 updated.recordReduced(reduceShares);
                 holdings.put(pos.code(), updated);
-                if (trailingReduce) reducedHalf.add(pos.code());
+                if (trailingReduce && fullyFilled) reducedHalf.add(pos.code());
             }
             todayOrders.add(a);
             var ftR = fillTime(a, snapshot.date(), fillTimes);
@@ -641,18 +697,21 @@ public final class BacktestPortfolio {
         double maxValue = nav() * singleMaxPct;
         lots = Math.min(lots, (long) Math.floor((maxValue - pos.marketValue()) / price / 100));
         if (lots <= 0) return;
+        lots = Math.min(lots, (long) Math.floor(participationCapShares(pos.code(), snapshot) / 100.0));
+        if (lots <= 0) return;
         double invest = lots * 100.0 * price;
-        double fee = broker.buyFee(invest);
+        double fee = broker.buyFee(invest, snapshot.date());
         if (invest + fee > availableForBuys()) {
             long cashLots = (long) Math.floor(availableForBuys() / price / 100);
             while (cashLots > 0 && cashLots * 100.0 * price
-                    + broker.buyFee(cashLots * 100.0 * price) > availableForBuys()) {
+                    + broker.buyFee(cashLots * 100.0 * price, snapshot.date())
+                    > availableForBuys()) {
                 cashLots--;
             }
             if (cashLots <= 0) return;
             lots = cashLots;
             invest = lots * 100.0 * price;
-            fee = broker.buyFee(invest);
+            fee = broker.buyFee(invest, snapshot.date());
         }
         double newShares = lots * 100.0;
         double newAvgCost = (pos.avgCost() * pos.shares() + price * newShares)
@@ -683,9 +742,11 @@ public final class BacktestPortfolio {
         double maxValue = nav() * singleMaxPct;
         int maxLots = (int) Math.floor((maxValue - pos.marketValue()) / price / 100);
         lots = Math.min(lots, maxLots);
+        lots = Math.min(lots, (int) Math.floor(
+            participationCapShares(pos.code(), snapshot) / 100.0));
         if (lots <= 0) return;
         double invest = lots * 100.0 * price;
-        double fee = broker.buyFee(invest);
+        double fee = broker.buyFee(invest, snapshot.date());
         if (invest + fee > availableForBuys()) return;
 
         double newShares = lots * 100.0;

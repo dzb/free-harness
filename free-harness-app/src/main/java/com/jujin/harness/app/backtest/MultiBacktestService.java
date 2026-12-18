@@ -224,12 +224,17 @@ public final class MultiBacktestService {
                     .put(sid, interval);
             }
         }
-        int totalScoringDates = 0;
+        var allUnion = new TreeSet<LocalDate>();
+        int panelTasks = 0;
         for (var e : intervalsByLag.entrySet()) {
-            totalScoringDates += unionScoringDates(days, e.getValue()).size();
+            var u = unionScoringDates(days, e.getValue());
+            panelTasks += u.size();
+            allUnion.addAll(u);
         }
         job.panelEnabled = pipeline.panelEnabled();
-        job.scoringDates = totalScoringDates;
+        job.scoringDates = allUnion.size();
+        job.panelTasks = panelTasks;
+        if (!job.panelEnabled) job.panelTasks = 0;
         if (job.panelEnabled) {
             job.phase = "panel";
             long p0 = System.nanoTime();
@@ -242,8 +247,8 @@ public final class MultiBacktestService {
                 });
             }
             job.panelMs = (System.nanoTime() - p0) / 1_000_000;
-            LOG.info("MultiBacktest {}: panel warm {} dates across {} lag groups in {}ms",
-                job.id, totalScoringDates, intervalsByLag.size(), job.panelMs);
+            LOG.info("MultiBacktest {}: panel warm {} tasks/{} dates across {} lag groups in {}ms",
+                job.id, job.panelTasks, job.scoringDates, intervalsByLag.size(), job.panelMs);
         } else {
             LOG.warn("MultiBacktest {}: factor.panel.enabled=false — 顺序运行，无面板加速", job.id);
         }
@@ -276,14 +281,16 @@ public final class MultiBacktestService {
                     job.results.add(new StrategyResult(label, stopped ? "stopped" : "completed",
                         (System.nanoTime() - s0) / 1_000_000, metrics, file,
                         stopped ? "回测被风控提前终止: " + result.outcome().stopReason() : null,
-                        label, plan.baseStrategy(), pinJson));
+                        label, plan.baseStrategy(), pinJson,
+                        result.universeCoverage() != null
+                            ? result.universeCoverage().toJson() : null));
                     job.completed++;
                 } catch (Exception e) {
                     LOG.error("MultiBacktest {} strategySpec {} failed: {}", job.id, label,
                         e.getMessage(), e);
                     job.results.add(new StrategyResult(label, "failed",
                         (System.nanoTime() - s0) / 1_000_000, Map.of(), null, e.getMessage(),
-                        label, plan.baseStrategy(), pinJson));
+                        label, plan.baseStrategy(), pinJson, null));
                     job.failed++;
                 }
             }
@@ -310,13 +317,15 @@ public final class MultiBacktestService {
                     job.results.add(new StrategyResult(sid, stopped ? "stopped" : "completed",
                         (System.nanoTime() - s0) / 1_000_000, metrics, file,
                         stopped ? "回测被风控提前终止: " + result.outcome().stopReason() : null,
-                        null, null, null));
+                        null, null, null,
+                        result.universeCoverage() != null
+                            ? result.universeCoverage().toJson() : null));
                     job.completed++;
                 } catch (Exception e) {
                     LOG.error("MultiBacktest {} strategy {} failed: {}", job.id, sid, e.getMessage(), e);
                     job.results.add(new StrategyResult(sid, "failed",
                         (System.nanoTime() - s0) / 1_000_000, Map.of(), null, e.getMessage(),
-                        null, null, null));
+                        null, null, null, null));
                     job.failed++;
                 }
             }
@@ -387,7 +396,17 @@ public final class MultiBacktestService {
     public record StrategyResult(String strategy, String status, long elapsedMs,
                                  Map<String, Object> metrics, String resultFile, String error,
                                  String strategySpecId, String baseStrategy,
-                                 Map<String, Object> profilePin) {
+                                 Map<String, Object> profilePin,
+                                 Map<String, Object> universeCoverage) {
+        /** 兼容旧 9 参构造（无 universeCoverage）。 */
+        public StrategyResult(String strategy, String status, long elapsedMs,
+                              Map<String, Object> metrics, String resultFile, String error,
+                              String strategySpecId, String baseStrategy,
+                              Map<String, Object> profilePin) {
+            this(strategy, status, elapsedMs, metrics, resultFile, error, strategySpecId,
+                baseStrategy, profilePin, null);
+        }
+
         Map<String, Object> toJson() {
             var m = new LinkedHashMap<String, Object>();
             m.put("strategy", strategy);
@@ -400,6 +419,8 @@ public final class MultiBacktestService {
             m.put("baseStrategy", baseStrategy);
             m.put("profilePin", profilePin == null ? null
                 : new LinkedHashMap<>(profilePin));
+            m.put("universeCoverage", universeCoverage == null ? null
+                : new LinkedHashMap<>(universeCoverage));
             return m;
         }
     }
@@ -427,6 +448,7 @@ public final class MultiBacktestService {
         public volatile String currentDate;
         public volatile boolean panelEnabled;
         public volatile int scoringDates;
+        public volatile int panelTasks;
         public volatile int panelDone;
         public volatile long panelMs;
         public volatile int completed;
@@ -519,6 +541,7 @@ public final class MultiBacktestService {
             m.put("currentDate", currentDate);
             m.put("panelEnabled", panelEnabled);
             m.put("scoringDates", scoringDates);
+            m.put("panelTasks", panelTasks);
             m.put("panelDone", panelDone);
             m.put("panelMs", panelMs);
             m.put("completed", completed);

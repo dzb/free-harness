@@ -56,8 +56,10 @@ public final class AiguSignalStudy {
         Database db = Database.create(PoolConfig.defaults(url, "sa", ""));
         try {
             var store = new KLineStore(db, new AdjustmentFactorStore(db));
+            // 锚定到查询末端（含 forward 尾部）：尾部触发日样本保留且复权比率一致
             var bars = store.batchQuery(Market.CN, KLineStore.Period.DAILY,
-                opt.from.minusDays(460), opt.to.plusDays(40), KLineStore.ADJUST_QFQ);
+                opt.from.minusDays(460), opt.to.plusDays(40), KLineStore.ADJUST_QFQ,
+                opt.to.plusDays(40));
             var index = new IndexKLineStore(db);
             var benchmark = index.query(opt.benchmark, opt.from.minusDays(600),
                 opt.to.plusDays(40));

@@ -357,22 +357,22 @@ class B6PitBacktestContractTest {
         var panel = new FactorPanel(FactorPanelStore.PANEL_VERSION, 90, pd, "r1",
             Map.of("600100", row));
         store.save(panel);
-        assertTrue(store.exists(pd, 90), "同标定下 panel 应可命中");
+        assertTrue(store.exists(pd, 90, ""), "同标定下 panel 应可命中");
         try {
             System.setProperty("value.classOn", "0");
-            assertFalse(store.exists(pd, 90), "标定变化后旧 panel marker 不得命中");
-            assertTrue(store.load(pd, 90).isEmpty(), "标定变化后 load 也必须 miss");
+            assertFalse(store.exists(pd, 90, ""), "标定变化后旧 panel marker 不得命中");
+            assertTrue(store.load(pd, 90, "").isEmpty(), "标定变化后 load 也必须 miss");
             var other = new FactorPanelStore(panelRoot, "r1", true);
-            assertTrue(other.load(pd, 90).isEmpty());
+            assertTrue(other.load(pd, 90, "").isEmpty());
         } finally {
             System.clearProperty("value.classOn");
         }
-        assertTrue(store.exists(pd, 90), "恢复标定后原 marker 仍匹配");
+        assertTrue(store.exists(pd, 90, ""), "恢复标定后原 marker 仍匹配");
         var mismatchStore = new FactorPanelStore(dir.resolve("panel-rev"), "r1", true);
         var wrongRev = new FactorPanel(FactorPanelStore.PANEL_VERSION, 90, pd, "r2",
             Map.of("600100", row));
         mismatchStore.save(wrongRev);
-        assertFalse(mismatchStore.exists(pd, 90), "save 时 dataRevision 不一致必须拒绝写入");
+        assertFalse(mismatchStore.exists(pd, 90, ""), "save 时 dataRevision 不一致必须拒绝写入");
         assertFalse(Files.exists(mismatchStore.file(pd, 90)));
 
         // 2d. AIGU 权重动态 + score cache 文件名隔离 + 损坏缓存不崩并重算。
@@ -573,7 +573,7 @@ class B6PitBacktestContractTest {
             assertEquals("旧行业", batchMap.get(code).industry(),
                 "batch/panel industry 应走 IndustryHistoryStore: " + code);
         }
-        var panel = FactorPanelStore.fromEnvironment().load(asOf, 90);
+        var panel = FactorPanelStore.fromEnvironment().load(asOf, 90, idx.universeFingerprint(asOf));
         assertTrue(panel.isPresent(), "BatchFactorPipeline 应产出并落盘 panel");
         assertEquals(new LinkedHashSet<>(List.of(a, b, c)), panel.get().rows().keySet(),
             "panel 行集合应等于 asOf 宇宙成员");

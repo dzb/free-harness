@@ -184,8 +184,8 @@ class B6ReviewRegressionTest {
         int built = pipeline.ensurePanels(List.of(t2, t3), 90, null);
         assertEquals(2, built, "t2/t3 两个缺失 panel 应各建一次");
         var store = FactorPanelStore.fromEnvironment();
-        var p2 = store.load(t2, 90).orElseThrow();
-        var p3 = store.load(t3, 90).orElseThrow();
+        var p2 = store.load(t2, 90, idx.universeFingerprint(t2)).orElseThrow();
+        var p3 = store.load(t3, 90, idx.universeFingerprint(t3)).orElseThrow();
 
         double aMom2 = p2.rows().get(a).factors().get(Factor.MOMENTUM);
         double aMom3 = p3.rows().get(a).factors().get(Factor.MOMENTUM);
@@ -236,7 +236,6 @@ class B6ReviewRegressionTest {
         String fp0 = idx.universeFingerprint(asOf);
         assertTrue(store.exists(asOf, 90, fp0));
         assertTrue(store.load(asOf, 90, fp0).isPresent());
-        assertTrue(store.load(asOf, 90).isPresent(), "旧 2 参 load 兼容");
 
         // 写 asOf 的 universe_history：成员去掉 C，名字 A=甲/B=乙。
         universe.snapshot(LocalDate.of(2025, 3, 3),
@@ -245,8 +244,6 @@ class B6ReviewRegressionTest {
         assertNotEquals(fp0, fp1, "成员变化必须改变 universe 指纹");
         assertFalse(store.exists(asOf, 90, fp1), "新指纹不得命中旧 panel");
         assertTrue(store.load(asOf, 90, fp1).isEmpty(), "3 参 load 旧 universe 应 miss");
-        assertTrue(store.load(asOf, 90).isPresent(),
-            "旧 2 参 load 不校验 universe（legacy 兼容，可读取旧 panel）");
         var p1 = pipeline.ensurePanel(asOf, 90);
         assertNotNull(p1, "universe 变化后应重建 panel");
         assertEquals(Set.of(a, b), p1.rows().keySet(), "rows 应为新成员 A,B");
@@ -268,7 +265,6 @@ class B6ReviewRegressionTest {
         assertEquals(Set.of(a, b), p2.rows().keySet());
         assertTrue(p2.rows().get(a).st(), "重建 panel 行 A 应反映新 ST 状态: " + p2.rows().get(a));
         assertTrue(store.load(asOf, 90, fp2).isPresent());
-        assertTrue(store.load(asOf, 90).isPresent(), "2 参 load 兼容仍可读新 panel");
         var scored = pipeline.computeAsOf(asOf, ScoringProfile.MOMENTUM);
         var codes = scored.stream().map(e -> e.getKey().code()).toList();
         assertFalse(codes.contains(a), "computeAsOf 应过滤新 ST A: " + codes);
@@ -339,8 +335,11 @@ class B6ReviewRegressionTest {
         var provBad = new ScoringSignalProvider(stratBad, idx, engine(sector1), kline, fin,
             sector1, null, null, null, null, Map.of(), industry);
         assertDoesNotThrow(() -> provBad.evaluate(asOf, snapshot(asOf), List.of(), 1_000_000));
-        assertEquals(Set.of(validCode), codes(stratBad.ranked),
-            "混合坏行缓存应只返回有效行，不重算/不抛异常");
+        assertEquals(Set.of(a, b), codes(stratBad.ranked),
+            "任意坏行应使整文件失效并重算全量（不返回部分子集/不抛异常）");
+        var rewrittenMixed = Files.readAllLines(cacheFile, StandardCharsets.UTF_8)
+            .stream().filter(l -> !l.isBlank()).toList();
+        assertEquals(2, rewrittenMixed.size(), "混合坏行重算后应写回完整缓存");
 
         // 全部坏行：返回空 -> 重算全部并写回有效缓存。
         Files.writeString(cacheFile, "{broken-json\n{\"code\":123}\n"
@@ -479,7 +478,7 @@ class B6ReviewRegressionTest {
         var wrongRev = new FactorPanel(FactorPanelStore.PANEL_VERSION, 90, asOf, "r2",
             Map.of("600001", row));
         assertFalse(store.save(wrongRev), "revision 不匹配 save 应返回 false");
-        assertFalse(store.exists(asOf, 90), "rejected save 不得落盘");
+        assertFalse(store.exists(asOf, 90, ""), "rejected save 不得落盘");
 
         Path rootAsFile = dir.resolve("panel-root-is-file");
         Files.writeString(rootAsFile, "not a directory", StandardCharsets.UTF_8);
@@ -508,6 +507,6 @@ class B6ReviewRegressionTest {
         int built = pipeline.ensurePanels(List.of(asOf), 90, null);
         assertEquals(0, built, "panel save 失败不得计入 built/新建成功");
         var store = FactorPanelStore.fromEnvironment();
-        assertFalse(store.exists(asOf, 90), "写入失败不应有 panel 命中");
+        assertFalse(store.exists(asOf, 90, ""), "写入失败不应有 panel 命中");
     }
 }

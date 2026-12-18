@@ -2,7 +2,7 @@
 
 > 记录已知但不阻塞当前正确性的工程债务。这里不是待办清单的替代；新增债务请写清触发条件、影响和退出条件。历史变更见 `CHANGELOG.md`。
 >
-> 最近更新：2026-12-16。已关闭：D3–D12 中可在当前架构内收口的条目（E9）：
+> 最近更新：2026-12-19。已关闭：B6 回测/缓存剩余 P2（成交模型/宇宙 coverage 显式展示/缓存内容指纹/剩余 PIT 边界，2026-12-19）；D3–D12 中可在当前架构内收口的条目（E9）：
 > D3（smoke 合并为单次 composition boot）、D4（全量 freeway.*/harness.* 零泄漏）、
 > D5（CI 恢复 + clean-env 文档）、D6（meta 写失败独立可观测状态 metaPersisted）、
 > D7（active 检查与 journal 恢复同临界区 ifIdle）、D8（显式 isEnd 收尾标记）、
@@ -34,13 +34,6 @@
 - **退出条件**：统一测试沙箱夹具，覆盖全部会改变 `DataLayout` / `ConfigCascade` 输入的
   env；clean-env 命令纳入 CI。
 
-
-## 回测/缓存剩余边界（B6 复审 P2）
-
-- **成交模型剩余近似**：已补齐最低佣金 5 元、过户费 0.001% 双向、印花税仅卖与 `Enter.intendedCash`；仍无成交量/参与率上限与部分成交、未处理 ST ±5%/新股无涨跌幅、印花税不随历史日期切换。影响：大单/ST 回测偏乐观。退出条件：明确成交模型版本与契约后按需补齐并补流动性/ST 边界测试。
-- **历史宇宙无快照区间**：`universe_history` 首个快照之前/断档日仍回退当前索引（WARN，非 PIT；`history==null` 同样回退）；live 仅 today 已修正，标定/调度回测已附 UniverseCoverage。影响：覆盖外区间不能宣称无幸存者偏差。退出条件：补齐历史快照/数据源，或回测入口统一显式拒绝/降级并附 coverage。
-- **缓存指纹/诊断边界**：news/fundflow 目录指纹仍为路径+size+mtime（非内容哈希），同 size/mtime 替换不失效；每次评分日重算 taxonomy/industry/目录遍历有重复 I/O；`loadScoreCache` 混合坏行时返回有效子集（不重算整文件）；`FactorPanelStore` 2 参 legacy exists/load 标 @Deprecated 但仍不校验 universe（生产全走 3 参）；`taxonomyFingerprint` 在 FactorEngine 非空时依赖其 sectorHeatService 实例，若与 provider 注入实例不同可能漏维度。影响：极端时间戳保留/诊断字段/重复 I/O。退出条件：改为内容/版本号指纹、缓存摘要、统一共享实例并移除 legacy 2 参读路径。
-- **剩余 PIT/边界**：`AiguSignalStudy` 研究批量查仍无 asOf；`BatchFactorPipeline` 对存量非 NONE bars 整只剔除（WARN）、`BatchResult` 缺锚整只剔除、`KLineMarketDataAccess`/`AiguEngine` 对 `FactorCoverageException` 仍按单股 WARN 跳过；`IndustryHistoryStore.importJsonl` 的 `ZoneId.systemDefault()` 与上海口径存在边界；`CalibrationReport.Cell` 未把 coverage 写入矩阵；`MultiBacktest` 同日跨 lag 组 `scoringDates` 累加语义待 UI 确认。退出条件：逐项迁移到严格 PIT 失败语义并补齐恢复/展示契约。当前 runStore 重启恢复已补齐 result/strategySpecId/metrics 与 hash/路径降级。
 
 ## 产品/其他
 

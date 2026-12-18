@@ -37,6 +37,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class KLineStore {
 
+
     /**
      * 复权因子覆盖不足（数据质量，不是 DB 故障）。消费方可以跳过该股；
      * DB/事务异常仍走普通运行时异常，不能被当成"无数据"静默吞掉。
@@ -907,6 +908,8 @@ public final class KLineStore {
                 ? anchorFactors(market, adjustAsOf) : Map.of();
             return new BatchResult(db.query(sql, market.name(), from, to).list(Row.class),
                 adjust, carryFactors(market, from), adjustAsOf, anchors);
+        } catch (FactorCoverageException | AdjustmentMismatchException e) {
+            throw e;
         } catch (Exception e) {
             if (adjustAsOf != null && ADJUST_QFQ.equals(adjust)) {
                 throw new IllegalStateException("K线批量 PIT 查询失败(" + market + ",asOf="
@@ -1004,6 +1007,7 @@ public final class KLineStore {
             // 批量复权路径只接受 raw 行；任何非 NONE 代码整只剔除（安全优先）。
             var nonRaw = new HashSet<String>();
             for (var r : rows) {
+                if (qfqAsOf && r.asLocalDate("trade_date").isAfter(adjustAsOf)) continue;
                 String stored = r.asString("adjust");
                 if (stored != null && !stored.isBlank() && !ADJUST_NONE.equals(stored)) {
                     nonRaw.add(r.asString("code"));
@@ -1015,6 +1019,8 @@ public final class KLineStore {
             var missing = new HashSet<String>();
             int filled = 0;
             for (var r : rows) {
+                var tradeDate = r.asLocalDate("trade_date");
+                if (qfqAsOf && tradeDate.isAfter(adjustAsOf)) continue; // 未来行不参与因子/锚统计
                 var code = r.asString("code");
                 if (nonRaw.contains(code)) continue;
                 var factor = r.asBigDecimal("adj_factor");
@@ -1028,8 +1034,6 @@ public final class KLineStore {
                 } else {
                     prevFactor.put(code, factor);
                 }
-                var tradeDate = r.asLocalDate("trade_date");
-                if (qfqAsOf && tradeDate.isAfter(adjustAsOf)) continue;
                 if (qfqAsOf) {
                     var anchor = anchorFactors.get(code);
                     if (anchor == null || anchor.signum() <= 0) {
@@ -1052,6 +1056,16 @@ public final class KLineStore {
                     adjust);
                 if (isValidBar(bar)) {
                     byCode.computeIfAbsent(code, k -> new ArrayList<>()).add(bar);
+                }
+            }
+            if (qfqAsOf) {
+                if (!nonRaw.isEmpty()) {
+                    throw new AdjustmentMismatchException("KLineStore batch PIT QFQ 遇到存量非 NONE bars("
+                        + nonRaw.size() + " 只): " + nonRaw);
+                }
+                if (!missing.isEmpty()) {
+                    throw new FactorCoverageException("KLineStore batch PIT QFQ 因子覆盖不足/缺锚("
+                        + missing.size() + " 只): " + missing);
                 }
             }
             if (!nonRaw.isEmpty()) {

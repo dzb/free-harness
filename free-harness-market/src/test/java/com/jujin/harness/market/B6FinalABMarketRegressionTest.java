@@ -171,13 +171,15 @@ class B6FinalABMarketRegressionTest {
             new AdjustmentFactorStore.Factor(d2, BigDecimal.ONE),
             new AdjustmentFactorStore.Factor(d3, BigDecimal.ONE)));
 
-        var result = kline.batchQuery(Market.CN, KLineStore.Period.DAILY, d1, d3,
-            KLineStore.ADJUST_QFQ, d3);
-        assertTrue(result.codes().contains(withAnchor), "有锚代码应保留: " + result.codes());
-        assertFalse(result.codes().contains(noAnchor),
-            "缺锚代码必须整只剔除（不混 raw/复权口径）: " + result.codes());
-        assertEquals(3, result.forCode(withAnchor).size());
-        assertTrue(result.forCode(noAnchor).isEmpty());
-        assertEquals(10.0, result.forCode(withAnchor).get(0).close().doubleValue(), 1e-9);
+        // PIT 严格失败：缺锚不再静默剔除，抛 FactorCoverageException。
+        assertThrows(KLineStore.FactorCoverageException.class,
+            () -> kline.batchQuery(Market.CN, KLineStore.Period.DAILY, d1, d3,
+                KLineStore.ADJUST_QFQ, d3),
+            "PIT QFQ 缺锚必须显式抛 FactorCoverageException");
+        // 非 PIT legacy 路径保持旧容错：剔除缺锚代码、保留有锚代码。
+        var legacy = kline.batchQuery(Market.CN, KLineStore.Period.DAILY, d1, d3,
+            KLineStore.ADJUST_QFQ);
+        assertTrue(legacy.codes().contains(withAnchor));
+        assertFalse(legacy.codes().contains(noAnchor));
     }
 }

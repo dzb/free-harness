@@ -39,6 +39,21 @@ public interface MarketDataAccess {
     /** 获取单只股票在指定日期的开盘价（用于 NextOpenFill）。 */
     OptionalDouble openPrice(String code, Market market, LocalDate date);
 
+    /** 指定日期 exact-day 成交量（合约单位=股，非手；实现须做 canonical→股换算）；未知返回 -1，无 bar 返回 0。 */
+    default double volume(String code, Market market, LocalDate date) {
+        return -1;
+    }
+
+    /** 指定日期股票名称（ST 判定用）；未知返回 null。 */
+    default String stockName(String code, Market market, LocalDate date) {
+        return null;
+    }
+
+    /** 是否新股上市前 5 个交易日内（含首日，无涨跌幅限制）。 */
+    default boolean isNewListing(String code, Market market, LocalDate date) {
+        return false;
+    }
+
     /** 当日除权除息事件；默认无事件（测试/轻量实现无需感知公司行动）。 */
     default List<CorporateEventStore.CorporateEvent> corporateEvents(
             String code, Market market, LocalDate date) {

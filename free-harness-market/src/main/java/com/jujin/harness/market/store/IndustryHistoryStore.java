@@ -115,7 +115,7 @@ public final class IndustryHistoryStore {
                     if (code == null || industry == null || raw == null) continue;
                     LocalDate d;
                     try {
-                        d = Instant.parse(raw).atZone(ZoneId.systemDefault()).toLocalDate();
+                        d = Instant.parse(raw).atZone(ZoneId.of("Asia/Shanghai")).toLocalDate();
                     } catch (Exception e) {
                         d = LocalDate.parse(raw.substring(0, Math.min(10, raw.length())));
                     }

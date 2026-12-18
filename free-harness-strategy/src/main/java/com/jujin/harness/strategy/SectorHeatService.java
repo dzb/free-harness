@@ -405,9 +405,11 @@ public final class SectorHeatService {
             }
             files.sort(java.util.Comparator.comparing(p -> p.getFileName().toString()));
             for (Path f : files) {
-                byte[] bytes = Files.readAllBytes(f);
-                sb.append(f.getFileName()).append('|').append(bytes.length).append('|')
-                    .append(sha256HexBytes(bytes)).append('\n');
+                long size = Files.size(f);
+                String mtime = Files.getLastModifiedTime(f).toInstant().toString();
+                String digest = FactorEngine.contentDigest(f, size, mtime);
+                sb.append(f.getFileName()).append('|').append(size).append('|')
+                    .append(digest).append('\n');
             }
             return sha256HexText(sb.toString());
         } catch (Exception e) {
@@ -425,13 +427,16 @@ public final class SectorHeatService {
             sb.append(f.getFileName()).append(':');
             try {
                 if (Files.isRegularFile(f)) {
-                    byte[] bytes = Files.readAllBytes(f);
-                    sb.append(bytes.length).append(':').append(sha256HexBytes(bytes));
+                    long size = Files.size(f);
+                    String mtime = Files.getLastModifiedTime(f).toInstant().toString();
+                    sb.append(size).append(':')
+                        .append(FactorEngine.contentDigest(f, size, mtime));
                 } else {
                     sb.append("missing");
                 }
             } catch (Exception e) {
-                sb.append("error");
+                sb.append("error:").append(e.getClass().getSimpleName()).append(':')
+                    .append(Integer.toHexString(String.valueOf(e.getMessage()).hashCode()));
             }
             sb.append('\n');
         }

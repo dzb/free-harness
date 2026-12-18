@@ -8,6 +8,7 @@ import com.jujin.harness.market.store.IndexKLineStore;
 import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
+import com.jujin.harness.market.TradingCalendar;
 import com.jujin.harness.market.indicator.DistributionDayDetector;
 import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.harness.strategy.SectorHeatService;
@@ -228,6 +229,44 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
     }
 
     @Override
+    public double volume(String code, Market market, LocalDate date) {
+        var bars = executionCache.get(code);
+        if (bars == null || bars.isEmpty() || date.isBefore(bars.get(0).date())
+            || date.isAfter(bars.get(bars.size() - 1).date())) {
+            var loaded = rawQuery(code, market, date.minusDays(460),
+                date.plusDays(CACHE_AHEAD_DAYS));
+            if (loaded != null && !loaded.isEmpty()) {
+                bars = loaded;
+                executionCache.put(code, bars);
+            }
+        }
+        if (bars != null) {
+            for (var b : bars) {
+                if (b.date().equals(date)) {
+                    // 库内 canonical 量单位为手(非688)/股(688)；MarketDataAccess.volume 合约=股
+                    return (double) com.jujin.harness.market.normalize.Canonical
+                        .toShares(code, b.volume());
+                }
+            }
+        }
+        return 0.0;
+    }
+
+    @Override
+    public String stockName(String code, Market market, LocalDate date) {
+        if (stockInfoIndex == null) return null;
+        var id = stockInfoIndex.getIdentity(code, date);
+        return id != null ? id.name() : null;
+    }
+
+    @Override
+    public boolean isNewListing(String code, Market market, LocalDate date) {
+        // 保守关闭新股无涨跌幅豁免：当前无可靠上市日期数据源；仅凭首笔 K 线会把约 2600+ 只
+        // 老股（数据起点晚于市场最早日）误判为新股。待接入真实上市日数据源后再启用。
+        return false;
+    }
+
+    @Override
     public OptionalDouble closingPrice(String code, Market market, LocalDate date) {
         double p = getCachedClosePrice(code, market, date);
         return p > 0 ? OptionalDouble.of(p) : OptionalDouble.empty();
@@ -421,20 +460,12 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
             KLineStore.ADJUST_NONE);
     }
 
-    /**
-     * 量价判定用的 QFQ 查询容错：部分股票复权因子表晚于 K 线起点（数据覆盖缺口）。
-     * 一个缺口不应终止整轮回测；跳过该股并留 WARN，数据质量另由覆盖账本处理。
-     */
+    /** 量价判定用的 PIT QFQ 查询（严格：因子覆盖不足/存量口径错误由调用方处理）。 */
+    /** PIT 严格：因子覆盖不足/存量口径错误直接上抛，不再静默返回空列表。 */
     private List<KLineBar> safeQuery(String code, Market market, LocalDate from, LocalDate to,
                                      LocalDate asOf) {
-        try {
-            return klineStore.query(code, market, KLineStore.Period.DAILY, from, to,
-                KLineStore.ADJUST_QFQ, asOf);
-        } catch (KLineStore.FactorCoverageException e) {
-            // 单股因子覆盖缺口可跳过；DB/事务故障必须上抛，不能缓存成空 K 线。
-            LOG.warn("复权K线跳过 {} [{},{}]: {}", code, from, to, e.getMessage());
-            return List.of();
-        }
+        return klineStore.query(code, market, KLineStore.Period.DAILY, from, to,
+            KLineStore.ADJUST_QFQ, asOf);
     }
 
     /** 丢弃 date 之后的 bar（缓存列表按日期升序，后缀即全部未来行）。 */

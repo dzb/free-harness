@@ -45,9 +45,15 @@ public final class ParameterCalibrationService {
 
     /** 单格结果；status=ok/failed/stopped（stopped 带指标但不参与成功排名）。 */
     public record Cell(Map<String, String> knobs, Map<String, Object> metrics, String error,
-                       String status, Map<String, Object> outcome) {
+                       String status, Map<String, Object> outcome,
+                       Map<String, Object> universeCoverage) {
         public Cell(Map<String, String> knobs, Map<String, Object> metrics, String error) {
-            this(knobs, metrics, error, error == null ? "ok" : "failed", null);
+            this(knobs, metrics, error, error == null ? "ok" : "failed", null, null);
+        }
+
+        public Cell(Map<String, String> knobs, Map<String, Object> metrics, String error,
+                    String status, Map<String, Object> outcome) {
+            this(knobs, metrics, error, status, outcome, null);
         }
 
         public boolean isStopped() { return "stopped".equals(status); }
@@ -58,6 +64,7 @@ public final class ParameterCalibrationService {
             m.put("status", status);
             if (metrics != null) m.put("metrics", metrics);
             if (outcome != null) m.put("outcome", outcome);
+            if (universeCoverage != null) m.put("universeCoverage", universeCoverage);
             if (error != null) m.put("error", error);
             return m;
         }
@@ -240,7 +247,8 @@ public final class ParameterCalibrationService {
                         ? r.metrics().toJson() : Map.of(),
                         stopped ? "回测提前终止: " + r.outcome().stopReason() : null,
                         stopped ? "stopped" : "ok",
-                        r.outcome() != null ? r.outcome().toJson() : null));
+                        r.outcome() != null ? r.outcome().toJson() : null,
+                        r.universeCoverage() != null ? r.universeCoverage().toJson() : null));
                     LOG.info("标定 {}/{} {} → return={}", cell + 1, total, cellKnobs,
                         r.metrics() != null ? r.metrics().totalReturn() : "?");
                 } catch (Exception e) {

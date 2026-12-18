@@ -271,7 +271,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - CN 日线唯一写入方 = DataCollector（read-through 亦委托之），口径切换单事务；评分/回测价格口径一致性由 `KlineAdjustConsistencyTest` 钉死（QFQ ≤ raw）。
 - 调度：per-task 互斥（定时与手动 trigger 共用，撞车 409/skipped）；**30s 墙钟 tick** 判定（`过点 && 今天没跑过`；休眠/挂起后醒来首拍即补跑）；状态文件原子写；心跳 tick 5 分钟（独立线程，节拍判定在 `HeartbeatClock`）。
 - 复权不变量：HFQ=raw×factor(t)/factor(t₀)；QFQ asOf=raw(t)×f(t)/f(asOf)（t≤asOf，未来除权事件被锚抵消）；周/月线仅由日线派生（回补周一/月首 + 范围删旧自愈）。
-- 回测 PIT/缓存不变量：面板 v9、评分缓存 v19；每次回测 `resetRunCaches` 清 FactorCache/FactorEngine 分红缓存/SectorHeat 缓存；score/panel 缓存键含 calibration、universe（含名称/ST）、分类+瞬时数据指纹（sectors/news/fundflow/industryHistory）与 dataRevision；panel marker 校验 calibration/universe/size/sha；停牌按当日 exact bar（成交量>0）判定；Exit 卖出全部持仓（含零股）；标定/调度回测附 UniverseCoverage；MultiBacktest 面板预热按策略 publishLagDays 分组。
+- 回测 PIT/缓存不变量：面板 v9、评分缓存 v19；每次回测 `resetRunCaches` 清 FactorCache/FactorEngine 分红缓存/SectorHeat 缓存；score/panel 缓存键含 calibration、universe（含名称/ST）、分类+瞬时数据指纹（sectors/news/fundflow/industryHistory）与 dataRevision；panel marker 校验 calibration/universe/size/sha；停牌按当日 exact bar（成交量>0）判定；Exit 卖出全部持仓（含零股）；成交量合约=股（Canonical.toShares），DefaultBroker 标准 10% 参与率部分成交；主板 ST ±5%/创业板科创板 ST±20%/北交所±30%；历史印花税标准模式按日期切换；新股无涨跌幅豁免无可靠上市日数据时保守关闭；标定/调度/多策略结果附 UniverseCoverage，MultiBacktest 面板预热按策略 publishLagDays 分组（scoringDates=distinct union、panelTasks=跨lag总任务）；PIT BatchResult 严格抛错；score cache 整文件校验且保留诊断字段。
 - 长任务运维：`setsid` + 写 `~/.free-harness/logs/`——app 进程退出会带走同组子进程，`/tmp` 可能被系统重启清空。
 
 **安全/一致性**

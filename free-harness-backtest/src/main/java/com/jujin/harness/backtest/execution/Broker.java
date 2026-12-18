@@ -45,6 +45,19 @@ public interface Broker {
         return isSellable(position, snapshot);
     }
 
+    /** 单日最大成交量参与率（1.0=不限制）。 */
+    default double maxParticipation() { return 1.0; }
+
+    /** 按成交日的买入费用（默认委托固定费率 buyFee）。 */
+    default double buyFee(double investment, java.time.LocalDate date) {
+        return buyFee(investment);
+    }
+
+    /** 按成交日的卖出费用（默认委托固定费率 sellFee）。 */
+    default double sellFee(double proceeds, java.time.LocalDate date) {
+        return sellFee(proceeds);
+    }
+
     /**
      * 估算买入订单的费用（佣金含最低保底 + 过户费 + 滑点，不含印花税）。
      * @param investment 投资金额

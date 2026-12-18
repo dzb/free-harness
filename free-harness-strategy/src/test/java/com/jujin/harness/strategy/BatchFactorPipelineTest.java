@@ -91,9 +91,9 @@ class BatchFactorPipelineTest {
             var panel = new FactorPanel(FactorPanelStore.PANEL_VERSION, 90, asOf, "r1",
                 java.util.Map.of("600519", row));
             panelStore.save(panel);
-            assertTrue(panelStore.exists(asOf, 90));
-            var cold = panelStore.load(asOf, 90).orElseThrow();
-            var warm = panelStore.load(asOf, 90).orElseThrow();
+            assertTrue(panelStore.exists(asOf, 90, ""));
+            var cold = panelStore.load(asOf, 90, "").orElseThrow();
+            var warm = panelStore.load(asOf, 90, "").orElseThrow();
             assertEquals(row.factors(), cold.rows().get("600519").factors());
             assertEquals(row.factors(), warm.rows().get("600519").factors());
         } finally {

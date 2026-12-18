@@ -414,15 +414,18 @@ class B6P1CFinalRegressionTest {
         String validB = validLines.stream()
             .filter(l -> l.contains("\"600002\"")).findFirst().orElseThrow();
 
-        // 一行只有 code（缺全部核心评分字段）+ 一行完整 StockScore：只保留有效行。
+        // 一行只有 code（缺全部核心评分字段）+ 一行完整 StockScore：整文件视为损坏 -> 重算全量并覆盖。
         Files.writeString(cacheFile, "{\"code\":\"600001\"}\n" + validB + "\n",
             StandardCharsets.UTF_8);
         var stratMixed = new CaptureStrategy("aigu");
         provider(stratMixed, idx, new SectorHeatService()).evaluate(asOf, snapshot(asOf),
             List.of(), 1_000_000);
-        assertEquals(Set.of(b), codes(stratMixed.ranked),
-            "缺必填字段行应被跳过，仅返回有效完整行（不重算/不抛异常）");
-        assertEquals(1, cacheFiles().size(), "命中有效行时不应新增缓存文件");
+        assertEquals(Set.of(a, b), codes(stratMixed.ranked),
+            "含缺必填字段行时整文件失效，重算全量（不返回部分子集/不抛异常）");
+        assertEquals(1, cacheFiles().size(), "重算应覆盖写回同一缓存文件");
+        var rewrittenMixed = Files.readAllLines(cacheFile, StandardCharsets.UTF_8)
+            .stream().filter(l -> !l.isBlank()).toList();
+        assertEquals(2, rewrittenMixed.size());
 
         // 全部都是缺字段行：load 返回空 -> 触发重算 A,B 并写回有效缓存。
         Files.writeString(cacheFile,

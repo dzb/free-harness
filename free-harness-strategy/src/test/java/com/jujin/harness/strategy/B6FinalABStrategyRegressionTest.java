@@ -582,21 +582,17 @@ class B6FinalABStrategyRegressionTest {
             completeLine.replaceFirst("\"entryTimingScore\"\\s*:\\s*[0-9.]+",
                 "\"entryTimingScore\":\"NaN\"")
         );
-        StringBuilder mixed = new StringBuilder();
-        for (String l : badLines) mixed.append(l).append('\n');
-        mixed.append(validCoreNoDiagnostics).append('\n');
-        mixed.append(completeLine).append('\n');
-        Files.writeString(cacheFile, mixed.toString(), StandardCharsets.UTF_8);
-
-        // 有效行也必须经缓存命中返回：只改 600099 有效行，600098 缺诊断字段但核心完整也有效。
-        var stratMixed = new CaptureStrategy("aigu");
-        new ScoringSignalProvider(stratMixed, idx, eng, kline, fin, sector, null,
+        // 全部有效行（无坏行）：命中缓存并保留完整诊断字段。
+        Files.writeString(cacheFile, completeLine + "\n" + validCoreNoDiagnostics + "\n",
+            StandardCharsets.UTF_8);
+        var stratClean = new CaptureStrategy("aigu");
+        new ScoringSignalProvider(stratClean, idx, eng, kline, fin, sector, null,
             null, null, null, Map.of(), null)
             .evaluate(asOf, snapshot(asOf, Map.of(a, 10.0, b, 12.0)), List.of(), 1_000_000);
         var byCode = new LinkedHashMap<String, StockScore>();
-        for (var s : stratMixed.ranked) byCode.put(s.code(), s);
+        for (var s : stratClean.ranked) byCode.put(s.code(), s);
         assertEquals(Set.of("600099", "600098"), byCode.keySet(),
-            "坏行必须跳过，只保留两个核心字段完整的行");
+            "无坏行缓存应命中并保留两个完整行");
         var s = byCode.get("600099");
         assertEquals("完整股", s.name());
         assertEquals("行业全", s.industry());
@@ -616,6 +612,19 @@ class B6FinalABStrategyRegressionTest {
         assertEquals(0.9, s.scoreCoverage().get("aigu"), 1e-9);
         assertEquals(List.of("ROADMAP"), s.missingFactors().get("aigu"));
         assertEquals(10.5, s.factorContributions().get("aigu").get("MOMENTUM"), 1e-9);
+
+        // 混合坏行：任意坏行使整文件失效 -> 重算全量 A/B（不返回有效子集）。
+        StringBuilder mixed = new StringBuilder();
+        for (String l : badLines) mixed.append(l).append('\n');
+        mixed.append(validCoreNoDiagnostics).append('\n');
+        mixed.append(completeLine).append('\n');
+        Files.writeString(cacheFile, mixed.toString(), StandardCharsets.UTF_8);
+        var stratMixed = new CaptureStrategy("aigu");
+        new ScoringSignalProvider(stratMixed, idx, eng, kline, fin, sector, null,
+            null, null, null, Map.of(), null)
+            .evaluate(asOf, snapshot(asOf, Map.of(a, 10.0, b, 12.0)), List.of(), 1_000_000);
+        assertEquals(Set.of(a, b), codes(stratMixed.ranked),
+            "混合坏行必须整文件失效并重算全量");
 
         // 全坏行：load 返回空并重算 A/B，写回有效缓存。
         Files.writeString(cacheFile, String.join("\n", badLines) + "\n",
@@ -676,7 +685,7 @@ class B6FinalABStrategyRegressionTest {
             Path.class, java.util.function.Supplier.class, boolean.class);
         ctor.setAccessible(true);
         var flappyStore = ctor.newInstance(root, flapping, true);
-        var loaded = flappyStore.load(asOf, 90);
+        var loaded = flappyStore.load(asOf, 90, "");
         assertTrue(loaded.isPresent(), "load 应读取 r1 文件");
         assertEquals("r1", loaded.get().dataRevision(),
             "load 返回 dataRevision 必须与读取文件路径同一次 revision 快照");
@@ -686,27 +695,23 @@ class B6FinalABStrategyRegressionTest {
         var cur = new AtomicReference<>("r1");
         java.util.function.Supplier<String> mutable = cur::get;
         var mutableStore = ctor.newInstance(root, mutable, true);
-        assertTrue(mutableStore.load(asOf, 90).isPresent());
+        assertTrue(mutableStore.load(asOf, 90, "").isPresent());
         cur.set("r2");
-        assertTrue(mutableStore.load(asOf, 90).isEmpty(),
+        assertTrue(mutableStore.load(asOf, 90, "").isEmpty(),
             "revision 切换 r2 后 load 必须按 r2 路径，r1 不得命中");
         var panelR2 = new FactorPanel(FactorPanelStore.PANEL_VERSION, 90, asOf, "r2",
             Map.of("600001", row));
         assertTrue(mutableStore.save(panelR2));
-        var r2Loaded = mutableStore.load(asOf, 90).orElseThrow();
+        var r2Loaded = mutableStore.load(asOf, 90, "").orElseThrow();
         assertEquals("r2", r2Loaded.dataRevision(), "load 返回 dataRevision 应与 r2 文件一致");
 
-        // 2 参 legacy load/exists 仍可用，且带 @Deprecated。
-        var load2 = FactorPanelStore.class.getMethod("load", LocalDate.class, int.class);
-        var exists2 = FactorPanelStore.class.getMethod("exists", LocalDate.class, int.class);
-        assertTrue(load2.isAnnotationPresent(Deprecated.class), "2 参 load 应标 @Deprecated");
-        assertTrue(exists2.isAnnotationPresent(Deprecated.class), "2 参 exists 应标 @Deprecated");
-        assertTrue(publicStore.exists(asOf, 90));
-        var legacy = publicStore.load(asOf, 90);
-        assertTrue(legacy.isPresent(), "2 参 legacy load 仍应可用");
+        // 2 参 legacy load/exists 已移除；3 参 expected universe 校验生效（legacy panel universe=""）。
+        assertTrue(publicStore.exists(asOf, 90, ""));
+        var legacy = publicStore.load(asOf, 90, "");
+        assertTrue(legacy.isPresent());
         assertEquals("r1", legacy.get().dataRevision());
-        assertTrue((Boolean) exists2.invoke(publicStore, asOf, 90));
-        assertTrue(((Optional<FactorPanel>) load2.invoke(publicStore, asOf, 90)).isPresent());
+        assertTrue(publicStore.exists(asOf, 90, ""));
+        assertFalse(publicStore.exists(asOf, 90, "other-universe"));
     }
 
     // ── B3: 瞬时输入指纹同样进入 custom cache key ───────────────

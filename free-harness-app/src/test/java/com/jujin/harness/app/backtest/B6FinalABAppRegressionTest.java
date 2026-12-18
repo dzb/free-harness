@@ -306,10 +306,15 @@ class B6FinalABAppRegressionTest {
         var union90 = MultiBacktestService.unionScoringDates(days, Map.of("stub90", 1));
         var union60 = MultiBacktestService.unionScoringDates(days, Map.of("stub60", 5));
         int expectedTotal = union90.size() + union60.size();
+        var distinct = new java.util.TreeSet<LocalDate>();
+        distinct.addAll(union90);
+        distinct.addAll(union60);
         assertNotEquals(union90.size(), union60.size(), "两 lag 组日期集合应不同");
         assertTrue(job.panelEnabled, "panel 应启用");
-        assertEquals(expectedTotal, job.scoringDates,
-            "scoringDates 应为各 lag 组 union 日期总和（不是全策略单一 union）");
+        assertEquals(distinct.size(), job.scoringDates,
+            "scoringDates 应为 distinct union 日期数");
+        assertEquals(expectedTotal, job.panelTasks,
+            "panelTasks 应为跨 lag 组总预热任务数");
         assertEquals(expectedTotal, job.panelDone,
             "panelDone 进度应覆盖每个 lag 组的全部评分日期");
 

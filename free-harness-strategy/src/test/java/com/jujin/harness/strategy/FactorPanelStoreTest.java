@@ -41,8 +41,8 @@ class FactorPanelStoreTest {
         var store = new FactorPanelStore(tmp, "r1", true);
         store.save(panel("r1"));
 
-        assertTrue(store.exists(DATE, 90), "保存后完成标记应允许轻量命中");
-        var loaded = store.load(DATE, 90).orElseThrow();
+        assertTrue(store.exists(DATE, 90, ""), "保存后完成标记应允许轻量命中");
+        var loaded = store.load(DATE, 90, "").orElseThrow();
         assertEquals(2, loaded.size());
         var a = loaded.rows().get("600519");
         assertNotNull(a);
@@ -63,22 +63,22 @@ class FactorPanelStoreTest {
     void lightweightExistsRejectsMissingOrStaleMarker() throws Exception {
         var store = new FactorPanelStore(tmp, "r1", true);
         store.save(panel("r1"));
-        assertTrue(store.exists(DATE, 90));
+        assertTrue(store.exists(DATE, 90, ""));
 
         Path f = store.file(DATE, 90);
         Path marker = f.resolveSibling(f.getFileName() + ".ok");
         Files.delete(marker);
-        assertFalse(store.exists(DATE, 90), "缺少完成标记不能算命中");
+        assertFalse(store.exists(DATE, 90, ""), "缺少完成标记不能算命中");
 
         store.save(panel("r1"));
         Files.writeString(f, "x", java.nio.file.StandardOpenOption.APPEND);
-        assertFalse(store.exists(DATE, 90), "文件大小变化应视为未命中");
+        assertFalse(store.exists(DATE, 90, ""), "文件大小变化应视为未命中");
 
         store.save(panel("r1"));
         byte[] bytes = Files.readAllBytes(f);
         bytes[0] ^= 1; // 同尺寸内容损坏
         Files.write(f, bytes);
-        assertFalse(store.exists(DATE, 90), "同尺寸损坏必须由摘要识别");
+        assertFalse(store.exists(DATE, 90, ""), "同尺寸损坏必须由摘要识别");
     }
 
     @Test
@@ -90,21 +90,21 @@ class FactorPanelStoreTest {
         var store = new FactorPanelStore(tmp, "r1", true);
         store.save(new FactorPanel(FactorPanelStore.PANEL_VERSION, 90, DATE, "r1", rows));
         assertEquals("缺少上年同一报告期",
-            store.load(DATE, 90).orElseThrow().rows().get("600519").growthReason());
+            store.load(DATE, 90, "").orElseThrow().rows().get("600519").growthReason());
     }
 
     @Test
     void revisionMismatchIsMiss() {
         new FactorPanelStore(tmp, "r1", true).save(panel("r1"));
         var other = new FactorPanelStore(tmp, "r2", true);
-        assertTrue(other.load(DATE, 90).isEmpty());
+        assertTrue(other.load(DATE, 90, "").isEmpty());
     }
 
     @Test
     void lagMismatchIsMiss() {
         new FactorPanelStore(tmp, "r1", true).save(panel("r1"));
         var store = new FactorPanelStore(tmp, "r1", true);
-        assertTrue(store.load(DATE, 91).isEmpty());
+        assertTrue(store.load(DATE, 91, "").isEmpty());
     }
 
     @Test
@@ -112,7 +112,7 @@ class FactorPanelStoreTest {
         var store = new FactorPanelStore(tmp, "r1", false);
         store.save(panel("r1"));
         assertFalse(Files.exists(store.file(DATE, 90)));
-        assertTrue(store.load(DATE, 90).isEmpty());
+        assertTrue(store.load(DATE, 90, "").isEmpty());
     }
 
     @Test
@@ -120,13 +120,13 @@ class FactorPanelStoreTest {
         var store = new FactorPanelStore(tmp, "r1", true);
         store.save(panel("r1"));
         Files.writeString(store.file(DATE, 90), "not-gzip");
-        assertTrue(store.load(DATE, 90).isEmpty());
+        assertTrue(store.load(DATE, 90, "").isEmpty());
         assertFalse(Files.exists(store.file(DATE, 90)), "损坏文件应删除以便重建");
     }
 
     @Test
     void missingFileIsMiss() {
-        assertTrue(new FactorPanelStore(tmp, "r1", true).load(DATE, 90).isEmpty());
+        assertTrue(new FactorPanelStore(tmp, "r1", true).load(DATE, 90, "").isEmpty());
     }
 
     // ── 清理（默认开启后的运维底线） ──
