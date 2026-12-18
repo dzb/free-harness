@@ -172,7 +172,6 @@ public final class StockInfoIndex {
         if (history != null && asOf != null) {
             var snap = history.latestOnOrBefore(asOf);
             if (snap.isPresent()) {
-                boolean live = !asOf.isBefore(com.jujin.harness.market.TimeUtils.nowCn().minusDays(1));
                 if (!useCurrentIndexForLive(asOf, com.jujin.harness.market.TimeUtils.nowCn(),
                         !entries.isEmpty())) {
                     String name = snap.get().nameByCode().get(code);
@@ -187,7 +186,7 @@ public final class StockInfoIndex {
     /** 实时/准实时才用当前索引；历史 asOf 或当前索引为空时保留历史快照。 */
     static boolean useCurrentIndexForLive(LocalDate asOf, LocalDate today, boolean currentIndexLoaded) {
         if (asOf == null || today == null || !currentIndexLoaded) return false;
-        return !asOf.isBefore(today.minusDays(1));
+        return !asOf.isBefore(today);
     }
 
     /**

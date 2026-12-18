@@ -18,6 +18,14 @@
 - `BacktestRunRepository` 新增 `strategy_spec_id` 列（旧库 ALTER 兼容）；`BacktestRunService` 所有状态写入（queued/running/completed/stopped/failed/cancelled/超时拒绝）均落 `strategySpecId`；`get(id)` 懒加载 `result_file` 并校验 sha256 恢复 result/metrics，`list()` 不读大文件；缺失/篡改/坏 JSON/空 hash/非法路径安全降级 null；`cancel` 与 queued→running 落库同锁避免取消单被 running 覆盖。
 - 新增回归：`DefaultBrokerFeeTest`/`DefaultBrokerFeeContractTest`、`IntendedCashEnterTest`/`EnterIntendedCashContractTest`、`TinyExitFeeRegressionTest`、`BacktestRunRecoveryTest`/`BacktestRunStoreRecoveryRegressionTest`；reviewer 复审无 P1。A/B 组（剩余 QFQ 调用点/分类/宇宙/缓存指纹）留待下一轮。
 
+## Unreleased — B6 P2 A/B 组收口（PIT/分类/宇宙/覆盖率/缓存）
+
+- 剩余 QFQ 调用点全部传 asOf（ScoringSignalProvider 逆击/周K/持仓刷新、ValueStrategy counterStrike、KLineMarketDataAccess.barsThrough、AiguEngine、BatchScoreEngine），PIT 数据错误（AdjustmentMismatchException/FactorCoverageException）在批量评分 scoreAll/scoreAllCustom 与信号路径不再被 catch 吞掉；AiguEngine 与 KLineCacheManager 缓存按 `(code, asOf)` 分键，避免跨锚复用。
+- 停牌：`KLineMarketDataAccess.hasBarOn/openPrice` 要求当日 volume>0，零成交量 bar 视为不可交易；SectorHeat `effectiveFrom` 按 Asia/Shanghai 解析 ISO Instant，历史加载失败可重试；snapshot tagResolver 绑定 asOf；Batch/Serial 行业均按 asOf（serial 批量 snapshotAt）；StockInfoIndex live 仅 today，today-1 走历史快照。
+- 覆盖率/预热：ParameterCalibrationService 与 SchedulerModule 回测附 `UniverseCoverage`；Scheduler 改走插件 `createScoringProvider`（batch/industryHistory 生效）；MultiBacktestService 面板预热按策略 `publishLagDays()` 分组；KLineStore.carryFactors 查询失败上抛，PIT `batchQuery(adjustAsOf)` 错误传播。
+- Score cache：`loadScoreCache` 要求全部 9 个核心分字段且有限，使用 `StockScore.fromJson` 恢复 scoreCoverage/missingFactors/factorContributions/valuationFactors；FactorPanelStore.load 单次捕获 revision，legacy 2 参 API 标 @Deprecated；taxonomy 指纹统一由 FactorEngine.transientInputFingerprint 提供（sectors/news/fundflow + taxonomy），provider 仅追加 industryHistory 快照。
+- 新增 A/B 回归（B6FinalABStrategy/Market/App、B6SchedulerCoverage、BatchScorePitError 等）并保持既有 B6 测试全绿；reviewer 最终确认无 P1。
+
 ## Unreleased — jeno 0.3.19 构建链
 
 - 构建链升级到 jeno 0.3.19（lockfile v4）；8 个测试模块显式声明

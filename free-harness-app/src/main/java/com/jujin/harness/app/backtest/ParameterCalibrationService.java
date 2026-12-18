@@ -97,21 +97,31 @@ public final class ParameterCalibrationService {
     private final EventBus eventBus;
     private final StrategyPluginRegistry registry;
     private final Path dataRoot;
+    private final com.jujin.harness.market.store.UniverseHistoryStore universeHistory;
 
     private volatile boolean running;
     private final ConcurrentHashMap<String, CalibrationReport> reports = new ConcurrentHashMap<>();
+
+    public ParameterCalibrationService(BacktestEngine engine, KLineMarketDataAccess marketData,
+                                    BacktestResultWriter serializer, EventBus eventBus,
+                                    StrategyPluginRegistry registry,
+                                    @Inject("dataRoot") Path dataRoot) {
+        this(engine, marketData, serializer, eventBus, registry, dataRoot, null);
+    }
 
     @Inject
     public ParameterCalibrationService(BacktestEngine engine, KLineMarketDataAccess marketData,
                                     BacktestResultWriter serializer, EventBus eventBus,
                                     StrategyPluginRegistry registry,
-                                    @Inject("dataRoot") Path dataRoot) {
+                                    @Inject("dataRoot") Path dataRoot,
+                                    com.jujin.harness.market.store.UniverseHistoryStore universeHistory) {
         this.engine = engine;
         this.marketData = marketData;
         this.serializer = serializer;
         this.eventBus = eventBus;
         this.registry = registry;
         this.dataRoot = dataRoot;
+        this.universeHistory = universeHistory;
     }
 
     public boolean isRunning() { return running; }
@@ -279,7 +289,12 @@ public final class ParameterCalibrationService {
             descriptor.singleMaxPct() / 100.0,
             descriptor.cashBufferPct() / 100.0,
             valueStrategy, null, descriptor.pyramid());
-        return engine.runPipelined(config, provider, marketData, portfolio, eventBus);
+        var result = engine.runPipelined(config, provider, marketData, portfolio, eventBus);
+        if (universeHistory != null && result != null) {
+            result = result.withUniverseCoverage(universeHistory.coverage(
+                config.startDate(), config.endDate()));
+        }
+        return result;
     }
 
     private void persist(String id, CalibrationReport report) {

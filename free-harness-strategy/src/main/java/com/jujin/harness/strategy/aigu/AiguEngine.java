@@ -552,18 +552,17 @@ public final class AiguEngine implements TradingStrategy {
     }
 
     private List<KLineBar> barsThrough(String code, LocalDate date) {
-        var cached = barCache.get(code);
-        if (cached == null || cached.isEmpty()
-                || cached.get(cached.size() - 1).date().isBefore(date.minusDays(7))) {
+        String cacheKey = code + "@" + date; // 缓存键含 asOf 锚：不同锚不混用
+        var cached = barCache.get(cacheKey);
+        if (cached == null || cached.isEmpty()) {
             try {
                 var fresh = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
-                    date.minusDays(460), date.plusDays(10), KLineStore.ADJUST_QFQ);
+                    date.minusDays(460), date, KLineStore.ADJUST_QFQ, date);
                 if (fresh != null && !fresh.isEmpty()) {
-                    barCache.put(code, fresh);
+                    barCache.put(cacheKey, fresh);
                     cached = fresh;
                 }
             } catch (KLineStore.FactorCoverageException e) {
-                // 复权因子覆盖缺口（个股因子表晚于 K 线）——跳过该股，不终止整轮回测。
                 LOG.warning("AIGU 复权K线跳过 " + code + " @" + date + ": " + e.getMessage());
                 return null;
             }

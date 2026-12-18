@@ -686,9 +686,8 @@ public final class BatchFactorPipeline {
     }
 
     private String industryOf(StockIdentity id, Map<String, String> industryAsOf) {
+        if (industryAsOf == null || id == null) return "";
         String historical = industryAsOf.get(id.code());
-        if (historical != null && !historical.isBlank()) return historical;
-        try { return stockInfoIndex.getCore(id).industry(); }
-        catch (Exception e) { return ""; }
+        return historical == null ? "" : historical;
     }
 }

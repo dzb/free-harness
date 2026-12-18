@@ -486,31 +486,49 @@ public final class SectorHeatService {
         return conceptTagsCache.getOrDefault(code, List.of());
     }
 
+    static LocalDate parseEffectiveFrom(String ds) {
+        String t = ds.strip();
+        if (t.indexOf('T') >= 0 || t.endsWith("Z") || t.indexOf('+') > 0) {
+            try {
+                return java.time.Instant.parse(t)
+                    .atZone(java.time.ZoneId.of("Asia/Shanghai")).toLocalDate();
+            } catch (Exception ignored) {
+                try {
+                    return java.time.OffsetDateTime.parse(t)
+                        .atZoneSameInstant(java.time.ZoneId.of("Asia/Shanghai")).toLocalDate();
+                } catch (Exception ignored2) { /* fall through */ }
+            }
+        }
+        return LocalDate.parse(t.substring(0, 10));
+    }
+
     private void ensureHistoryLoaded() {
         if (historyLoaded) return;
         synchronized (this) {
             if (historyLoaded) return;
-            historyLoaded = true;
             if (!Files.exists(historyFile)) return;
             try {
+                var parsedMap = new java.util.HashMap<String, List<TagVersion>>();
                 for (String line : Files.readAllLines(historyFile)) {
                     line = line.strip();
                     if (line.isBlank()) continue;
                     var obj = JsonUtils.parseObject(line);
                     String code = obj.getString("code");
                     String ds = obj.getString("effectiveFrom");
-                    if (code == null || ds == null || ds.length() < 10) continue;
+                    if (code == null || ds == null || ds.isBlank()) continue;
                     var arr = obj.getArray("conceptTags");
                     if (arr == null) continue;
                     var tags = new ArrayList<String>();
                     for (int i = 0; i < arr.size(); i++) tags.add(arr.getString(i));
-                    var effective = LocalDate.parse(ds.substring(0, 10));
-                    conceptTagHistory.computeIfAbsent(code, k -> new ArrayList<>())
+                    var effective = parseEffectiveFrom(ds);
+                    parsedMap.computeIfAbsent(code, k -> new ArrayList<>())
                         .add(new TagVersion(effective, List.copyOf(tags)));
                 }
+                conceptTagHistory.putAll(parsedMap);
                 for (var vals : conceptTagHistory.values()) {
                     vals.sort(java.util.Comparator.comparing(TagVersion::effectiveFrom));
                 }
+                historyLoaded = true;
                 LOG.info("Loaded {} concept-tag history entries", conceptTagHistory.size());
             } catch (Exception e) {
                 LOG.warn("Failed to load concept-tag history: {}", e.getMessage());

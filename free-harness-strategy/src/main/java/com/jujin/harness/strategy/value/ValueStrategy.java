@@ -702,10 +702,14 @@ public final class ValueStrategy implements TradingStrategy {
         if (klineStore == null) return false;
         try {
             var bars = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
-                date.minusDays(200), date, KLineStore.ADJUST_QFQ);
+                date.minusDays(200), date, KLineStore.ADJUST_QFQ, date);
             if (bars == null || bars.size() < 80) return false;
             var sig = AiguSignalDetector.detect(bars);
             return sig.entryTriggered() && !sig.vetoed();
+        } catch (RuntimeException e) {
+            if (e instanceof KLineStore.AdjustmentMismatchException
+                || e instanceof KLineStore.FactorCoverageException) throw e;
+            return false;
         } catch (Exception e) {
             return false;
         }

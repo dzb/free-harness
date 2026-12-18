@@ -780,9 +780,7 @@ public final class SchedulerModule implements ModuleEx {
             java.time.LocalDate.of(2025, 1, 1),
             java.time.LocalDate.of(2026, 7, 24),
             1_000_000, descriptor.benchmarkCode(), 0, maxDrawdown);
-        // 定时任务保持原行为: 顺序评分路径(无批量管道)
-        var provider = new ScoringSignalProvider(tradingStrategy, stockInfoIndex,
-            factorEngine, klineStore, finDataStore, sectorHeatService);
+        var provider = descriptor.createScoringProvider(tradingStrategy);
         var portfolio = new BacktestPortfolio(config.initialCapital(),
             descriptor.singleMaxPct() / 100.0,
             descriptor.cashBufferPct() / 100.0,
@@ -794,6 +792,11 @@ public final class SchedulerModule implements ModuleEx {
             if (fundStore != null) {
                 result = result.withDataAccessMetrics(java.util.Map.of(
                     "fundamentalsReplay", fundStore.replayCoverage().toJson()));
+            }
+            var uhStore = c.get(com.jujin.harness.market.store.UniverseHistoryStore.class);
+            if (uhStore != null) {
+                result = result.withUniverseCoverage(
+                    uhStore.coverage(config.startDate(), config.endDate()));
             }
             serializer.persist(result);
             var m = result.metrics();

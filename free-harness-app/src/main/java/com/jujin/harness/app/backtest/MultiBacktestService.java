@@ -204,34 +204,46 @@ public final class MultiBacktestService {
 
         // ── Phase 1: 各策略评分日期并集 → 面板预热 ──
         var days = tradingDays(LocalDate.parse(job.start), LocalDate.parse(job.end));
-        var intervals = new LinkedHashMap<String, Integer>();
+        var intervalsByLag = new LinkedHashMap<Integer, Map<String, Integer>>();
         if (job.strategySpecIds != null) {
             int idx = 0;
             for (var plan : job.plans) {
                 var strategy = ((StrategyProvider) registry.require(plan.baseStrategy()))
                     .createStrategy();
-                intervals.put(plan.specId() + "#" + (idx++),
-                    Math.max(1, strategy.scoreRefreshInterval()));
+                int lag = strategy.publishLagDays();
+                int interval = Math.max(1, strategy.scoreRefreshInterval());
+                intervalsByLag.computeIfAbsent(lag, k -> new LinkedHashMap<>())
+                    .put(plan.specId() + "#" + (idx++), interval);
             }
         } else {
             for (String sid : job.strategies) {
                 var strategy = ((StrategyProvider) registry.require(sid)).createStrategy();
-                intervals.put(sid, Math.max(1, strategy.scoreRefreshInterval()));
+                int lag = strategy.publishLagDays();
+                int interval = Math.max(1, strategy.scoreRefreshInterval());
+                intervalsByLag.computeIfAbsent(lag, k -> new LinkedHashMap<>())
+                    .put(sid, interval);
             }
         }
-        var union = unionScoringDates(days, intervals);
+        int totalScoringDates = 0;
+        for (var e : intervalsByLag.entrySet()) {
+            totalScoringDates += unionScoringDates(days, e.getValue()).size();
+        }
         job.panelEnabled = pipeline.panelEnabled();
-        job.scoringDates = union.size();
+        job.scoringDates = totalScoringDates;
         if (job.panelEnabled) {
             job.phase = "panel";
             long p0 = System.nanoTime();
-            pipeline.ensurePanels(union, 90, d -> {
-                job.currentDate = d.toString();
-                job.panelDone++;
-            });
+            for (var e : intervalsByLag.entrySet()) {
+                int lag = e.getKey();
+                var unionForLag = unionScoringDates(days, e.getValue());
+                pipeline.ensurePanels(unionForLag, lag, d -> {
+                    job.currentDate = d.toString();
+                    job.panelDone++;
+                });
+            }
             job.panelMs = (System.nanoTime() - p0) / 1_000_000;
-            LOG.info("MultiBacktest {}: panel warm {} dates in {}ms",
-                job.id, union.size(), job.panelMs);
+            LOG.info("MultiBacktest {}: panel warm {} dates across {} lag groups in {}ms",
+                job.id, totalScoringDates, intervalsByLag.size(), job.panelMs);
         } else {
             LOG.warn("MultiBacktest {}: factor.panel.enabled=false — 顺序运行，无面板加速", job.id);
         }

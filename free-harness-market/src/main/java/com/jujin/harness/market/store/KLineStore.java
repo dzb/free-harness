@@ -933,9 +933,8 @@ public final class KLineStore {
             }
             return out;
         } catch (Exception e) {
-            LOG.warn("KLineStore carryFactors failed for {} before {}: {}",
-                market, from, e.getMessage());
-            return Map.of();
+            throw new IllegalStateException("复权因子续接查询失败(" + market + ",from=" + from
+                + "): " + e.getMessage(), e);
         }
     }
 

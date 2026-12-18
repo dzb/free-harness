@@ -112,6 +112,8 @@ public final class BatchScoreEngine {
             } catch (DbContention.DbRejectedException e) {
                 // 查询被并发写事务拒 → 单独计数；不再伪装成"未通过流动性/质量门"
                 dbRejectedStocks++;
+            } catch (KLineStore.AdjustmentMismatchException | KLineStore.FactorCoverageException e) {
+                throw e; // PIT 数据错误不得被 per-code skip 吞成空/部分结果
             } catch (Exception e) {
                 failed++;
                 if (failed <= 5) LOG.debug("Score failed for {}: {}", code, e.getMessage());
@@ -244,6 +246,8 @@ public final class BatchScoreEngine {
                     score.missing()));
             } catch (DbContention.DbRejectedException ignored) {
                 dbRejected++;
+            } catch (KLineStore.AdjustmentMismatchException | KLineStore.FactorCoverageException e) {
+                throw e; // PIT 数据错误不得被 per-code skip 吞成空/部分结果
             } catch (Exception e) {
                 errors++;
                 LOG.debug("Custom score failed for {}: {}", code, e.getMessage());
@@ -270,7 +274,7 @@ public final class BatchScoreEngine {
     public StockScore scoreStock(StockIdentity stock) {
         var asOf = com.jujin.harness.market.TimeUtils.nowCn();
         var bars = readPool.klineStore().query(stock.code(), Market.CN,
-            KLineStore.Period.DAILY, asOf.minusDays(400), asOf, KLineStore.ADJUST_QFQ);
+            KLineStore.Period.DAILY, asOf.minusDays(400), asOf, KLineStore.ADJUST_QFQ, asOf);
         var fundLines = readPool.fundamentalsStore().queryHistory(stock.code(), asOf, 90, 16);
         return scoreStock(stock, asOf, bars, fundLines, null);
     }

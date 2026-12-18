@@ -199,7 +199,7 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
         int monthlyPhase = computeMonthlyPhase(date, market);
         var snapshot = new MarketSnapshot(date, market, prices,
             sectorHeat, suspensions, benchChange, 0.0, timingScore, drawdown60d, regime, this,
-            sectorHeatService::getConceptTags, monthlyPhase);
+            code -> sectorHeatService.getConceptTags(code, date), monthlyPhase);
         // 只保留最近两个交易日：快照含上千只价格/停牌标记，按日期无限保留会在
         // 长回测里积累内存；顺序回测最多需要当日与前一交易日。
         snapshotCache.keySet().removeIf(d -> d.isBefore(date.minusDays(1)));
@@ -221,7 +221,7 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
         }
         if (bars != null) {
             for (var b : bars) {
-                if (b.date().equals(date)) return true;
+                if (b.date().equals(date)) return b.volume() > 0;
             }
         }
         return false;
@@ -245,7 +245,10 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
         }
         if (bars != null) {
             for (var b : bars) {
-                if (b.date().equals(date)) return OptionalDouble.of(b.open().doubleValue());
+                if (b.date().equals(date)) {
+                    return b.volume() > 0 ? OptionalDouble.of(b.open().doubleValue())
+                        : OptionalDouble.empty();
+                }
             }
         }
         return OptionalDouble.empty();
@@ -395,13 +398,17 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
      * 复用缓存时必须截断到 date，否则回测出场决策被未来 K 线污染。
      */
     private List<KLineBar> barsThrough(String code, Market market, LocalDate date) {
-        var cached = KLineCacheManager.get(code);
+        // 缓存键含 asOf 锚（code@market@date）：顺序/反序查询不同锚不混用；
+        // 同时兼容既有按 code 直接 put 的 legacy 缓存（仅作补充命中）。
+        String cacheKey = code + "@" + market + "@" + date;
+        var cached = KLineCacheManager.get(cacheKey);
+        if (cached == null) cached = KLineCacheManager.get(code);
         if (cached != null && !cached.isEmpty()
                 && !cached.get(cached.size() - 1).date().isBefore(date)) {
             return truncateToDate(cached, date);
         }
-        var bars = safeQuery(code, market, date.minusDays(460), date);
-        if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
+        var bars = safeQuery(code, market, date.minusDays(460), date, date);
+        if (bars != null && !bars.isEmpty()) KLineCacheManager.put(cacheKey, bars);
         return bars;
     }
 
@@ -418,10 +425,11 @@ public final class KLineMarketDataAccess implements MarketDataAccess {
      * 量价判定用的 QFQ 查询容错：部分股票复权因子表晚于 K 线起点（数据覆盖缺口）。
      * 一个缺口不应终止整轮回测；跳过该股并留 WARN，数据质量另由覆盖账本处理。
      */
-    private List<KLineBar> safeQuery(String code, Market market, LocalDate from, LocalDate to) {
+    private List<KLineBar> safeQuery(String code, Market market, LocalDate from, LocalDate to,
+                                     LocalDate asOf) {
         try {
             return klineStore.query(code, market, KLineStore.Period.DAILY, from, to,
-                KLineStore.ADJUST_QFQ);
+                KLineStore.ADJUST_QFQ, asOf);
         } catch (KLineStore.FactorCoverageException e) {
             // 单股因子覆盖缺口可跳过；DB/事务故障必须上抛，不能缓存成空 K 线。
             LOG.warn("复权K线跳过 {} [{},{}]: {}", code, from, to, e.getMessage());

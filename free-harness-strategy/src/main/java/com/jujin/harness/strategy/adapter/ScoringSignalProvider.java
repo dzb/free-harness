@@ -341,8 +341,8 @@ public final class ScoringSignalProvider implements SignalProvider {
             if (pos.trailingReducedShares() <= 0) continue; // 仅减半观察仓
             if (hasExitFor(existing, pos.code())) continue;
             try {
-                var bars = klineStore.query(pos.code(), Market.CN,
-                    asOf.minusDays(150), asOf, KLineStore.ADJUST_QFQ); // V2 显式口径
+                var bars = klineStore.query(pos.code(), Market.CN, KLineStore.Period.DAILY,
+                    asOf.minusDays(150), asOf, KLineStore.ADJUST_QFQ, asOf); // V2 PIT 锚定
                 if (bars.size() < 60) continue;
                 var result = COUNTER_STRIKE.detect(bars);
                 if (result.hasActiveSignal()
@@ -351,6 +351,10 @@ public final class ScoringSignalProvider implements SignalProvider {
                     orders.add(new Order.Adjust(pos.code(), AdjustType.BUY_BACK, 0,
                         String.format("逆击回补 %s", result.latestSignal().description())));
                 }
+            } catch (RuntimeException e) {
+                if (e instanceof KLineStore.AdjustmentMismatchException
+                    || e instanceof KLineStore.FactorCoverageException) throw e;
+                /* 单股检测失败不阻塞 */
             } catch (Exception ignored) { /* 单股检测失败不阻塞 */ }
         }
         return orders;
@@ -378,6 +382,10 @@ public final class ScoringSignalProvider implements SignalProvider {
                             weekly.get(weekly.size() - 1).close().doubleValue(),
                             ma5)));
                 }
+            } catch (RuntimeException e) {
+                if (e instanceof KLineStore.AdjustmentMismatchException
+                    || e instanceof KLineStore.FactorCoverageException) throw e;
+                /* 单股检测失败不阻塞 */
             } catch (Exception ignored) { /* 单股检测失败不阻塞 */ }
         }
         return orders;
@@ -385,7 +393,7 @@ public final class ScoringSignalProvider implements SignalProvider {
 
     private List<KLineBar> weeklyBars(String code, LocalDate asOf) {
         return klineStore.query(code, Market.CN, KLineStore.Period.WEEKLY,
-            asOf.minusDays(250), asOf, KLineStore.ADJUST_QFQ); // V2 显式口径
+            asOf.minusDays(250), asOf, KLineStore.ADJUST_QFQ, asOf); // V2 PIT 锚定
     }
 
     /** 周K趋势破坏: 最新周收盘 < 5周均线(需至少6根周K)。 */
@@ -425,19 +433,26 @@ public final class ScoringSignalProvider implements SignalProvider {
     private List<StockScore> refreshHeldScores(List<StockScore> ranked,
                                                 List<Position> holdings, LocalDate asOf) {
         var out = new ArrayList<>(ranked);
+        var indMap = industryHistory != null && asOf != null
+            ? industryHistory.snapshotAt(asOf) : Map.<String, String>of();
         for (var pos : holdings) {
             try {
                 var identity = stockInfoIndex.getIdentity(pos.code(), asOf);
                 if (identity == null) continue;
                 var factors = factorEngine.compute(identity, asOf);
                 if (factors.available() < 3) continue;
-                var ss = StockScore.fromFactors(pos.code(), identity.name(), industryOf(identity, asOf), factors);
+                var ss = StockScore.fromFactors(pos.code(), identity.name(),
+                    industryOf(identity, asOf, indMap), factors);
                 for (int i = 0; i < out.size(); i++) {
                     if (out.get(i).code().equals(pos.code())) {
                         out.set(i, ss);
                         break;
                     }
                 }
+            } catch (RuntimeException e) {
+                if (e instanceof KLineStore.AdjustmentMismatchException
+                    || e instanceof KLineStore.FactorCoverageException) throw e;
+                /* 单股评分失败不阻塞 */
             } catch (Exception ignored) { /* 单股评分失败不阻塞 */ }
         }
         return out;
@@ -571,6 +586,8 @@ public final class ScoringSignalProvider implements SignalProvider {
 
         int total = 0, noId = 0, st = 0, bseExcluded = 0,
             illiquid = 0, gateFail = 0, factorFail = 0, classFail = 0;
+        var serialIndMap = industryHistory != null && asOf != null
+            ? industryHistory.snapshotAt(asOf) : Map.<String, String>of();
 
         for (String code : codes) {
             try {
@@ -601,7 +618,8 @@ public final class ScoringSignalProvider implements SignalProvider {
 
                 double custom = strategy.score(factors);
 
-                var ss = StockScore.fromFactors(code, identity.name(), industryOf(identity, asOf), factors);
+                var ss = StockScore.fromFactors(code, identity.name(),
+                    industryOf(identity, asOf, serialIndMap), factors);
 
                 scored.add(new AbstractMap.SimpleEntry<>(ss, custom));
             } catch (RuntimeException e) {
@@ -711,10 +729,8 @@ public final class ScoringSignalProvider implements SignalProvider {
         return result;
     }
 
-    /** 行业/概念分类历史指纹（P1-C）：sector 分类文件内容 + industryHistory asOf 快照。 */
+    /** 行业/概念分类历史指纹：industryHistory asOf 快照 + FactorEngine 统一瞬时输入指纹。 */
     private String taxonomyFingerprint(LocalDate asOf) {
-        String sectorPart = sectorHeatService == null ? "none"
-            : sectorHeatService.taxonomyFingerprint(asOf);
         String indPart = "none";
         if (industryHistory != null && asOf != null) {
             try {
@@ -730,16 +746,10 @@ public final class ScoringSignalProvider implements SignalProvider {
                 indPart = "error";
             }
         }
-        String transientPart = factorEngine == null ? "none"
-            : factorEngine.transientInputFingerprint(asOf);
-        return sha256Hex(sectorPart + "|" + indPart + "|" + transientPart).substring(0, 12);
-    }
-
-    /** 宇宙成员集合指纹（排序后 SHA-256 前 12 hex）；成员变化则缓存失效。 */
-    static String universeFingerprint(java.util.Collection<String> codes) {
-        var sorted = new java.util.ArrayList<>(codes);
-        java.util.Collections.sort(sorted);
-        return sha256Hex(String.join(",", sorted)).substring(0, 12);
+        String inputPart = factorEngine != null
+            ? factorEngine.transientInputFingerprint(asOf)
+            : (sectorHeatService == null ? "none" : sectorHeatService.taxonomyFingerprint(asOf));
+        return sha256Hex(indPart + "|" + inputPart).substring(0, 12);
     }
 
     private static String sha256Hex(String text) {
@@ -761,53 +771,43 @@ public final class ScoringSignalProvider implements SignalProvider {
     private static List<StockScore> loadScoreCache(Path file) {
         try {
             var scores = new ArrayList<StockScore>();
+            final List<String> CORE = List.of("techScore", "fundamentalScore", "sentimentScore",
+                "flowScore", "valueScore", "momentumScore", "garpScore", "valuationScore",
+                "aiguScore");
+            int badLines = 0;
             for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
                 if (line.isBlank()) continue;
                 try {
                     var o = JsonUtils.parseObject(line);
-                    if (o == null) continue;
+                    if (o == null) throw new IllegalArgumentException("空 JSON");
                     if (!(o.get("code") instanceof String codeStr) || codeStr.isBlank()) {
-                        throw new IllegalArgumentException("code 非字符串");
+                        throw new IllegalArgumentException("code 缺失或非字符串");
                     }
-                    int coreNumeric = 0;
-                    for (String ck : List.of("techScore", "fundamentalScore", "sentimentScore",
-                            "flowScore", "valueScore", "momentumScore", "garpScore",
-                            "valuationScore", "aiguScore")) {
+                    for (String ck : CORE) {
                         Object cv = o.get(ck);
-                        if (cv != null) {
-                            if (!(cv instanceof Number cn) || !Double.isFinite(cn.doubleValue())) {
-                                throw new IllegalArgumentException(ck + " 非有限数字");
-                            }
-                            coreNumeric++;
+                        if (!(cv instanceof Number cn) || !Double.isFinite(cn.doubleValue())) {
+                            throw new IllegalArgumentException("核心分字段缺失/非数字: " + ck);
                         }
                     }
-                    if (coreNumeric == 0) {
-                        throw new IllegalArgumentException("缺少核心评分类字段");
-                    }
-                    var valuationFactors = new EnumMap<Factor, Double>(Factor.class);
-                    var vfObj = o.getObject("valuationFactors");
-                    if (vfObj != null) {
-                        for (var entry : vfObj.toMap().entrySet()) {
-                            try {
-                                valuationFactors.put(Factor.valueOf(entry.getKey()),
-                                    Double.parseDouble(String.valueOf(entry.getValue())));
-                            } catch (RuntimeException ignored) { }
+                    for (String ok : List.of("roadmapStage", "entryTimingScore")) {
+                        Object ov = o.get(ok);
+                        if (ov != null && (!(ov instanceof Number on)
+                                || !Double.isFinite(on.doubleValue()))) {
+                            throw new IllegalArgumentException(ok + " 非有限数字");
                         }
                     }
-                    scores.add(new StockScore(
-                        codeStr,
-                        o.get("name") instanceof String ns ? ns : null,
-                        o.get("industry") instanceof String is ? is : null,
-                        strictDbl(o, "techScore"), strictDbl(o, "fundamentalScore"),
-                        strictDbl(o, "sentimentScore"), strictDbl(o, "flowScore"),
-                        strictDbl(o, "valueScore"), strictDbl(o, "momentumScore"),
-                        strictDbl(o, "garpScore"),
-                        strictDbl(o, "valuationScore"), strictDbl(o, "roadmapStage"),
-                        strictDbl(o, "aiguScore"),
-                        strictDbl(o, "entryTimingScore"), valuationFactors));
+                    var ss = StockScore.fromJson(o);
+                    if (ss != null) scores.add(ss);
                 } catch (RuntimeException badLine) {
-                    LOG.warn("Skip corrupt score cache line in {}: {}", file, badLine.getMessage());
+                    badLines++;
+                    if (badLines <= 5) {
+                        LOG.warn("Skip corrupt score cache line in {}: {}",
+                            file, badLine.getMessage());
+                    }
                 }
+            }
+            if (badLines > 5) {
+                LOG.warn("Skip corrupt score cache: total {} bad lines in {}", badLines, file);
             }
             return scores;
         } catch (IOException | RuntimeException e) {
@@ -860,6 +860,15 @@ public final class ScoringSignalProvider implements SignalProvider {
             String ind = industryHistory.industryAt(id.code(), asOf);
             return ind == null ? "" : ind;
         } catch (Exception e) { return ""; }
+    }
+
+    private String industryOf(StockIdentity id, LocalDate asOf, Map<String, String> snapshot) {
+        if (industryHistory == null || id == null || asOf == null) return "";
+        if (snapshot != null) {
+            String ind = snapshot.get(id.code());
+            return ind == null ? "" : ind;
+        }
+        return industryOf(id, asOf);
     }
 
 }

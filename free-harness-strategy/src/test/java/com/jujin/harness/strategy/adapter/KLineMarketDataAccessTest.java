@@ -25,6 +25,7 @@ class KLineMarketDataAccessTest {
 
     private static Database db;
     private static KLineStore store;
+    private static AdjustmentFactorStore factorStore;
     private static KLineMarketDataAccess access;
 
     @TempDir
@@ -35,7 +36,8 @@ class KLineMarketDataAccessTest {
         // 不用字面量 /tmp：Windows 无该路径，连接池 warm up 会直接失败
         String url = "jdbc:sqlite:" + tempDir.resolve("kmda.db") + "?busy_timeout=10000";
         db = Database.create(PoolConfig.defaults(url, "sa", ""));
-        store = new KLineStore(db, new AdjustmentFactorStore(db));
+        factorStore = new AdjustmentFactorStore(db);
+        store = new KLineStore(db, factorStore);
         access = new KLineMarketDataAccess(store, null, null, null);
     }
 
@@ -96,9 +98,31 @@ class KLineMarketDataAccessTest {
         var bars = new ArrayList<KLineBar>();
         for (int i = 20; i >= 1; i--) bars.add(flat(decision.minusDays(i), 1000));
         bars.add(distribution(decision));
-        store.upsert(bars, code, Market.CN, KLineStore.Period.DAILY, KLineStore.ADJUST_QFQ);
+        var factors = new ArrayList<AdjustmentFactorStore.Factor>();
+        for (var b : bars) factors.add(new AdjustmentFactorStore.Factor(b.date(), BigDecimal.ONE));
+        store.upsert(bars, code, Market.CN, KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
+        factorStore.upsertFactors(code, Market.CN, factors);
         KLineCacheManager.clear();
         assertTrue(access.isTrapDay(code, Market.CN, decision));
+        KLineCacheManager.clear();
+    }
+
+    @Test
+    void zeroVolumeBarIsUntradable() {
+        LocalDate d = LocalDate.of(2026, 3, 16);
+        String zero = "300997";
+        String normal = "300996";
+        BigDecimal c = new BigDecimal("10");
+        store.upsert(java.util.List.of(new KLineStore.Bar(d, c, c, c, c, 0L,
+            BigDecimal.ZERO)), zero, Market.CN, KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
+        store.upsert(java.util.List.of(new KLineStore.Bar(d, c, c, c, c, 100L,
+            new BigDecimal("1000"))), normal, Market.CN, KLineStore.Period.DAILY,
+            KLineStore.ADJUST_NONE);
+        KLineCacheManager.clear();
+        assertFalse(access.hasBarOn(zero, Market.CN, d), "零成交量 bar 视为不可交易");
+        assertTrue(access.openPrice(zero, Market.CN, d).isEmpty());
+        assertTrue(access.hasBarOn(normal, Market.CN, d));
+        assertTrue(access.openPrice(normal, Market.CN, d).isPresent());
         KLineCacheManager.clear();
     }
 }

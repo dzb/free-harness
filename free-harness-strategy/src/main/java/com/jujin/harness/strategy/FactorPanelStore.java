@@ -283,6 +283,7 @@ public final class FactorPanelStore {
     }
 
     /** 轻量命中检查（旧 2 参：只校验 calibration/size/sha，不校验 universe 指纹）。 */
+    @Deprecated
     public boolean exists(LocalDate asOf, int publishLagDays) {
         return exists(asOf, publishLagDays, null);
     }
@@ -308,6 +309,7 @@ public final class FactorPanelStore {
     }
 
     /** 旧 2 参 load：校验 calibration/size/sha，不校验 universe 指纹（legacy 兼容）。 */
+    @Deprecated
     public Optional<FactorPanel> load(LocalDate asOf, int publishLagDays) {
         return load(asOf, publishLagDays, null);
     }
@@ -316,7 +318,8 @@ public final class FactorPanelStore {
     public Optional<FactorPanel> load(LocalDate asOf, int publishLagDays,
                                       String expectedUniverseFp) {
         if (!enabled) return Optional.empty();
-        Path f = file(asOf, publishLagDays);
+        String rev = revision();
+        Path f = file(asOf, publishLagDays, rev);
         if (!Files.isRegularFile(f)) return Optional.empty();
         Path marker = f.resolveSibling(f.getFileName() + ".ok");
         if (!Files.isRegularFile(marker)) return Optional.empty();
@@ -362,7 +365,7 @@ public final class FactorPanelStore {
             try { Files.deleteIfExists(f.resolveSibling(f.getFileName() + ".ok")); } catch (Exception ignored) { }
             return Optional.empty();
         }
-        return Optional.of(new FactorPanel(PANEL_VERSION, publishLagDays, asOf, revision(), rows,
+        return Optional.of(new FactorPanel(PANEL_VERSION, publishLagDays, asOf, rev, rows,
             markerUniverse));
     }
 

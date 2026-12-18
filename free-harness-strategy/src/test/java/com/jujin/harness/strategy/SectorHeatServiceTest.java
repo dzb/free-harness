@@ -86,6 +86,34 @@ class SectorHeatServiceTest {
         assertEquals(0.10, ret.getAsDouble(), 1e-9);
     }
 
+    @Test
+    void effectiveFromParsesIsoInstantInShanghaiZoneAndPlainDate() {
+        assertEquals(LocalDate.of(2025, 1, 1),
+            SectorHeatService.parseEffectiveFrom("2024-12-31T17:00:00Z"));
+        assertEquals(LocalDate.of(2025, 1, 2),
+            SectorHeatService.parseEffectiveFrom("2024-12-31T17:00:00Z").plusDays(1));
+        assertEquals(LocalDate.of(2024, 12, 31),
+            SectorHeatService.parseEffectiveFrom("2024-12-31T12:00:00Z"));
+        assertEquals(LocalDate.of(2025, 1, 1),
+            SectorHeatService.parseEffectiveFrom("2025-01-01"));
+    }
+
+    @Test
+    void historyLoadRetriesAfterFileAppears() throws Exception {
+        var service = new SectorHeatService();
+        LocalDate asOf = LocalDate.of(2025, 6, 1);
+        assertTrue(service.getConceptTags("000009", asOf).isEmpty());
+        Path historyFile = DataLayout.cacheDir().resolve("stock_info_history.jsonl");
+        Files.createDirectories(historyFile.getParent());
+        Files.writeString(historyFile,
+            "{\"code\":\"000009\",\"effectiveFrom\":\"2024-12-31T17:00:00Z\","
+                + "\"conceptTags\":[\"时区板块\"]}\n");
+        var tags = service.getConceptTags("000009", asOf);
+        assertEquals(List.of("时区板块"), tags, "历史文件出现后应可重试加载");
+        assertTrue(service.getConceptTags("000009", LocalDate.of(2024, 12, 31)).isEmpty(),
+            "上海时区 2025-01-01 生效前不可见（修复 00:00-08:00 提前可见）");
+    }
+
     private void writeTags(String code, List<String> tags) throws Exception {
         Files.createDirectories(infoFile.getParent());
         var arr = tags.stream().map(t -> "\"" + t + "\"").toList();
