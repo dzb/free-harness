@@ -25,9 +25,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
@@ -46,7 +43,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** B6 最终复审 P1-C 独立回归：瞬时分输入指纹、存量 QFQ/HFQ PIT 拒绝、revision 竞态、缺字段坏行。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class B6P1CFinalRegressionTest {
 
     private static final List<String> KEYS = List.of(

@@ -10,9 +10,6 @@ import com.jujin.harness.agent.ability.AbilityRegistry;
 import com.jujin.harness.agent.tool.ToolDef;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,7 +24,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * timeout/CANCELLED 空 reason 的回落、prompt strip 与 4000 边界、account 缺省、
  * 以及用真实 AbilityRegistry 解析子代理工具面（无递归、无写工具、全只读）。
  */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class SubagentPhase6Test {
 
     private static ToolDef task(SubagentRunner runner, String... bindings) {

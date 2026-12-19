@@ -40,9 +40,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -60,7 +57,6 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** B6 最终 A5 独立回归（app 侧）：标定 coverage 附加、多策略 lag 分组面板预热。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class B6FinalABAppRegressionTest {
 
     private static final List<String> KEYS = List.of(

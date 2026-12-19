@@ -8,9 +8,6 @@ import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Freeway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -31,7 +28,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * 2) 发送流事件顺序 start → error(busy) → done，且初始流不额外 reset；
  * 3) 审批流仍 reset → start → error → done。
  */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class ChatHandlerSplitContractTest {
 
     private static final List<String> MANAGED = List.of(

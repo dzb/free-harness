@@ -7,9 +7,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,7 +19,6 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * E5c-3 DSL 生命周期契约：usage/recordUsage、profile active 登记、GC/purge、审计/tombstone/保留期。
  */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class FactorDslLifecycleContractTest {
 
     private static final List<String> GC_PROPS = List.of(

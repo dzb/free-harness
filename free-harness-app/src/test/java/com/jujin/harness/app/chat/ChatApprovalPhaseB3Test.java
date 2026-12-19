@@ -10,9 +10,6 @@ import com.jujin.harness.agent.approval.ApprovalRequest;
 import com.jujin.harness.agent.runner.AgentRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -28,7 +25,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * 同会话替换/跨会话隔离、complete 后与重复决策的审计行数、审计顺序与参数隐私、
  * degraded 标记、removeSession 清 scope/记忆、过期/损坏挂起单、ChatAgent 公开委托。
  */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class ChatApprovalPhaseB3Test {
 
     private static final Map<String, Object> RUN =

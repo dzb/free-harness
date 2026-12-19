@@ -7,9 +7,6 @@ import com.jujin.harness.app.chat.ChatSessionStore;
 import com.jujin.harness.agent.approval.ApprovalMode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -428,7 +425,6 @@ class AcpPhaseD1Test {
         "freeway.scheduler.daily.skip", "LLM_API_KEY");
 
     @Test
-    @ResourceLock(Resources.SYSTEM_PROPERTIES)
     void acpEntryWritesOnlyProtocolToStdoutAndDoesNotStartHttp(@TempDir Path sandbox) throws Exception {
         var previous = new LinkedHashMap<String, String>();
         for (String key : MANAGED) previous.put(key, System.getProperty(key));

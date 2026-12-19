@@ -9,9 +9,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,7 +21,6 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** 最新 P1 独立回归（market 侧）：BatchResult 未来行跳过但当前存量 QFQ 仍严格抛错。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class B6FinalP1MarketRegressionTest {
 
     private static final List<String> KEYS = List.of(

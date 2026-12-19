@@ -10,9 +10,6 @@ import com.jujin.harness.app.ChatAuthFilter;
 import com.jujin.harness.app.chat.ChatAgent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -30,7 +27,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * TTL 边界、merge key 含 source、不同 key 分离、50 上限跨 reload、markRead 落盘失败回滚、
  * 非法 id/内存模式、ChatAuthFilter 边界、容器级 GET/POST/DELETE 归属与幂等、clearSession 级联、工具面 81。
  */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class ProgramInboxPhaseC7aTest {
 
     @TempDir

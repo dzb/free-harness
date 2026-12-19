@@ -3,9 +3,6 @@ package com.jujin.harness.app.backtest;
 import com.jujin.harness.kernel.BackgroundTaskMetrics;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.util.Map;
 import java.nio.file.Path;
 import org.junit.jupiter.api.io.TempDir;
@@ -16,7 +13,6 @@ import java.util.function.BooleanSupplier;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** 回测提交配额：拒绝/成功、Lease 释放、metrics 计数。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class BacktestQuotaTest {
 
     @AfterEach

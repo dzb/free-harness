@@ -21,9 +21,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.file.Files;
@@ -40,7 +37,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * E5c-1 BatchScoreEngine.scoreAllCustom 新契约：PIT CustomFactorPanelStore + params 校验，
  * 不依赖 FactorRunService/latest 指针。
  */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class BatchScoreEngineCustomPanelContractTest {
 
     private static final int N = 25;

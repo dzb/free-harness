@@ -5,9 +5,6 @@ import com.jujin.harness.factor.panel.CustomFactorPanelStore;
 import com.jujin.harness.kernel.DbActivityGuard;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -21,7 +18,6 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** E5c-2 自定义面板治理：status.customPanels 与 POST /cleanup 契约。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class FactorPanelCleanupApiContractTest {
 
     private static final List<String> MANAGED = List.of(

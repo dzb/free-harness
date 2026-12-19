@@ -25,9 +25,6 @@ import com.jujin.harness.market.store.IndexKLineStore;
 import com.jujin.harness.market.store.KLineStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URI;
@@ -52,7 +49,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * E5c-4 多策略回测画像贯通 E2E：HTTP /api/backtest/multi 传 profileId/fingerprint/params，
  * 四策略结果落盘 profilePin、提交后改画像仍用提交时 pin、historical usage 每次策略一条。
  */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class MultiBacktestProfileE2ETest {
 
     private static final int N = 25;

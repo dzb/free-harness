@@ -7,9 +7,6 @@ import com.jujin.harness.factor.score.CustomScoringProfile;
 import com.jujin.harness.factor.score.CustomScoringProfileStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -24,7 +21,6 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** E5b-2 自定义画像回测入口契约：profile fingerprint、参数校验、工具 schema。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class CustomBacktestProfileEntryContractTest {
 
     private static final List<String> MANAGED = List.of(

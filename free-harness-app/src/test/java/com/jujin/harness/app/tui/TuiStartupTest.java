@@ -3,9 +3,6 @@ package com.jujin.harness.app.tui;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -21,7 +18,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 /** 启动面（B5e）：端口发现、dumb 判定、后端等待超时、致命错误退出码。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class TuiStartupTest {
 
     @TempDir

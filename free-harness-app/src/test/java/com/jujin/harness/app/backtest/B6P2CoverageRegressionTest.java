@@ -37,9 +37,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -54,7 +51,6 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** B6 剩余 P2 Coverage 独立回归：Calibration Cell coverage、MultiBacktest coverage 与任务计数。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class B6P2CoverageRegressionTest {
 
     private static final List<String> KEYS = List.of(

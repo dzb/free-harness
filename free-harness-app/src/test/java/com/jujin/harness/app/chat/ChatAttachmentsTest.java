@@ -214,4 +214,48 @@ class ChatAttachmentsTest {
             List.of(a.id(), "missing0000000", b.id()));
         assertEquals(2, got.size());
     }
+
+    @Test
+    void atomicReadRejectsSymlinkReplacementAndOversize() throws Exception {
+        var s = store();
+        var saved = s.save("userA", "note.txt", "text/plain", b64("hello-atomic"));
+        var loaded = s.load("userA", saved.id());
+        assertNotNull(loaded);
+        assertNotNull(loaded.fileKey(), "load 应记录 fileKey");
+        assertTrue(ChatAttachments.extractText(loaded, 1000).contains("hello-atomic"));
+
+        // 正常图片读取
+        var img = s.save("userA", "pic.png", "image/png", b64("not-real-png-but-dataurl"));
+        var imgLoaded = s.load("userA", img.id());
+        assertTrue(ChatAttachments.imageDataUrl(imgLoaded).startsWith("data:image/png;base64,"));
+
+        // symlink 拒绝
+        Path realFile = dir.resolve("outside.txt");
+        Files.writeString(realFile, "outside", StandardCharsets.UTF_8);
+        Path link = dir.resolve("link.txt");
+        Files.createSymbolicLink(link, realFile);
+        var symlinkAtt = new ChatAttachments.Attachment("x", "link.txt", "text/plain",
+            "document", link, Files.size(realFile));
+        assertThrows(java.io.IOException.class, () -> ChatAttachments.imageDataUrl(symlinkAtt));
+        assertTrue(ChatAttachments.extractText(symlinkAtt, 100)
+            .contains("读取失败"), "symlink 抽取应返回既有失败占位");
+
+        // 同路径替换（fileKey 变化）：读出必须拒绝，不能读新文件
+        Path target = loaded.path();
+        Path replacement = target.resolveSibling("replacement.tmp");
+        Files.writeString(replacement, "evil-replacement", StandardCharsets.UTF_8);
+        Files.move(replacement, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        assertThrows(java.io.IOException.class, () -> ChatAttachments.readAllNoFollow(loaded),
+            "文件替换后 fileKey 不一致必须拒绝");
+
+        // 超限：稀疏文件 setLength 超过 MAX_ATTACHMENT_BYTES
+        Path big = dir.resolve("big.bin");
+        try (var raf = new java.io.RandomAccessFile(big.toFile(), "rw")) {
+            raf.setLength(ChatAttachments.MAX_ATTACHMENT_BYTES + 1L);
+        }
+        var bigAtt = new ChatAttachments.Attachment("b", "big.bin", "application/octet-stream",
+            "document", big, big.toFile().length());
+        assertThrows(java.io.IOException.class, () -> ChatAttachments.readAllNoFollow(bigAtt),
+            "超过字节上限必须拒绝");
+    }
 }

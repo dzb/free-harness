@@ -40,9 +40,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -62,7 +59,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * factor_run → custom 面板 → BacktestRunService（profileId+fingerprint+params）
  * → BacktestEngine 结果 / profilePin / 落盘 / 参数回测差异。
  */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class CustomProfileBacktestE2ETest {
 
     private static final int STOCK_COUNT = 25;

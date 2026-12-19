@@ -4,9 +4,6 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.ability.Ability;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -24,7 +21,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * E3 自定义评分画像/因子筛选 API 黑盒契约（预期：未实现时红）。
  * 覆盖 POST/GET profiles、GET /api/screen/factor、既有 /api/screen 不变、chat 89、screen_factor 工具。
  */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class FactorScreenApiContractTest {
 
     private static final List<String> MANAGED = List.of(

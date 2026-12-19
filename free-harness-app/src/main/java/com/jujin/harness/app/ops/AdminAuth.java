@@ -125,6 +125,32 @@ public final class AdminAuth {
         }
     }
 
+    /** 全局 /api/** 传输鉴权：loopback 信任；非 loopback 必须配置 token 且 Bearer 常量时间匹配。 */
+    public boolean requireApi(HttpExchange ctx) throws Exception {
+        String header = ctx.header("Authorization", String.class).orElse("");
+        if (apiAllowed(token, ctx.remoteAddress(), header)) return true;
+        ctx.sendJson(401, Map.of("error", "admin token required",
+            "hint", "Authorization: Bearer <" + TOKEN_KEY + ">"));
+        return false;
+    }
+
+    /** 纯判定（供测试/过滤器复用）：loopback 放行；非 loopback 需已配置 token 且 Bearer 匹配。 */
+    public static boolean apiAllowed(String configuredToken, String remoteAddress, String header) {
+        if (isLoopback(remoteAddress)) return true;
+        String token = normalize(configuredToken);
+        if (token == null) return false;
+        return allowsConfiguredToken(token, header);
+    }
+
+    /** 非 loopback 绑定未配置 token → 返回 fail-fast 原因；loopback 或已配置返回 null。 */
+    public static String bindAuthFailure(String host, String rawToken) {
+        if (isLoopback(host)) return null;
+        String t = normalize(rawToken);
+        if (t != null) return null;
+        return "拒绝以开放 API 启动：HTTP 绑定 " + host + "（非 loopback）但未配置 "
+            + TOKEN_KEY + "；请设置 token 或改回 127.0.0.1";
+    }
+
     /** 启动告警文案；null = 绑定在 loopback、无需告警。 */
     public static String exposureWarning(String host, boolean tokenConfigured) {
         if (isLoopback(host)) return null;

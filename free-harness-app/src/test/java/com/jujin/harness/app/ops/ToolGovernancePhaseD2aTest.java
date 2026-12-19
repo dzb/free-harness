@@ -12,9 +12,6 @@ import com.jujin.harness.app.chat.ChatAgent;
 import com.jujin.harness.market.Market;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -176,7 +173,6 @@ class ToolGovernancePhaseD2aTest {
     }
 
     @Test
-    @ResourceLock(Resources.SYSTEM_PROPERTIES)
     void apiToolsKeepsOldFieldsAndAddsGovernance(@TempDir Path dir) throws Exception {
         var previous = sandbox(dir);
         com.jujin.freeway.boot.AppRuntime app = null;
@@ -256,7 +252,6 @@ class ToolGovernancePhaseD2aTest {
     }
 
     @Test
-    @ResourceLock(Resources.SYSTEM_PROPERTIES)
     void chatFace81AllClassifiedWithKnownHeavyNetwork(@TempDir Path dir) throws Exception {
         var previous = sandbox(dir);
         com.jujin.freeway.boot.AppRuntime app = null;

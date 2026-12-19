@@ -40,9 +40,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
@@ -62,7 +59,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** B6 最终 A/B 独立回归（strategy 侧）：A1 调用点、A2 零量、A3 分类/行业、B1-B3。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class B6FinalABStrategyRegressionTest {
 
     private static final List<String> KEYS = List.of(

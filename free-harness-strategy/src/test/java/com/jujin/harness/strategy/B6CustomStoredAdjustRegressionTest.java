@@ -26,9 +26,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
@@ -43,7 +40,6 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** B6 最终回归：custom ScoringSignalProvider 不得对存量 QFQ/HFQ bars 静默成功；raw+factor 正常。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class B6CustomStoredAdjustRegressionTest {
 
     private static final List<String> KEYS = List.of(

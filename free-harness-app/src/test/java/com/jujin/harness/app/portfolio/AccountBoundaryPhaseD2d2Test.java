@@ -11,9 +11,6 @@ import com.jujin.harness.app.chat.ChatSessionStore;
 import com.jujin.harness.market.store.AccountStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -32,7 +29,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * ChatSessionStore 的账户维度、HTTP 会话/导出/目标/通知/审批/状态的跨账户拒绝、
  * AccountStore 数据隔离，以及明确为 user 级共享的资源。
  */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class AccountBoundaryPhaseD2d2Test {
 
     private static final String USER = "local";

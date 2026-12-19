@@ -2,9 +2,6 @@ package com.jujin.harness.factor.panel;
 
 import com.jujin.harness.kernel.DbActivityGuard;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.time.Duration;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -12,7 +9,6 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** E5c-2 清理租约：DbActivityGuard.beginCleanup/endCleanup 互斥语义。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class DbActivityGuardCleanupLeaseTest {
 
     @Test

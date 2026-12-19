@@ -9,9 +9,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -23,7 +20,6 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** B6 剩余 P2 缓存/PIT 独立回归（market 侧）：batchQuery PIT 严格失败、legacy 容错、行业 ISO 归日。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class B6P2MarketRegressionTest {
 
     private static final List<String> KEYS = List.of(

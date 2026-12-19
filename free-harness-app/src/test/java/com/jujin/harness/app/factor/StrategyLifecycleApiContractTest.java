@@ -8,9 +8,6 @@ import com.jujin.harness.factor.score.CustomScoringProfileStore;
 import com.jujin.harness.kernel.DataLayout;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -27,7 +24,6 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** E8 StrategySpec 版本化/生命周期/GC HTTP 契约。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class StrategyLifecycleApiContractTest {
 
     private static final List<String> MANAGED = List.of(

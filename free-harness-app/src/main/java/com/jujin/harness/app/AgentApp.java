@@ -96,9 +96,19 @@ public final class AgentApp {
         // A16：非 loopback 绑定必须被看见——管理端点（DataPack / MCP）能换市场库、
         // 能登记会启动外部进程的 server；默认绑定 127.0.0.1，一旦显式改 host 就告警。
         String bindHost = app.get(HttpServer.class).host();
-        String adminToken = app.get(SymbolSource.class).resolve(AdminAuth.TOKEN_KEY, null);
-        String exposureWarning = AdminAuth.exposureWarning(
-            bindHost, adminToken != null && !adminToken.isBlank());
+        AdminAuth adminAuth = app.get(AdminAuth.class);
+        String bindFailure = bindFailureFor(bindHost, adminAuth);
+        if (bindFailure != null) {
+            try {
+                app.close();
+            } catch (Exception closeErr) {
+                org.slf4j.LoggerFactory.getLogger(AgentApp.class)
+                    .warn("fail-fast 关闭应用失败: {}", closeErr.getMessage());
+            }
+            throw new IllegalStateException(bindFailure);
+        }
+        boolean tokenConfigured = adminAuth != null && adminAuth.configured();
+        String exposureWarning = AdminAuth.exposureWarning(bindHost, tokenConfigured);
         if (exposureWarning != null) {
             org.slf4j.LoggerFactory.getLogger(AgentApp.class).warn(exposureWarning);
         }
@@ -258,4 +268,10 @@ public final class AgentApp {
             + " state=" + DataLayout.logsDir() + "）";
     }
 
+
+    /** 绑定鉴权判定：以 AdminAuth bean 的 configured() 为准（完整级联 -D/env/config.json）。 */
+    static String bindFailureFor(String bindHost, AdminAuth adminAuth) {
+        boolean configured = adminAuth != null && adminAuth.configured();
+        return AdminAuth.bindAuthFailure(bindHost, configured ? "configured" : null);
+    }
 }

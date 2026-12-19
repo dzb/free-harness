@@ -17,9 +17,6 @@ import com.jujin.harness.app.chat.program.SessionProgramScheduler;
 import com.jujin.harness.app.chat.session.ChatSessionRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -42,7 +39,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * 预算耗尽是否多跑一轮、SKIPPED/WAITING 的 scheduler 残留、删除/暂停不复活、
  * stop 后在途 finish、独立 scheduler 与 LoopService 隔离、goal_auto 边界与工具面 76。
  */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class GoalAutoPhase5Test {
 
     private static final long NOW = 1_700_000_000_000L;

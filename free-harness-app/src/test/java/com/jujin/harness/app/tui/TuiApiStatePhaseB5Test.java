@@ -4,9 +4,6 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.lang.reflect.Modifier;
 import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
@@ -23,7 +20,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * 200 非法 JSON 回落空 Map、admin token 优先级/全请求头、baseUrl 单尾斜杠语义、
  * GET 超时、volatile 字段、附件清空、turn/deferred 计数隔离、TuiMain 不再直持 HTTP。
  */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class TuiApiStatePhaseB5Test {
 
     private HttpServer server;

@@ -54,9 +54,7 @@ jobs:
       # 默认门禁 = 全量 − live：网络/子进程用例贴 @Tag("live") 并由 HARNESS_LIVE 门控，
       # 未设该环境变量时自动跳过。本地跑 live 集：HARNESS_LIVE=1 jeno test。
       - name: Hermetic regression tests
-        run: |
-          jeno init --ws      # 工作区文件不入库：CI 现场生成（自动发现全部模块）
-          jeno test
+        run: ./scripts/test-clean-env.sh
 
       - name: Upload test reports on failure
         if: failure()

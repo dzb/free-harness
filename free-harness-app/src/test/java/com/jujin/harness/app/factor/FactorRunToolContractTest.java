@@ -4,9 +4,6 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.tool.ToolDef;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.util.List;
 import java.util.Map;
 
@@ -156,7 +153,6 @@ class FactorRunToolContractTest {
     }
 
     @Test
-    @ResourceLock(Resources.SYSTEM_PROPERTIES)
     void chatFaceHas89ToolsIncludingFactorRun() throws Exception {
         var dir = java.nio.file.Files.createTempDirectory("e2-face");
         var previous = new java.util.LinkedHashMap<String, String>();

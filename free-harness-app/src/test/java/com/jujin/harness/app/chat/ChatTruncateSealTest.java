@@ -3,16 +3,12 @@ package com.jujin.harness.app.chat;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /** truncate 失败不清理 abandon journal，成功后才清理。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class ChatTruncateSealTest {
 
     @TempDir

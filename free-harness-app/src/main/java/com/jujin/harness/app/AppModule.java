@@ -95,6 +95,16 @@ public final class AppModule implements ModuleEx {
             return new com.jujin.freeway.http.HealthResult(true, detail);
         });
 
+        // ── 全局 /api/** 传输鉴权（loopback 信任；非 loopback 需 Bearer token）──
+        binder.contribute(com.jujin.freeway.http.filter.HttpFilter.class)
+            .addDeferred("api-auth", c -> {
+                try {
+                    return new ApiAuthFilter(c.get(com.jujin.harness.app.ops.AdminAuth.class));
+                } catch (RuntimeException noOpsModule) {
+                    return new ApiAuthFilter(null);
+                }
+            });
+
         // ── /api/** 未命中 → JSON 404（不落 SPA fallback）──
         // 静态挂载的 SPA fallback 会把 index.html 当 200 返回：前端深链（/chat）需要它，
         // 但 API 路径拿到 HTML 会表现成"空数据"而不是报错（诊断历史页就这样静默坏了很久）。

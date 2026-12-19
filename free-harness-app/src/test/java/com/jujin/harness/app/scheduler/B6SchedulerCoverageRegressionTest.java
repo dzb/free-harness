@@ -37,9 +37,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.nio.file.Files;
@@ -53,7 +50,6 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** A5 SchedulerModule.runBacktest：走 descriptor.createScoringProvider 并附加 universeCoverage。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class B6SchedulerCoverageRegressionTest {
 
     private static final List<String> KEYS = List.of(

@@ -230,7 +230,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - **Freeway IoC wiring:** `ModuleEx.bind(Binder)` — `b.bind(Iface.class).to(Impl.class)`；`@Inject` constructors。Binding 只有两态：`.to(Class)`（构造注入够用时的首选）与 provider `.to(c -> ...)`（freeway **没有 `.to(instance)`**）。扩展点贡献：实例 `.add(value)` / `.add(id, value)`；类与工厂 `.addDeferred(Class)` / `.addDeferred(id, factory)`（deferred drain 期构造；跨模块聚合用 `Supplier<List<T>>` 惰性读）。经 `.to(Class)` 绑定的构造器一律标 `@Inject`（freeway 选择顺序：@Inject → 无参 → 最多参）。跨模块 hook 排序用 `beforeIfPresent/afterIfPresent`（指向未安装 id 会启动失败）。
 - **Freeway 2.0.0 HTTP:** handler 签名是 `HttpExchange`；`ErrorMapper.map(ex) → Optional<ErrorResponse>`（只映射不写响应）；`HealthCheck.check() → HealthResult`；`List<T>`/`Map<String,T>` 消费 contribution（`Extension<T>` 不可注入）；`Container` 不可注入（只经 RuntimeHook/provider 取，hook 交付实例字段）。`DataFeed` 注入 `Supplier<List<SourceAdapter>>` 惰性取适配器。
 - **Logging:** SLF4J → JUL；配置在 `free-harness-app/src/main/resources/logging.properties`。Root INFO；`com.jujin.freeway`=WARNING；`com.jujin.harness`=INFO。DEBUG ↔ FINE。
-- **Tests:** 默认 hermetic；优先真实集成、不 mock 业务依赖，但**触网/启动子进程的用例必须** `@Tag("live")` + `HARNESS_LIVE` 门控。整容器启动的测试必须设 `harness.data.dir`/`harness.app.dir` 沙箱，否则会写进真实数据目录；测试不得静默跳过（假绿）。
+- **Tests:** 默认 hermetic 且显式串行（各模块 `junit-platform.properties` 关闭 parallel；不用 `@ResourceLock`）；本地/CI 干净环境用 `./scripts/test-clean-env.sh`（临时 HOME/XDG、清 HARNESS_*/FREEWAY_*/JENO_*、保留工具链/GITHUB_*）。优先真实集成、不 mock 业务依赖，但**触网/启动子进程的用例必须** `@Tag("live")` + `HARNESS_LIVE` 门控。整容器启动的测试必须设 `harness.data.dir`/`harness.app.dir` 沙箱，否则会写进真实数据目录；测试不得静默跳过（假绿）。
 - **Multi-account:** `AccountStore`；账户绑定 investStyle（诊断风格随账户）；**universe（采集域，bootstrap 全市场同步）与 account_watchlist（用户自选）语义分离**——采集/评分/新鲜度吃 universe，诊断面吃账户自选。API `?account=` 缺省 default 账户；chat 用户 id 与 web/TUI 同源（`ChatAgent.DEFAULT_USER_ID`）；诊断入口同样吃 `?account=`——accountId 随 run 进 FlowContext（`KEY.ACCOUNT_ID`），长期记忆按账户召回（缺省账户并集）。
 - **Prompt 工程纪律（三条）：**
   1. **前缀稳定性** — system prompt 前缀保持字节级稳定（动态内容一律后置：数据/风格/记忆块放 user 消息或 system 尾部）。前缀漂移打穿上游 prompt 缓存，成本与时延双输。
@@ -284,7 +284,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - 会话目标（`docs/goal.md`）：`GoalStore` 单会话单槽（`sessions/goals/{sid}.json`），`GoalAbility` 提供 `goal_get/create/update/clear`；system 尾部注入当前目标，前端目标条可暂停/继续/清除；v1 不自动调度、不跑预算/验证器。
 - 文档 RAG（`docs/rag.md`）：`DocumentChunkStore` 把网页/上传文档拆成片段（FTS5 + CJK LIKE 兜底），owner 隔离；`search_documents` 返回来源/标题/片段号；词法检索，不依赖 embedding。
 - 会话历史持久化（`docs/history-persistence.md`）：会话主文件 `AtomicWrite.writeForce`（fsync）；`ChatRunJournal` 把流式增量/工具摘要写 `sessions/runs/{sid}/{runId}.jsonl`，崩溃后恢复为「⚠️ 上次运行中断」部分回答并补 end:recovered；运行中不扫描，清空会话删除日志。
-- 多模态输入（`docs/multimodal.md`）：图片上传时规范化（像素保护/最长边 1600/JPEG-PNG/GIF-WebP 转换），Web 支持拍照、缩略图、浏览器语音转文字；图片不上历史，深度诊断 DAG 暂不消费图片；音频文件 ASR/视频/OCR 未做。
+- 多模态输入（`docs/multimodal.md`）：图片上传时规范化（像素保护/最长边 1600/JPEG-PNG/GIF-WebP 转换），Web 支持拍照、缩略图、浏览器语音转文字；图片不上历史，深度诊断 DAG 暂不消费图片；音频文件 ASR/视频/OCR 未做。附件读取用 NOFOLLOW 单次原子打开 + fileKey/size 校验 + 20MB 流式上限（缩小同用户 TOCTOU 窗口；见 `docs/file-secret-boundary.md`）。
 - `memory_write` 走审批（会注入后续 system prompt）；`memory_search` 只读免审。MCP 外部工具审批走 `MCP_APPROVAL`（ask|allow，缺省 ask）。
 - 用户权限规则 `permissions.json`（`docs/permissions.md`）：工具级 + 参数级（顶层 `field` + glob，只允许 DENY/ASK）；priority<100，热重载；参数级 ALLOW 拒绝（配置不能放宽权限）。
 - 策略 id：插件 id 精确优先，未知 id fail-fast（不再静默回落 VALUE）；评分缓存文件名带 `ScoringProfile` 权重指纹，legacy 无指纹缓存不再复用。
@@ -293,7 +293,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - `POST /api/scheduler/trigger/*` 与 `POST /api/tools/invoke` 同受 `AdminAuth` 保护；SSRF 拒绝 ULA/文档段/组播；附件 docx 解压上限 20MB、PDF 200 页。
 - 账户/组合路由 `/api/accounts*`、`/api/portfolio*`（含 sentiment/pulse/watchlist overview）走 `AdminAuth.requireStrict`（loopback 免 token，非 loopback 需 Bearer；A10）。
 
-管理端点：HTTP 默认只绑 `127.0.0.1`；显式改 `freeway.http.server.host` 时启动打 WARN；配置 `HARNESS_ADMIN_TOKEN` 后，**非 loopback** 来源访问 `/api/admin/**` 与 MCP server 管理端点必须带 `Authorization: Bearer <token>`，loopback 免 token。反代在 loopback 转发远程流量时按本机对待，这种部署需在反代层鉴权。
+网络鉴权：HTTP 默认只绑 `127.0.0.1`（loopback 信任本机 OS 用户，免 token）；显式改 `freeway.http.server.host` 到非 loopback 必须配置 `HARNESS_ADMIN_TOKEN`（env/-D/config.json），否则启动 fail-fast 并关闭容器；全局 `ApiAuthFilter`（先于 api-not-found/csrf）要求非 loopback 访问全部 `/api/**` 带 `Authorization: Bearer <token>`，`/healthz` 与静态前端放行。反代在 loopback 转发远程流量时按本机对待，这种部署需在反代层鉴权。
 
 **数据源与补数**
 
@@ -345,7 +345,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - `docs/account-boundary.md` — 账户/会话边界矩阵：单用户多投资账户，不是多租户
 - `docs/file-secret-boundary.md` — 文件/密钥边界：附件 symlink、ZIP Slip、MCP 响应、审计/日志脱敏
 - `docs/chat-loop.md` — 会话定时任务：LoopTask / loop_* 工具 / LoopService / 边界
-- `docs/known-debt.md` — 已知工程债务：测试环境/CI、journal 恢复、truncate/HTTP 与认证
+- `docs/known-debt.md` — 已知工程债务（当前无未决条目）
 - `docs/tui-status-bar.md` — TUI 命令后状态行：在线/账号/会话/审批/排队
 - `docs/settings.md` — 设置页四 Tab / 热生效端点 / 本地偏好 / 鉴权
 - `docs/themes.md` — 主题模式/强调色/图表同步/边界

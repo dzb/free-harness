@@ -13,9 +13,6 @@ import com.jujin.harness.app.chat.program.SessionProgramScheduler;
 import com.jujin.harness.market.TimeUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
@@ -44,7 +41,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * LoopService 只 claim 派发、一次性 SKIPPED 重试、finish 与 interval/disable 交错；
  * LoopAbility run_at+interval/跨会话隔离/alwaysAsk；RuntimeHook stop 后 tick 线程退出。
  */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class LoopPhase3ContractTest {
 
     // ── LoopTaskStore ────────────────────────────────────────────────

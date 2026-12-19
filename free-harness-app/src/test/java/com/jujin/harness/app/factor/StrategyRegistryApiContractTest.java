@@ -8,9 +8,6 @@ import com.jujin.harness.factor.score.CustomScoringProfileStore;
 import com.jujin.harness.kernel.DataLayout;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -26,7 +23,6 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** E6 /api/strategies CRUD 与 strategySpecId 回测入口契约。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class StrategyRegistryApiContractTest {
 
     private static final List<String> MANAGED = List.of(

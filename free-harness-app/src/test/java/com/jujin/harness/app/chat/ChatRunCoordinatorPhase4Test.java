@@ -5,9 +5,6 @@ import com.jujin.freeway.flow.FlowModule;
 import com.jujin.freeway.http.HttpModule;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -26,7 +23,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * ThreadLocal 跨线程隔离/迟到 close、stop 与 RUNNING 队列、clearQueue 三分支、
  * enqueue 默认值/防御性拷贝/终态覆盖、steer 取消与边界、ChatAgent 公开方法委托不回归。
  */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class ChatRunCoordinatorPhase4Test {
 
     private static ChatRunCoordinator.QueuedMessage msg(String sessionId, String text) {

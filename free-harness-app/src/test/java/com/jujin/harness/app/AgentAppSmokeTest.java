@@ -9,9 +9,6 @@ import com.jujin.freeway.db.DbModule;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -38,7 +35,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * `HITHINK_FINANCE_API_KEY` / `FREEWAY_DB_*` / `FREEWAY_HTTP_SERVER_PORT`
  * 环境变量必须未设置（env 优先于 sysprop，无法从测试内覆盖）。
  */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class AgentAppSmokeTest {
 
     private static final java.util.List<String> MANAGED_PROPS = java.util.List.of(

@@ -82,8 +82,8 @@ export LLM_API_KEY=sk-xxxx        # 或 DEEPSEEK_API_KEY
 ## 本地干净环境测试
 
 ```bash
-env -u HARNESS_APP_DIR -u HARNESS_CONFIG_DIR -u HARNESS_RUNTIME_DIR \
-    -u LLM_API_KEY -u DEEPSEEK_API_KEY -u HITHINK_FINANCE_API_KEY \
-    -u FREEWAY_DB_URL -u FREEWAY_DB_USERNAME -u FREEWAY_DB_PASSWORD \
-    -u FREEWAY_HTTP_SERVER_PORT -u HARNESS_LIVE jeno test
+./scripts/test-clean-env.sh
 ```
+
+脚本在临时 HOME/XDG/TMPDIR 下用 `env -i` 清理 `HARNESS_*`/`FREEWAY_*`/`JENO_*` 等外部注入，
+保留工具链与全部 `GITHUB_*`，并透传 `jeno test` 退出码；CI backend job 使用同一命令。

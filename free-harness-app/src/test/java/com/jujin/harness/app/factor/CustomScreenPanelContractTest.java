@@ -30,9 +30,6 @@ import com.jujin.harness.strategy.FactorEngine;
 import com.jujin.harness.strategy.SectorHeatService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URI;
@@ -55,7 +52,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * E5c-1 筛选接入 PIT 面板 + params：真实 factor_run 写面板 → DefaultCustomScreenService 读取；
  * 以及 /api/screen/factor 与 screen_factor 的 params 契约。
  */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class CustomScreenPanelContractTest {
 
     private static final int N = 25;

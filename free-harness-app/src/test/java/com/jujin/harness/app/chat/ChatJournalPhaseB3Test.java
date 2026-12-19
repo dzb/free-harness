@@ -7,9 +7,6 @@ import com.jujin.harness.app.goal.GoalStore;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,7 +19,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * sink false/异常不标记、skip/drop/seal 交互、clear 清 runs+登记、NDJSON 格式与
  * listener 透传、ChatAgent truncate/clearSession 委托不回归。
  */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class ChatJournalPhaseB3Test {
 
     @TempDir

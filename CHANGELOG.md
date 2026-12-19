@@ -33,6 +33,14 @@
 - 缓存/PIT：news/fundflow/sector 目录指纹改为内容 SHA-256（按 path+size+mtime+unix:ctime 缓存摘要，同 size/mtime 覆盖可通过 ctime 重算）；taxonomy 由 provider 自身区分类 + FactorEngine 数据指纹统一；`loadScoreCache` 任一坏行/缺字段整文件重算覆盖，完整行经 `StockScore.fromJson` 保留诊断字段；删除不校验 universe 的 `FactorPanelStore` 2 参 API；PIT `BatchResult` 遇存量非 NONE/缺锚/缺前置因子抛 `AdjustmentMismatchException`/`FactorCoverageException`，先过滤未来行；`AiguSignalStudy` 查询锚定查询末端保留 forward 尾部；`IndustryHistoryStore.importJsonl` 用 Asia/Shanghai。
 - 新增/更新 P2 回归（B6DebtP2/B6P2TradeModel/B6P1VolumeListing/B6P2Market/B6P2PitCache/TransientContentDigest/B6P2Coverage 及最终 P1 回归），reviewer 确认 P1 全清；`docs/known-debt.md` B6 剩余 P2 清零。
 
+## Unreleased — 债务收口（D1/D2/D13/附件 TOCTOU）
+
+- D1：9 个模块 `src/test/resources/junit-platform.properties` 明确 `junit.jupiter.execution.parallel.enabled=false` / `same_thread`；删除全仓 52 处 `@ResourceLock` 注解与相关 import，测试并行保持关闭且有显式配置。
+- D2：新增 `scripts/test-clean-env.sh`（临时 HOME/XDG/TMPDIR、`env -i` 清 HARNESS_*/FREEWAY_*/JENO_*、保留 PATH/JAVA_HOME/LANG/CI 与全部 GITHUB_*、EXIT trap 清理、正确透传退出码）；CI backend 改用该脚本；新增 Python 脚本测试。
+- D13：新增全局 `ApiAuthFilter` 覆盖全部 `/api/**`（编码/穿越/反斜杠/query 规范化）；loopback 信任本机 OS 用户边界，非 loopback 必须携带 `HARNESS_ADMIN_TOKEN` Bearer（env/-D/config.json）；非 loopback 无 token 启动 fail-fast 并关闭容器；`api-auth` 在 api-not-found/csrf 之前生效。
+- TOCTOU：`ChatAttachments.load` 记录 `fileKey/size`，`extractText/imageDataUrl` 用 NOFOLLOW 单次原子打开 channel + 打开前后 fileKey 校验 + 20MB 流式上限，拒绝 symlink/路径替换/超限；Javadoc 明确缩小窗口而非抵抗同用户原地改写。
+- 新增回归：`B6D1D2RegressionTest`、`B6D13ApiAuthRegressionTest`、`B6ToctouAttachmentsRegressionTest`、`test_clean_env_independent.py` 等；reviewer 确认 P1 全清。
+
 ## Unreleased — jeno 0.3.19 构建链
 
 - 构建链升级到 jeno 0.3.19（lockfile v4）；8 个测试模块显式声明

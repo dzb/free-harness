@@ -44,9 +44,16 @@ public final class ChatAttachments {
     static final int MAX_PDF_PAGES = 200;
     /** PDF 抽取文本上限——防高压缩流在 PDFTextStripper 内拼成 GB 级字符串。 */
     static final int MAX_PDF_TEXT_CHARS = 1_000_000;
+    /** 单附件读取字节上限（与 docx 解压上限同量级）；超限拒绝读取。 */
+    static final int MAX_ATTACHMENT_BYTES = 20_000_000;
 
-    /** kind: image | document */
-    public record Attachment(String id, String name, String mime, String kind, Path path, long size) {}
+    /** kind: image | document；fileKey 为 load 时 NOFOLLOW 属性 fileKey（用于缩小替换竞态，不承诺完全消除）。 */
+    public record Attachment(String id, String name, String mime, String kind, Path path, long size,
+                             Object fileKey) {
+        public Attachment(String id, String name, String mime, String kind, Path path, long size) {
+            this(id, name, mime, kind, path, size, null);
+        }
+    }
 
     private final Path root;
 
@@ -129,8 +136,13 @@ public final class ChatAttachments {
                 Path real = f.toRealPath();
                 if (!real.startsWith(dirReal)) continue;
                 String rest = n.substring(attachmentId.length() + 1);
+                var attrs = Files.readAttributes(real,
+                    java.nio.file.attribute.BasicFileAttributes.class,
+                    java.nio.file.LinkOption.NOFOLLOW_LINKS);
+                if (!attrs.isRegularFile()) continue;
                 return new Attachment(attachmentId, rest,
-                    guessMime(rest), kindOf(rest, guessMime(rest)), real, Files.size(real));
+                    guessMime(rest), kindOf(rest, guessMime(rest)), real, attrs.size(),
+                    attrs.fileKey());
             }
         } catch (Exception e) {
             LOG.debug("附件取回失败 {}: {}", attachmentId, e.getMessage());
@@ -154,8 +166,7 @@ public final class ChatAttachments {
      */
     public static String extractText(Attachment a, int budget) {
         try {
-            requireRegularNoFollow(a);
-            byte[] bytes = Files.readAllBytes(a.path());
+            byte[] bytes = readAllNoFollow(a);
             String name = a.name().toLowerCase();
             String text = null;
             if (name.endsWith(".pdf")) text = pdfText(bytes);
@@ -183,17 +194,60 @@ public final class ChatAttachments {
 
     /** 图片附件 → data URL（多模态 content part 用；mime 缺失按扩展名兜底）。 */
     public static String imageDataUrl(Attachment a) throws java.io.IOException {
-        requireRegularNoFollow(a);
+        byte[] bytes = readAllNoFollow(a);
         String mime = a.mime() != null && a.mime().startsWith("image/") ? a.mime() : guessMime(a.name());
         if (!mime.startsWith("image/")) mime = "image/png";
-        return "data:" + mime + ";base64," + Base64.getEncoder().encodeToString(Files.readAllBytes(a.path()));
+        return "data:" + mime + ";base64," + Base64.getEncoder().encodeToString(bytes);
     }
 
-    /** 读取守卫：symlink/非普通文件一律拒绝，防止经路径读到根外。 */
-    private static void requireRegularNoFollow(Attachment a) throws java.io.IOException {
-        if (a == null || a.path() == null
-            || !Files.isRegularFile(a.path(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+    /**
+     * 缩小 TOCTOU 竞态窗口的读取：一次 NOFOLLOW 打开 + 打开前后 fileKey 校验（与 load 时一致）
+     * + 字节上限。拒绝 symlink/非普通/超限/可检测的同路径替换；但本机同用户父目录替换、
+     * 原地改写或路径 re-stat 竞态不承诺完全消除（见 docs/file-secret-boundary.md：同用户已具备
+     * 读写权限，边界为尽量收窄而非进程内彻底防御）。
+     */
+    static byte[] readAllNoFollow(Attachment a) throws java.io.IOException {
+        if (a == null || a.path() == null) {
+            throw new java.io.IOException("附件不可读（空路径）");
+        }
+        Path p = a.path();
+        var before = Files.readAttributes(p,
+            java.nio.file.attribute.BasicFileAttributes.class,
+            java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        if (!before.isRegularFile()) {
             throw new java.io.IOException("附件不可读（symlink 或非普通文件）");
+        }
+        if (a.fileKey() != null && before.fileKey() != null
+                && !a.fileKey().equals(before.fileKey())) {
+            throw new java.io.IOException("附件已被替换（fileKey 不一致）");
+        }
+        java.util.Set<java.nio.file.OpenOption> opts = java.util.Set.of(
+            java.nio.file.StandardOpenOption.READ, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        try (var ch = Files.newByteChannel(p, opts)) {
+            var after = Files.readAttributes(p,
+                java.nio.file.attribute.BasicFileAttributes.class,
+                java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            if (!after.isRegularFile() || !java.util.Objects.equals(
+                    before.fileKey(), after.fileKey())) {
+                throw new java.io.IOException("附件打开期间被替换");
+            }
+            if (ch.size() > MAX_ATTACHMENT_BYTES) {
+                throw new java.io.IOException("附件超过读取上限 " + MAX_ATTACHMENT_BYTES + " 字节");
+            }
+            var out = new ByteArrayOutputStream();
+            var buf = java.nio.ByteBuffer.allocate(8192);
+            long total = 0;
+            while (true) {
+                buf.clear();
+                int n = ch.read(buf);
+                if (n < 0) break;
+                total += n;
+                if (total > MAX_ATTACHMENT_BYTES) {
+                    throw new java.io.IOException("附件超过读取上限 " + MAX_ATTACHMENT_BYTES + " 字节");
+                }
+                out.write(buf.array(), 0, n);
+            }
+            return out.toByteArray();
         }
     }
 

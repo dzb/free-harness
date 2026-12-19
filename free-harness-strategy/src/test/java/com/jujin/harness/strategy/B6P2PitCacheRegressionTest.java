@@ -31,9 +31,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -52,7 +49,6 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** B6 剩余 P2 缓存/PIT 独立回归（strategy 侧）。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class B6P2PitCacheRegressionTest {
 
     private static final List<String> KEYS = List.of(

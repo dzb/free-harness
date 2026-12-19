@@ -11,9 +11,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -28,7 +25,6 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** B6 最终 A/B 独立回归（market 侧）：A4 时点宇宙、A6 批量复权查询失败上抛/缺锚剔除。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class B6FinalABMarketRegressionTest {
 
     private static final List<String> KEYS = List.of(

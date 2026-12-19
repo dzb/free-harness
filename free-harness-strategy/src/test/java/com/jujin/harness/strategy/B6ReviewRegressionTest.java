@@ -26,9 +26,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
@@ -44,7 +41,6 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** B6 复审 P1/P2 独立回归：增量重锚、panel universe 指纹、taxonomy 缓存键、坏行跳过/失败抛错。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class B6ReviewRegressionTest {
 
     private static final List<String> KEYS = List.of(

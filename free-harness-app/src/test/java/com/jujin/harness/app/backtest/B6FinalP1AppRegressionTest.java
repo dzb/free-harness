@@ -33,9 +33,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -52,7 +49,6 @@ import java.util.TreeSet;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** 最新 P1 独立回归：MultiBacktest panelEnabled=false/true 的 scoringDates/panelTasks/panelDone。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class B6FinalP1AppRegressionTest {
 
     private static final List<String> KEYS = List.of(

@@ -14,9 +14,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -29,7 +26,6 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** P1 回归：scoreAll/scoreAllCustom 遇 stored QFQ 必须抛 AdjustmentMismatchException，不得吞成空结果。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class BatchScorePitErrorRegressionTest {
 
     private static final List<String> KEYS = List.of(

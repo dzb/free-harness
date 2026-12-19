@@ -4,9 +4,6 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.kernel.DataLayout;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -21,7 +18,6 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** A10 账户/组合 HTTP 输入校验与鉴权契约。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class AccountPortfolioA10ApiTest {
 
     private static final List<String> MANAGED = List.of(

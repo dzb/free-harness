@@ -38,9 +38,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
@@ -59,7 +56,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** B6 独立回归：PIT QFQ/宇宙/概念行业、标定隔离、缓存复现、停牌 exact-day。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class B6PitBacktestContractTest {
 
     private static final List<String> SANDBOX_KEYS = List.of(

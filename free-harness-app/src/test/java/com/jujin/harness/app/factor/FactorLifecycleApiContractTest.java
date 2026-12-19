@@ -6,9 +6,6 @@ import com.jujin.harness.factor.dsl.DslStatus;
 import com.jujin.harness.factor.dsl.FactorDslRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -25,7 +22,6 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** E5c-3 HTTP 生命周期契约：CRUD/状态操作/usage/purge/gc/鉴权边界。 */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class FactorLifecycleApiContractTest {
 
     private static final List<String> MANAGED = List.of(

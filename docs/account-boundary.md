@@ -34,7 +34,6 @@ user 级共享的 documents/attachments、公共行情/诊断历史不在本次�
 
 ## 边界
 
-- `userId/accountId` 是会话归属标签，不是认证凭证；安全边界仍是 loopback +
-  `HARNESS_ADMIN_TOKEN`（见 `docs/known-debt.md`）。
-- 不引入 tenant、RLS、用户注册/登录。
+- `userId/accountId` 是会话归属标签，不是认证凭证；本项目是单用户本地平台，不引入 tenant、RLS、用户注册/登录。
+- 认证/网络边界：loopback 请求信任本机 OS 用户边界（免 token）；非 loopback 来源访问全部 `/api/**` 由全局 `ApiAuthFilter` 校验 `Authorization: Bearer <HARNESS_ADMIN_TOKEN>`（env / `-D` / `config.json`）。非 loopback 绑定未配置 token 时启动 fail-fast（关闭容器并抛错），不允许以开放 API 运行。
 - 不把公共行情/诊断历史强行按账户切分。

@@ -9,9 +9,6 @@ import com.jujin.harness.app.audit.ToolAudit;
 import com.jujin.harness.app.chat.ChatAttachments;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -214,7 +211,6 @@ class FileSecretBoundaryPhaseD2d3Test {
     }
 
     @Test
-    @ResourceLock(Resources.SYSTEM_PROPERTIES)
     void httpPathsAndSecretEcho(@TempDir Path dir) throws Exception {
         var previous = sandbox(dir);
         com.jujin.freeway.boot.AppRuntime app = null;

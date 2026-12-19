@@ -27,9 +27,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -46,7 +43,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * E5b-2 ScoringSignalProvider custom 端到端契约：withCustomScoring 返回新模式、保留开关、
  * warmPanels=0；真实 SQLite/KLine/FactorEngine 下 PIT、partial 排除与 custom 缓存隔离。
  */
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class ScoringSignalProviderCustomPathTest {
 
     private static final LocalDate D1 = LocalDate.parse("2026-12-01");
