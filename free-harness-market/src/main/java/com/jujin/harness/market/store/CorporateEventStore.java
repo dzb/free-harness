@@ -2,6 +2,7 @@ package com.jujin.harness.market.store;
 import com.jujin.harness.market.store.db.DbWriteGate;
 
 import com.jujin.harness.market.Market;
+import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
 import java.math.BigDecimal;
@@ -70,10 +71,12 @@ public final class CorporateEventStore {
     }
 
     private final Database db;
+    private final DuckDbAnalyticsReader analytics;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public CorporateEventStore(Database db) {
         this.db = db;
+        this.analytics = DuckDbAnalyticsReader.fromEnvironment(db);
         db.execute(DDL);
         db.execute(COVERAGE_DDL);
     }
@@ -161,7 +164,8 @@ public final class CorporateEventStore {
      * hithink dump 强制 allotment=0 不再清掉手动录入的配股信息；manual 来源优先保留。
      */
     private CorporateEvent mergeWithExisting(String code, Market market, CorporateEvent e) {
-        var old = events(code, market).stream()
+        // 写入合并必须基于 SQLite 真源，避免 forced/stale Parquet 漏掉刚写入的旧事件
+        var old = eventsSqlite(code, market).stream()
             .filter(x -> x.exDate().equals(e.exDate())).findFirst().orElse(null);
         if (old == null) return e;
         return new CorporateEvent(e.exDate(),
@@ -180,6 +184,19 @@ public final class CorporateEventStore {
 
     /** 查询单股事件（ex_date 升序）。 */
     public List<CorporateEvent> events(String code, Market market) {
+        if (analytics != null) {
+            try {
+                var list = analytics.corporateEvents(code, market);
+                if (list != null) return list;
+            } catch (Exception e) {
+                LOG.warn("CorporateEventStore analytics events failed ({}), fallback sqlite: {}",
+                    code, e.getMessage());
+            }
+        }
+        return eventsSqlite(code, market);
+    }
+
+    private List<CorporateEvent> eventsSqlite(String code, Market market) {
         var rows = db.query("SELECT ex_date, dividend_per_share, per_share_bonus,"
                 + " allotment_ratio, allotment_price, source FROM " + TABLE
                 + " WHERE market = :m AND code = :c ORDER BY ex_date",
@@ -196,6 +213,15 @@ public final class CorporateEventStore {
 
     /** 单股事件数（观测用）。 */
     public int count(String code, Market market) {
+        if (analytics != null) {
+            try {
+                var c = analytics.countCorporateEvents(code, market);
+                if (c != null) return c;
+            } catch (Exception e) {
+                LOG.warn("CorporateEventStore analytics count failed ({}), fallback sqlite: {}",
+                    code, e.getMessage());
+            }
+        }
         var row = db.query("SELECT COUNT(*) c FROM " + TABLE
             + " WHERE market = :m AND code = :c", market.name(), code).one(Row.class);
         return row.map(r -> r.asInt("c")).orElse(0);

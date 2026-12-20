@@ -5,6 +5,7 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
 import com.jujin.harness.market.Market;
+import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import com.jujin.harness.market.store.db.DbWriteGate;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -41,14 +42,25 @@ public final class StockEnrichmentStore {
     public record Entry(String code, String industry, List<String> conceptTags, Instant enrichedAt) {}
 
     private final Database db;
+    private final DuckDbAnalyticsReader analytics;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public StockEnrichmentStore(Database db) {
         this.db = db;
+        this.analytics = DuckDbAnalyticsReader.fromEnvironment(db);
         db.execute(DDL);
     }
 
     public Optional<Entry> get(String code, Market market) {
+        if (analytics != null) {
+            try {
+                var e = analytics.enrichment(code, market);
+                if (e != null) return e;
+            } catch (Exception e) {
+                LOG.warn("StockEnrichmentStore analytics get failed ({}), fallback sqlite: {}",
+                    code, e.getMessage());
+            }
+        }
         try {
             var rows = db.query("SELECT code, industry, concept_tags, enriched_at FROM " + TABLE
                     + " WHERE market = :m AND code = :c", market.name(), code)
@@ -62,6 +74,15 @@ public final class StockEnrichmentStore {
     }
 
     public Map<String, Entry> loadAll(Market market) {
+        if (analytics != null) {
+            try {
+                var all = analytics.enrichmentAll(market);
+                if (all != null) return all;
+            } catch (Exception e) {
+                LOG.warn("StockEnrichmentStore analytics loadAll failed, fallback sqlite: {}",
+                    e.getMessage());
+            }
+        }
         var out = new LinkedHashMap<String, Entry>();
         try {
             for (var r : db.query("SELECT code, industry, concept_tags, enriched_at FROM " + TABLE
@@ -76,6 +97,15 @@ public final class StockEnrichmentStore {
     }
 
     public int count(Market market) {
+        if (analytics != null) {
+            try {
+                var c = analytics.countEnrichment(market);
+                if (c != null) return c;
+            } catch (Exception e) {
+                LOG.warn("StockEnrichmentStore analytics count failed, fallback sqlite: {}",
+                    e.getMessage());
+            }
+        }
         try {
             var row = db.query("SELECT COUNT(*) c FROM " + TABLE + " WHERE market = :m",
                 market.name()).one(Row.class);

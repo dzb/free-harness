@@ -5,6 +5,7 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
 import com.jujin.harness.market.Market;
+import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import com.jujin.harness.market.store.db.DbWriteGate;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -48,10 +49,12 @@ public final class IndustryHistoryStore {
     public record ConceptVersion(LocalDate effectiveDate, List<String> conceptTags) {}
 
     private final Database db;
+    private final DuckDbAnalyticsReader analytics;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public IndustryHistoryStore(Database db) {
         this.db = db;
+        this.analytics = DuckDbAnalyticsReader.fromEnvironment(db);
         db.execute(DDL);
         // 旧库补 concept_tags 列（SQL 迁移不参与，避免与 Store 建表顺序耦合）
         try {
@@ -124,6 +127,15 @@ public final class IndustryHistoryStore {
     /** 返回当日生效的行业；没有记录返回 null。 */
     public String industryAt(String code, LocalDate asOf) {
         if (code == null || asOf == null) return null;
+        if (analytics != null) {
+            try {
+                var d = analytics.industryAt(code, asOf);
+                if (d != null) return d.orElse(null);
+            } catch (Exception e) {
+                LOG.warn("IndustryHistoryStore analytics industryAt failed ({}), fallback sqlite: {}",
+                    code, e.getMessage());
+            }
+        }
         try {
             var row = db.query("SELECT industry FROM " + TABLE
                     + " WHERE market = :m AND code = :c AND effective_date <= :d"
@@ -140,6 +152,15 @@ public final class IndustryHistoryStore {
     public Map<String, String> snapshotAt(LocalDate asOf) {
         var out = new LinkedHashMap<String, String>();
         if (asOf == null) return out;
+        if (analytics != null) {
+            try {
+                var snap = analytics.industrySnapshotAt(asOf);
+                if (snap != null) return snap;
+            } catch (Exception e) {
+                LOG.warn("IndustryHistoryStore analytics snapshotAt failed, fallback sqlite: {}",
+                    e.getMessage());
+            }
+        }
         try {
             var rows = db.query("""
                 SELECT h.code, h.industry FROM stock_industry_history h
@@ -160,6 +181,15 @@ public final class IndustryHistoryStore {
     /** 全市场概念标签历史（含只有标签没有行业的行），按 code 分组、生效日升序。 */
     public Map<String, List<ConceptVersion>> conceptHistory(Market market) {
         var out = new LinkedHashMap<String, List<ConceptVersion>>();
+        if (analytics != null) {
+            try {
+                var hist = analytics.industryConceptHistory(market);
+                if (hist != null) return hist;
+            } catch (Exception e) {
+                LOG.warn("IndustryHistoryStore analytics conceptHistory failed, fallback sqlite: {}",
+                    e.getMessage());
+            }
+        }
         try {
             for (var r : db.query("SELECT code, effective_date, concept_tags FROM " + TABLE
                     + " WHERE market = :m AND concept_tags IS NOT NULL"
@@ -179,6 +209,15 @@ public final class IndustryHistoryStore {
 
     /** 分类历史指纹材料（确定性排序，供 taxonomyFingerprint 使用）。 */
     public String fingerprintMaterial(Market market) {
+        if (analytics != null) {
+            try {
+                var fp = analytics.industryFingerprintMaterial(market);
+                if (fp != null) return fp;
+            } catch (Exception e) {
+                LOG.warn("IndustryHistoryStore analytics fingerprintMaterial failed, fallback sqlite: {}",
+                    e.getMessage());
+            }
+        }
         var sb = new StringBuilder();
         try {
             for (var r : db.query("SELECT code, effective_date, industry, concept_tags FROM " + TABLE
@@ -242,6 +281,15 @@ public final class IndustryHistoryStore {
 
     /** 可回放范围：最早/最晚生效日与记录数。 */
     public Map<String, Object> coverage() {
+        if (analytics != null) {
+            try {
+                var cov = analytics.industryCoverage();
+                if (cov != null) return cov;
+            } catch (Exception e) {
+                LOG.warn("IndustryHistoryStore analytics coverage failed, fallback sqlite: {}",
+                    e.getMessage());
+            }
+        }
         var out = new LinkedHashMap<String, Object>();
         try {
             var r = db.query("SELECT MIN(effective_date) a, MAX(effective_date) b,"

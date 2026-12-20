@@ -21,9 +21,9 @@
 
 | 数据集 | 当前读取面 | 现状与影响 | 优先级 |
 |---|---|---|---|
-| `corporate_events` | `CorporateEventStore.events` / `count`（`ValuationService` 股息率、`/api/data/events`、因子事件查询） | 小表（约 5.8 万行）逐码查询走 SQLite；`corporate_event_coverage` 是采集账本未导出，应继续 SQLite | P2 中 |
-| `stock_enrichment` | `StockEnrichmentStore.get/loadAll/count/fingerprintMaterial`；`StockInfoEnricher.warmup/loadCacheFromStore`；`SectorHeatService` 分类加载 | 启动预热/行业板块热力读取仍走 SQLite；已导出 `stock_enrichment`，可加批量 Parquet 读取（单次全表扫描） | P2 中 |
-| `stock_industry_history` | `IndustryHistoryStore.industryAt/snapshotAt/conceptHistory/coverage/fingerprintMaterial`；`StockInfoEnricher` / `SectorHeatService` 历史分类 | PIT 行业/概念历史读取走 SQLite；已导出，适合加按日期/全量 Parquet 方法 | P2 中 |
+| `corporate_events` | `CorporateEventStore.events/count` | **已切换**：优先读 `corporate_events` Parquet，失败/不可用回退 SQLite；`coverage` 账本与 `upsertEvents` 合并仍用 SQLite 真源 | 已完成 |
+| `stock_enrichment` | `StockEnrichmentStore.get/loadAll/count`（`StockInfoEnricher`/`SectorHeatService` 经此） | **已切换**：优先读 `stock_enrichment` Parquet，失败回退 SQLite；写路径仍 SQLite | 已完成 |
+| `stock_industry_history` | `IndustryHistoryStore.industryAt/snapshotAt/conceptHistory/coverage/fingerprintMaterial` | **已切换**：优先读 `stock_industry_history` Parquet（按 asOf 做 year 裁剪），失败回退 SQLite；写/导入仍 SQLite | 已完成 |
 | `stock_master` | `StockInfoIndex.loadFromDb()`（启动全量加载约 5.5k 行） | 导出但只有启动一次性全表装载，收益低；可作为 P2 低优先级对齐项 | P2 低 |
 | `factor_panel` | `FactorPanelStore.load/exists` | **已切换**：优先读 `factor_panel` Parquet（marker 校验 calibration/universe；输出清单新鲜度通过才用，否则回退 JSONL.gz；写路径仍写 JSONL.gz）；`CustomFactorPanelStore` 仍读写自有 JSON 文件（未导出） | 已完成 |
 | `score_cache` | `ScoringSignalProvider` | **已切换**：标准策略评分缓存优先读 `score_cache` Parquet（含 `entryTimingScore` 与嵌套 JSON 字段）；写路径仍写 JSONL；`score-cache/custom/` 未导出继续文件读取 | 已完成 |
@@ -72,9 +72,9 @@
 1. ~~输出型新鲜度先补齐 + 切换 `FactorPanelStore` / `ScoringSignalProvider` 读路径~~
    ——**已完成**：Java/Python 输出文件清单指纹校验已接入 auto 新鲜度；两个读取面优先走 Parquet，
    stale/失败自动回退 JSONL.gz / JSONL 文件。
-2. **市场元数据读切换**：新增 `DuckDbAnalyticsReader` 的 `corporate_events`、
-   `stock_enrichment`、`stock_industry_history` 方法，切换 `CorporateEventStore.events/count`、
-   `StockEnrichmentStore`、`IndustryHistoryStore`、`SectorHeatService` / `StockInfoEnricher`
-   的批量/单码读取，保持 SQLite 回退与账本不变。
+2. ~~市场元数据读切换：`corporate_events` / `stock_enrichment` / `stock_industry_history`~~
+   ——**已完成**：`DuckDbAnalyticsReader` 已实现对应方法并切换 `CorporateEventStore`、
+   `StockEnrichmentStore`、`IndustryHistoryStore`（`SectorHeatService`/`StockInfoEnricher` 经 Store 生效）；
+   SQLite 回退与采集账本保持不变。
 3. **低优先级/可选**：`StockInfoIndex.loadFromDb`（`stock_master` 一次性装载）、
    `validate_distribution_proxy.py`；其余输出文件/账本读取保持现状并记录边界。

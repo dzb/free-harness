@@ -9,9 +9,12 @@ import com.jujin.harness.kernel.DataLayout;
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.store.AdjustmentFactorStore;
+import com.jujin.harness.market.store.CorporateEventStore;
 import com.jujin.harness.market.store.FinDataEntity;
 import com.jujin.harness.market.store.FundamentalsStore;
+import com.jujin.harness.market.store.IndustryHistoryStore;
 import com.jujin.harness.market.store.IndexKLineStore;
+import com.jujin.harness.market.store.StockEnrichmentStore;
 import com.jujin.harness.market.store.KLineStore;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -1999,6 +2002,236 @@ public final class DuckDbAnalyticsReader {
                 date(rs, 1), date(rs, 2), lng(rs, 3), lng(rs, 4), lng(rs, 5), lng(rs, 6));
         } catch (Exception e) {
             throw new IllegalStateException("DuckDB replayCoverage 失败: " + e.getMessage(), e);
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 复权事件 / 行业分类（corporate_events / stock_enrichment /
+    // stock_industry_history Parquet）
+    // ═══════════════════════════════════════════════════════════════
+
+    /** 单股除权除息事件（ex_date 升序）；数据集不可用返回 null。 */
+    public List<CorporateEventStore.CorporateEvent> corporateEvents(String code, Market market) {
+        if (!hasDataset("corporate_events")) return null;
+        String sql = "SELECT ex_date, dividend_per_share, per_share_bonus, allotment_ratio,"
+            + " allotment_price, source FROM read_parquet(?, hive_partitioning=true) "
+            + "WHERE market = ? AND code = ? ORDER BY ex_date";
+        try (var lease = leaseConnection();
+             var ps = prepare(lease.connection, sql, parquetGlob("corporate_events"),
+                 market.name(), code);
+             var rs = ps.executeQuery()) {
+            var out = new ArrayList<CorporateEventStore.CorporateEvent>();
+            while (rs.next()) {
+                out.add(new CorporateEventStore.CorporateEvent(date(rs, 1),
+                    dec(rs, 2), dec(rs, 3), dec(rs, 4), dec(rs, 5), str(rs, 6)));
+            }
+            return out;
+        } catch (Exception e) {
+            throw new IllegalStateException("DuckDB corporateEvents 失败: " + e.getMessage(), e);
+        }
+    }
+
+    /** 单股事件数；数据集不可用返回 null。 */
+    public Integer countCorporateEvents(String code, Market market) {
+        if (!hasDataset("corporate_events")) return null;
+        String sql = "SELECT COUNT(*) FROM read_parquet(?, hive_partitioning=true) "
+            + "WHERE market = ? AND code = ?";
+        try (var lease = leaseConnection();
+             var ps = prepare(lease.connection, sql, parquetGlob("corporate_events"),
+                 market.name(), code);
+             var rs = ps.executeQuery()) {
+            return rs.next() ? (int) lng(rs, 1) : 0;
+        } catch (Exception e) {
+            throw new IllegalStateException("DuckDB countCorporateEvents 失败: " + e.getMessage(), e);
+        }
+    }
+
+    /** 单股当前富化快照；数据集不可用返回 null。 */
+    public Optional<StockEnrichmentStore.Entry> enrichment(String code, Market market) {
+        if (!hasDataset("stock_enrichment")) return null;
+        String sql = "SELECT code, industry, concept_tags, enriched_at "
+            + "FROM read_parquet(?, hive_partitioning=true) "
+            + "WHERE market = ? AND code = ? LIMIT 1";
+        try (var lease = leaseConnection();
+             var ps = prepare(lease.connection, sql, parquetGlob("stock_enrichment"),
+                 market.name(), code);
+             var rs = ps.executeQuery()) {
+            return rs.next() ? Optional.of(enrichmentEntry(rs)) : Optional.empty();
+        } catch (Exception e) {
+            throw new IllegalStateException("DuckDB enrichment 失败: " + e.getMessage(), e);
+        }
+    }
+
+    /** 某市场全部当前富化快照（按 code 升序）；数据集不可用返回 null。 */
+    public Map<String, StockEnrichmentStore.Entry> enrichmentAll(Market market) {
+        if (!hasDataset("stock_enrichment")) return null;
+        String sql = "SELECT code, industry, concept_tags, enriched_at "
+            + "FROM read_parquet(?, hive_partitioning=true) "
+            + "WHERE market = ? ORDER BY code";
+        try (var lease = leaseConnection();
+             var ps = prepare(lease.connection, sql, parquetGlob("stock_enrichment"),
+                 market.name());
+             var rs = ps.executeQuery()) {
+            var out = new LinkedHashMap<String, StockEnrichmentStore.Entry>();
+            while (rs.next()) {
+                var e = enrichmentEntry(rs);
+                if (e.code() != null) out.put(e.code(), e);
+            }
+            return out;
+        } catch (Exception e) {
+            throw new IllegalStateException("DuckDB enrichmentAll 失败: " + e.getMessage(), e);
+        }
+    }
+
+    /** 某市场富化快照条数；数据集不可用返回 null。 */
+    public Integer countEnrichment(Market market) {
+        if (!hasDataset("stock_enrichment")) return null;
+        String sql = "SELECT COUNT(*) FROM read_parquet(?, hive_partitioning=true) "
+            + "WHERE market = ?";
+        try (var lease = leaseConnection();
+             var ps = prepare(lease.connection, sql, parquetGlob("stock_enrichment"),
+                 market.name());
+             var rs = ps.executeQuery()) {
+            return rs.next() ? (int) lng(rs, 1) : 0;
+        } catch (Exception e) {
+            throw new IllegalStateException("DuckDB countEnrichment 失败: " + e.getMessage(), e);
+        }
+    }
+
+    /** 某 code 在 asOf 当日生效的行业；数据集不可用返回 null。 */
+    public Optional<String> industryAt(String code, LocalDate asOf) {
+        if (!hasDataset("stock_industry_history")) return null;
+        String sql = "SELECT industry FROM read_parquet(?, hive_partitioning=true) "
+            + "WHERE market = ? AND code = ? AND effective_date <= CAST(? AS DATE) "
+            + "AND year <= ? ORDER BY effective_date DESC LIMIT 1";
+        try (var lease = leaseConnection();
+             var ps = prepare(lease.connection, sql, parquetGlob("stock_industry_history"),
+                 Market.CN.name(), code, asOf.toString(), asOf.getYear());
+             var rs = ps.executeQuery()) {
+            if (!rs.next()) return Optional.empty();
+            String ind = str(rs, 1);
+            return ind == null || ind.isBlank() ? Optional.empty() : Optional.of(ind);
+        } catch (Exception e) {
+            throw new IllegalStateException("DuckDB industryAt 失败: " + e.getMessage(), e);
+        }
+    }
+
+    /** 某日全市场行业快照（每只股票取 ≤asOf 最近生效行）；数据集不可用返回 null。 */
+    public Map<String, String> industrySnapshotAt(LocalDate asOf) {
+        if (asOf == null || !hasDataset("stock_industry_history")) return null;
+        String sql = "WITH h AS ("
+            + " SELECT code, industry, effective_date"
+            + " FROM read_parquet(?, hive_partitioning=true)"
+            + " WHERE market = ? AND effective_date <= CAST(? AS DATE) AND year <= ?"
+            + ") SELECT code, arg_max(industry, effective_date) AS industry"
+            + " FROM h GROUP BY code ORDER BY code";
+        try (var lease = leaseConnection();
+             var ps = prepare(lease.connection, sql, parquetGlob("stock_industry_history"),
+                 Market.CN.name(), asOf.toString(), asOf.getYear());
+             var rs = ps.executeQuery()) {
+            var out = new LinkedHashMap<String, String>();
+            while (rs.next()) {
+                String code = str(rs, 1);
+                String ind = str(rs, 2);
+                if (code != null && ind != null && !ind.isBlank()) out.put(code, ind);
+            }
+            return out;
+        } catch (Exception e) {
+            throw new IllegalStateException("DuckDB industrySnapshotAt 失败: " + e.getMessage(), e);
+        }
+    }
+
+    /** 全市场概念标签历史（按 code 分组、生效日升序）；数据集不可用返回 null。 */
+    public Map<String, List<IndustryHistoryStore.ConceptVersion>> industryConceptHistory(Market market) {
+        if (!hasDataset("stock_industry_history")) return null;
+        String sql = "SELECT code, effective_date, concept_tags "
+            + "FROM read_parquet(?, hive_partitioning=true) "
+            + "WHERE market = ? AND concept_tags IS NOT NULL "
+            + "ORDER BY code, effective_date";
+        try (var lease = leaseConnection();
+             var ps = prepare(lease.connection, sql, parquetGlob("stock_industry_history"),
+                 market.name());
+             var rs = ps.executeQuery()) {
+            var out = new LinkedHashMap<String, List<IndustryHistoryStore.ConceptVersion>>();
+            while (rs.next()) {
+                String code = str(rs, 1);
+                LocalDate d = date(rs, 2);
+                if (code == null || d == null) continue;
+                out.computeIfAbsent(code, k -> new ArrayList<>())
+                    .add(new IndustryHistoryStore.ConceptVersion(d, parseTags(str(rs, 3))));
+            }
+            return out;
+        } catch (Exception e) {
+            throw new IllegalStateException("DuckDB industryConceptHistory 失败: " + e.getMessage(), e);
+        }
+    }
+
+    /** 分类历史指纹材料（与 SQLite 路径同格式）；数据集不可用返回 null。 */
+    public String industryFingerprintMaterial(Market market) {
+        if (!hasDataset("stock_industry_history")) return null;
+        String sql = "SELECT code, effective_date, industry, concept_tags "
+            + "FROM read_parquet(?, hive_partitioning=true) "
+            + "WHERE market = ? ORDER BY code, effective_date";
+        try (var lease = leaseConnection();
+             var ps = prepare(lease.connection, sql, parquetGlob("stock_industry_history"),
+                 market.name());
+             var rs = ps.executeQuery()) {
+            var sb = new StringBuilder();
+            while (rs.next()) {
+                sb.append(str(rs, 1)).append('|')
+                    .append(date(rs, 2)).append('|')
+                    .append(str(rs, 3)).append('|')
+                    .append(str(rs, 4)).append('\n');
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException("DuckDB industryFingerprintMaterial 失败: " + e.getMessage(), e);
+        }
+    }
+
+    /** 分类历史覆盖（最早/最晚生效日、记录数、代码数）；数据集不可用返回 null。 */
+    public Map<String, Object> industryCoverage() {
+        if (!hasDataset("stock_industry_history")) return null;
+        String sql = "SELECT MIN(effective_date), MAX(effective_date), COUNT(*),"
+            + " COUNT(DISTINCT code) FROM read_parquet(?, hive_partitioning=true) "
+            + "WHERE market = ?";
+        try (var lease = leaseConnection();
+             var ps = prepare(lease.connection, sql, parquetGlob("stock_industry_history"),
+                 Market.CN.name());
+             var rs = ps.executeQuery()) {
+            var out = new LinkedHashMap<String, Object>();
+            if (rs.next()) {
+                LocalDate a = date(rs, 1), b = date(rs, 2);
+                out.put("replayFrom", a == null ? null : a.toString());
+                out.put("replayTo", b == null ? null : b.toString());
+                out.put("records", lng(rs, 3));
+                out.put("codes", lng(rs, 4));
+            }
+            return out;
+        } catch (Exception e) {
+            throw new IllegalStateException("DuckDB industryCoverage 失败: " + e.getMessage(), e);
+        }
+    }
+
+    private static StockEnrichmentStore.Entry enrichmentEntry(ResultSet rs) throws Exception {
+        return new StockEnrichmentStore.Entry(str(rs, 1), str(rs, 2),
+            parseTags(str(rs, 3)),
+            com.jujin.harness.market.DataUtils.toInstant(rs.getObject(4)).orElse(null));
+    }
+
+    private static List<String> parseTags(String json) {
+        if (json == null || json.isBlank()) return List.of();
+        try {
+            var arr = JsonUtils.parseArray(json);
+            if (arr == null) return List.of();
+            var tags = new ArrayList<String>();
+            for (int i = 0; i < arr.size(); i++) {
+                String t = arr.getString(i);
+                if (t != null) tags.add(t);
+            }
+            return List.copyOf(tags);
+        } catch (Exception e) {
+            return List.of();
         }
     }
 

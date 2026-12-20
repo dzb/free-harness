@@ -48,6 +48,11 @@ class DuckDbAnalyticsReaderTest {
         Path finDir = Files.createDirectories(root.resolve("fin_data_versions/year=2024"));
         Path indexDir = Files.createDirectories(root.resolve("kline_index/year=2024"));
         Path univDir = Files.createDirectories(root.resolve("universe_history/year=2024"));
+        Path ceDir23 = Files.createDirectories(root.resolve("corporate_events/year=2023"));
+        Path ceDir24 = Files.createDirectories(root.resolve("corporate_events/year=2024"));
+        Path seDir = Files.createDirectories(root.resolve("stock_enrichment"));
+        Path ihDir23 = Files.createDirectories(root.resolve("stock_industry_history/year=2023"));
+        Path ihDir24 = Files.createDirectories(root.resolve("stock_industry_history/year=2024"));
         try (Connection c = DriverManager.getConnection("jdbc:duckdb:");
              var st = c.createStatement()) {
             st.execute("CREATE TABLE kline(market VARCHAR, code VARCHAR, trade_date DATE,"
@@ -87,6 +92,31 @@ class DuckDbAnalyticsReaderTest {
                 + " (DATE '2024-01-02','000001','*ST平安',true),"
                 + " (DATE '2024-01-03','600519','贵州茅台',false)");
             st.execute("COPY univ TO '" + univDir.resolve("part-00000.parquet").toString().replace("\\","/") + "' (FORMAT PARQUET)");
+            st.execute("CREATE TABLE ce(market VARCHAR, code VARCHAR, ex_date DATE,"
+                + " dividend_per_share DOUBLE, per_share_bonus DOUBLE, allotment_ratio DOUBLE,"
+                + " allotment_price DOUBLE, source VARCHAR, created_at VARCHAR)");
+            st.execute("INSERT INTO ce VALUES"
+                + " ('CN','600519',DATE '2023-06-20',0.5,0.0,0,0,'test','2023-06-01T00:00:00Z'),"
+                + " ('CN','600519',DATE '2024-06-20',1.0,0.1,0,0,'test','2024-06-01T00:00:00Z')");
+            st.execute("COPY (SELECT * FROM ce WHERE ex_date < DATE '2024-01-01') TO '"
+                + ceDir23.resolve("part-00000.parquet").toString().replace("\\","/") + "' (FORMAT PARQUET)");
+            st.execute("COPY (SELECT * FROM ce WHERE ex_date >= DATE '2024-01-01') TO '"
+                + ceDir24.resolve("part-00000.parquet").toString().replace("\\","/") + "' (FORMAT PARQUET)");
+            st.execute("CREATE TABLE se(market VARCHAR, code VARCHAR, industry VARCHAR,"
+                + " concept_tags VARCHAR, enriched_at VARCHAR, updated_at VARCHAR)");
+            st.execute("INSERT INTO se VALUES ('CN','600519','白酒','[\"白酒\",\"消费\"]',"
+                + "'2024-01-01T00:00:00Z','2024-01-01T00:00:00Z')");
+            st.execute("COPY se TO '" + seDir.resolve("part-00000.parquet").toString().replace("\\","/")
+                + "' (FORMAT PARQUET)");
+            st.execute("CREATE TABLE ih(market VARCHAR, code VARCHAR, industry VARCHAR,"
+                + " concept_tags VARCHAR, effective_date DATE, source VARCHAR, created_at VARCHAR)");
+            st.execute("INSERT INTO ih VALUES"
+                + " ('CN','600519','旧行业','[\"旧概念\"]',DATE '2023-01-01','stock_info','2023-01-01T00:00:00Z'),"
+                + " ('CN','600519','白酒','[\"白酒\",\"消费\"]',DATE '2024-01-01','stock_info','2024-01-01T00:00:00Z')");
+            st.execute("COPY (SELECT * FROM ih WHERE effective_date < DATE '2024-01-01') TO '"
+                + ihDir23.resolve("part-00000.parquet").toString().replace("\\","/") + "' (FORMAT PARQUET)");
+            st.execute("COPY (SELECT * FROM ih WHERE effective_date >= DATE '2024-01-01') TO '"
+                + ihDir24.resolve("part-00000.parquet").toString().replace("\\","/") + "' (FORMAT PARQUET)");
         }
         var specs = new LinkedHashMap<String, List<Part>>();
         specs.put("kline_daily", List.of(new Part("kline_daily/year=2024/part-00000.parquet", 2)));
@@ -95,6 +125,13 @@ class DuckDbAnalyticsReaderTest {
         specs.put("fin_data_versions", List.of(new Part("fin_data_versions/year=2024/part-00000.parquet", 1)));
         specs.put("kline_index", List.of(new Part("kline_index/year=2024/part-00000.parquet", 1)));
         specs.put("universe_history", List.of(new Part("universe_history/year=2024/part-00000.parquet", 3)));
+        specs.put("corporate_events", List.of(
+            new Part("corporate_events/year=2023/part-00000.parquet", 1),
+            new Part("corporate_events/year=2024/part-00000.parquet", 1)));
+        specs.put("stock_enrichment", List.of(new Part("stock_enrichment/part-00000.parquet", 1)));
+        specs.put("stock_industry_history", List.of(
+            new Part("stock_industry_history/year=2023/part-00000.parquet", 1),
+            new Part("stock_industry_history/year=2024/part-00000.parquet", 1)));
         writeAnalyticsManifests(root, specs);
         return app;
     }
@@ -605,6 +642,57 @@ class DuckDbAnalyticsReaderTest {
             assertTrue(status.containsKey("reads"));
             assertTrue(status.containsKey("fallbacks"));
             assertTrue(status.containsKey("pool"));
+        } finally {
+            DuckDbAnalyticsReader.resetSharedCache();
+            for (var e : old.entrySet()) {
+                if (e.getValue() == null) System.clearProperty(e.getKey());
+                else System.setProperty(e.getKey(), e.getValue());
+            }
+        }
+    }
+
+    @Test
+    void corporateEventsEnrichmentAndIndustryHistoryReadFromParquetStores() throws Exception {
+        var old = new LinkedHashMap<String, String>();
+        for (String k : keys) old.put(k, System.getProperty(k));
+        try {
+            Path app = writeParquetFixture();
+            applyProps(app, "true");
+            DuckDbAnalyticsReader.resetSharedCache();
+            var db = emptyDb();
+            try {
+                var events = new com.jujin.harness.market.store.CorporateEventStore(db);
+                var evs = events.events("600519", Market.CN);
+                assertEquals(2, evs.size());
+                assertEquals(LocalDate.of(2023, 6, 20), evs.get(0).exDate());
+                assertEquals(0, new BigDecimal("0.5").compareTo(evs.get(0).dividendPerShare()));
+                assertEquals(LocalDate.of(2024, 6, 20), evs.get(1).exDate());
+                assertEquals(2, events.count("600519", Market.CN));
+
+                var enrichment = new com.jujin.harness.market.store.StockEnrichmentStore(db);
+                var entry = enrichment.get("600519", Market.CN).orElseThrow();
+                assertEquals("白酒", entry.industry());
+                assertEquals(List.of("白酒", "消费"), entry.conceptTags());
+                assertEquals(java.time.Instant.parse("2024-01-01T00:00:00Z"), entry.enrichedAt());
+                assertEquals(1, enrichment.count(Market.CN));
+                assertEquals(1, enrichment.loadAll(Market.CN).size());
+                assertTrue(enrichment.fingerprintMaterial(Market.CN).contains("600519|白酒"));
+
+                var history = new com.jujin.harness.market.store.IndustryHistoryStore(db);
+                assertEquals("旧行业", history.industryAt("600519", LocalDate.of(2023, 6, 1)));
+                assertEquals("白酒", history.industryAt("600519", LocalDate.of(2024, 6, 1)));
+                assertEquals("旧行业", history.snapshotAt(LocalDate.of(2023, 6, 1)).get("600519"));
+                assertEquals("白酒", history.snapshotAt(LocalDate.of(2024, 6, 1)).get("600519"));
+                var concepts = history.conceptHistory(Market.CN).get("600519");
+                assertEquals(2, concepts.size());
+                assertEquals(List.of("白酒", "消费"), concepts.get(1).conceptTags());
+                assertEquals(2L, ((Number) history.coverage().get("records")).longValue());
+                assertEquals("2023-01-01", history.coverage().get("replayFrom"));
+                assertEquals("2024-01-01", history.coverage().get("replayTo"));
+                assertTrue(history.fingerprintMaterial(Market.CN).contains("600519|2024-01-01|白酒|"));
+            } finally {
+                db.close();
+            }
         } finally {
             DuckDbAnalyticsReader.resetSharedCache();
             for (var e : old.entrySet()) {

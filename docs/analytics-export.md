@@ -129,6 +129,12 @@ Java 侧通过 `free-harness-market` 的 `DuckDbAnalyticsReader` 读取分析层
 - 已切换读取入口（其他读取路径保持 SQLite；任一次 DuckDB 读取失败自动回退 SQLite 并 WARN）：
   - `KLineStore.query*`（raw / QFQ / HFQ / PIT asOf）、`batchQuery`、`anchorFactors`
   - `AdjustmentFactorStore.factors`（含 `factors(code, market, from, to)` 区间重载）
+  - `CorporateEventStore.events/count`（`corporate_events`；`coverage` 采集账本仍 SQLite，
+    `upsertEvents` 合并基于 SQLite 真源）
+  - `StockEnrichmentStore.get/loadAll/count`（`stock_enrichment`，`StockInfoEnricher`/`SectorHeatService`
+    经此读取）
+  - `IndustryHistoryStore.industryAt/snapshotAt/conceptHistory/coverage/fingerprintMaterial`
+    （`stock_industry_history`，`StockInfoEnricher`/`SectorHeatService` 经此读取）
   - 输出型数据集：`FactorPanelStore.exists/load` 优先读 `factor_panel` Parquet（仍用 `.ok`
     marker 校验标定/宇宙指纹，分析层 stale/失败回退 JSONL.gz）；`ScoringSignalProvider`
     标准策略评分缓存优先读 `score_cache` Parquet（含嵌套 JSON 字段还原），继续写 JSONL
