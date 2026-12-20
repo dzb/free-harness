@@ -79,7 +79,7 @@ public final class DuckDbAnalyticsReader {
         "kline_daily", "kline_index", "factor_daily", "kline_weekly", "kline_monthly",
         "fin_data_versions", "corporate_events", "stock_master", "stock_enrichment",
         "stock_industry_history", "universe_history", "trading_calendar",
-        "factor_panel", "score_cache");
+        "factor_panel", "score_cache", "custom_factor_panel");
     private static final AnalyticsMetrics METRICS = new AnalyticsMetrics();
 
     private static final class DatasetMetrics {
@@ -200,9 +200,14 @@ public final class DuckDbAnalyticsReader {
     private static final Pattern SCORE_NAME =
         Pattern.compile(".+_v\\d+_.+_\\d{4}-\\d{2}-\\d{2}\\.jsonl$");
     private static final Pattern SCORE_DATE = Pattern.compile("_(\\d{4}-\\d{2}-\\d{2})\\.jsonl$");
+    private static final Pattern CUSTOM_PANEL_NAME = Pattern.compile("\\d{4}-\\d{2}-\\d{2}\\.json$");
+    private static final Pattern CUSTOM_PANEL_DATE =
+        Pattern.compile("(\\d{4}-\\d{2}-\\d{2})\\.json$");
+    private static final Pattern KEY_DIR_NAME = Pattern.compile("[0-9a-f]{64}");
 
     private static boolean isOutputDataset(String dataset) {
-        return "factor_panel".equals(dataset) || "score_cache".equals(dataset);
+        return "factor_panel".equals(dataset) || "score_cache".equals(dataset)
+            || "custom_factor_panel".equals(dataset);
     }
 
     private record OutputFile(String rel, long size, long mtimeNanos, String date) {}
@@ -211,17 +216,35 @@ public final class DuckDbAnalyticsReader {
         Path outputs = DataLayout.outputsDir();
         Path base;
         boolean factorPanel = "factor_panel".equals(dataset);
+        boolean customPanel = "custom_factor_panel".equals(dataset);
         if (factorPanel) {
             base = outputs.resolve("factor-panel");
         } else if ("score_cache".equals(dataset)) {
             base = outputs.resolve("score-cache");
+        } else if (customPanel) {
+            base = DataLayout.factorsDir().resolve("values").resolve("panels");
         } else {
             return null;
         }
         if (!Files.isDirectory(base)) return null; // 源目录缺失 → 无法校验（保持可用）
         var files = new ArrayList<OutputFile>();
         try {
-            if (factorPanel) {
+            if (customPanel) {
+                try (var walk = Files.walk(base, 3)) {
+                    for (Path p : walk.filter(Files::isRegularFile).toList()) {
+                        String name = p.getFileName().toString();
+                        if (!CUSTOM_PANEL_NAME.matcher(name).matches()) continue;
+                        Path rel = base.relativize(p);
+                        if (rel.getNameCount() != 2) continue;
+                        if (!KEY_DIR_NAME.matcher(rel.getName(0).toString()).matches()) continue;
+                        Matcher dm = CUSTOM_PANEL_DATE.matcher(name);
+                        String date = dm.find() ? dm.group(1) : null;
+                        files.add(new OutputFile(rel.toString().replace('\\', '/'),
+                            Files.size(p), Files.getLastModifiedTime(p).to(TimeUnit.NANOSECONDS),
+                            date));
+                    }
+                }
+            } else if (factorPanel) {
                 try (var walk = Files.walk(base, 5)) {
                     for (Path p : walk.filter(Files::isRegularFile).toList()) {
                         String name = p.getFileName().toString();
@@ -2258,6 +2281,42 @@ public final class DuckDbAnalyticsReader {
             return List.copyOf(tags);
         } catch (Exception e) {
             return List.of();
+        }
+    }
+
+    /** 自定义因子面板单日 code → score；数据集不可用返回 null，无日期返回空 Map。 */
+    public Map<String, Double> customFactorPanelRows(String panelKey, LocalDate date) {
+        if (!hasDataset("custom_factor_panel")) return null;
+        String sql = "SELECT code, score FROM read_parquet(?, hive_partitioning=true) "
+            + "WHERE panel_key = ? AND trade_date = CAST(? AS DATE) AND year = ?";
+        try (var lease = leaseConnection();
+             var ps = prepare(lease.connection, sql, parquetGlob("custom_factor_panel"),
+                 panelKey, date.toString(), date.getYear());
+             var rs = ps.executeQuery()) {
+            var out = new LinkedHashMap<String, Double>();
+            while (rs.next()) {
+                String code = str(rs, 1);
+                BigDecimal v = dec(rs, 2);
+                if (code != null && v != null) out.put(code, v.doubleValue());
+            }
+            return out;
+        } catch (Exception e) {
+            throw new IllegalStateException("DuckDB customFactorPanelRows 失败: " + e.getMessage(), e);
+        }
+    }
+
+    /** 自定义因子面板单日是否存在；数据集不可用返回 null。 */
+    public Boolean customFactorPanelExists(String panelKey, LocalDate date) {
+        if (!hasDataset("custom_factor_panel")) return null;
+        String sql = "SELECT 1 FROM read_parquet(?, hive_partitioning=true) "
+            + "WHERE panel_key = ? AND trade_date = CAST(? AS DATE) AND year = ? LIMIT 1";
+        try (var lease = leaseConnection();
+             var ps = prepare(lease.connection, sql, parquetGlob("custom_factor_panel"),
+                 panelKey, date.toString(), date.getYear());
+             var rs = ps.executeQuery()) {
+            return rs.next();
+        } catch (Exception e) {
+            throw new IllegalStateException("DuckDB customFactorPanelExists 失败: " + e.getMessage(), e);
         }
     }
 

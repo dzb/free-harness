@@ -31,9 +31,9 @@
 
 ### 输出型数据集补充
 
-- `CustomFactorPanelStore` 读写 `factors/values/panels/**/*.json`（自定义因子面板，按日期单值 JSON）；
-  当前导出脚本只导出 `outputs/factor-panel` 标准面板，未包含该目录；它属于应用写路径缓存，
-  暂不纳入 Parquet 读取切换，除非新增导出数据集。
+- `CustomFactorPanelStore` 读写 `factors/values/panels/{64hex}/{date}.json`（自定义因子面板）：
+  **已新增 `custom_factor_panel` 数据集并切换读取**（`read/has` 优先 Parquet，stale/失败回退 JSON；
+  写/cleanup 仍文件路径）；按 `panel_key/year` 分区并纳入输出清单新鲜度校验。
 - `score_cache/custom/*.jsonl` 文件名不含日期，导出器明确未纳入 v1；该子目录继续文件读取。
 
 ## 3. 已切 Store 内仍保留的 SQLite 读取（账本/元数据，合理）
@@ -79,3 +79,18 @@
 3. ~~低优先级/可选：`StockInfoIndex.loadFromDb`（`stock_master` 一次性装载）、
    `validate_distribution_proxy.py`~~ ——**已完成**（两处均优先走分析层，保留 SQLite 回退）。
    其余输出文件/账本读取保持现状并记录边界。
+
+## 剩余未切换 Store 读取面候选（P2-3 梳理）
+
+| 候选 | 当前读取面 | 是否适合切分析层 | 建议 |
+|---|---|---|---|
+| `CustomFactorPanelStore` | `read/has` 读 `factors/values/panels/<64hex>/<date>.json` | 适合（纯派生面板缓存） | **本轮已切换**：新增 `custom_factor_panel` 导出数据集 + 输出清单新鲜度校验；写/cleanup 留文件 |
+| `ScoringSignalProvider` 自定义评分缓存 | `outputs/score-cache/custom/v19_<sha>.jsonl` | 暂不适合 | 文件名为 hash，日期/画像维度已被哈希隐藏；v1 导出明确排除，继续文件读取 |
+| `MinuteStore` | `store/minute/m15/<code>/<date>.jsonl.gz` | 可选（若引入分钟级分析） | 目前分析层 14 数据集不含分钟线；新增导出会显著增大体积，保留文件读取 |
+| `MacroStore` / `ResearchReportStore` | SQLite 小表（宏观序列 / 卖方研报元数据） | 低收益 | 均未在现有分析层数据集内；数据量小且查询以单码/单序列为主，保留 SQLite 真源 |
+| `AccountStore` / `BacktestRunRepository` / `CalibrationProposalStore` | SQLite 账本/用户数据 | 不适合 | 事务性真源，必须保留 SQLite |
+| `ChatSessionStore` / `GoalStore` / `LoopTaskStore` / `FactorRunStore` / `CustomScoringProfileStore` 等 | JSON/文件用户态与配置 | 不适合 | 用户会话/配置/运行账本，不是市场派生数据 |
+| `JsonlDiagnosisStore` / `ThesisStore` / `ResearchNoteStore` / `ReportStore` | 诊断/研究产物文件 | 不适合 | 历史与研究正文真源，不纳入分析层 |
+
+**本轮第一项切换**：`CustomFactorPanelStore`（`custom_factor_panel` 数据集），已实现导出、Java 读取、
+输出清单新鲜度校验、SQLite/JSON 回退与回归测试。

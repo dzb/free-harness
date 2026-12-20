@@ -8,6 +8,7 @@ import com.jujin.harness.market.store.AdjustmentFactorStore;
 import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.strategy.FactorPanel;
 import com.jujin.harness.strategy.FactorPanelStore;
+import com.jujin.harness.factor.panel.CustomFactorPanelStore;
 import com.jujin.harness.strategy.StockScore;
 import com.jujin.harness.market.store.FundamentalsStore;
 import org.junit.jupiter.api.Test;
@@ -168,6 +169,41 @@ class AnalyticsOutputReadTest {
             StandardCharsets.UTF_8);
     }
 
+    private static Map<String, Object> customPanelFingerprint(Path data) throws Exception {
+        Path base = data.resolve("factors/values/panels");
+        record F(String rel, long size, long mtime, String date) {}
+        var files = new ArrayList<F>();
+        try (var list = Files.list(base)) {
+            for (Path keyDir : list.filter(Files::isDirectory).toList()) {
+                String key = keyDir.getFileName().toString();
+                if (!key.matches("[0-9a-f]{64}")) continue;
+                try (var fs = Files.list(keyDir)) {
+                    for (Path p : fs.filter(Files::isRegularFile).toList()) {
+                        String name = p.getFileName().toString();
+                        Matcher m = Pattern.compile("(\\d{4}-\\d{2}-\\d{2})\\.json$").matcher(name);
+                        if (!m.find()) continue;
+                        files.add(new F(key + "/" + name, Files.size(p),
+                            Files.getLastModifiedTime(p).to(TimeUnit.NANOSECONDS), m.group(1)));
+                    }
+                }
+            }
+        }
+        files.sort(Comparator.comparing(F::rel));
+        String latest = null;
+        var lines = new ArrayList<String>();
+        for (var f : files) {
+            lines.add(f.rel() + "|" + f.size() + "|" + f.mtime());
+            if (f.date() != null && (latest == null || f.date().compareTo(latest) > 0)) {
+                latest = f.date();
+            }
+        }
+        var fp = new LinkedHashMap<String, Object>();
+        fp.put("rows", String.valueOf(files.size()));
+        fp.put("watermark", latest);
+        fp.put("extra", sha256Text(String.join("\n", lines)));
+        return fp;
+    }
+
     private void applyProps(Path app, Path data, Path root) {
         System.setProperty("harness.app.dir", app.toString());
         System.setProperty("harness.data.dir", data.toString());
@@ -324,6 +360,62 @@ class AnalyticsOutputReadTest {
             assertNotNull(ScoringSignalProvider.loadScoreCacheFromAnalytics(
                 "aigu2", "v19", "prof123", "cal_rev_uU_taxT_lag90",
                 LocalDate.of(2024, 1, 2)));
+        } finally {
+            DuckDbAnalyticsReader.resetSharedCache();
+            for (var e : old.entrySet()) {
+                if (e.getValue() == null) System.clearProperty(e.getKey());
+                else System.setProperty(e.getKey(), e.getValue());
+            }
+        }
+    }
+
+    @Test
+    void customFactorPanelStoreReadsParquetAndFallsBackWhenOutputsStale() throws Exception {
+        var old = new LinkedHashMap<String, String>();
+        for (String k : keys) old.put(k, System.getProperty(k));
+        try {
+            Path app = dir.resolve("app");
+            Path data = dir.resolve("data");
+            Path root = app.resolve("analytics/v1");
+            applyProps(app, data, root);
+            DuckDbAnalyticsReader.resetSharedCache();
+
+            Path panels = data.resolve("factors/values/panels");
+            var store = new CustomFactorPanelStore(panels, null, () -> "r1");
+            var key = new CustomFactorPanelStore.PanelKey(
+                "custom:fa@1", 1, "src", 1, 1, "ph", "CN", "r1");
+            store.write(key, "2024-01-02", Map.of("600519", 1.0));
+            String keyHash;
+            try (var list = Files.list(panels)) {
+                keyHash = list.filter(Files::isDirectory).findFirst().orElseThrow()
+                    .getFileName().toString();
+            }
+            Path partDir = Files.createDirectories(root.resolve(
+                "custom_factor_panel/panel_key=" + keyHash + "/year=2024"));
+            Path part = partDir.resolve("part-00000.parquet");
+            try (Connection c = DriverManager.getConnection("jdbc:duckdb:");
+                 var st = c.createStatement()) {
+                st.execute("CREATE TABLE cfp(trade_date DATE, code VARCHAR, score DOUBLE)");
+                st.execute("INSERT INTO cfp VALUES (DATE '2024-01-02','600519',2.0)");
+                st.execute("COPY cfp TO '" + part.toString().replace('\\', '/')
+                    + "' (FORMAT PARQUET)");
+            }
+            var fp = customPanelFingerprint(data);
+            writeDatasetManifest(root, "custom_factor_panel",
+                "custom_factor_panel/panel_key=" + keyHash + "/year=2024/part-00000.parquet",
+                Map.of("panel_key", keyHash, "year", 2024), fp, "2024-01-02");
+            writeGlobalManifest(root, Map.of("custom_factor_panel", Map.of("watermark", "2024-01-02")));
+
+            assertTrue(store.has(key, "2024-01-02"));
+            assertEquals(2.0, store.read(key, "2024-01-02").get("600519"), 1e-9,
+                "应优先读 custom_factor_panel Parquet");
+
+            Path extra = panels.resolve(keyHash).resolve("2024-01-03.json");
+            Files.writeString(extra, "{\"600519\":3.0}\n", StandardCharsets.UTF_8);
+            assertEquals(1.0, store.read(key, "2024-01-02").get("600519"), 1e-9,
+                "输出清单变化 stale 后应回退 JSON");
+            Files.delete(extra);
+            assertEquals(2.0, store.read(key, "2024-01-02").get("600519"), 1e-9);
         } finally {
             DuckDbAnalyticsReader.resetSharedCache();
             for (var e : old.entrySet()) {

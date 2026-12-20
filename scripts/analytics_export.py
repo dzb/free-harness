@@ -24,6 +24,7 @@ import argparse
 import copy
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -34,7 +35,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from harness_layout import app_data_dir, market_db, outputs_dir  # noqa: E402
+from harness_layout import app_data_dir, factors_dir, market_db, outputs_dir  # noqa: E402
 
 GENERATOR_VERSION = "analytics-export-v1"
 LAYER_VERSION = 1
@@ -222,7 +223,7 @@ DATASETS: dict[str, dict] = {
     },
 }
 
-OUTPUT_DATASETS = ["factor_panel", "score_cache"]
+OUTPUT_DATASETS = ["factor_panel", "score_cache", "custom_factor_panel"]
 DEFAULT_DATASETS = list(DATASETS.keys()) + OUTPUT_DATASETS
 
 
@@ -1056,6 +1057,84 @@ def _export_score_cache(con, outputs: Path, out: Path,
         incremental=incremental)
 
 
+def _custom_panel_files(factors_root: Path) -> list[Path]:
+    """自定义因子面板文件：factors/values/panels/<64hex>/<YYYY-MM-DD>.json。"""
+    panels = factors_root / "values" / "panels"
+    if not panels.is_dir():
+        return []
+    out = []
+    try:
+        for key_dir in panels.iterdir():
+            if not key_dir.is_dir() or not re.fullmatch(r"[0-9a-f]{64}", key_dir.name):
+                continue
+            for p in key_dir.glob("*.json"):
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}[.]json", p.name):
+                    continue
+                try:
+                    # 日期合法性校验（与 CustomFactorPanelStore.validDate 一致）
+                    import datetime as _dt
+                    _dt.date.fromisoformat(p.name[:-5])
+                except ValueError:
+                    continue
+                out.append(p)
+    except OSError:
+        return []
+    return sorted(out)
+
+
+def _export_custom_factor_panel(con, factors_root: Path, out: Path,
+                                files: list[Path] | None = None,
+                                previous_manifest: dict | None = None,
+                                source_fingerprint: dict | None = None,
+                                incremental: bool = True) -> dict | None:
+    files = files if files is not None else _custom_panel_files(factors_root)
+    if not files:
+        return None
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="custom-panel-export-") as tmp:
+        ndjson = Path(tmp) / "rows.jsonl"
+        n = 0
+        with ndjson.open("w", encoding="utf-8") as fh:
+            for p in files:
+                key = p.parent.name
+                day = p.name[:-5]
+                try:
+                    raw = json.loads(p.read_text(encoding="utf-8"))
+                except Exception as e:
+                    print(f"[analytics-export] skip bad custom panel {p}: {e}", file=sys.stderr)
+                    continue
+                if not isinstance(raw, dict):
+                    continue
+                for code, score in raw.items():
+                    if not isinstance(code, str) or not isinstance(score, (int, float)):
+                        continue
+                    if not math.isfinite(float(score)):
+                        continue
+                    fh.write(json.dumps({
+                        "panel_key": key, "trade_date": day, "year": int(day[:4]),
+                        "code": code, "score": float(score),
+                    }, ensure_ascii=False) + "\n")
+                    n += 1
+        if n == 0:
+            return None
+        literal = _sql_literal(ndjson.resolve().as_posix())
+        select_sql = (
+            "SELECT panel_key, CAST(trade_date AS DATE) AS trade_date,"
+            " CAST(year AS INTEGER) AS year, code, CAST(score AS DOUBLE) AS score"
+            f" FROM read_json_auto({literal}, format='newline_delimited')"
+        )
+        wm_sql = (
+            "SELECT MAX(CAST(trade_date AS DATE))"
+            f" FROM read_json_auto({literal}, format='newline_delimited')"
+        )
+        return _parquet_partitions_manifest(
+            con, out, "custom_factor_panel", select_sql, ["panel_key", "year"],
+            watermark_sql=wm_sql, source_files=len(files),
+            source_fingerprint=source_fingerprint,
+            previous_manifest=previous_manifest,
+            incremental=incremental)
+
+
 def _assert_raw_kline(db: Path, tables: set[str]) -> None:
     """P0：分析层只接受 raw（adjust=NONE）日线；存量 QFQ/HFQ 双轨行会让查询侧二次复权。"""
     if "kline_daily" not in tables:
@@ -1130,12 +1209,17 @@ def export(db: Path, out: Path, datasets: list[str] | None = None,
                     files = _factor_panel_files(outputs)
                     base = outputs / "factor-panel"
                     date_re = re.compile(r"(\d{4}-\d{2}-\d{2})[.]jsonl[.]gz$")
-                else:
+                elif name == "score_cache":
                     files = _score_cache_files(outputs)
                     base = outputs / "score-cache"
                     date_re = re.compile(r"_(\d{4}-\d{2}-\d{2})[.]jsonl$")
+                else:
+                    factors_root = factors_dir()
+                    files = _custom_panel_files(factors_root)
+                    base = factors_root / "values" / "panels"
+                    date_re = re.compile(r"(\d{4}-\d{2}-\d{2})[.]json$")
                 if not files:
-                    print(f"[analytics-export] skip {name}: outputs 下无可用源文件", file=sys.stderr)
+                    print(f"[analytics-export] skip {name}: 源文件缺失", file=sys.stderr)
                     continue
                 prev_manifest = _read_json_file(manifest_dir / f"{name}.json")
                 current_fp = _file_inventory_fingerprint(files, base, date_re)
@@ -1148,12 +1232,16 @@ def export(db: Path, out: Path, datasets: list[str] | None = None,
                     ds_manifest = _export_factor_panel(
                         con, outputs, out, files=files, previous_manifest=prev_manifest,
                         source_fingerprint=current_fp, incremental=incremental)
-                else:
+                elif name == "score_cache":
                     ds_manifest = _export_score_cache(
                         con, outputs, out, files=files, previous_manifest=prev_manifest,
                         source_fingerprint=current_fp, incremental=incremental)
+                else:
+                    ds_manifest = _export_custom_factor_panel(
+                        con, factors_root, out, files=files, previous_manifest=prev_manifest,
+                        source_fingerprint=current_fp, incremental=incremental)
                 if ds_manifest is None:
-                    print(f"[analytics-export] skip {name}: outputs 下无可用源文件", file=sys.stderr)
+                    print(f"[analytics-export] skip {name}: 源文件缺失/无有效行", file=sys.stderr)
                     continue
             else:
                 spec = DATASETS[name]

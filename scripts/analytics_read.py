@@ -17,7 +17,7 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from harness_layout import analytics_dir, data_root, market_db, runtime_dir  # noqa: E402
+from harness_layout import analytics_dir, data_root, factors_dir, market_db, runtime_dir  # noqa: E402
 
 _conn = None
 _conn_root = None
@@ -69,6 +69,23 @@ def _current_output_source_fingerprint(dataset: str):
         files = [p for p in sorted(base.glob("*.jsonl"))
                  if __import__("re").fullmatch(r".+_v\d+_.+_\d{4}-\d{2}-\d{2}[.]jsonl", p.name)]
         date_re = __import__("re").compile(r"_(\d{4}-\d{2}-\d{2})[.]jsonl$")
+    elif dataset == "custom_factor_panel":
+        base = factors_dir() / "values" / "panels"
+        if not base.is_dir():
+            return None
+        files = []
+        for key_dir in sorted(base.iterdir()):
+            if not key_dir.is_dir() or not __import__("re").fullmatch(r"[0-9a-f]{64}", key_dir.name):
+                continue
+            for p in sorted(key_dir.glob("*.json")):
+                if not __import__("re").fullmatch(r"\d{4}-\d{2}-\d{2}[.]json", p.name):
+                    continue
+                try:
+                    date.fromisoformat(p.name[:-5])
+                except ValueError:
+                    continue
+                files.append(p)
+        date_re = __import__("re").compile(r"(\d{4}-\d{2}-\d{2})[.]json$")
     else:
         return None
     entries = []
@@ -88,7 +105,7 @@ def _current_output_source_fingerprint(dataset: str):
 
 def _current_source_fingerprint(dataset: str):
     """与 analytics_export.py / Java 读取侧同 SQL：当前 market.db 的源表指纹。"""
-    if dataset in ("factor_panel", "score_cache"):
+    if dataset in ("factor_panel", "score_cache", "custom_factor_panel"):
         return _current_output_source_fingerprint(dataset)
     db = market_db()
     if not db.is_file():

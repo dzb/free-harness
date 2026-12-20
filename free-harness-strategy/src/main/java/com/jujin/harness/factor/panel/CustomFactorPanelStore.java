@@ -2,6 +2,7 @@ package com.jujin.harness.factor.panel;
 
 import com.jujin.harness.factor.dsl.DslArtifact;
 import com.jujin.harness.factor.dsl.FactorDslRegistry;
+import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import com.jujin.harness.kernel.DataLayout;
 import com.jujin.harness.kernel.FactorPanelRevision;
 import java.nio.charset.StandardCharsets;
@@ -144,6 +145,16 @@ public class CustomFactorPanelStore {
         lock.lock();
         try {
             if (rootBlocked()) return Map.of();
+            var reader = analytics();
+            if (reader != null) {
+                try {
+                    var pq = reader.customFactorPanelRows(
+                        keyDir(key).getFileName().toString(), java.time.LocalDate.parse(date));
+                    if (pq != null && !pq.isEmpty()) return pq;
+                } catch (Exception ignored) {
+                    // 分析层失败回退 JSON 文件
+                }
+            }
             Path file = keyDir(key).resolve(date + ".json");
             if (!java.nio.file.Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                 return Map.of();
@@ -169,10 +180,32 @@ public class CustomFactorPanelStore {
         lock.lock();
         try {
             if (rootBlocked()) return false;
+            var reader = analytics();
+            if (reader != null) {
+                try {
+                    var found = reader.customFactorPanelExists(
+                        keyDir(key).getFileName().toString(), java.time.LocalDate.parse(date));
+                    if (Boolean.TRUE.equals(found)) return true;
+                } catch (Exception ignored) {
+                    // 分析层失败回退文件检查
+                }
+            }
             return java.nio.file.Files.isRegularFile(keyDir(key).resolve(date + ".json"),
                 java.nio.file.LinkOption.NOFOLLOW_LINKS);
         } finally {
             lock.unlock();
+        }
+    }
+
+    private DuckDbAnalyticsReader analytics() {
+        try {
+            Path expected = DataLayout.factorsDir().resolve("values").resolve("panels")
+                .toAbsolutePath().normalize();
+            if (!root.toAbsolutePath().normalize().equals(expected)) return null;
+            var r = DuckDbAnalyticsReader.fromEnvironment();
+            return r != null && r.manifestReady() ? r : null;
+        } catch (Exception e) {
+            return null;
         }
     }
 

@@ -500,6 +500,81 @@ class AnalyticsExportTest(unittest.TestCase):
                 os.environ["HARNESS_ANALYTICS_DIR"] = old_ana
             analytics_read.reset_cache()
 
+    def test_custom_factor_panel_export_and_freshness(self):
+        import analytics_read
+        import duckdb
+        panels = self.root / "factors" / "values" / "panels"
+        key = "a" * 64
+        key_dir = panels / key
+        key_dir.mkdir(parents=True)
+        (key_dir / "2024-01-02.json").write_text(
+            json.dumps({"600519": 1.5, "000001": 2.0}) + "\n", encoding="utf-8")
+
+        out = self.root / "analytics_custom"
+        env = {**os.environ, "HARNESS_APP_DIR": str(self.app),
+               "HARNESS_DATA_DIR": str(self.root),
+               "HARNESS_ANALYTICS_DIR": str(out)}
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPTS / "analytics_export.py"),
+             "--out", str(out), "--datasets", "custom_factor_panel"],
+            env=env, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(2, manifest["datasets"]["custom_factor_panel"]["rowCount"])
+        dm = json.loads((out / "_manifest" / "custom_factor_panel.json").read_text(encoding="utf-8"))
+        self.assertEqual(["panel_key", "year"], dm["partitionBy"])
+        self.assertEqual("complete", dm["status"])
+        self.assertEqual(1, dm["partitionCount"])
+        self.assertTrue((out / "custom_factor_panel" / f"panel_key={key}" / "year=2024"
+                         / "part-00000.parquet").is_file())
+        con = duckdb.connect()
+        try:
+            rows = con.execute(
+                "SELECT panel_key, code, score FROM read_parquet(?, hive_partitioning=true) "
+                "ORDER BY code",
+                [str((out / "custom_factor_panel" / "**" / "*.parquet").as_posix())]).fetchall()
+        finally:
+            con.close()
+        self.assertEqual([(key, "000001", 2.0), (key, "600519", 1.5)],
+                         [(r[0], r[1], float(r[2])) for r in rows])
+
+        # 无变化增量跳过；新增日期后 stale
+        p2 = subprocess.run(
+            [sys.executable, str(SCRIPTS / "analytics_export.py"),
+             "--out", str(out), "--datasets", "custom_factor_panel"],
+            env=env, capture_output=True, text=True)
+        self.assertEqual(p2.returncode, 0, p2.stderr)
+        self.assertIn("skip custom_factor_panel: unchanged", p2.stdout)
+
+        old_app = os.environ.get("HARNESS_APP_DIR")
+        old_data = os.environ.get("HARNESS_DATA_DIR")
+        old_ana = os.environ.get("HARNESS_ANALYTICS_DIR")
+        try:
+            os.environ["HARNESS_APP_DIR"] = str(self.app)
+            os.environ["HARNESS_DATA_DIR"] = str(self.root)
+            os.environ["HARNESS_ANALYTICS_DIR"] = str(out)
+            analytics_read.reset_cache()
+            self.assertTrue(analytics_read.dataset_available("custom_factor_panel"))
+            (key_dir / "2024-01-03.json").write_text(
+                json.dumps({"600519": 2.5}) + "\n", encoding="utf-8")
+            analytics_read.reset_cache()
+            self.assertFalse(analytics_read.dataset_available("custom_factor_panel"),
+                             "custom_factor_panel 输出清单变化应 stale")
+        finally:
+            if old_app is None:
+                os.environ.pop("HARNESS_APP_DIR", None)
+            else:
+                os.environ["HARNESS_APP_DIR"] = old_app
+            if old_data is None:
+                os.environ.pop("HARNESS_DATA_DIR", None)
+            else:
+                os.environ["HARNESS_DATA_DIR"] = old_data
+            if old_ana is None:
+                os.environ.pop("HARNESS_ANALYTICS_DIR", None)
+            else:
+                os.environ["HARNESS_ANALYTICS_DIR"] = old_ana
+            analytics_read.reset_cache()
+
 
 if __name__ == "__main__":
     unittest.main()
