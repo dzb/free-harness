@@ -262,6 +262,39 @@ class ResearchParquetReadTest(unittest.TestCase):
                 os.environ["HARNESS_DATA_DIR"] = old_data
             analytics_read.reset_cache()
 
+    def test_daily_rows_reads_parquet_for_distribution_validation(self):
+        import analytics_read
+        old_app = os.environ.get("HARNESS_APP_DIR")
+        old_data = os.environ.get("HARNESS_DATA_DIR")
+        old_ana = os.environ.get("HARNESS_ANALYTICS_DIR")
+        try:
+            os.environ["HARNESS_APP_DIR"] = str(self.app)
+            os.environ["HARNESS_DATA_DIR"] = str(self.app)
+            os.environ["HARNESS_ANALYTICS_DIR"] = str(self.app / "analytics" / "v1")
+            analytics_read.reset_cache()
+            rows = analytics_read.daily_rows(self.start, self.end)
+            self.assertIsNotNone(rows)
+            self.assertTrue(rows)
+            self.assertEqual(7, len(rows[0]))
+            self.assertEqual(self.codes[0], rows[0][0])
+            self.assertTrue(self.start.isoformat() <= rows[0][1] <= self.end.isoformat())
+            codes = {r[0] for r in rows}
+            self.assertEqual(set(self.codes), codes)
+        finally:
+            if old_app is None:
+                os.environ.pop("HARNESS_APP_DIR", None)
+            else:
+                os.environ["HARNESS_APP_DIR"] = old_app
+            if old_data is None:
+                os.environ.pop("HARNESS_DATA_DIR", None)
+            else:
+                os.environ["HARNESS_DATA_DIR"] = old_data
+            if old_ana is None:
+                os.environ.pop("HARNESS_ANALYTICS_DIR", None)
+            else:
+                os.environ["HARNESS_ANALYTICS_DIR"] = old_ana
+            analytics_read.reset_cache()
+
 
 if __name__ == "__main__":
     unittest.main()

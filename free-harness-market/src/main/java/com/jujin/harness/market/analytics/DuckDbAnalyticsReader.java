@@ -2006,6 +2006,32 @@ public final class DuckDbAnalyticsReader {
     }
 
     // ═══════════════════════════════════════════════════════════════
+    // 股票主数据（stock_master Parquet，一次性全量装载）
+    // ═══════════════════════════════════════════════════════════════
+
+    public record StockMasterEntry(String code, String name, String market,
+                                   String exchange, String board, String area) {}
+
+    /** 全量股票主数据（按 code 升序）；数据集不可用返回 null。 */
+    public List<StockMasterEntry> stockMasterAll() {
+        if (!hasDataset("stock_master")) return null;
+        String sql = "SELECT code, name, market, exchange, board, area "
+            + "FROM read_parquet(?, hive_partitioning=true) ORDER BY code";
+        try (var lease = leaseConnection();
+             var ps = prepare(lease.connection, sql, parquetGlob("stock_master"));
+             var rs = ps.executeQuery()) {
+            var out = new ArrayList<StockMasterEntry>();
+            while (rs.next()) {
+                out.add(new StockMasterEntry(str(rs, 1), str(rs, 2), str(rs, 3),
+                    str(rs, 4), str(rs, 5), str(rs, 6)));
+            }
+            return out;
+        } catch (Exception e) {
+            throw new IllegalStateException("DuckDB stockMasterAll 失败: " + e.getMessage(), e);
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
     // 复权事件 / 行业分类（corporate_events / stock_enrichment /
     // stock_industry_history Parquet）
     // ═══════════════════════════════════════════════════════════════

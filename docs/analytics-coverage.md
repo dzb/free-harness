@@ -24,7 +24,7 @@
 | `corporate_events` | `CorporateEventStore.events/count` | **已切换**：优先读 `corporate_events` Parquet，失败/不可用回退 SQLite；`coverage` 账本与 `upsertEvents` 合并仍用 SQLite 真源 | 已完成 |
 | `stock_enrichment` | `StockEnrichmentStore.get/loadAll/count`（`StockInfoEnricher`/`SectorHeatService` 经此） | **已切换**：优先读 `stock_enrichment` Parquet，失败回退 SQLite；写路径仍 SQLite | 已完成 |
 | `stock_industry_history` | `IndustryHistoryStore.industryAt/snapshotAt/conceptHistory/coverage/fingerprintMaterial` | **已切换**：优先读 `stock_industry_history` Parquet（按 asOf 做 year 裁剪），失败回退 SQLite；写/导入仍 SQLite | 已完成 |
-| `stock_master` | `StockInfoIndex.loadFromDb()`（启动全量加载约 5.5k 行） | 导出但只有启动一次性全表装载，收益低；可作为 P2 低优先级对齐项 | P2 低 |
+| `stock_master` | `StockInfoIndex.loadFromDb()`（启动全量加载约 5.5k 行） | **已切换**：优先读 `stock_master` Parquet，失败/不可用回退 SQLite；仅启动一次性装载 | 已完成 |
 | `factor_panel` | `FactorPanelStore.load/exists` | **已切换**：优先读 `factor_panel` Parquet（marker 校验 calibration/universe；输出清单新鲜度通过才用，否则回退 JSONL.gz；写路径仍写 JSONL.gz）；`CustomFactorPanelStore` 仍读写自有 JSON 文件（未导出） | 已完成 |
 | `score_cache` | `ScoringSignalProvider` | **已切换**：标准策略评分缓存优先读 `score_cache` Parquet（含 `entryTimingScore` 与嵌套 JSON 字段）；写路径仍写 JSONL；`score-cache/custom/` 未导出继续文件读取 | 已完成 |
 | `trading_calendar` | 无 Java 表读取面（`TradingCalendar` 使用内置 CN 日历 + HiThink 同步；`trading_calendar` 供研究/SQL 使用） | 仅导出派生数据集，Java 无 SQLite 读取点 | 保持现状 |
@@ -60,7 +60,7 @@
 | 脚本 | 当前数据来源 | 结论 |
 |---|---|---|
 | `factor_ic_study.py`、`factor_neutral_ic.py`、`factor_portfolio_study.py`、`factor_exposure_report.py` | `analytics_read.py` 优先 Parquet（bars/panel/industry/index），失败回退 SQLite/gz | 已切换；仅保留 fallback |
-| `validate_distribution_proxy.py` | 直接 `sqlite3` 读 `kline_daily`（分钟线验证研究） | 可纳入 P2 可选切换（研究辅助脚本，非主链路） |
+| `validate_distribution_proxy.py` | `analytics_read.daily_rows` 优先 Parquet（原始 NONE 日线），失败回退 SQLite | 已切换 |
 | `walk_forward.py`、`ablation_runner.py` | 通过 HTTP API / runtime port 调应用 | 不直接读库，无需切换 |
 | `compare_backtests.py`、`pm_eval.py` | 读回测/评估输出 JSON/JSONL 文件 | 不直接读 SQLite，无需切换 |
 | `audit_data_consistency.py` | 直读 SQLite 全表做真源一致性审计 | **必须保留 SQLite**（审计真源，不能走派生层） |
@@ -76,5 +76,6 @@
    ——**已完成**：`DuckDbAnalyticsReader` 已实现对应方法并切换 `CorporateEventStore`、
    `StockEnrichmentStore`、`IndustryHistoryStore`（`SectorHeatService`/`StockInfoEnricher` 经 Store 生效）；
    SQLite 回退与采集账本保持不变。
-3. **低优先级/可选**：`StockInfoIndex.loadFromDb`（`stock_master` 一次性装载）、
-   `validate_distribution_proxy.py`；其余输出文件/账本读取保持现状并记录边界。
+3. ~~低优先级/可选：`StockInfoIndex.loadFromDb`（`stock_master` 一次性装载）、
+   `validate_distribution_proxy.py`~~ ——**已完成**（两处均优先走分析层，保留 SQLite 回退）。
+   其余输出文件/账本读取保持现状并记录边界。

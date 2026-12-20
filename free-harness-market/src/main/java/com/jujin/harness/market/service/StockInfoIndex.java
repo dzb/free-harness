@@ -5,6 +5,7 @@ import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.market.Exchange;
 import com.jujin.harness.market.http.HttpClientFacade;
 import com.jujin.harness.market.Market;
+import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.market.StockInfo;
 import com.jujin.harness.market.TickerResolver;
@@ -86,6 +87,7 @@ public final class StockInfoIndex {
     private final com.jujin.harness.market.store.UniverseHistoryStore history;
     /** null = 无库兼容模式（测试/离线工具，沿用 stocks.jsonl 读写）。 */
     private final Database db;
+    private final DuckDbAnalyticsReader analytics;
 
     /** 测试/无历史快照场景。 */
     public StockInfoIndex(com.jujin.harness.market.http.HttpClientFacade http) {
@@ -107,6 +109,7 @@ public final class StockInfoIndex {
         this.history = history;
         this.db = db;
         if (db != null) db.execute(MASTER_DDL);
+        this.analytics = db != null ? DuckDbAnalyticsReader.fromEnvironment(db) : null;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -404,32 +407,46 @@ public final class StockInfoIndex {
     // 内部 — 加载
     // ═══════════════════════════════════════════════════════════════
 
-    /** 从 stock_master 全量加载（生产主路径）。 */
+    /** 从 stock_master 全量加载（生产主路径：分析层 Parquet 优先，失败回退 SQLite）。 */
     private void loadFromDb() {
+        if (analytics != null) {
+            try {
+                var rows = analytics.stockMasterAll();
+                if (rows != null) {
+                    for (var r : rows) {
+                        addCoreEntry(r.code(), r.name(), r.market(), r.exchange(),
+                            r.board(), r.area());
+                    }
+                    return;
+                }
+            } catch (Exception e) {
+                LOG.warn("StockInfoIndex analytics stock_master failed, fallback sqlite: {}",
+                    e.getMessage());
+            }
+        }
         try {
             for (var r : db.query("SELECT code, name, market, exchange, board, area FROM "
                     + TABLE_MASTER).list(Row.class)) {
-                try {
-                    String code = r.asString("code");
-                    String name = r.asString("name");
-                    String marketStr = r.asString("market");
-                    if (code == null || name == null || marketStr == null) continue;
-                    Market market = Market.parse(marketStr);
-                    String exchangeStr = r.asString("exchange");
-                    String boardStr = r.asString("board");
-                    String area = r.asString("area");
-                    Exchange exchange = exchangeStr != null
-                        ? Exchange.valueOf(exchangeStr) : Exchange.detect(code);
-                    Board board = boardStr != null
-                        ? Board.valueOf(boardStr) : Board.detect(code);
-                    entries.add(new CoreEntry(code, name, market, exchange, board,
-                        area != null ? area : ""));
-                } catch (Exception e) {
-                    LOG.warn("Failed to parse stock_master entry: {}", e.getMessage());
-                }
+                addCoreEntry(r.asString("code"), r.asString("name"), r.asString("market"),
+                    r.asString("exchange"), r.asString("board"), r.asString("area"));
             }
         } catch (Exception e) {
             LOG.warn("Failed to read stock_master: {}", e.getMessage());
+        }
+    }
+
+    private void addCoreEntry(String code, String name, String marketStr,
+                              String exchangeStr, String boardStr, String area) {
+        if (code == null || name == null || marketStr == null) return;
+        try {
+            Market market = Market.parse(marketStr);
+            Exchange exchange = exchangeStr != null
+                ? Exchange.valueOf(exchangeStr) : Exchange.detect(code);
+            Board board = boardStr != null ? Board.valueOf(boardStr) : Board.detect(code);
+            entries.add(new CoreEntry(code, name, market, exchange, board,
+                area != null ? area : ""));
+        } catch (Exception e) {
+            LOG.warn("Failed to parse stock_master entry {}: {}", code, e.getMessage());
         }
     }
 

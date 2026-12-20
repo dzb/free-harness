@@ -51,6 +51,7 @@ class DuckDbAnalyticsReaderTest {
         Path ceDir23 = Files.createDirectories(root.resolve("corporate_events/year=2023"));
         Path ceDir24 = Files.createDirectories(root.resolve("corporate_events/year=2024"));
         Path seDir = Files.createDirectories(root.resolve("stock_enrichment"));
+        Path masterDir = Files.createDirectories(root.resolve("stock_master"));
         Path ihDir23 = Files.createDirectories(root.resolve("stock_industry_history/year=2023"));
         Path ihDir24 = Files.createDirectories(root.resolve("stock_industry_history/year=2024"));
         try (Connection c = DriverManager.getConnection("jdbc:duckdb:");
@@ -108,6 +109,13 @@ class DuckDbAnalyticsReaderTest {
                 + "'2024-01-01T00:00:00Z','2024-01-01T00:00:00Z')");
             st.execute("COPY se TO '" + seDir.resolve("part-00000.parquet").toString().replace("\\","/")
                 + "' (FORMAT PARQUET)");
+            st.execute("CREATE TABLE sm(market VARCHAR, code VARCHAR, name VARCHAR,"
+                + " exchange VARCHAR, board VARCHAR, area VARCHAR, updated_at VARCHAR)");
+            st.execute("INSERT INTO sm VALUES"
+                + " ('CN','600519','贵州茅台','SSE','MAIN','贵州','2024-01-01T00:00:00Z'),"
+                + " ('CN','000001','平安银行','SZSE','MAIN','深圳','2024-01-01T00:00:00Z')");
+            st.execute("COPY sm TO '" + masterDir.resolve("part-00000.parquet").toString().replace("\\","/")
+                + "' (FORMAT PARQUET)");
             st.execute("CREATE TABLE ih(market VARCHAR, code VARCHAR, industry VARCHAR,"
                 + " concept_tags VARCHAR, effective_date DATE, source VARCHAR, created_at VARCHAR)");
             st.execute("INSERT INTO ih VALUES"
@@ -129,6 +137,7 @@ class DuckDbAnalyticsReaderTest {
             new Part("corporate_events/year=2023/part-00000.parquet", 1),
             new Part("corporate_events/year=2024/part-00000.parquet", 1)));
         specs.put("stock_enrichment", List.of(new Part("stock_enrichment/part-00000.parquet", 1)));
+        specs.put("stock_master", List.of(new Part("stock_master/part-00000.parquet", 2)));
         specs.put("stock_industry_history", List.of(
             new Part("stock_industry_history/year=2023/part-00000.parquet", 1),
             new Part("stock_industry_history/year=2024/part-00000.parquet", 1)));
@@ -690,6 +699,42 @@ class DuckDbAnalyticsReaderTest {
                 assertEquals("2023-01-01", history.coverage().get("replayFrom"));
                 assertEquals("2024-01-01", history.coverage().get("replayTo"));
                 assertTrue(history.fingerprintMaterial(Market.CN).contains("600519|2024-01-01|白酒|"));
+            } finally {
+                db.close();
+            }
+        } finally {
+            DuckDbAnalyticsReader.resetSharedCache();
+            for (var e : old.entrySet()) {
+                if (e.getValue() == null) System.clearProperty(e.getKey());
+                else System.setProperty(e.getKey(), e.getValue());
+            }
+        }
+    }
+
+    @Test
+    void stockMasterLoadsFromParquetThroughStockInfoIndex() throws Exception {
+        var old = new LinkedHashMap<String, String>();
+        for (String k : keys) old.put(k, System.getProperty(k));
+        try {
+            Path app = writeParquetFixture();
+            applyProps(app, "true");
+            DuckDbAnalyticsReader.resetSharedCache();
+            var db = emptyDb();
+            try {
+                var history = new com.jujin.harness.market.store.UniverseHistoryStore(db);
+                var index = new com.jujin.harness.market.service.StockInfoIndex(null, history, db);
+                index.ensureLoaded();
+                assertEquals(2, index.size(), "空 SQLite 下应从 stock_master Parquet 装载");
+                var id = index.getIdentity("600519");
+                assertNotNull(id);
+                assertEquals("贵州茅台", id.name());
+                var core = index.getCore(id);
+                assertNotNull(core);
+                assertEquals(com.jujin.harness.market.Exchange.SSE, core.exchange());
+                assertEquals(com.jujin.harness.market.Board.MAIN, core.board());
+                assertEquals("贵州", core.area());
+                assertTrue(index.allCnCodes().contains("600519"));
+                assertTrue(index.allCnCodes().contains("000001"));
             } finally {
                 db.close();
             }

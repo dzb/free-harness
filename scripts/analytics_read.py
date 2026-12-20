@@ -399,6 +399,33 @@ def index_closes(code: str, day: date, limit: int = 60):
     return rows
 
 
+def daily_rows(start: date, end: date):
+    """原始日线（NONE 口径）行，供 validate_distribution_proxy 等日线形态研究使用。
+    返回 [(code, 'YYYY-MM-DD', open, high, low, close, volume), ...]；分析层不可用返回 None。
+    """
+    g = _parquet_glob("kline_daily")
+    if not g:
+        return None
+    sql = (
+        f"SELECT code, CAST(trade_date AS DATE), open, high, low, close, volume"
+        f" FROM read_parquet('{g}', hive_partitioning=true)"
+        " WHERE market = 'CN' AND trade_date BETWEEN CAST(? AS DATE) AND CAST(? AS DATE)"
+        " AND year BETWEEN ? AND ?"
+        " ORDER BY code, trade_date")
+    try:
+        rows = _query(sql, (start.isoformat(), end.isoformat(), start.year, end.year))
+    except Exception as e:
+        print(f"[analytics_read] daily_rows failed, fallback sqlite: {e}", file=sys.stderr)
+        return None
+    if rows is None:
+        return None
+    out = []
+    for code, d, op, hi, lo, cl, vol in rows:
+        ds = d.isoformat() if hasattr(d, "isoformat") else str(d)[:10]
+        out.append((code, ds, op, hi, lo, cl, vol))
+    return out
+
+
 def current_industry_map():
     g = _parquet_glob("stock_enrichment")
     if not g:
