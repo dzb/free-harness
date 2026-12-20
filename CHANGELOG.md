@@ -41,6 +41,10 @@
 - TOCTOU：`ChatAttachments.load` 记录 `fileKey/size`，`extractText/imageDataUrl` 用 NOFOLLOW 单次原子打开 channel + 打开前后 fileKey 校验 + 20MB 流式上限，拒绝 symlink/路径替换/超限；Javadoc 明确缩小窗口而非抵抗同用户原地改写。
 - 新增回归：`B6D1D2RegressionTest`、`B6D13ApiAuthRegressionTest`、`B6ToctouAttachmentsRegressionTest`、`test_clean_env_independent.py` 等；reviewer 确认 P1 全清。
 
+## Unreleased — jeno 0.3.22 构建链
+
+- CI（`ci.yml`/`live-release.yml`）、`build.sh` 最低版本、README/AGENTS 升至 jeno 0.3.22（最新发布版；本地已用 0.3.22 全量回归通过）。CI 仍显式钉版本并随 PR 更新，不自动追踪 latest。
+
 ## Unreleased — jeno 0.3.19 构建链
 
 - 构建链升级到 jeno 0.3.19（lockfile v4）；8 个测试模块显式声明
