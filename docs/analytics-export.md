@@ -25,6 +25,7 @@ analytics/v1/
   factor_panel/panel_version=v9/lag=lag90/revision=r2/year=2024/part-00000.parquet
   score_cache/strategy_id=aigu2/cache_version=v12/profile_fp=.../cache_variant=base/year=2024/part-00000.parquet
   custom_factor_panel/panel_key=<sha256>/year=2024/part-00000.parquet
+  minute_bars/period=m15/year=2024/part-00000.parquet
   _manifest/
     kline_daily.json
     ...
@@ -50,6 +51,7 @@ analytics/v1/
 | `factor_panel` | `panel_version, lag, revision, year` | 因子面板（原 `outputs/factor-panel/**/*.jsonl.gz`）：`trade_date, code, lq, st, bse, vg, mg, m20v, m20, m20s, growthReason, factors`；`factors` 为嵌套 STRUCT（字段随面板版本并集） |
 | `score_cache` | `strategy_id, cache_version, profile_fp, cache_variant, year` | 评分缓存（原 `outputs/score-cache/*.jsonl`）：按文件名解析策略/版本/画像指纹/变体/日期，字段含 `code,name,industry`、各评分列（含 `entryTimingScore`）与嵌套 JSON 列 `valuationFactorsJson/scoreCoverageJson/missingFactorsJson/factorContributionsJson` |
 | `custom_factor_panel` | `panel_key, year` | 自定义因子面板（原 `factors/values/panels/<64hex>/<YYYY-MM-DD>.json`）：`trade_date, code, score`；`panel_key` 为 `CustomFactorPanelStore` 的面板 key 目录哈希 |
+| `minute_bars` | `period, year` | 分钟线（原 `store/minute/{period}/{code}/{YYYY-MM-DD}.jsonl.gz`）：`trade_date, code, time, open, high, low, close, volume, turnover_pct` |
 
 **不在导出时固化 QFQ**：只导出 raw + `factor_daily`，前复权在 DuckDB 查询侧按
 `raw(t) * f(t) / f(asOf)` 计算（与 `KLineStore` 同一口径）。
@@ -144,6 +146,8 @@ Java 侧通过 `free-harness-market` 的 `DuckDbAnalyticsReader` 读取分析层
     文件；自定义画像 `score-cache/custom/` 不在 v1 导出仍走文件
   - 自定义因子面板：`CustomFactorPanelStore.read/has` 优先读 `custom_factor_panel` Parquet，
     输出清单 stale/失败回退 JSON 文件；写/清理仍走原文件路径
+  - 分钟线：`MinuteStore.load/dates` 优先读 `minute_bars` Parquet；输出清单 stale/失败回退
+    原 `.jsonl.gz` 文件，写入/合并仍以文件真源为准
   - `FundamentalsStore.queryRows` / `loadAllRows` / `queryHistory` / `query`
   - `IndexKLineStore.query` / `latestDate`
 - 覆盖链路：因子运行（`MarketFactorDataProvider` → KLineStore/FundamentalsStore/AdjustmentFactorStore，
@@ -302,7 +306,8 @@ Parquet（写接口、账本、运维元数据仍走 SQLite；读取失败自动
     `kline_index`）；
   - 面板/评分缓存（outputs 数据集）：`sourceFingerprint` 来自 `outputs` 文件清单
     （`factor-panel/**` 且相对路径 4 段的 `YYYY-MM-DD.jsonl.gz`，`score-cache/*.jsonl`
-    匹配命名规则，或 `factors/values/panels/<64hex>/YYYY-MM-DD.json`；`rows`=文件数、
+    匹配命名规则，`factors/values/panels/<64hex>/YYYY-MM-DD.json`，或
+    `store/minute/{period}/{code}/YYYY-MM-DD.jsonl.gz`；`rows`=文件数、
     `watermark`=最新日期、`extra`=按相对路径排序的 `rel|size|mtime_ns` 的 SHA-256）；
     输出根目录缺失时视为无法校验（保持可用），
     目录存在但文件增删改则判定 stale。Java/Python 使用同一算法。
@@ -461,7 +466,7 @@ Parquet（写接口、账本、运维元数据仍走 SQLite；读取失败自动
    - 全局指纹变化时按年计算新指纹，逐分区比较：指纹相同且旧文件大小匹配 → 硬链接（失败回退复制）复用；变化/新增年份只按年导出；已删除年份从新目录剔除；若仅全局指纹变化（如覆盖账本 `updated_at` 变化而数据未变），仅更新 manifest 的 `sourceFingerprint/generatedAt` 不换 Parquet；
    - 变化年份 ≤2 时按年扫描导出，≥3 时仍走单次扫描临时 Parquet 再拆分。
 3. **派生数据集**（`kline_weekly`、`kline_monthly`、`trading_calendar`）：源指纹未变直接跳过；变化时整数据集重导（周/月线跨年边界与 20 根门槛依赖全历史，不做局部年复用）。
-4. **输出型数据集**（`factor_panel`、`score_cache`）：
+4. **输出型数据集**（`factor_panel`、`score_cache`、`custom_factor_panel`、`minute_bars`）：
    - 新增源文件清单 `sourceFingerprint`（文件相对路径 + size + mtime_ns 的 SHA-256、文件数、最新日期）；清单一致且旧 Parquet 有效时整数据集跳过；
    - 清单变化时仍读取当前输出文件生成 `_all.parquet`，但按分区 data hash 复用未变化组合的旧 Parquet（硬链接/复制），只重写内容变化的 `panel_version/lag/revision/year` 或 `strategy_id/cache_version/profile_fp/cache_variant/year` 分区。
 5. **安全回退**：旧版 manifest 缺少分区 `sourceFingerprint`、分区文件缺失/大小不符时自动视为需要重导；`--full` 强制全量；`_assert_raw_kline` 守卫、原子目录替换与 manifest 原子写规则不变。

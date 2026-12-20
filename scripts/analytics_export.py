@@ -35,7 +35,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from harness_layout import app_data_dir, factors_dir, market_db, outputs_dir  # noqa: E402
+from harness_layout import app_data_dir, data_root, factors_dir, market_db, outputs_dir  # noqa: E402
 
 GENERATOR_VERSION = "analytics-export-v1"
 LAYER_VERSION = 1
@@ -223,7 +223,7 @@ DATASETS: dict[str, dict] = {
     },
 }
 
-OUTPUT_DATASETS = ["factor_panel", "score_cache", "custom_factor_panel"]
+OUTPUT_DATASETS = ["factor_panel", "score_cache", "custom_factor_panel", "minute_bars"]
 DEFAULT_DATASETS = list(DATASETS.keys()) + OUTPUT_DATASETS
 
 
@@ -1135,6 +1135,99 @@ def _export_custom_factor_panel(con, factors_root: Path, out: Path,
             incremental=incremental)
 
 
+MINUTE_PERIODS = {"m1", "m5", "m15", "m30", "m60"}
+
+
+def _minute_files(minute_root: Path) -> list[Path]:
+    """分钟线源文件：store/minute/{period}/{code}/{YYYY-MM-DD}.jsonl.gz。"""
+    if not minute_root.is_dir():
+        return []
+    out = []
+    try:
+        for pdir in minute_root.iterdir():
+            if not pdir.is_dir() or pdir.name not in MINUTE_PERIODS:
+                continue
+            for cdir in pdir.iterdir():
+                if not cdir.is_dir():
+                    continue
+                for p in cdir.glob("*.jsonl.gz"):
+                    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}[.]jsonl[.]gz$", p.name):
+                        continue
+                    out.append(p)
+    except OSError:
+        return []
+    return sorted(out)
+
+
+def _export_minute_bars(con, minute_root: Path, out: Path,
+                        files: list[Path] | None = None,
+                        previous_manifest: dict | None = None,
+                        source_fingerprint: dict | None = None,
+                        incremental: bool = True) -> dict | None:
+    files = files if files is not None else _minute_files(minute_root)
+    if not files:
+        return None
+    import gzip
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="minute-export-") as tmp:
+        ndjson = Path(tmp) / "rows.jsonl"
+        n = 0
+        with ndjson.open("w", encoding="utf-8") as fh:
+            for p in files:
+                rel = p.relative_to(minute_root)
+                period = rel.parts[0]
+                code = rel.parts[1]
+                day = p.name[:-len(".jsonl.gz")]
+                try:
+                    with gzip.open(p, "rt", encoding="utf-8") as gz:
+                        for line in gz:
+                            if not line.strip():
+                                continue
+                            try:
+                                o = json.loads(line)
+                                t = str(o.get("t") or "")
+                                if len(t) < 5:
+                                    continue
+                                op, hi, lo, cl = (float(o.get(k)) for k in ("o", "h", "l", "c"))
+                                vol = int(o.get("v") or 0)
+                                turnover = float(o.get("to") or 0.0)
+                                fh.write(json.dumps({
+                                    "period": period, "code": code, "trade_date": day,
+                                    "year": int(day[:4]), "time": t[:5],
+                                    "open": op, "high": hi, "low": lo, "close": cl,
+                                    "volume": vol, "turnover_pct": turnover,
+                                }, ensure_ascii=False) + "\n")
+                                n += 1
+                            except Exception:
+                                continue
+                except Exception as e:
+                    print(f"[analytics-export] skip bad minute file {p}: {e}", file=sys.stderr)
+                    continue
+        if n == 0:
+            return None
+        literal = _sql_literal(ndjson.resolve().as_posix())
+        select_sql = (
+            "SELECT period, code, CAST(trade_date AS DATE) AS trade_date,"
+            " CAST(year AS INTEGER) AS year,"
+            " CAST(time AS VARCHAR) AS time,"
+            " CAST(open AS DOUBLE) AS open,"
+            " CAST(high AS DOUBLE) AS high, CAST(low AS DOUBLE) AS low,"
+            " CAST(close AS DOUBLE) AS close, CAST(volume AS BIGINT) AS volume,"
+            " CAST(turnover_pct AS DOUBLE) AS turnover_pct"
+            f" FROM read_json_auto({literal}, format='newline_delimited')"
+        )
+        wm_sql = (
+            "SELECT MAX(CAST(trade_date AS DATE))"
+            f" FROM read_json_auto({literal}, format='newline_delimited')"
+        )
+        return _parquet_partitions_manifest(
+            con, out, "minute_bars", select_sql, ["period", "year"],
+            watermark_sql=wm_sql, source_files=len(files),
+            source_fingerprint=source_fingerprint,
+            previous_manifest=previous_manifest,
+            incremental=incremental)
+
+
 def _assert_raw_kline(db: Path, tables: set[str]) -> None:
     """P0：分析层只接受 raw（adjust=NONE）日线；存量 QFQ/HFQ 双轨行会让查询侧二次复权。"""
     if "kline_daily" not in tables:
@@ -1213,11 +1306,16 @@ def export(db: Path, out: Path, datasets: list[str] | None = None,
                     files = _score_cache_files(outputs)
                     base = outputs / "score-cache"
                     date_re = re.compile(r"_(\d{4}-\d{2}-\d{2})[.]jsonl$")
-                else:
+                elif name == "custom_factor_panel":
                     factors_root = factors_dir()
                     files = _custom_panel_files(factors_root)
                     base = factors_root / "values" / "panels"
                     date_re = re.compile(r"(\d{4}-\d{2}-\d{2})[.]json$")
+                else:
+                    minute_root = data_root() / "store" / "minute"
+                    files = _minute_files(minute_root)
+                    base = minute_root
+                    date_re = re.compile(r"(\d{4}-\d{2}-\d{2})[.]jsonl[.]gz$")
                 if not files:
                     print(f"[analytics-export] skip {name}: 源文件缺失", file=sys.stderr)
                     continue
@@ -1236,9 +1334,13 @@ def export(db: Path, out: Path, datasets: list[str] | None = None,
                     ds_manifest = _export_score_cache(
                         con, outputs, out, files=files, previous_manifest=prev_manifest,
                         source_fingerprint=current_fp, incremental=incremental)
-                else:
+                elif name == "custom_factor_panel":
                     ds_manifest = _export_custom_factor_panel(
                         con, factors_root, out, files=files, previous_manifest=prev_manifest,
+                        source_fingerprint=current_fp, incremental=incremental)
+                else:
+                    ds_manifest = _export_minute_bars(
+                        con, minute_root, out, files=files, previous_manifest=prev_manifest,
                         source_fingerprint=current_fp, incremental=incremental)
                 if ds_manifest is None:
                     print(f"[analytics-export] skip {name}: 源文件缺失/无有效行", file=sys.stderr)

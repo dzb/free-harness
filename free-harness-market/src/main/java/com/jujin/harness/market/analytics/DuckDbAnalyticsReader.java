@@ -8,6 +8,8 @@ import com.jujin.freeway.db.Row;
 import com.jujin.harness.kernel.DataLayout;
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
+import com.jujin.harness.market.minute.MinuteBar;
+import com.jujin.harness.market.minute.MinutePeriod;
 import com.jujin.harness.market.store.AdjustmentFactorStore;
 import com.jujin.harness.market.store.CorporateEventStore;
 import com.jujin.harness.market.store.FinDataEntity;
@@ -79,7 +81,7 @@ public final class DuckDbAnalyticsReader {
         "kline_daily", "kline_index", "factor_daily", "kline_weekly", "kline_monthly",
         "fin_data_versions", "corporate_events", "stock_master", "stock_enrichment",
         "stock_industry_history", "universe_history", "trading_calendar",
-        "factor_panel", "score_cache", "custom_factor_panel");
+        "factor_panel", "score_cache", "custom_factor_panel", "minute_bars");
     private static final AnalyticsMetrics METRICS = new AnalyticsMetrics();
 
     private static final class DatasetMetrics {
@@ -204,10 +206,15 @@ public final class DuckDbAnalyticsReader {
     private static final Pattern CUSTOM_PANEL_DATE =
         Pattern.compile("(\\d{4}-\\d{2}-\\d{2})\\.json$");
     private static final Pattern KEY_DIR_NAME = Pattern.compile("[0-9a-f]{64}");
+    private static final Pattern MINUTE_NAME =
+        Pattern.compile("\\d{4}-\\d{2}-\\d{2}\\.jsonl\\.gz$");
+    private static final Pattern MINUTE_DATE =
+        Pattern.compile("(\\d{4}-\\d{2}-\\d{2})\\.jsonl\\.gz$");
+    private static final Pattern MINUTE_PERIOD_DIR = Pattern.compile("m1|m5|m15|m30|m60");
 
     private static boolean isOutputDataset(String dataset) {
         return "factor_panel".equals(dataset) || "score_cache".equals(dataset)
-            || "custom_factor_panel".equals(dataset);
+            || "custom_factor_panel".equals(dataset) || "minute_bars".equals(dataset);
     }
 
     private record OutputFile(String rel, long size, long mtimeNanos, String date) {}
@@ -217,19 +224,37 @@ public final class DuckDbAnalyticsReader {
         Path base;
         boolean factorPanel = "factor_panel".equals(dataset);
         boolean customPanel = "custom_factor_panel".equals(dataset);
+        boolean minuteBars = "minute_bars".equals(dataset);
         if (factorPanel) {
             base = outputs.resolve("factor-panel");
         } else if ("score_cache".equals(dataset)) {
             base = outputs.resolve("score-cache");
         } else if (customPanel) {
             base = DataLayout.factorsDir().resolve("values").resolve("panels");
+        } else if (minuteBars) {
+            base = DataLayout.dataRoot().resolve("store/minute");
         } else {
             return null;
         }
         if (!Files.isDirectory(base)) return null; // 源目录缺失 → 无法校验（保持可用）
         var files = new ArrayList<OutputFile>();
         try {
-            if (customPanel) {
+            if (minuteBars) {
+                try (var walk = Files.walk(base, 4)) {
+                    for (Path p : walk.filter(Files::isRegularFile).toList()) {
+                        String name = p.getFileName().toString();
+                        if (!MINUTE_NAME.matcher(name).matches()) continue;
+                        Path rel = base.relativize(p);
+                        if (rel.getNameCount() != 3) continue;
+                        if (!MINUTE_PERIOD_DIR.matcher(rel.getName(0).toString()).matches()) continue;
+                        Matcher dm = MINUTE_DATE.matcher(name);
+                        String date = dm.find() ? dm.group(1) : null;
+                        files.add(new OutputFile(rel.toString().replace('\\', '/'),
+                            Files.size(p), Files.getLastModifiedTime(p).to(TimeUnit.NANOSECONDS),
+                            date));
+                    }
+                }
+            } else if (customPanel) {
                 try (var walk = Files.walk(base, 3)) {
                     for (Path p : walk.filter(Files::isRegularFile).toList()) {
                         String name = p.getFileName().toString();
@@ -2281,6 +2306,55 @@ public final class DuckDbAnalyticsReader {
             return List.copyOf(tags);
         } catch (Exception e) {
             return List.of();
+        }
+    }
+
+    /** 某代码某日分钟线（按时间升序）；数据集不可用返回 null。 */
+    public List<MinuteBar> minuteBars(String code, MinutePeriod period, LocalDate date) {
+        if (!hasDataset("minute_bars")) return null;
+        String sql = "SELECT time, open, high, low, close, volume, turnover_pct "
+            + "FROM read_parquet(?, hive_partitioning=true) "
+            + "WHERE period = ? AND code = ? AND trade_date = CAST(? AS DATE) AND year = ? "
+            + "ORDER BY time";
+        try (var lease = leaseConnection();
+             var ps = prepare(lease.connection, sql, parquetGlob("minute_bars"),
+                 period.key(), code, date.toString(), date.getYear());
+             var rs = ps.executeQuery()) {
+            var out = new ArrayList<MinuteBar>();
+            while (rs.next()) {
+                String t = str(rs, 1);
+                if (t == null || t.length() < 5) continue;
+                try {
+                    out.add(new MinuteBar(date, java.time.LocalTime.parse(t.substring(0, 5)),
+                        dec(rs, 2), dec(rs, 3), dec(rs, 4), dec(rs, 5),
+                        lng(rs, 6), dbl(rs, 7)));
+                } catch (Exception ignored) {
+                    // 非法时间行跳过
+                }
+            }
+            return out;
+        } catch (Exception e) {
+            throw new IllegalStateException("DuckDB minuteBars 失败: " + e.getMessage(), e);
+        }
+    }
+
+    /** 某代码某周期已落盘分钟线交易日（升序）；数据集不可用返回 null。 */
+    public List<LocalDate> minuteDates(String code, MinutePeriod period) {
+        if (!hasDataset("minute_bars")) return null;
+        String sql = "SELECT DISTINCT trade_date FROM read_parquet(?, hive_partitioning=true) "
+            + "WHERE period = ? AND code = ? ORDER BY trade_date";
+        try (var lease = leaseConnection();
+             var ps = prepare(lease.connection, sql, parquetGlob("minute_bars"),
+                 period.key(), code);
+             var rs = ps.executeQuery()) {
+            var out = new ArrayList<LocalDate>();
+            while (rs.next()) {
+                LocalDate d = date(rs, 1);
+                if (d != null) out.add(d);
+            }
+            return out;
+        } catch (Exception e) {
+            throw new IllegalStateException("DuckDB minuteDates 失败: " + e.getMessage(), e);
         }
     }
 

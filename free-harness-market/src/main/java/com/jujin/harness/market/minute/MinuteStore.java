@@ -3,6 +3,7 @@ package com.jujin.harness.market.minute;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.kernel.DataLayout;
+import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import com.jujin.harness.market.TickerNormalizer;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -81,6 +82,20 @@ public final class MinuteStore {
         if (!enabled || period == null || date == null) return List.of();
         String c = TickerNormalizer.normalize(code);
         if (c.isEmpty()) return List.of();
+        var reader = analytics();
+        if (reader != null) {
+            try {
+                var bars = reader.minuteBars(c, period, date);
+                if (bars != null) return bars;
+            } catch (Exception e) {
+                LOG.warn("MinuteStore: 分析层读取失败，回退文件 {} {} {}: {}",
+                    c, period.key(), date, e.getMessage());
+            }
+        }
+        return loadFromFile(c, period, date);
+    }
+
+    private List<MinuteBar> loadFromFile(String c, MinutePeriod period, LocalDate date) {
         Path f = file(c, period, date);
         if (!Files.isRegularFile(f)) return List.of();
         var rows = new ArrayList<MinuteBar>();
@@ -101,11 +116,33 @@ public final class MinuteStore {
         return rows;
     }
 
+    private DuckDbAnalyticsReader analytics() {
+        try {
+            Path expected = DataLayout.dataRoot().resolve("store/minute")
+                .toAbsolutePath().normalize();
+            if (!root.toAbsolutePath().normalize().equals(expected)) return null;
+            var r = DuckDbAnalyticsReader.fromEnvironment();
+            return r != null && r.manifestReady() ? r : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /** 已落盘的交易日（升序）。 */
     public List<LocalDate> dates(String code, MinutePeriod period) {
         if (!enabled || period == null) return List.of();
         String c = TickerNormalizer.normalize(code);
         if (c.isEmpty()) return List.of();
+        var reader = analytics();
+        if (reader != null) {
+            try {
+                var ds = reader.minuteDates(c, period);
+                if (ds != null) return ds;
+            } catch (Exception e) {
+                LOG.warn("MinuteStore: 分析层 dates 失败，回退目录 {} {}: {}",
+                    c, period.key(), e.getMessage());
+            }
+        }
         Path dir = root.resolve(period.key()).resolve(c);
         if (!Files.isDirectory(dir)) return List.of();
         var out = new ArrayList<LocalDate>();
@@ -155,7 +192,7 @@ public final class MinuteStore {
                              List<MinuteBar> fresh) throws Exception {
         Path f = file(code, period, date);
         var merged = new TreeMap<Integer, MinuteBar>();
-        for (MinuteBar b : load(code, period, date)) merged.put(b.hhmm(), b);
+        for (MinuteBar b : loadFromFile(code, period, date)) merged.put(b.hhmm(), b);
         for (MinuteBar b : fresh) merged.put(b.hhmm(), b);
         if (merged.isEmpty()) return false;
 

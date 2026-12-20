@@ -86,6 +86,22 @@ def _current_output_source_fingerprint(dataset: str):
                     continue
                 files.append(p)
         date_re = __import__("re").compile(r"(\d{4}-\d{2}-\d{2})[.]json$")
+    elif dataset == "minute_bars":
+        base = data_root() / "store" / "minute"
+        if not base.is_dir():
+            return None
+        files = []
+        for pdir in sorted(base.iterdir()):
+            if not pdir.is_dir() or pdir.name not in {"m1", "m5", "m15", "m30", "m60"}:
+                continue
+            for cdir in pdir.iterdir():
+                if not cdir.is_dir():
+                    continue
+                for p in cdir.glob("*.jsonl.gz"):
+                    if __import__("re").fullmatch(r"\d{4}-\d{2}-\d{2}[.]jsonl[.]gz$", p.name):
+                        files.append(p)
+        files.sort()
+        date_re = __import__("re").compile(r"(\d{4}-\d{2}-\d{2})[.]jsonl[.]gz$")
     else:
         return None
     entries = []
@@ -105,7 +121,7 @@ def _current_output_source_fingerprint(dataset: str):
 
 def _current_source_fingerprint(dataset: str):
     """与 analytics_export.py / Java 读取侧同 SQL：当前 market.db 的源表指纹。"""
-    if dataset in ("factor_panel", "score_cache", "custom_factor_panel"):
+    if dataset in ("factor_panel", "score_cache", "custom_factor_panel", "minute_bars"):
         return _current_output_source_fingerprint(dataset)
     db = market_db()
     if not db.is_file():

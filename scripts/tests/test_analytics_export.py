@@ -575,6 +575,77 @@ class AnalyticsExportTest(unittest.TestCase):
                 os.environ["HARNESS_ANALYTICS_DIR"] = old_ana
             analytics_read.reset_cache()
 
+    def test_minute_bars_export_and_freshness(self):
+        import analytics_read
+        import duckdb
+        minute_dir = self.root / "store" / "minute" / "m15" / "600519"
+        minute_dir.mkdir(parents=True)
+        src = minute_dir / "2024-01-02.jsonl.gz"
+        with gzip.open(src, "wt", encoding="utf-8") as f:
+            f.write(json.dumps({"t": "09:30", "o": 10, "h": 10.2, "l": 9.9,
+                                "c": 10.1, "v": 100, "to": 0.5}) + "\n")
+            f.write(json.dumps({"t": "09:45", "o": 10.1, "h": 10.3, "l": 10.0,
+                                "c": 10.2, "v": 200}) + "\n")
+
+        out = self.root / "analytics_minute"
+        env = {**os.environ, "HARNESS_APP_DIR": str(self.app),
+               "HARNESS_DATA_DIR": str(self.root),
+               "HARNESS_ANALYTICS_DIR": str(out)}
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPTS / "analytics_export.py"),
+             "--out", str(out), "--datasets", "minute_bars"],
+            env=env, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(2, manifest["datasets"]["minute_bars"]["rowCount"])
+        dm = json.loads((out / "_manifest" / "minute_bars.json").read_text(encoding="utf-8"))
+        self.assertEqual(["period", "year"], dm["partitionBy"])
+        self.assertEqual(1, dm["partitionCount"])
+        con = duckdb.connect()
+        try:
+            rows = con.execute(
+                "SELECT period, code, trade_date, time, open, close, volume, turnover_pct "
+                "FROM read_parquet(?, hive_partitioning=true) ORDER BY time",
+                [str((out / "minute_bars" / "**" / "*.parquet").as_posix())]).fetchall()
+        finally:
+            con.close()
+        self.assertEqual(2, len(rows))
+        first = (rows[0][0], rows[0][1], rows[0][2].isoformat() if hasattr(rows[0][2], "isoformat") else str(rows[0][2]), str(rows[0][3])[:5])
+        self.assertEqual(("m15", "600519", "2024-01-02", "09:30"), first)
+        self.assertAlmostEqual(10.1, float(rows[0][5]))
+        self.assertEqual(200, int(rows[1][6]))
+        self.assertAlmostEqual(0.0, float(rows[1][7]))
+
+        old_app = os.environ.get("HARNESS_APP_DIR")
+        old_data = os.environ.get("HARNESS_DATA_DIR")
+        old_ana = os.environ.get("HARNESS_ANALYTICS_DIR")
+        try:
+            os.environ["HARNESS_APP_DIR"] = str(self.app)
+            os.environ["HARNESS_DATA_DIR"] = str(self.root)
+            os.environ["HARNESS_ANALYTICS_DIR"] = str(out)
+            analytics_read.reset_cache()
+            self.assertTrue(analytics_read.dataset_available("minute_bars"))
+            with gzip.open(minute_dir / "2024-01-03.jsonl.gz", "wt", encoding="utf-8") as f:
+                f.write(json.dumps({"t": "09:30", "o": 11, "h": 11, "l": 11,
+                                    "c": 11, "v": 10}) + "\n")
+            analytics_read.reset_cache()
+            self.assertFalse(analytics_read.dataset_available("minute_bars"),
+                             "minute_bars 输出清单变化应 stale")
+        finally:
+            if old_app is None:
+                os.environ.pop("HARNESS_APP_DIR", None)
+            else:
+                os.environ["HARNESS_APP_DIR"] = old_app
+            if old_data is None:
+                os.environ.pop("HARNESS_DATA_DIR", None)
+            else:
+                os.environ["HARNESS_DATA_DIR"] = old_data
+            if old_ana is None:
+                os.environ.pop("HARNESS_ANALYTICS_DIR", None)
+            else:
+                os.environ["HARNESS_ANALYTICS_DIR"] = old_ana
+            analytics_read.reset_cache()
+
 
 if __name__ == "__main__":
     unittest.main()
