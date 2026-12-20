@@ -16,6 +16,7 @@ import com.jujin.harness.market.store.KLineStore;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.math.RoundingMode;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,8 +40,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -186,6 +190,87 @@ public final class DuckDbAnalyticsReader {
         return System.getProperty(DIR_PROP) != null && !System.getProperty(DIR_PROP).isBlank()
             ? Path.of(System.getProperty(DIR_PROP)).toAbsolutePath().normalize()
             : DataLayout.analyticsDir();
+    }
+
+    private static final Pattern PANEL_NAME = Pattern.compile("\\d{4}-\\d{2}-\\d{2}\\.jsonl\\.gz$");
+    private static final Pattern PANEL_DATE = Pattern.compile("(\\d{4}-\\d{2}-\\d{2})\\.jsonl\\.gz$");
+    private static final Pattern SCORE_NAME =
+        Pattern.compile(".+_v\\d+_.+_\\d{4}-\\d{2}-\\d{2}\\.jsonl$");
+    private static final Pattern SCORE_DATE = Pattern.compile("_(\\d{4}-\\d{2}-\\d{2})\\.jsonl$");
+
+    private static boolean isOutputDataset(String dataset) {
+        return "factor_panel".equals(dataset) || "score_cache".equals(dataset);
+    }
+
+    private record OutputFile(String rel, long size, long mtimeNanos, String date) {}
+
+    private Fp currentOutputFingerprint(String dataset) {
+        Path outputs = DataLayout.outputsDir();
+        Path base;
+        boolean factorPanel = "factor_panel".equals(dataset);
+        if (factorPanel) {
+            base = outputs.resolve("factor-panel");
+        } else if ("score_cache".equals(dataset)) {
+            base = outputs.resolve("score-cache");
+        } else {
+            return null;
+        }
+        if (!Files.isDirectory(base)) return null; // 源目录缺失 → 无法校验（保持可用）
+        var files = new ArrayList<OutputFile>();
+        try {
+            if (factorPanel) {
+                try (var walk = Files.walk(base, 5)) {
+                    for (Path p : walk.filter(Files::isRegularFile).toList()) {
+                        String name = p.getFileName().toString();
+                        if (!PANEL_NAME.matcher(name).matches()) continue;
+                        Path rel = base.relativize(p);
+                        if (rel.getNameCount() != 4) continue;
+                        Matcher dm = PANEL_DATE.matcher(name);
+                        String date = dm.find() ? dm.group(1) : null;
+                        files.add(new OutputFile(rel.toString().replace('\\', '/'),
+                            Files.size(p), Files.getLastModifiedTime(p).to(TimeUnit.NANOSECONDS),
+                            date));
+                    }
+                }
+            } else {
+                try (var list = Files.list(base)) {
+                    for (Path p : list.filter(Files::isRegularFile).toList()) {
+                        String name = p.getFileName().toString();
+                        if (!SCORE_NAME.matcher(name).matches()) continue;
+                        Matcher dm = SCORE_DATE.matcher(name);
+                        String date = dm.find() ? dm.group(1) : null;
+                        files.add(new OutputFile(name, Files.size(p),
+                            Files.getLastModifiedTime(p).to(TimeUnit.NANOSECONDS), date));
+                    }
+                }
+            }
+        } catch (Exception e) {
+            LOG.debug("analytics 输出指纹计算失败 ({}): {}", dataset, e.getMessage());
+            return null;
+        }
+        files.sort(java.util.Comparator.comparing(OutputFile::rel));
+        String latest = null;
+        var lines = new ArrayList<String>(files.size());
+        for (var f : files) {
+            lines.add(f.rel() + "|" + f.size() + "|" + f.mtimeNanos());
+            if (f.date() != null && (latest == null || f.date().compareTo(latest) > 0)) {
+                latest = f.date();
+            }
+        }
+        String digest = sha256Hex(String.join("\n", lines));
+        return new Fp(String.valueOf(files.size()), latest, digest);
+    }
+
+    private static String sha256Hex(String text) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] d = md.digest(text.getBytes(StandardCharsets.UTF_8));
+            var sb = new StringBuilder(d.length * 2);
+            for (byte b : d) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private record AvailState(String stamp, boolean ok, boolean freshnessFresh,
@@ -436,7 +521,7 @@ public final class DuckDbAnalyticsReader {
                 METRICS.recordFallback(dataset, "datasetInvalid");
                 return false;
             }
-            if (sourceDb == null || !autoMode) return true;
+            if ((sourceDb == null && !isOutputDataset(dataset)) || !autoMode) return true;
             if (now - cached.checkedAtNanos() < ttl) {
                 if (!cached.freshnessFresh()) METRICS.recordFallback(dataset, "stale");
                 return cached.freshnessFresh();
@@ -469,7 +554,7 @@ public final class DuckDbAnalyticsReader {
             }
             boolean fresh = true;
             String freshErr = null;
-            if (sourceDb != null) {
+            if (sourceDb != null || isOutputDataset(dataset)) {
                 freshErr = freshnessError(dataset, v.datasetManifest());
                 if (freshErr != null) {
                     if (autoMode) {
@@ -527,7 +612,7 @@ public final class DuckDbAnalyticsReader {
 
     private static boolean hasParquet(Path dir) {
         if (!Files.isDirectory(dir)) return false;
-        try (var s = Files.walk(dir, 3)) {
+        try (var s = Files.walk(dir, 8)) {
             return s.anyMatch(p -> p.getFileName().toString().endsWith(".parquet"));
         } catch (Exception e) {
             return false;
@@ -654,8 +739,11 @@ public final class DuckDbAnalyticsReader {
         }
     }
 
-    /** 当前 market.db 的源表指纹（与 analytics_export.py / analytics_read.py 同 SQL）。 */
+    /** 当前源数据指纹（表数据走 market.db SQL；输出型数据集走 outputs 文件清单，与导出器一致）。 */
     private Fp currentSourceFingerprint(String dataset) {
+        if (isOutputDataset(dataset)) {
+            return currentOutputFingerprint(dataset);
+        }
         if (sourceDb == null) return null;
         if (dataset.equals("kline_daily") || dataset.equals("kline_weekly")
                 || dataset.equals("kline_monthly") || dataset.equals("trading_calendar")) {
@@ -745,7 +833,7 @@ public final class DuckDbAnalyticsReader {
                 if (expected == null) {
                     item.put("state", "unknown");
                     item.put("reason", "manifest 未记录 sourceFingerprint");
-                } else if (sourceDb == null) {
+                } else if (sourceDb == null && !isOutputDataset(ds)) {
                     item.put("state", "unknown");
                     item.put("reason", "未绑定源数据库");
                 } else {
@@ -783,7 +871,8 @@ public final class DuckDbAnalyticsReader {
 
     private String freshnessError(String dataset, JsonObject datasetManifest) {
         var expected = datasetManifest.getObject("sourceFingerprint");
-        if (expected == null || sourceDb == null) return null;
+        if (expected == null) return null;
+        if (!isOutputDataset(dataset) && sourceDb == null) return null;
         var current = currentSourceFingerprint(dataset);
         if (current == null) return null; // 源表缺失/无法校验 → 保持可用
         String er = expected.getString("rows");
@@ -1910,6 +1999,194 @@ public final class DuckDbAnalyticsReader {
                 date(rs, 1), date(rs, 2), lng(rs, 3), lng(rs, 4), lng(rs, 5), lng(rs, 6));
         } catch (Exception e) {
             throw new IllegalStateException("DuckDB replayCoverage 失败: " + e.getMessage(), e);
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 因子面板 / 评分缓存（输出型 Parquet 数据集）
+    // ═══════════════════════════════════════════════════════════════
+
+    /** 因子面板单行（market 层中性结构；strategy 层转换为 FactorPanel.Row）。 */
+    public record PanelRow(String code, Map<String, Double> factors, boolean liquid,
+                           boolean st, boolean bse, boolean valueGatePass,
+                           boolean momentumGatePass, boolean hasStockChg20,
+                           double stockChg20, LocalDate stockChg20Start,
+                           String growthReason) {}
+
+    /** 单日因子面板是否存在；数据集不可用返回 null。 */
+    public Boolean factorPanelExists(String panelVersion, int lagDays, String revision,
+                                     LocalDate asOf) {
+        if (!hasDataset("factor_panel")) return null;
+        String sql = "SELECT 1 FROM read_parquet(?, hive_partitioning=true) "
+            + "WHERE panel_version = ? AND lag = ? AND revision = ? "
+            + "AND trade_date = CAST(? AS DATE) AND year = ? LIMIT 1";
+        try (var lease = leaseConnection();
+             var ps = prepare(lease.connection, sql, parquetGlob("factor_panel"),
+                 panelVersion, "lag" + lagDays, revision, asOf.toString(), asOf.getYear());
+             var rs = ps.executeQuery()) {
+            return rs.next();
+        } catch (Exception e) {
+            throw new IllegalStateException("DuckDB factorPanelExists 失败: " + e.getMessage(), e);
+        }
+    }
+
+    /** 单日因子面板行；数据集不可用返回 null，空面板返回空列表。 */
+    public List<PanelRow> factorPanelRows(String panelVersion, int lagDays, String revision,
+                                          LocalDate asOf) {
+        if (!hasDataset("factor_panel")) return null;
+        String sql = "SELECT code, lq, st, bse, vg, mg, m20v, m20, m20s, growthReason, factors "
+            + "FROM read_parquet(?, hive_partitioning=true) "
+            + "WHERE panel_version = ? AND lag = ? AND revision = ? "
+            + "AND trade_date = CAST(? AS DATE) AND year = ?";
+        try (var lease = leaseConnection();
+             var ps = prepare(lease.connection, sql, parquetGlob("factor_panel"),
+                 panelVersion, "lag" + lagDays, revision, asOf.toString(), asOf.getYear());
+             var rs = ps.executeQuery()) {
+            var out = new ArrayList<PanelRow>();
+            while (rs.next()) {
+                String code = str(rs, 1);
+                if (code == null || code.isBlank()) continue;
+                BigDecimal m20 = dec(rs, 8);
+                out.add(new PanelRow(code, structMap(rs.getObject(11)),
+                    lng(rs, 2) != 0L, lng(rs, 3) != 0L, lng(rs, 4) != 0L,
+                    lng(rs, 5) != 0L, lng(rs, 6) != 0L, lng(rs, 7) != 0L,
+                    m20 == null ? 0.0 : m20.doubleValue(), date(rs, 9),
+                    str(rs, 10) == null ? "" : str(rs, 10)));
+            }
+            return out;
+        } catch (Exception e) {
+            throw new IllegalStateException("DuckDB factorPanelRows 失败: " + e.getMessage(), e);
+        }
+    }
+
+    /** 评分缓存单行（market 层中性结构；strategy 层转换为 StockScore）。 */
+    public record ScoreCacheEntry(
+        String code, String name, String industry,
+        double techScore, double fundamentalScore, double sentimentScore, double flowScore,
+        double valueScore, double momentumScore, double garpScore, double valuationScore,
+        double roadmapStage, double aiguScore, double entryTimingScore,
+        Map<String, Double> valuationFactors, Map<String, Double> scoreCoverage,
+        Map<String, List<String>> missingFactors,
+        Map<String, Map<String, Double>> factorContributions) {}
+
+    /** 单日策略评分缓存；数据集不可用返回 null，无该缓存返回空列表。 */
+    public List<ScoreCacheEntry> scoreCacheRows(String strategyId, String cacheVersion,
+                                                String profileFp, String cacheVariant,
+                                                LocalDate asOf) {
+        if (!hasDataset("score_cache")) return null;
+        String sql = "SELECT code, name, industry, techScore, fundamentalScore, "
+            + "sentimentScore, flowScore, valueScore, momentumScore, garpScore, "
+            + "valuationScore, roadmapStage, aiguScore, entryTimingScore, "
+            + "valuationFactorsJson, scoreCoverageJson, missingFactorsJson, "
+            + "factorContributionsJson FROM read_parquet(?, hive_partitioning=true) "
+            + "WHERE strategy_id = ? AND cache_version = ? AND profile_fp = ? "
+            + "AND cache_variant = ? AND trade_date = CAST(? AS DATE) AND year = ?";
+        try (var lease = leaseConnection();
+             var ps = prepare(lease.connection, sql, parquetGlob("score_cache"),
+                 strategyId, cacheVersion, profileFp, cacheVariant, asOf.toString(),
+                 asOf.getYear());
+             var rs = ps.executeQuery()) {
+            var out = new ArrayList<ScoreCacheEntry>();
+            while (rs.next()) {
+                out.add(new ScoreCacheEntry(
+                    str(rs, 1), str(rs, 2) == null ? "" : str(rs, 2),
+                    str(rs, 3) == null ? "" : str(rs, 3),
+                    dbl(rs, 4), dbl(rs, 5), dbl(rs, 6), dbl(rs, 7), dbl(rs, 8),
+                    dbl(rs, 9), dbl(rs, 10), dbl(rs, 11), dbl(rs, 12), dbl(rs, 13),
+                    dbl(rs, 14),
+                    parseDoubleMap(str(rs, 15)), parseDoubleMap(str(rs, 16)),
+                    parseStringListMap(str(rs, 17)), parseNestedDoubleMap(str(rs, 18))));
+            }
+            return out;
+        } catch (Exception e) {
+            throw new IllegalStateException("DuckDB scoreCacheRows 失败: " + e.getMessage(), e);
+        }
+    }
+
+    private static double dbl(ResultSet rs, int idx) throws Exception {
+        BigDecimal v = dec(rs, idx);
+        return v == null ? 0.0 : v.doubleValue();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Double> structMap(Object raw) {
+        if (raw == null) return Map.of();
+        Object mapObj = raw;
+        if (!(raw instanceof Map)) {
+            try {
+                var m = raw.getClass().getMethod("getMap");
+                mapObj = m.invoke(raw);
+            } catch (Exception e) {
+                return Map.of();
+            }
+        }
+        if (!(mapObj instanceof Map<?, ?> map)) return Map.of();
+        var out = new LinkedHashMap<String, Double>();
+        for (var e : map.entrySet()) {
+            if (e.getKey() != null && e.getValue() instanceof Number n) {
+                out.put(String.valueOf(e.getKey()), n.doubleValue());
+            }
+        }
+        return Map.copyOf(out);
+    }
+
+    private static Map<String, Double> parseDoubleMap(String json) {
+        if (json == null || json.isBlank()) return Map.of();
+        try {
+            var obj = JsonUtils.parseObject(json);
+            if (obj == null) return Map.of();
+            var out = new LinkedHashMap<String, Double>();
+            for (String k : obj.keySet()) {
+                Double v = obj.getDouble(k);
+                if (v != null) out.put(k, v);
+            }
+            return Map.copyOf(out);
+        } catch (Exception e) {
+            return Map.of();
+        }
+    }
+
+    private static Map<String, List<String>> parseStringListMap(String json) {
+        if (json == null || json.isBlank()) return Map.of();
+        try {
+            var obj = JsonUtils.parseObject(json);
+            if (obj == null) return Map.of();
+            var out = new LinkedHashMap<String, List<String>>();
+            for (String k : obj.keySet()) {
+                var arr = obj.getArray(k);
+                if (arr == null) continue;
+                var vals = new ArrayList<String>();
+                for (int i = 0; i < arr.size(); i++) {
+                    String v = arr.getString(i);
+                    if (v != null) vals.add(v);
+                }
+                out.put(k, List.copyOf(vals));
+            }
+            return Map.copyOf(out);
+        } catch (Exception e) {
+            return Map.of();
+        }
+    }
+
+    private static Map<String, Map<String, Double>> parseNestedDoubleMap(String json) {
+        if (json == null || json.isBlank()) return Map.of();
+        try {
+            var obj = JsonUtils.parseObject(json);
+            if (obj == null) return Map.of();
+            var out = new LinkedHashMap<String, Map<String, Double>>();
+            for (String k : obj.keySet()) {
+                var inner = obj.getObject(k);
+                if (inner == null) continue;
+                var vals = new LinkedHashMap<String, Double>();
+                for (String f : inner.keySet()) {
+                    Double v = inner.getDouble(f);
+                    if (v != null) vals.put(f, v);
+                }
+                out.put(k, Map.copyOf(vals));
+            }
+            return Map.copyOf(out);
+        } catch (Exception e) {
+            return Map.of();
         }
     }
 

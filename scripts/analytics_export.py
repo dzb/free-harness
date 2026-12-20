@@ -902,6 +902,8 @@ def _export_factor_panel(con, outputs: Path, out: Path,
     }
     optional_bool = ["lq", "st", "bse", "vg", "mg", "m20v"]
     optional_num = ["m20"]
+    optional_date = ["m20s"]
+    optional_text = ["growthReason"]
 
     def panel_expr(col):
         if col == "c":
@@ -914,9 +916,15 @@ def _export_factor_panel(con, outputs: Path, out: Path,
         if col in optional_num:
             return (f"CAST({col} AS DOUBLE) AS {col}" if col in available
                     else f"CAST(NULL AS DOUBLE) AS {col}")
+        if col in optional_date:
+            return (f"CAST({col} AS DATE) AS {col}" if col in available
+                    else f"CAST(NULL AS DATE) AS {col}")
+        if col in optional_text:
+            return (f"CAST({col} AS VARCHAR) AS {col}" if col in available
+                    else f"CAST(NULL AS VARCHAR) AS {col}")
         return f"CAST(NULL AS VARCHAR) AS {col}"
 
-    cols = ["c", "f", "lq", "st", "bse", "vg", "mg", "m20v", "m20"]
+    cols = ["c", "f", "lq", "st", "bse", "vg", "mg", "m20v", "m20", "m20s", "growthReason"]
     raw_fields = ",\n                   ".join(panel_expr(c) for c in cols)
     meta_fields = ", ".join(cols)
     sql = f"""
@@ -940,6 +948,8 @@ def _export_factor_panel(con, outputs: Path, out: Path,
                CAST(bse AS BOOLEAN) AS bse, CAST(vg AS BOOLEAN) AS vg,
                CAST(mg AS BOOLEAN) AS mg, CAST(m20v AS BOOLEAN) AS m20v,
                CAST(m20 AS DOUBLE) AS m20,
+               CAST(m20s AS DATE) AS m20s,
+               CAST(growthReason AS VARCHAR) AS growthReason,
                f AS factors
         FROM meta
         WHERE panel_version <> '' AND trade_date <> ''
@@ -989,18 +999,28 @@ def _export_score_cache(con, outputs: Path, out: Path,
     text_cols = ["code", "name", "industry"]
     num_cols = ["techScore", "fundamentalScore", "sentimentScore", "flowScore",
                 "valueScore", "momentumScore", "garpScore", "valuationScore",
-                "roadmapStage", "aiguScore"]
+                "roadmapStage", "aiguScore", "entryTimingScore"]
+    json_cols = [("valuationFactors", "valuationFactorsJson"),
+                 ("scoreCoverage", "scoreCoverageJson"),
+                 ("missingFactors", "missingFactorsJson"),
+                 ("factorContributions", "factorContributionsJson")]
     def raw_expr(col, cast_type):
         if col in available:
             return f"CAST({col} AS {cast_type}) AS {col}"
         return f"CAST(NULL AS {cast_type}) AS {col}"
+    def raw_json_expr(col, alias):
+        if col in available:
+            return f"CAST(to_json({col}) AS VARCHAR) AS {alias}"
+        return f"CAST(NULL AS VARCHAR) AS {alias}"
     raw_fields = ",\n                   ".join(
         [raw_expr(c, "VARCHAR") for c in text_cols]
-        + [raw_expr(c, "DOUBLE") for c in num_cols])
-    meta_fields = ", ".join(text_cols + num_cols)
+        + [raw_expr(c, "DOUBLE") for c in num_cols]
+        + [raw_json_expr(c, a) for c, a in json_cols])
+    meta_fields = ", ".join(text_cols + num_cols + [a for _, a in json_cols])
     final_fields = ",\n               ".join(
         [f"CAST({c} AS VARCHAR) AS {c}" for c in text_cols]
-        + [f"CAST({c} AS DOUBLE) AS {c}" for c in num_cols])
+        + [f"CAST({c} AS DOUBLE) AS {c}" for c in num_cols]
+        + [f"CAST({a} AS VARCHAR) AS {a}" for _, a in json_cols])
     sql = f"""
         WITH raw AS (
             SELECT replace(filename, chr(92), '/') AS norm,

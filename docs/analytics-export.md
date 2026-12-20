@@ -46,8 +46,8 @@ analytics/v1/
 | `stock_industry_history` | `year(effective_date)` | 行业 + 概念标签分类历史（PIT） |
 | `universe_history` | `year(trade_date)` | 前向宇宙快照（名称/ST） |
 | `trading_calendar` | 不分区 | 由 `kline_daily` 实际交易日派生的交易日历 |
-| `factor_panel` | `panel_version, lag, revision, year` | 因子面板（原 `outputs/factor-panel/**/*.jsonl.gz`）：`trade_date, code, lq, st, bse, vg, mg, m20v, m20, factors`；`factors` 为嵌套 STRUCT（字段随面板版本并集） |
-| `score_cache` | `strategy_id, cache_version, profile_fp, cache_variant, year` | 评分缓存（原 `outputs/score-cache/*.jsonl`）：按文件名解析策略/版本/画像指纹/变体/日期，字段含 `code,name,industry` 与各评分列 |
+| `factor_panel` | `panel_version, lag, revision, year` | 因子面板（原 `outputs/factor-panel/**/*.jsonl.gz`）：`trade_date, code, lq, st, bse, vg, mg, m20v, m20, m20s, growthReason, factors`；`factors` 为嵌套 STRUCT（字段随面板版本并集） |
+| `score_cache` | `strategy_id, cache_version, profile_fp, cache_variant, year` | 评分缓存（原 `outputs/score-cache/*.jsonl`）：按文件名解析策略/版本/画像指纹/变体/日期，字段含 `code,name,industry`、各评分列（含 `entryTimingScore`）与嵌套 JSON 列 `valuationFactorsJson/scoreCoverageJson/missingFactorsJson/factorContributionsJson` |
 
 **不在导出时固化 QFQ**：只导出 raw + `factor_daily`，前复权在 DuckDB 查询侧按
 `raw(t) * f(t) / f(asOf)` 计算（与 `KLineStore` 同一口径）。
@@ -129,6 +129,10 @@ Java 侧通过 `free-harness-market` 的 `DuckDbAnalyticsReader` 读取分析层
 - 已切换读取入口（其他读取路径保持 SQLite；任一次 DuckDB 读取失败自动回退 SQLite 并 WARN）：
   - `KLineStore.query*`（raw / QFQ / HFQ / PIT asOf）、`batchQuery`、`anchorFactors`
   - `AdjustmentFactorStore.factors`（含 `factors(code, market, from, to)` 区间重载）
+  - 输出型数据集：`FactorPanelStore.exists/load` 优先读 `factor_panel` Parquet（仍用 `.ok`
+    marker 校验标定/宇宙指纹，分析层 stale/失败回退 JSONL.gz）；`ScoringSignalProvider`
+    标准策略评分缓存优先读 `score_cache` Parquet（含嵌套 JSON 字段还原），继续写 JSONL
+    文件；自定义画像 `score-cache/custom/` 不在 v1 导出仍走文件
   - `FundamentalsStore.queryRows` / `loadAllRows` / `queryHistory` / `query`
   - `IndexKLineStore.query` / `latestDate`
 - 覆盖链路：因子运行（`MarketFactorDataProvider` → KLineStore/FundamentalsStore/AdjustmentFactorStore，
@@ -285,14 +289,18 @@ Parquet（写接口、账本、运维元数据仍走 SQLite；读取失败自动
   - 事件/主数据/维度：对应表行数 + 最大业务日期/更新时间（`corporate_events`、
     `stock_master`、`stock_enrichment`、`stock_industry_history`、`universe_history`、
     `kline_index`）；
-  - 面板/评分缓存（outputs 数据集）暂不写源库指纹，不受 staleness 判定影响。
+  - 面板/评分缓存（outputs 数据集）：`sourceFingerprint` 来自 `outputs` 文件清单
+    （`factor-panel/**` 且相对路径 4 段的 `YYYY-MM-DD.jsonl.gz`，或 `score-cache/*.jsonl`
+    匹配命名规则；`rows`=文件数、`watermark`=最新日期、`extra`=按相对路径排序的
+    `rel|size|mtime_ns` 的 SHA-256）；输出根目录缺失时视为无法校验（保持可用），
+    目录存在但文件增删改则判定 stale。Java/Python 使用同一算法。
 - 读取侧（Java `DuckDbAnalyticsReader` 经 Store 传入 `Database`；Python `analytics_read.py`）
   在 manifest 校验后比较当前 `market.db` 指纹：
   - `analytics.duckdb.enabled=auto`（默认）：指纹不一致 → 数据集判定 stale，记录 WARN
     （Python stderr），读取回退 SQLite/旧数据源；
   - `analytics.duckdb.enabled=true`（显式强制）：仍使用 Parquet，但记录 stale WARN；
-  - 源库文件/表缺失、无法计算当前指纹 → 视为“无法比对”，保持可用（支持源文件已删除、
-    仅保留分析层的场景）。
+  - 源库文件/表缺失、无法计算当前指纹（含 outputs 根目录缺失）→ 视为“无法比对”，
+    保持可用（支持源文件已删除、仅保留分析层的场景）；显式 `true` 强制模式不因 stale 回退。
 - 缓存：Java 按 Store/reader 实例在 `hasDataset` 首次调用时校验并缓存（正/负结果）；
   Python 按 `(root, dataset)` 进程内缓存，`analytics_read.reset_cache()` 可清除。
 - 测试：

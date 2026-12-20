@@ -2,6 +2,7 @@ package com.jujin.harness.strategy;
 
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.kernel.DataLayout;
+import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -14,9 +15,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.List;
 import java.util.Optional;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -82,6 +85,34 @@ public final class FactorPanelStore {
     }
 
     public Path root() { return root; }
+
+    /** 分析层 reader（仅当本 store 指向生产 outputs/factor-panel 且 manifest 可用时启用）。 */
+    private DuckDbAnalyticsReader analytics() {
+        if (!enabled) return null;
+        try {
+            Path expected = DataLayout.outputsDir().resolve("factor-panel")
+                .toAbsolutePath().normalize();
+            if (!root.toAbsolutePath().normalize().equals(expected)) return null;
+            var r = DuckDbAnalyticsReader.fromEnvironment();
+            return r != null && r.manifestReady() ? r : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static FactorPanel.Row toRow(DuckDbAnalyticsReader.PanelRow r) {
+        var factors = new EnumMap<Factor, Double>(Factor.class);
+        for (var e : r.factors().entrySet()) {
+            try {
+                if (e.getValue() != null) factors.put(Factor.valueOf(e.getKey()), e.getValue());
+            } catch (IllegalArgumentException ignored) {
+                // 与 JSONL parseRow 一致：未知因子忽略
+            }
+        }
+        return new FactorPanel.Row(r.code(), Map.copyOf(factors), r.liquid(), r.st(), r.bse(),
+            r.valueGatePass(), r.momentumGatePass(), r.hasStockChg20(), r.stockChg20(),
+            r.stockChg20Start(), r.growthReason());
+    }
 
     /**
      * 面板清理 — 默认开启后的运维底线：
@@ -287,15 +318,30 @@ public final class FactorPanelStore {
         if (!enabled) return false;
         Path f = file(asOf, publishLagDays);
         Path marker = f.resolveSibling(f.getFileName() + ".ok");
-        if (!Files.isRegularFile(f) || !Files.isRegularFile(marker)) return false;
+        if (!Files.isRegularFile(marker)) return false;
+        String[] m;
         try {
-            var m = readMarker(marker);
-            long size = m[0] == null ? -1 : Long.parseLong(m[0]);
-            String sha = m[1];
+            m = readMarker(marker);
             String cal = m[2];
             String universe = m[3] == null ? "" : m[3];
             if (!calibrationFingerprint().equals(cal)) return false;
             if (expectedUniverseFp != null && !expectedUniverseFp.equals(universe)) return false;
+        } catch (Exception ignored) {
+            return false;
+        }
+        var reader = analytics();
+        if (reader != null) {
+            try {
+                var found = reader.factorPanelExists(PANEL_VERSION, publishLagDays, revision(), asOf);
+                if (Boolean.TRUE.equals(found)) return true;
+            } catch (Exception e) {
+                LOG.warn("FactorPanel: 分析层 exists 失败，回退 JSONL.gz {}: {}", f, e.getMessage());
+            }
+        }
+        if (!Files.isRegularFile(f)) return false;
+        try {
+            long size = m[0] == null ? -1 : Long.parseLong(m[0]);
+            String sha = m[1];
             return size >= 0 && size == Files.size(f)
                 && sha != null && sha.equals(sha256(f));
         } catch (Exception ignored) { }
@@ -308,24 +354,48 @@ public final class FactorPanelStore {
         if (!enabled) return Optional.empty();
         String rev = revision();
         Path f = file(asOf, publishLagDays, rev);
-        if (!Files.isRegularFile(f)) return Optional.empty();
         Path marker = f.resolveSibling(f.getFileName() + ".ok");
         if (!Files.isRegularFile(marker)) return Optional.empty();
         String markerUniverse = "";
+        String[] markerMeta;
         try {
-            var m = readMarker(marker);
+            markerMeta = readMarker(marker);
             // 标定旋钮变化（valuationMin/classOn 等）→ 面板 gatePass 不可跨旋钮复用，视为未命中
-            if (!calibrationFingerprint().equals(m[2])) return Optional.empty();
-            long size = m[0] == null ? -1 : Long.parseLong(m[0]);
-            String sha = m[1];
-            markerUniverse = m[3] == null ? "" : m[3];
+            if (!calibrationFingerprint().equals(markerMeta[2])) return Optional.empty();
+            markerUniverse = markerMeta[3] == null ? "" : markerMeta[3];
+            if (expectedUniverseFp != null && !expectedUniverseFp.equals(markerUniverse)) {
+                return Optional.empty();
+            }
+        } catch (Exception e) {
+            return Optional.empty();
+        }
+
+        // 优先读分析层 factor_panel Parquet（输出数据集 auto 新鲜度由 reader 按 outputs 清单校验）
+        var reader = analytics();
+        if (reader != null) {
+            try {
+                var pqRows = reader.factorPanelRows(PANEL_VERSION, publishLagDays, rev, asOf);
+                if (pqRows != null && !pqRows.isEmpty()) {
+                    var map = new LinkedHashMap<String, FactorPanel.Row>();
+                    for (var pr : pqRows) map.put(pr.code(), toRow(pr));
+                    if (!map.isEmpty()) {
+                        return Optional.of(new FactorPanel(PANEL_VERSION, publishLagDays, asOf,
+                            rev, map, markerUniverse));
+                    }
+                }
+            } catch (Exception e) {
+                LOG.warn("FactorPanel: 分析层读取失败，回退 JSONL.gz {}: {}", f, e.getMessage());
+            }
+        }
+
+        if (!Files.isRegularFile(f)) return Optional.empty();
+        try {
+            long size = markerMeta[0] == null ? -1 : Long.parseLong(markerMeta[0]);
+            String sha = markerMeta[1];
             long actualSize = Files.size(f);
             if (size < 0 || size != actualSize || sha == null || !sha.equals(sha256(f))) {
                 try { Files.deleteIfExists(f); } catch (Exception ignored) { }
                 try { Files.deleteIfExists(marker); } catch (Exception ignored) { }
-                return Optional.empty();
-            }
-            if (expectedUniverseFp != null && !expectedUniverseFp.equals(markerUniverse)) {
                 return Optional.empty();
             }
         } catch (Exception e) {

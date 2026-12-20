@@ -25,8 +25,8 @@
 | `stock_enrichment` | `StockEnrichmentStore.get/loadAll/count/fingerprintMaterial`；`StockInfoEnricher.warmup/loadCacheFromStore`；`SectorHeatService` 分类加载 | 启动预热/行业板块热力读取仍走 SQLite；已导出 `stock_enrichment`，可加批量 Parquet 读取（单次全表扫描） | P2 中 |
 | `stock_industry_history` | `IndustryHistoryStore.industryAt/snapshotAt/conceptHistory/coverage/fingerprintMaterial`；`StockInfoEnricher` / `SectorHeatService` 历史分类 | PIT 行业/概念历史读取走 SQLite；已导出，适合加按日期/全量 Parquet 方法 | P2 中 |
 | `stock_master` | `StockInfoIndex.loadFromDb()`（启动全量加载约 5.5k 行） | 导出但只有启动一次性全表装载，收益低；可作为 P2 低优先级对齐项 | P2 低 |
-| `factor_panel` | `FactorPanelStore.load/exists`（`outputs/factor-panel/**/*.jsonl.gz`） | 导出 Parquet 已存在，但 Java 读的是 JSONL.gz 文件；需评估读 Parquet 与写出/修订号/原子文件语义的兼容；`FactorPanelStore` 仍写文件 | P2 高（数据量大） |
-| `score_cache` | `ScoringSignalProvider.loadScoreCache/saveScoreCache`（`outputs/score-cache/*.jsonl`） | 导出 Parquet 已存在（`custom/` 子目录未导出）；Java 读 JSONL 文件；切换前需先解决 **输出型数据集的新鲜度/失效校验**（当前 `DuckDbAnalyticsReader.currentSourceFingerprint` 对 outputs 返回 null，auto 模式无法判断 stale） | P2 高（需先补 freshness） |
+| `factor_panel` | `FactorPanelStore.load/exists` | **已切换**：优先读 `factor_panel` Parquet（marker 校验 calibration/universe；输出清单新鲜度通过才用，否则回退 JSONL.gz；写路径仍写 JSONL.gz）；`CustomFactorPanelStore` 仍读写自有 JSON 文件（未导出） | 已完成 |
+| `score_cache` | `ScoringSignalProvider` | **已切换**：标准策略评分缓存优先读 `score_cache` Parquet（含 `entryTimingScore` 与嵌套 JSON 字段）；写路径仍写 JSONL；`score-cache/custom/` 未导出继续文件读取 | 已完成 |
 | `trading_calendar` | 无 Java 表读取面（`TradingCalendar` 使用内置 CN 日历 + HiThink 同步；`trading_calendar` 供研究/SQL 使用） | 仅导出派生数据集，Java 无 SQLite 读取点 | 保持现状 |
 
 ### 输出型数据集补充
@@ -69,9 +69,9 @@
 
 ## 6. P2 建议顺序
 
-1. **输出型新鲜度先补齐**：为 `factor_panel` / `score_cache` 在 Java/Python 读取侧增加输出源清单
-   指纹校验（与导出器 `sourceFingerprint` 对齐），否则 Parquet 读取无法判断相对 JSONL/gz 是否 stale；
-   然后切换 `FactorPanelStore` / `ScoringSignalProvider` 的**读**路径（写仍保留原子文件）。
+1. ~~输出型新鲜度先补齐 + 切换 `FactorPanelStore` / `ScoringSignalProvider` 读路径~~
+   ——**已完成**：Java/Python 输出文件清单指纹校验已接入 auto 新鲜度；两个读取面优先走 Parquet，
+   stale/失败自动回退 JSONL.gz / JSONL 文件。
 2. **市场元数据读切换**：新增 `DuckDbAnalyticsReader` 的 `corporate_events`、
    `stock_enrichment`、`stock_industry_history` 方法，切换 `CorporateEventStore.events/count`、
    `StockEnrichmentStore`、`IndustryHistoryStore`、`SectorHeatService` / `StockInfoEnricher`

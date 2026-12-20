@@ -417,6 +417,89 @@ class AnalyticsExportTest(unittest.TestCase):
         self.assertNotIn("unchanged", p6.stdout)
         self.assertNotEqual(before_full, k23.stat().st_mtime_ns, "--full 应重写分区")
 
+    def test_output_datasets_freshness_and_exported_nested_columns(self):
+        import analytics_read
+        import duckdb
+        sc_file = self.root / "outputs" / "score-cache" / (
+            "aigu2_v12_62649b7a8276c0a8_2024-01-02.jsonl")
+        lines = sc_file.read_text(encoding="utf-8").splitlines()
+        first = json.loads(lines[0])
+        first.update({
+            "entryTimingScore": 77,
+            "valuationFactors": {"PE": 12.5, "PB": 2.5},
+            "scoreCoverage": {"aigu2": 0.9},
+            "missingFactors": {"aigu2": ["ROE"]},
+            "factorContributions": {"aigu2": {"ROE": 0.2}},
+        })
+        lines[0] = json.dumps(first)
+        sc_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        out = self.root / "analytics_out"
+        env = {**os.environ, "HARNESS_APP_DIR": str(self.app),
+               "HARNESS_DATA_DIR": str(self.root),
+               "HARNESS_ANALYTICS_DIR": str(out)}
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPTS / "analytics_export.py"),
+             "--out", str(out), "--outputs", str(self.root / "outputs"),
+             "--datasets", "factor_panel,score_cache"],
+            env=env, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+        con = duckdb.connect()
+        try:
+            row = con.execute(
+                "SELECT entryTimingScore, valuationFactorsJson, scoreCoverageJson,"
+                " missingFactorsJson, factorContributionsJson FROM read_parquet(?, "
+                "hive_partitioning=true) WHERE strategy_id='aigu2' AND code='600519'",
+                [str((out / "score_cache" / "**" / "*.parquet").as_posix())]).fetchone()
+        finally:
+            con.close()
+        self.assertIsNotNone(row)
+        self.assertEqual(77.0, row[0])
+        self.assertEqual({"PE": 12.5, "PB": 2.5}, json.loads(row[1]))
+        self.assertEqual({"aigu2": 0.9}, json.loads(row[2]))
+        self.assertEqual({"aigu2": ["ROE"]}, json.loads(row[3]))
+        self.assertEqual({"aigu2": {"ROE": 0.2}}, json.loads(row[4]))
+
+        old_app = os.environ.get("HARNESS_APP_DIR")
+        old_data = os.environ.get("HARNESS_DATA_DIR")
+        old_ana = os.environ.get("HARNESS_ANALYTICS_DIR")
+        try:
+            os.environ["HARNESS_APP_DIR"] = str(self.app)
+            os.environ["HARNESS_DATA_DIR"] = str(self.root)
+            os.environ["HARNESS_ANALYTICS_DIR"] = str(out)
+            analytics_read.reset_cache()
+            self.assertTrue(analytics_read.dataset_available("factor_panel"))
+            self.assertTrue(analytics_read.dataset_available("score_cache"))
+
+            # 输出源清单变化 → 对应输出数据集 stale
+            extra = (self.root / "outputs" / "factor-panel" / "v9" / "lag90" / "r2"
+                     / "2024-01-04.jsonl.gz")
+            with gzip.open(extra, "wt", encoding="utf-8") as f:
+                f.write("{}\n")
+            analytics_read.reset_cache()
+            self.assertFalse(analytics_read.dataset_available("factor_panel"),
+                             "factor_panel 输出清单变化应判定 stale")
+
+            sc_file.write_text(sc_file.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+            analytics_read.reset_cache()
+            self.assertFalse(analytics_read.dataset_available("score_cache"),
+                             "score_cache 输出清单变化应判定 stale")
+        finally:
+            if old_app is None:
+                os.environ.pop("HARNESS_APP_DIR", None)
+            else:
+                os.environ["HARNESS_APP_DIR"] = old_app
+            if old_data is None:
+                os.environ.pop("HARNESS_DATA_DIR", None)
+            else:
+                os.environ["HARNESS_DATA_DIR"] = old_data
+            if old_ana is None:
+                os.environ.pop("HARNESS_ANALYTICS_DIR", None)
+            else:
+                os.environ["HARNESS_ANALYTICS_DIR"] = old_ana
+            analytics_read.reset_cache()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -46,8 +46,50 @@ def _fp_row(row):
     return {"rows": row[0], "watermark": row[1], "extra": row[2]}
 
 
+def _current_output_source_fingerprint(dataset: str):
+    """输出型数据集（factor_panel/score_cache）的源文件清单指纹（与 analytics_export.py 同算法）。"""
+    outputs = data_root() / "outputs"
+    if dataset == "factor_panel":
+        base = outputs / "factor-panel"
+        if not base.is_dir():
+            return None  # 源目录缺失 → 无法校验（保持可用，待导出层自行更新）
+        files = []
+        for p in base.rglob("*.jsonl.gz"):
+            rel = p.relative_to(base)
+            if len(rel.parts) != 4:
+                continue
+            if not __import__("re").fullmatch(r"\d{4}-\d{2}-\d{2}[.]jsonl[.]gz$", p.name):
+                continue
+            files.append(p)
+        date_re = __import__("re").compile(r"(\d{4}-\d{2}-\d{2})[.]jsonl[.]gz$")
+    elif dataset == "score_cache":
+        base = outputs / "score-cache"
+        if not base.is_dir():
+            return None
+        files = [p for p in sorted(base.glob("*.jsonl"))
+                 if __import__("re").fullmatch(r".+_v\d+_.+_\d{4}-\d{2}-\d{2}[.]jsonl", p.name)]
+        date_re = __import__("re").compile(r"_(\d{4}-\d{2}-\d{2})[.]jsonl$")
+    else:
+        return None
+    entries = []
+    latest = None
+    for p in sorted(files):
+        st = p.stat()
+        rel = p.relative_to(base).as_posix()
+        entries.append(f"{rel}|{st.st_size}|{st.st_mtime_ns}")
+        m = date_re.search(p.name)
+        if m:
+            d = m.group(1)
+            if latest is None or d > latest:
+                latest = d
+    digest = hashlib.sha256("\n".join(entries).encode("utf-8")).hexdigest()
+    return {"rows": str(len(files)), "watermark": latest, "extra": digest}
+
+
 def _current_source_fingerprint(dataset: str):
     """与 analytics_export.py / Java 读取侧同 SQL：当前 market.db 的源表指纹。"""
+    if dataset in ("factor_panel", "score_cache"):
+        return _current_output_source_fingerprint(dataset)
     db = market_db()
     if not db.is_file():
         return None

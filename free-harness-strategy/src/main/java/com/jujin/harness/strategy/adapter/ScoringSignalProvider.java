@@ -1,4 +1,5 @@
 package com.jujin.harness.strategy.adapter;
+import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import com.jujin.harness.strategy.policy.TradingStrategy;
 
 import com.jujin.harness.backtest.execution.MarketSnapshot;
@@ -538,21 +539,25 @@ public final class ScoringSignalProvider implements SignalProvider {
             sid + "_" + SCORE_CACHE_VERSION + "_" + profileFp + "_" + calFp + "_" + dataRev
                 + "_u" + universeFp + "_tax" + taxFp + "_lag" + publishLagDays + "_" + asOf
                 + ".jsonl");
+        String cacheVariant = calFp + "_" + dataRev + "_u" + universeFp
+            + "_tax" + taxFp + "_lag" + publishLagDays;
 
-        // 1. 持久化缓存优先: 历史日期评分永不变化, 直接复用避免全市场重算
-        if (Files.exists(cacheFile)) {
-            var cached = loadScoreCache(cacheFile);
-            if (!cached.isEmpty()) {
-                LOG.debug("Score cache hit: {} stocks for {}@{}", cached.size(), sid, asOf);
-                if (LOG.isInfoEnabled() && !cached.isEmpty()) {
-                    String top = cached.subList(0, Math.min(10, cached.size())).stream()
-                        .map(s -> String.format("%s(%s)=%.1f", s.code(), s.name(),
-                            s.compositeFor(sid)))
-                        .collect(Collectors.joining(", "));
-                    LOG.info("选股@{} 策略[{}] 缓存命中 {}只, Top10: {}", asOf, sid, cached.size(), top);
-                }
-                return cached;
+        // 1. 持久化缓存优先: 分析层 Parquet（输出数据集新鲜度通过时）→ JSONL 文件回退
+        var cached = loadScoreCacheFromAnalytics(sid, SCORE_CACHE_VERSION, profileFp,
+            cacheVariant, asOf);
+        if (cached == null || cached.isEmpty()) {
+            cached = Files.exists(cacheFile) ? loadScoreCache(cacheFile) : List.of();
+        }
+        if (!cached.isEmpty()) {
+            LOG.debug("Score cache hit: {} stocks for {}@{}", cached.size(), sid, asOf);
+            if (LOG.isInfoEnabled()) {
+                String top = cached.subList(0, Math.min(10, cached.size())).stream()
+                    .map(s -> String.format("%s(%s)=%.1f", s.code(), s.name(),
+                        s.compositeFor(sid)))
+                    .collect(Collectors.joining(", "));
+                LOG.info("选股@{} 策略[{}] 缓存命中 {}只, Top10: {}", asOf, sid, cached.size(), top);
             }
+            return cached;
         }
 
         // P1：旧版评分缓存没有权重指纹，无法证明与当前权重的同一性——不再迁移复用，
@@ -769,6 +774,41 @@ public final class ScoringSignalProvider implements SignalProvider {
     // ═══════════════════════════════════════════════════════════════
     // 分数缓存 I/O
     // ═══════════════════════════════════════════════════════════════
+
+    /** 从分析层 score_cache Parquet 读取评分缓存；数据集不可用/无行返回 null（调用方回退 JSONL）。 */
+    static List<StockScore> loadScoreCacheFromAnalytics(String strategyId, String cacheVersion,
+                                                        String profileFp, String cacheVariant,
+                                                        LocalDate asOf) {
+        var reader = DuckDbAnalyticsReader.fromEnvironment();
+        if (reader == null) return null;
+        try {
+            var rows = reader.scoreCacheRows(strategyId, cacheVersion, profileFp,
+                cacheVariant, asOf);
+            if (rows == null || rows.isEmpty()) return null;
+            var out = new ArrayList<StockScore>(rows.size());
+            for (var r : rows) {
+                var valuationFactors = new java.util.EnumMap<Factor, Double>(Factor.class);
+                for (var e : r.valuationFactors().entrySet()) {
+                    try {
+                        if (e.getValue() != null) {
+                            valuationFactors.put(Factor.valueOf(e.getKey()), e.getValue());
+                        }
+                    } catch (IllegalArgumentException ignored) { }
+                }
+                out.add(new StockScore(r.code(), r.name(), r.industry(),
+                    r.techScore(), r.fundamentalScore(), r.sentimentScore(), r.flowScore(),
+                    r.valueScore(), r.momentumScore(), r.garpScore(), r.valuationScore(),
+                    r.roadmapStage(), r.aiguScore(), r.entryTimingScore(),
+                    valuationFactors, r.scoreCoverage(), r.missingFactors(),
+                    r.factorContributions()));
+            }
+            return out;
+        } catch (Exception e) {
+            LOG.warn("Failed to load analytics score cache {}@{}: {}", strategyId, asOf,
+                e.getMessage());
+            return null;
+        }
+    }
 
     private static List<StockScore> loadScoreCache(Path file) {
         try {
