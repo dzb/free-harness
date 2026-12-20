@@ -47,12 +47,26 @@ public final class ChatAttachments {
     /** 单附件读取字节上限（与 docx 解压上限同量级）；超限拒绝读取。 */
     static final int MAX_ATTACHMENT_BYTES = 20_000_000;
 
-    /** kind: image | document；fileKey 为 load 时 NOFOLLOW 属性 fileKey（用于缩小替换竞态，不承诺完全消除）。 */
+    /**
+     * kind: image | document；fileKey 为 load 时 NOFOLLOW 属性 fileKey（用于缩小替换竞态，
+     * 不承诺完全消除）。非 POSIX（如 Windows）fileKey 为空时回退为 size+mtime+ctime 指纹对象。
+     */
     public record Attachment(String id, String name, String mime, String kind, Path path, long size,
                              Object fileKey) {
         public Attachment(String id, String name, String mime, String kind, Path path, long size) {
             this(id, name, mime, kind, path, size, null);
         }
+    }
+
+    private record FallbackFileIdentity(long size,
+                                        java.nio.file.attribute.FileTime lastModified,
+                                        java.nio.file.attribute.FileTime creationTime) {}
+
+    private static Object fileIdentity(java.nio.file.attribute.BasicFileAttributes attrs) {
+        Object key = attrs.fileKey();
+        if (key != null) return key;
+        return new FallbackFileIdentity(attrs.size(), attrs.lastModifiedTime(),
+            attrs.creationTime());
     }
 
     private final Path root;
@@ -142,7 +156,7 @@ public final class ChatAttachments {
                 if (!attrs.isRegularFile()) continue;
                 return new Attachment(attachmentId, rest,
                     guessMime(rest), kindOf(rest, guessMime(rest)), real, attrs.size(),
-                    attrs.fileKey());
+                    fileIdentity(attrs));
             }
         } catch (Exception e) {
             LOG.debug("附件取回失败 {}: {}", attachmentId, e.getMessage());
@@ -217,8 +231,8 @@ public final class ChatAttachments {
         if (!before.isRegularFile()) {
             throw new java.io.IOException("附件不可读（symlink 或非普通文件）");
         }
-        if (a.fileKey() != null && before.fileKey() != null
-                && !a.fileKey().equals(before.fileKey())) {
+        Object beforeId = fileIdentity(before);
+        if (a.fileKey() != null && !a.fileKey().equals(beforeId)) {
             throw new java.io.IOException("附件已被替换（fileKey 不一致）");
         }
         java.util.Set<java.nio.file.OpenOption> opts = java.util.Set.of(
@@ -228,7 +242,7 @@ public final class ChatAttachments {
                 java.nio.file.attribute.BasicFileAttributes.class,
                 java.nio.file.LinkOption.NOFOLLOW_LINKS);
             if (!after.isRegularFile() || !java.util.Objects.equals(
-                    before.fileKey(), after.fileKey())) {
+                    beforeId, fileIdentity(after))) {
                 throw new java.io.IOException("附件打开期间被替换");
             }
             if (ch.size() > MAX_ATTACHMENT_BYTES) {

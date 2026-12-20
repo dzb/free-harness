@@ -136,13 +136,16 @@ public final class DataOpsHandlers {
             var latestDate = repo.maxTradeDate(Market.CN, KLineStore.Period.DAILY);
             int collected = repo.countDistinctCodes(Market.CN, KLineStore.Period.DAILY,
                 com.jujin.harness.market.TimeUtils.nowCn().minusDays(180));
-            ctx.sendJson(200, Map.of(
-                "totalStocks", index.allCnCodes().size(),
-                "collected", collected,
-                "latestDate", latestDate.map(LocalDate::toString).orElse("none"),
-                "fallback", collector.lastFallbackStats(),
-                // A10：查询失败累计数——区分"空数据"与"DB 故障"（0 = 自启动以来无查询失败）
-                "klineQueryFailures", repo.queryFailureCount()));
+            var out = new java.util.LinkedHashMap<String, Object>();
+            out.put("totalStocks", index.allCnCodes().size());
+            out.put("collected", collected);
+            out.put("latestDate", latestDate.map(LocalDate::toString).orElse("none"));
+            out.put("fallback", collector.lastFallbackStats());
+            // A10：查询失败累计数——区分"空数据"与"DB 故障"（0 = 自启动以来无查询失败）
+            out.put("klineQueryFailures", repo.queryFailureCount());
+            // 分析层 manifest 摘要 + 读取/回退/连接池指标（与 /api/metrics.analytics 同源）
+            out.put("analytics", com.jujin.harness.market.analytics.DuckDbAnalyticsReader.statusSnapshot());
+            ctx.sendJson(200, out);
         }
     }
 

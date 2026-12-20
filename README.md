@@ -41,6 +41,21 @@ cd free-harness-app && jeno run               # 启动后端（随机端口，�
 dist/bin/free.sh                              # TUI 终端客户端（dist/ 即可直接运行）
 ```
 
+Windows 上提供同名 `.ps1` 薄封装（与 `.sh` 并存，仅转发参数/退出码到同目录 `.sh`，业务逻辑同一份）：
+
+```powershell
+.\build.ps1                                   # 等价 ./build.sh
+.\build.ps1 --skip-tests
+.\scripts\build-frontend.ps1
+.\scripts\check-structure.ps1
+.\scripts\test-clean-env.ps1
+.\scripts\build-release.ps1 v0.1.12          # 参数透传给 scripts/build-release.sh
+```
+
+前置：安装 Git for Windows（封装会自动查找 `bash.exe`；也可设置 `HARNESS_BASH` 指向 `bash.exe`）。
+PowerShell 执行策略拦截时用 `powershell -ExecutionPolicy Bypass -File .\build.ps1` 或 `pwsh -File .\build.ps1`。
+Unix/macOS 与 CI 继续直接使用 `.sh` 入口。
+
 开发前端：`cd free-harness-frontend && npm install && npm run dev`（:3000，自动代理到后端端口）。
 
 ## 配置
@@ -84,6 +99,8 @@ export LLM_API_KEY=sk-xxxx        # 或 DEEPSEEK_API_KEY
 ```bash
 ./scripts/test-clean-env.sh
 ```
+
+Windows PowerShell：`.\scripts\test-clean-env.ps1`（同样支持 `--print-clean-env`）。
 
 脚本在临时 HOME/XDG/TMPDIR 下用 `env -i` 清理 `HARNESS_*`/`FREEWAY_*`/`JENO_*` 等外部注入，
 保留工具链与全部 `GITHUB_*`，并透传 `jeno test` 退出码；CI backend job 使用同一命令。

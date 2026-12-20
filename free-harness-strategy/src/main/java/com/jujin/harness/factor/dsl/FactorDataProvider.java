@@ -10,6 +10,12 @@ public interface FactorDataProvider {
     /** 宿主按 DSL 最大窗口设置回看天数（默认 500）；provider 可据此裁剪缓存。 */
     default void setLookbackDays(int days) { }
 
+    /**
+     * 按当前 beginRange/lookbackDays 声明的范围批量预取候选代码数据（K 线/因子/基本面），
+     * 避免求值时逐码查询；默认 no-op，合成/测试 provider 可不实现。
+     */
+    default void prefetch(List<String> codes) { }
+
     List<String> tradingDates(String start, String end);
 
     /** 截面候选代码（默认按流动性抽样，上限由调用方约束）。 */

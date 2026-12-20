@@ -114,6 +114,13 @@ class MetricsCollectorTest {
         assertTrue(report.containsKey("adapters"));
         assertTrue(report.containsKey("diagnosis"));
         assertTrue(report.containsKey("llm"));
+        assertTrue(report.containsKey("analytics"), "分析层观测段应进 /api/metrics");
+        @SuppressWarnings("unchecked")
+        var analytics = (Map<String, Object>) report.get("analytics");
+        assertTrue(analytics.containsKey("reads"));
+        assertTrue(analytics.containsKey("fallbacks"));
+        assertTrue(analytics.containsKey("pool"));
+        assertTrue(analytics.containsKey("manifest"));
     }
 
     @Test

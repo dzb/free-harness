@@ -6,6 +6,7 @@ import com.jujin.harness.market.store.UniverseHistoryStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
@@ -64,6 +65,53 @@ class StockInfoIndexTest {
                 assertEquals(fpYesterday, idx2.universeFingerprint(yesterday));
                 // 今天（asOf>=today）使用当前索引 if loaded else snapshot; fingerprint differs from yesterday
                 assertNotEquals(fpYesterday, idx2.universeFingerprint(today));
+            } finally {
+                db.close();
+            }
+        } finally {
+            for (var e : old.entrySet()) {
+                if (e.getValue() == null) System.clearProperty(e.getKey());
+                else System.setProperty(e.getKey(), e.getValue());
+            }
+        }
+    }
+
+    @Test
+    void stockMasterTableIsSourceAndLegacyJsonlImportsOnce(@TempDir Path dir) throws Exception {
+        String[] keys = {"harness.app.dir", "harness.data.dir", "harness.runtime.dir",
+            "harness.config.dir", "harness.log.dir"};
+        var old = new LinkedHashMap<String, String>();
+        for (String k : keys) old.put(k, System.getProperty(k));
+        try {
+            System.setProperty("harness.app.dir", dir.resolve("app").toString());
+            System.setProperty("harness.data.dir", dir.resolve("data").toString());
+            System.setProperty("harness.runtime.dir", dir.resolve("runtime").toString());
+            System.setProperty("harness.config.dir", dir.resolve("config").toString());
+            System.setProperty("harness.log.dir", dir.resolve("logs").toString());
+            var cacheDir = com.jujin.harness.kernel.DataLayout.cacheDir();
+            Files.createDirectories(cacheDir);
+            Path legacyFile = cacheDir.resolve("stocks.jsonl");
+            Files.writeString(legacyFile,
+                "{\"code\":\"600519\",\"name\":\"贵州茅台\",\"market\":\"CN\","
+                    + "\"exchange\":\"SSE\",\"board\":\"MAIN\",\"area\":\"贵州\"}\n"
+                    + "{\"code\":\"000001\",\"name\":\"平安银行\",\"market\":\"CN\"}\n");
+            var db = Database.create(PoolConfig.defaults(
+                "jdbc:sqlite:" + dir.resolve("market.db") + "?busy_timeout=10000", "sa", ""));
+            try {
+                var idx = new StockInfoIndex(null, null, db);
+                assertEquals("贵州茅台", idx.getIdentity("600519").name());
+                assertEquals("平安银行", idx.getIdentity("000001").name());
+                assertEquals(2, db.query("SELECT COUNT(*) c FROM stock_master")
+                    .one(com.jujin.freeway.db.Row.class).get().asInt("c"),
+                    "旧 stocks.jsonl 应导入 stock_master");
+
+                // 删掉旧 JSONL 后，新实例仍从 stock_master 加载（不再依赖文件）
+                Files.delete(legacyFile);
+                var idxFromDb = new StockInfoIndex(null, null, db);
+                assertEquals("贵州茅台", idxFromDb.getIdentity("600519").name());
+                assertEquals("贵州", idxFromDb.getCore(
+                    com.jujin.harness.market.StockIdentity.of("600519", "贵州茅台",
+                        com.jujin.harness.market.Market.CN)).area());
             } finally {
                 db.close();
             }

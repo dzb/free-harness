@@ -104,18 +104,20 @@ class GoalAutoStoreTest {
         var store = new GoalStore(dir);
         assertTrue(store.create("s1", "目标", "").ok());
 
-        assumeTrue(Files.getFileStore(dir)
-            .supportsFileAttributeView(PosixFileAttributeView.class), "需要 POSIX 文件系统");
-        var perms = Files.getPosixFilePermissions(dir);
-        Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("r-xr-xr-x"));
+        // 跨平台落盘失败注入：目标文件位置放非空目录，写入 move 必失败
+        Path target = dir.resolve("s1.json");
+        Files.deleteIfExists(target);
+        Path blocker = target.resolve("blocker");
+        Files.createDirectories(blocker.getParent());
+        Files.writeString(blocker, "block");
         try {
-            assumeTrue(!Files.isWritable(dir), "目录仍可写（如 root），跳过");
             var failed = store.setAuto("s1", GoalAutoState.disabled().enabledNow(NOW, 1L));
             assertFalse(failed.ok(), "落盘失败必须返回错误");
             assertTrue(failed.error().contains("落盘失败"));
             assertFalse(store.getAuto("s1").enabled(), "失败必须回滚缓存");
         } finally {
-            Files.setPosixFilePermissions(dir, perms);
+            Files.deleteIfExists(blocker);
+            Files.deleteIfExists(target);
         }
     }
 }

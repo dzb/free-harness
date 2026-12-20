@@ -127,6 +127,14 @@ def outputs_dir() -> Path:
     return data_root() / "outputs"
 
 
+def analytics_dir() -> Path:
+    """DuckDB 分析层（Parquet 分区 + manifest），对齐 Java DataLayout.analyticsDir()。"""
+    override = os.environ.get("HARNESS_ANALYTICS_DIR") or os.environ.get("ANALYTICS_DUCKDB_DIR")
+    if override and override.strip():
+        return Path(override)
+    return app_data_dir() / "analytics" / "v1"
+
+
 if __name__ == "__main__":
     print(f"data_root      = {data_root()}")
     print(f"app_data_dir   = {app_data_dir()}")

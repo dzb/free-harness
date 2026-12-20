@@ -71,9 +71,13 @@ class AcpProtocolTest {
         server.handleLine("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}");
     }
 
+    private static String jsonString(String value) {
+        return com.jujin.freeway.commons.json.JsonUtils.toJson(value);
+    }
+
     private String newSession() {
         server.handleLine("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/new\","
-            + "\"params\":{\"cwd\":\"" + dir.toAbsolutePath() + "\"}}");
+            + "\"params\":{\"cwd\":" + jsonString(dir.toAbsolutePath().toString()) + "}}");
         return lastResult().getString("sessionId");
     }
 
@@ -144,7 +148,7 @@ class AcpProtocolTest {
             + "\"params\":{\"cwd\":\"relative\"}}");
         assertEquals(AcpProtocol.INVALID_PARAMS, last().getObject("error").getInt("code"));
         server.handleLine("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"session/new\","
-            + "\"params\":{\"cwd\":\"" + dir.resolve("missing") + "\"}}");
+            + "\"params\":{\"cwd\":" + jsonString(dir.resolve("missing").toString()) + "}}");
         assertEquals(AcpProtocol.INVALID_PARAMS, last().getObject("error").getInt("code"));
 
         String acpId = newSession();

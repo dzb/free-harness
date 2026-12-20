@@ -4,6 +4,7 @@ import com.jujin.harness.market.store.db.DbWriteGate;
 
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
+import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import com.jujin.harness.market.StockIdentity;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
@@ -73,15 +74,25 @@ public final class KLineStore {
         + "    market            CHAR(2)    NOT NULL,\n"
         + "    code              CHAR(6)    NOT NULL,\n"
         + "    period            VARCHAR(8) NOT NULL,\n"
-        + "    adjust            VARCHAR(4) NOT NULL DEFAULT 'NONE',\n"
         + "    first_date        DATE,\n"
         + "    last_date         DATE,\n"
         + "    bars              INT,\n"
-        + "    factor_first_date DATE,\n"
-        + "    factor_last_date  DATE,\n"
+        + "    updated_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,\n"
+        + "    PRIMARY KEY (market, code, period)\n"
+        + ")";
+
+    /** 因子覆盖账本（从 data_coverage 拆出，独立于 K 线周期）。 */
+    public static final String TABLE_FACTOR_COVERAGE = "factor_coverage";
+
+    private static final String FACTOR_COVERAGE_DDL =
+        "CREATE TABLE IF NOT EXISTS " + TABLE_FACTOR_COVERAGE + " (\n"
+        + "    market            CHAR(2)    NOT NULL,\n"
+        + "    code              CHAR(6)    NOT NULL,\n"
+        + "    first_date        DATE,\n"
+        + "    last_date         DATE,\n"
         + "    factor_version    BIGINT     DEFAULT 0,\n"
         + "    updated_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,\n"
-        + "    PRIMARY KEY (market, code, period, adjust)\n"
+        + "    PRIMARY KEY (market, code)\n"
         + ")";
 
     private static final String DDL =
@@ -139,6 +150,8 @@ public final class KLineStore {
 
     private final Database db;
     private final AdjustmentFactorStore factorStore;
+    /** DuckDB 分析层只读适配器（未启用/缺失为 null；读失败自动回退 SQLite）。 */
+    private final DuckDbAnalyticsReader analytics;
 
     /**
      * 串行化写入：SQLite 单写者（freeway DbWriteGate），并发 batch 写互相阻塞排队，
@@ -152,6 +165,7 @@ public final class KLineStore {
     public KLineStore(Database db, AdjustmentFactorStore factorStore) {
         this.db = db;
         this.factorStore = factorStore;
+        this.analytics = DuckDbAnalyticsReader.fromEnvironment(db);
         ensureTables();
     }
 
@@ -167,9 +181,59 @@ public final class KLineStore {
             db.execute("DROP INDEX IF EXISTS idx_" + p.table + "_code");
             db.execute("DROP INDEX IF EXISTS idx_" + p.table + "_date");
         }
-        // 覆盖账本（V3）
+        // 覆盖账本（V3）：K 线账本 + 因子账本（领域拆分）
         db.execute(COVERAGE_DDL);
+        db.execute(FACTOR_COVERAGE_DDL);
+        migrateCoverageSchema();
         LOG.info("KLineStore: tables initialized (sqlite)");
+    }
+
+    private boolean hasColumn(String table, String column) {
+        try {
+            db.query("SELECT " + column + " FROM " + table + " LIMIT 0").list(Row.class);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * 旧库 data_coverage 可能带 adjust 维度（恒为 NONE）和/或 factor_* 因子账本列。
+     * 迁移：因子账本行转入 factor_coverage（优先 DAILY），data_coverage 重建为
+     * 仅含 K 线覆盖列的新结构。新库/已迁移库无操作。
+     * K 线明细表本身仍保留 adjust 列作为存量 QFQ/HFQ 双轨安全标记（hasAdjust 依赖）。
+     */
+    private void migrateCoverageSchema() {
+        boolean hasAdjust = hasColumn(TABLE_COVERAGE, "adjust");
+        boolean hasFactor = hasColumn(TABLE_COVERAGE, "factor_first_date");
+        if (!hasAdjust && !hasFactor) return;
+        writeLock.lock();
+        try {
+            if (hasFactor) {
+                for (String periodCond : new String[]{"period = 'DAILY'", "period <> 'DAILY'"}) {
+                    db.execute("INSERT OR IGNORE INTO " + TABLE_FACTOR_COVERAGE
+                        + " (market, code, first_date, last_date, factor_version, updated_at)"
+                        + " SELECT market, code, factor_first_date, factor_last_date,"
+                        + " COALESCE(factor_version, 0), updated_at FROM " + TABLE_COVERAGE
+                        + " WHERE " + periodCond
+                        + " AND (factor_first_date IS NOT NULL OR factor_last_date IS NOT NULL"
+                        + "      OR COALESCE(factor_version, 0) > 0)");
+                }
+            }
+            db.execute("DROP TABLE IF EXISTS data_coverage_v5");
+            db.execute(COVERAGE_DDL.replace(TABLE_COVERAGE, "data_coverage_v5"));
+            db.execute("INSERT OR REPLACE INTO data_coverage_v5"
+                + " (market, code, period, first_date, last_date, bars, updated_at)"
+                + " SELECT market, code, period, first_date, last_date, bars, updated_at"
+                + " FROM " + TABLE_COVERAGE);
+            db.execute("DROP TABLE " + TABLE_COVERAGE);
+            db.execute("ALTER TABLE data_coverage_v5 RENAME TO " + TABLE_COVERAGE);
+            LOG.info("data_coverage 已迁移：拆分 factor_coverage + 移除旧账本维度");
+        } catch (Exception e) {
+            LOG.warn("data_coverage 结构迁移失败: {}", e.getMessage());
+        } finally {
+            writeLock.unlock();
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -256,6 +320,15 @@ public final class KLineStore {
 
     private List<KLineBar> queryRaw(String code, Market market, Period period,
                                     LocalDate from, LocalDate to) {
+        if (analytics != null) {
+            try {
+                var bars = analytics.queryRaw(code, market, period, from, to);
+                if (bars != null) return bars;
+            } catch (Exception e) {
+                LOG.warn("KLineStore analytics read failed ({}:{} {}), fallback sqlite: {}",
+                    market, code, period, e.getMessage());
+            }
+        }
         var sql = "SELECT trade_date, open, high, low, close, volume, amount, adjust FROM " + period.table
                 + " WHERE market = :market AND code = :code"
                 + " AND trade_date BETWEEN :from AND :to ORDER BY trade_date";
@@ -309,6 +382,14 @@ public final class KLineStore {
     }
 
     public Optional<LocalDate> latestDate(String code, Market market, Period period) {
+        if (analytics != null) {
+            try {
+                var d = analytics.latestDate(code, market, period);
+                if (d != null) return d;
+            } catch (Exception e) {
+                LOG.warn("KLineStore analytics latestDate failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         var sql = "SELECT MAX(trade_date) AS d FROM " + period.table
                 + " WHERE market = :market AND code = :code";
         try {
@@ -337,6 +418,14 @@ public final class KLineStore {
      * 用于批量陈旧判断，避免全市场 N+1 次 {@link #latestDate} 小查询。
      */
     public Map<String, LocalDate> latestDatesByCode(Market market, Period period, LocalDate from) {
+        if (analytics != null) {
+            try {
+                var m = analytics.latestDatesByCode(market, period, from);
+                if (m != null) return m;
+            } catch (Exception e) {
+                LOG.warn("KLineStore analytics latestDatesByCode failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         var sql = "SELECT code, MAX(trade_date) AS d FROM " + period.table
                 + " WHERE market = :market AND trade_date >= :from GROUP BY code";
         var result = new LinkedHashMap<String, LocalDate>();
@@ -358,6 +447,14 @@ public final class KLineStore {
     public com.jujin.harness.market.service.FactorCoverage factorCoverage(
             LocalDate start, int lookbackDays) {
         if (start == null) return com.jujin.harness.market.service.FactorCoverage.UNKNOWN;
+        if (analytics != null) {
+            try {
+                var fc = analytics.factorCoverage(start, lookbackDays);
+                if (fc != null) return fc;
+            } catch (Exception e) {
+                LOG.warn("KLineStore analytics factorCoverage failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         LocalDate required = start.minusDays(Math.max(1, lookbackDays));
         // 两个独立聚合再在内存合并：kline JOIN factor 的逐日嵌套循环在 2GB 库上
         // 实测 34s；分开各扫索引区间各 ~0.5s。窗口内同时看首因子与逐日缺口。
@@ -420,6 +517,14 @@ public final class KLineStore {
 
     /** 复权因子全市场覆盖起点；无因子返回 empty，查询失败抛错（回测启动校验用）。 */
     public Optional<LocalDate> factorCoverageStart() {
+        if (analytics != null) {
+            try {
+                var d = analytics.factorCoverageStart();
+                if (d != null) return d;
+            } catch (Exception e) {
+                LOG.warn("KLineStore analytics factorCoverageStart failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         try {
             var row = db.query("SELECT MIN(trade_date) AS d FROM "
                 + AdjustmentFactorStore.TABLE).one(Row.class);
@@ -437,6 +542,14 @@ public final class KLineStore {
      * 回填是 replace 语义，读失败时把 empty 当"无数据"会直接删掉全史。
      */
     public CoverageBounds coverageBounds(String code, Market market, Period period) {
+        if (analytics != null) {
+            try {
+                var b = analytics.coverageBounds(code, market, period);
+                if (b != null) return b;
+            } catch (Exception e) {
+                LOG.warn("KLineStore analytics coverageBounds failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         String sql = "SELECT MIN(trade_date) AS d0, MAX(trade_date) AS d1 FROM " + period.table
             + " WHERE market = :market AND code = :code";
         try {
@@ -453,6 +566,14 @@ public final class KLineStore {
     }
 
     public Optional<LocalDate> earliestDate(String code, Market market, Period period) {
+        if (analytics != null) {
+            try {
+                var d = analytics.earliestDate(code, market, period);
+                if (d != null) return d;
+            } catch (Exception e) {
+                LOG.warn("KLineStore analytics earliestDate failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         var sql = "SELECT MIN(trade_date) AS d FROM " + period.table
                 + " WHERE market = :market AND code = :code";
         try {
@@ -466,6 +587,14 @@ public final class KLineStore {
     }
 
     public int recordCount(String code, Market market, Period period) {
+        if (analytics != null) {
+            try {
+                var c = analytics.countKLine(code, market, period);
+                if (c != null) return c;
+            } catch (Exception e) {
+                LOG.warn("KLineStore analytics recordCount failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         var sql = "SELECT COUNT(*) AS cnt FROM " + period.table
                 + " WHERE market = :market AND code = :code";
         try {
@@ -487,8 +616,8 @@ public final class KLineStore {
         var out = new LinkedHashMap<String, LocalDate>();
         try {
             for (var r : db.query("SELECT code, last_date FROM " + TABLE_COVERAGE
-                + " WHERE market = :m AND period = :p AND adjust = :a",
-                market.name(), period.name(), ADJUST_NONE).list(Row.class)) {
+                + " WHERE market = :m AND period = :p",
+                market.name(), period.name()).list(Row.class)) {
                 var d = r.asLocalDate("last_date");
                 if (d != null) out.put(r.asString("code"), d);
             }
@@ -505,7 +634,7 @@ public final class KLineStore {
     public int staleCoverageCount(Market market, Period period, LocalDate lastTd) {
         try {
             var row = db.query("SELECT COUNT(*) c FROM " + TABLE_COVERAGE
-                + " WHERE market = :m AND period = :p AND adjust = 'NONE'"
+                + " WHERE market = :m AND period = :p"
                 + " AND (last_date IS NULL OR last_date < :d)",
                 market.name(), period.name(), lastTd).one(Row.class);
             return row.map(r -> r.asInt("c")).orElse(0);
@@ -524,6 +653,14 @@ public final class KLineStore {
      * @return code → [最新收盘, 前收]（某只只有一根时第二项为 null）
      */
     public Map<String, java.math.BigDecimal[]> latestTwoCloses(Market market, Period period) {
+        if (analytics != null) {
+            try {
+                var m = analytics.latestTwoCloses(market, period);
+                if (m != null) return m;
+            } catch (Exception e) {
+                LOG.warn("KLineStore analytics latestTwoCloses failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         var out = new java.util.LinkedHashMap<String, java.math.BigDecimal[]>();
         try {
             var days = new java.util.ArrayList<LocalDate>();
@@ -569,6 +706,14 @@ public final class KLineStore {
      * volume 与库内一致（手）。
      */
     public List<CodeBar> recentDailyBars(Market market, Period period, int tradingDays) {
+        if (analytics != null) {
+            try {
+                var rows = analytics.recentDailyBars(market, period, tradingDays);
+                if (rows != null) return rows;
+            } catch (Exception e) {
+                LOG.warn("KLineStore analytics recentDailyBars failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         var out = new java.util.ArrayList<CodeBar>();
         try {
             var days = new java.util.ArrayList<LocalDate>();
@@ -607,6 +752,14 @@ public final class KLineStore {
      * 本地金叉筛选用。5500 只 × 30 天 ≈ 16 万行，毫秒级。
      */
     public List<CodeClose> recentDailyCloses(Market market, Period period, int tradingDays) {
+        if (analytics != null) {
+            try {
+                var rows = analytics.recentDailyCloses(market, period, tradingDays);
+                if (rows != null) return rows;
+            } catch (Exception e) {
+                LOG.warn("KLineStore analytics recentDailyCloses failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         var out = new java.util.ArrayList<CodeClose>();
         try {
             var days = new java.util.ArrayList<LocalDate>();
@@ -640,6 +793,14 @@ public final class KLineStore {
 
     /** 最近一个交易日（本地库）；空库 → empty。 */
     public java.util.Optional<LocalDate> latestTradeDate(Market market, Period period) {
+        if (analytics != null) {
+            try {
+                var d = analytics.maxTradeDate(market, period);
+                if (d != null) return d;
+            } catch (Exception e) {
+                LOG.warn("KLineStore analytics latestTradeDate failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         try {
             return db.query("SELECT MAX(trade_date) AS d FROM " + period.table
                     + " WHERE market = :m AND adjust = 'NONE'")
@@ -666,49 +827,20 @@ public final class KLineStore {
     public int rebuildCoverage(Market market, Period period) {
         writeLock.lock();
         try {
-            // 保留既有 factor_version 并递增；边界从 factor_daily 事实表重新计算。
-            var priorVersions = new java.util.HashMap<String, Long>();
-            for (var r : db.query("SELECT code, factor_version FROM " + TABLE_COVERAGE
-                    + " WHERE market = :m AND period = :p AND adjust = :a",
-                market.name(), period.name(), ADJUST_NONE).list(Row.class)) {
-                priorVersions.put(r.asString("code"),
-                    r.asLong("factor_version") != null ? r.asLong("factor_version") : 0L);
-            }
-            var factorBounds = new java.util.HashMap<String, LocalDate[]>();
-            for (var r : db.query("SELECT code, MIN(trade_date) AS a, MAX(trade_date) AS b"
-                    + " FROM " + AdjustmentFactorStore.TABLE
-                    + " WHERE market = :m GROUP BY code", market.name()).list(Row.class)) {
-                factorBounds.put(r.asString("code"),
-                    new LocalDate[]{r.asLocalDate("a"), r.asLocalDate("b")});
-            }
-
             db.execute("DELETE FROM " + TABLE_COVERAGE
-                + " WHERE market = :m AND period = :p AND adjust = :a",
-                market.name(), period.name(), ADJUST_NONE);
+                + " WHERE market = :m AND period = :p",
+                market.name(), period.name());
             db.execute("INSERT OR REPLACE INTO " + TABLE_COVERAGE
-                + " (market, code, period, adjust, first_date, last_date, bars)"
-                + " SELECT market, code, :p, 'NONE', MIN(trade_date), MAX(trade_date), COUNT(*)"
+                + " (market, code, period, first_date, last_date, bars)"
+                + " SELECT market, code, :p, MIN(trade_date), MAX(trade_date), COUNT(*)"
                 + " FROM " + period.table
                 + " WHERE market = :m AND adjust = 'NONE' GROUP BY market, code",
                 period.name(), market.name());
-
-            for (var r : db.query("SELECT code FROM " + TABLE_COVERAGE
-                    + " WHERE market = :m AND period = :p AND adjust = :a",
-                market.name(), period.name(), ADJUST_NONE).list(Row.class)) {
-                String code = r.asString("code");
-                var bounds = factorBounds.get(code);
-                if (bounds == null) continue;
-                long nextVersion = priorVersions.getOrDefault(code, 0L) + 1;
-                db.execute("UPDATE " + TABLE_COVERAGE
-                        + " SET factor_first_date = :a, factor_last_date = :b,"
-                        + " factor_version = :v, updated_at = CURRENT_TIMESTAMP"
-                        + " WHERE market = :m AND code = :c AND period = :p AND adjust = :adj",
-                    bounds[0], bounds[1], nextVersion, market.name(), code,
-                    period.name(), ADJUST_NONE);
-            }
+            // 因子账本独立于 K 线周期，仅在 DAILY 重建时从 factor_daily 重算
+            if (period == Period.DAILY) rebuildFactorCoverageLocked(market);
 
             var rows = db.query("SELECT COUNT(*) c FROM " + TABLE_COVERAGE
-                + " WHERE market = :m AND period = :p AND adjust = 'NONE'",
+                + " WHERE market = :m AND period = :p",
                 market.name(), period.name()).list(Row.class);
             int n = rows.isEmpty() || rows.get(0).asInt("c") == null ? 0 : rows.get(0).asInt("c");
             LOG.info("Coverage rebuilt: {} rows for {}/{}", n, market, period);
@@ -721,18 +853,45 @@ public final class KLineStore {
         }
     }
 
+    /** 因子覆盖账本全量重建（保留并递增既有 factor_version）。 */
+    private void rebuildFactorCoverageLocked(Market market) {
+        var priorVersions = new java.util.HashMap<String, Long>();
+        for (var r : db.query("SELECT code, factor_version FROM " + TABLE_FACTOR_COVERAGE
+                + " WHERE market = :m", market.name()).list(Row.class)) {
+            priorVersions.put(r.asString("code"),
+                r.asLong("factor_version") != null ? r.asLong("factor_version") : 0L);
+        }
+        db.execute("DELETE FROM " + TABLE_FACTOR_COVERAGE + " WHERE market = :m", market.name());
+        for (var r : db.query("SELECT code, MIN(trade_date) AS a, MAX(trade_date) AS b"
+                + " FROM " + AdjustmentFactorStore.TABLE
+                + " WHERE market = :m GROUP BY code", market.name()).list(Row.class)) {
+            String code = r.asString("code");
+            long nextVersion = priorVersions.getOrDefault(code, 0L) + 1;
+            db.execute("INSERT INTO " + TABLE_FACTOR_COVERAGE
+                    + " (market, code, first_date, last_date, factor_version, updated_at)"
+                    + " VALUES (:m, :c, :a, :b, :v, CURRENT_TIMESTAMP)",
+                market.name(), code, r.asLocalDate("a"), r.asLocalDate("b"), nextVersion);
+        }
+    }
+
     /** V3 覆盖账本：某口径全量行（默认 NONE 事实层）。 */
     public List<CoverageRow> coverageRows(Market market, Period period, String adjust) {
         var out = new ArrayList<CoverageRow>();
+        // 账本只记录事实层（NONE）；非 NONE 口径无账本行，保持旧语义返回空。
+        if (adjust != null && !ADJUST_NONE.equals(adjust)) return out;
         try {
-            for (var r : db.query("SELECT code, first_date, last_date, bars,"
-                    + " factor_first_date, factor_last_date, factor_version FROM " + TABLE_COVERAGE
-                    + " WHERE market = :m AND period = :p AND adjust = :a ORDER BY code",
-                    market.name(), period.name(), adjust != null ? adjust : ADJUST_NONE).list(Row.class)) {
+            for (var r : db.query("SELECT c.code, c.first_date, c.last_date, c.bars,"
+                    + " f.first_date AS factor_first_date, f.last_date AS factor_last_date,"
+                    + " COALESCE(f.factor_version, 0) AS factor_version"
+                    + " FROM " + TABLE_COVERAGE + " c"
+                    + " LEFT JOIN " + TABLE_FACTOR_COVERAGE + " f"
+                    + "   ON f.market = c.market AND f.code = c.code"
+                    + " WHERE c.market = :m AND c.period = :p ORDER BY c.code",
+                    market.name(), period.name()).list(Row.class)) {
                 out.add(new CoverageRow(r.asString("code"), r.asLocalDate("first_date"), r.asLocalDate("last_date"),
                     r.asInt("bars") != null ? r.asInt("bars") : 0,
                     r.asLocalDate("factor_first_date"), r.asLocalDate("factor_last_date"),
-                    r.asLong("factor_version")));
+                    r.asLong("factor_version") != null ? r.asLong("factor_version") : 0L));
             }
         } catch (Exception e) {
             LOG.warn("KLineStore coverageRows failed: {}", e.getMessage());
@@ -743,18 +902,23 @@ public final class KLineStore {
     /** V3 覆盖账本：单码一行（工具解释"为什么价格口径不一致"用；缺失返回 empty）。 */
     public java.util.Optional<CoverageRow> coverageRow(String code, Market market, Period period,
                                                        String adjust) {
+        if (adjust != null && !ADJUST_NONE.equals(adjust)) return java.util.Optional.empty();
         try {
-            var rows = db.query("SELECT code, first_date, last_date, bars,"
-                    + " factor_first_date, factor_last_date, factor_version FROM " + TABLE_COVERAGE
-                    + " WHERE market = :m AND period = :p AND adjust = :a AND code = :c LIMIT 1",
-                    market.name(), period.name(), adjust != null ? adjust : ADJUST_NONE, code)
+            var rows = db.query("SELECT c.code, c.first_date, c.last_date, c.bars,"
+                    + " f.first_date AS factor_first_date, f.last_date AS factor_last_date,"
+                    + " COALESCE(f.factor_version, 0) AS factor_version"
+                    + " FROM " + TABLE_COVERAGE + " c"
+                    + " LEFT JOIN " + TABLE_FACTOR_COVERAGE + " f"
+                    + "   ON f.market = c.market AND f.code = c.code"
+                    + " WHERE c.market = :m AND c.period = :p AND c.code = :c LIMIT 1",
+                    market.name(), period.name(), code)
                 .list(Row.class);
             for (var r : rows) {
                 return java.util.Optional.of(new CoverageRow(r.asString("code"),
                     r.asLocalDate("first_date"), r.asLocalDate("last_date"),
                     r.asInt("bars") != null ? r.asInt("bars") : 0,
                     r.asLocalDate("factor_first_date"), r.asLocalDate("factor_last_date"),
-                    r.asLong("factor_version")));
+                    r.asLong("factor_version") != null ? r.asLong("factor_version") : 0L));
             }
         } catch (Exception e) {
             LOG.warn("KLineStore coverageRow failed for {}: {}", code, e.getMessage());
@@ -766,16 +930,20 @@ public final class KLineStore {
     public List<CoverageRow> coverageMissingBefore(Market market, Period period, LocalDate before) {
         var out = new ArrayList<CoverageRow>();
         try {
-            for (var r : db.query("SELECT code, first_date, last_date, bars,"
-                    + " factor_first_date, factor_last_date, factor_version FROM " + TABLE_COVERAGE
-                    + " WHERE market = :m AND period = :p AND adjust = :a"
-                    + " AND (last_date IS NULL OR last_date < :before)"
-                    + " ORDER BY last_date NULLS FIRST, code",
-                    market.name(), period.name(), ADJUST_NONE, before).list(Row.class)) {
+            for (var r : db.query("SELECT c.code, c.first_date, c.last_date, c.bars,"
+                    + " f.first_date AS factor_first_date, f.last_date AS factor_last_date,"
+                    + " COALESCE(f.factor_version, 0) AS factor_version"
+                    + " FROM " + TABLE_COVERAGE + " c"
+                    + " LEFT JOIN " + TABLE_FACTOR_COVERAGE + " f"
+                    + "   ON f.market = c.market AND f.code = c.code"
+                    + " WHERE c.market = :m AND c.period = :p"
+                    + " AND (c.last_date IS NULL OR c.last_date < :before)"
+                    + " ORDER BY c.last_date NULLS FIRST, c.code",
+                    market.name(), period.name(), before).list(Row.class)) {
                 out.add(new CoverageRow(r.asString("code"), r.asLocalDate("first_date"), r.asLocalDate("last_date"),
                     r.asInt("bars") != null ? r.asInt("bars") : 0,
                     r.asLocalDate("factor_first_date"), r.asLocalDate("factor_last_date"),
-                    r.asLong("factor_version")));
+                    r.asLong("factor_version") != null ? r.asLong("factor_version") : 0L));
             }
         } catch (Exception e) {
             LOG.warn("KLineStore coverageMissingBefore failed: {}", e.getMessage());
@@ -784,6 +952,14 @@ public final class KLineStore {
     }
 
     public Optional<LocalDate> maxTradeDate(Market market, Period period) {
+        if (analytics != null) {
+            try {
+                var d = analytics.maxTradeDate(market, period);
+                if (d != null) return d;
+            } catch (Exception e) {
+                LOG.warn("KLineStore analytics maxTradeDate failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         var sql = "SELECT MAX(trade_date) AS d FROM " + period.table
                 + " WHERE market = :market";
         try {
@@ -798,6 +974,14 @@ public final class KLineStore {
 
     /** 窗口期内有数据的股票数（活跃口径） — 有界范围扫描，秒级返回。 */
     public int countDistinctCodes(Market market, Period period, LocalDate from) {
+        if (analytics != null) {
+            try {
+                var c = analytics.countDistinctCodes(market, period, from);
+                if (c != null) return c;
+            } catch (Exception e) {
+                LOG.warn("KLineStore analytics countDistinctCodes failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         var sql = "SELECT COUNT(DISTINCT code) AS c FROM " + period.table
                 + " WHERE market = :market AND trade_date >= :from";
         try {
@@ -891,6 +1075,17 @@ public final class KLineStore {
     /** 批量查询 + PIT 锚定 QFQ（adjustAsOf 非空时 raw×f(t)÷f(asOf)，仅保留 t≤asOf）。 */
     public BatchResult batchQuery(Market market, Period period, LocalDate from, LocalDate to,
                                   String adjust, LocalDate adjustAsOf) {
+        if (analytics != null) {
+            try {
+                var result = analytics.batchQuery(market, period, from, to, adjust, adjustAsOf);
+                if (result != null) return result;
+            } catch (FactorCoverageException | AdjustmentMismatchException e) {
+                throw e;
+            } catch (Exception e) {
+                LOG.warn("KLineStore analytics batchQuery failed, fallback sqlite: {}",
+                    e.getMessage());
+            }
+        }
         if (adjust == null || ADJUST_NONE.equals(adjust)) {
             return batchQuery(market, period, from, to);
         }
@@ -943,6 +1138,15 @@ public final class KLineStore {
 
     /** 每只股票不晚于 asOf 的最近复权因子（PIT QFQ 锚）；查询失败上抛不静默空 Map。 */
     public Map<String, BigDecimal> anchorFactors(Market market, LocalDate asOf) {
+        if (analytics != null) {
+            try {
+                var anchors = analytics.anchorFactors(market, asOf);
+                if (anchors != null) return anchors;
+            } catch (Exception e) {
+                LOG.warn("KLineStore analytics anchorFactors failed, fallback sqlite: {}",
+                    e.getMessage());
+            }
+        }
         String sql = "SELECT code, factor FROM ("
             + " SELECT code, factor, ROW_NUMBER() OVER"
             + "   (PARTITION BY code ORDER BY trade_date DESC) AS rn"
@@ -979,6 +1183,17 @@ public final class KLineStore {
 
     public static class BatchResult {
         private final LinkedHashMap<String, List<KLineBar>> byCode = new LinkedHashMap<>();
+
+        /** 由已分组 bars 直接构造（DuckDB 分析层读取路径）。 */
+        public BatchResult(Map<String, List<KLineBar>> grouped) {
+            if (grouped != null) {
+                for (var e : grouped.entrySet()) {
+                    if (e.getValue() != null && !e.getValue().isEmpty()) {
+                        byCode.put(e.getKey(), e.getValue());
+                    }
+                }
+            }
+        }
 
         /** 复权构造：raw 价 × factor（HFQ 再除以窗口内最小因子），口径统一标为 {@code adjust}。 */
         BatchResult(List<Row> rows, String adjust) {
@@ -1309,11 +1524,7 @@ public final class KLineStore {
         }
     }
 
-    /**
-     * V3 覆盖账本刷新（须在 writeLock 内调用）— 只更新价格列，保留
-     * factor_first_date/factor_last_date/factor_version。旧实现 DELETE+INSERT
-     * 会把仍有效的复权因子覆盖和版本号一并清空（S2）。
-     */
+    /** V3 K 线覆盖账本刷新（须在 writeLock 内调用）— 只维护 data_coverage，不触碰 factor_coverage。 */
     private void refreshCoverageLocked(String code, Market market, Period period) {
         try {
             var row = db.query("SELECT MIN(trade_date) AS a, MAX(trade_date) AS b,"
@@ -1323,21 +1534,21 @@ public final class KLineStore {
             int bars = row.isPresent() && row.get().asInt("n") != null ? row.get().asInt("n") : 0;
             if (bars == 0) {
                 db.execute("DELETE FROM " + TABLE_COVERAGE
-                    + " WHERE market = :m AND code = :c AND period = :p AND adjust = :a",
-                    market.name(), code, period.name(), ADJUST_NONE);
+                    + " WHERE market = :m AND code = :c AND period = :p",
+                    market.name(), code, period.name());
                 return;
             }
             var first = row.get().asLocalDate("a");
             var last = row.get().asLocalDate("b");
             db.execute("INSERT OR IGNORE INTO " + TABLE_COVERAGE
-                    + " (market, code, period, adjust, factor_version)"
-                    + " VALUES (:m, :c, :p, 'NONE', 0)",
+                    + " (market, code, period)"
+                    + " VALUES (:m, :c, :p)",
                 market.name(), code, period.name());
             db.execute("UPDATE " + TABLE_COVERAGE
                     + " SET first_date = :a, last_date = :b, bars = :n,"
                     + " updated_at = CURRENT_TIMESTAMP"
-                    + " WHERE market = :m AND code = :c AND period = :p AND adjust = :a2",
-                first, last, bars, market.name(), code, period.name(), ADJUST_NONE);
+                    + " WHERE market = :m AND code = :c AND period = :p",
+                first, last, bars, market.name(), code, period.name());
         } catch (Exception e) {
             LOG.warn("KLineStore coverage refresh failed for {}:{}/{}: {}", market, code, period, e.getMessage());
         }
@@ -1376,6 +1587,14 @@ public final class KLineStore {
      * 写入前与存量 amount 合并，避免覆盖丢失。
      */
     public Map<LocalDate, BigDecimal> amountMap(String code, Market market, Period period) {
+        if (analytics != null) {
+            try {
+                var m = analytics.amountMap(code, market, period);
+                if (m != null) return m;
+            } catch (Exception e) {
+                LOG.warn("KLineStore analytics amountMap failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         var sql = "SELECT trade_date, amount FROM " + period.table
                 + " WHERE market = :market AND code = :code";
         var result = new LinkedHashMap<LocalDate, BigDecimal>();

@@ -18,7 +18,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from factor_ic_study import (INDUSTRY_HISTORY_SOURCES, bar_at, load_bars, load_industry_book, market_calendar,
-                             panel_files, pearson, rankdata, forward_exit_index)  # noqa: E402
+                             resolve_panel, iter_panel_rows, pearson, rankdata,
+                             forward_exit_index)  # noqa: E402
 from harness_layout import factor_panel_dir, market_db  # noqa: E402
 
 
@@ -52,23 +53,19 @@ def main() -> int:
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
     start, end = date.fromisoformat(args.start), date.fromisoformat(args.end)
-    root = Path(args.panel_dir) if args.panel_dir else factor_panel_dir()
+    root, all_files, use_parquet = resolve_panel(args.panel_dir, start, end)
     db = market_db()
     bars = load_bars(db, start, date.fromordinal(end.toordinal() + 45))
     calendar = market_calendar(bars)
     industry = load_industry_book()
-    print(f"db={db}\npanel={root}\ncodes={len(bars)} industryHistoryCodes={len(industry.history)}", file=sys.stderr)
-    files = panel_files(root, start, end)[::max(1, args.step)]
+    print(f"db={db}\npanel={root} ({'parquet' if use_parquet else 'gz'})\ncodes={len(bars)} "
+          f"industryHistoryCodes={len(industry.history)}", file=sys.stderr)
+    files = all_files[::max(1, args.step)]
     print(f"panels={len(files)}", file=sys.stderr)
 
     per_date = defaultdict(list)
     for d, p in files:
-        with gzip.open(p, "rt", encoding="utf-8") as f:
-            for line in f:
-                try:
-                    r = json.loads(line)
-                except Exception:
-                    continue
+        for r in iter_panel_rows(d, p, use_parquet):
                 code = r.get("c")
                 if r.get("st") or r.get("bse") or not r.get("lq", True):
                     continue
@@ -150,6 +147,7 @@ def main() -> int:
         Path(args.out).write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
         Path(str(args.out) + ".meta.json").write_text(json.dumps({
             "script": "factor_neutral_ic", "db": str(db), "panel": str(root),
+            "panelBackend": "parquet" if use_parquet else "gz",
             "from": start.isoformat(), "to": end.isoformat(),
             "sizeColumn": "ASSET_SCALE (estimated market cap: netProfit/EPS shares × QFQ close)",
             "industryUnknown": "excluded from industry-neutral groups; count per factor",

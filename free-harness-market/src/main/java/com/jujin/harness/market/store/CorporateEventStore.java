@@ -44,7 +44,7 @@ public final class CorporateEventStore {
         + "    allotment_ratio    DECIMAL(12,4) DEFAULT 0,  -- 配股比例\n"
         + "    allotment_price    DECIMAL(12,4) DEFAULT 0,  -- 配股价\n"
         + "    source             VARCHAR(32)   NOT NULL DEFAULT 'manual',  -- 事件来源\n"
-        + "    created_at         TIMESTAMP     DEFAULT CURRENT_TIMESTAMP,\n"
+        + "    created_at         TIMESTAMP     DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n"
         + "    PRIMARY KEY (market, code, ex_date)\n"
         + ")";
 
@@ -57,7 +57,7 @@ public final class CorporateEventStore {
         + "    status     VARCHAR(16) NOT NULL,\n"
         + "    events     INT         NOT NULL DEFAULT 0,\n"
         + "    source     VARCHAR(32) NOT NULL DEFAULT 'manual',\n"
-        + "    checked_at TIMESTAMP   DEFAULT CURRENT_TIMESTAMP,\n"
+        + "    checked_at TIMESTAMP   DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n"
         + "    note       TEXT,\n"
         + "    PRIMARY KEY (market, code)\n"
         + ")";
@@ -112,7 +112,7 @@ public final class CorporateEventStore {
                     market.name(), code, e.exDate(),
                     e.dividendPerShare(), e.perShareBonus(),
                     e.allotmentRatio(), e.allotmentPrice(),
-                    e.source(), java.sql.Timestamp.from(Instant.now()));
+                    e.source(), Instant.now().toString());
                 n++;
             }
             return n;
@@ -131,7 +131,7 @@ public final class CorporateEventStore {
                     + " (market, code, status, events, source, checked_at, note)"
                     + " VALUES (:m, :c, :s, :n, :src, :ts, :note)",
                 market.name(), code, status.name(), events,
-                source != null ? source : "unknown", java.sql.Timestamp.from(Instant.now()),
+                source != null ? source : "unknown", Instant.now().toString(),
                 note);
         } catch (Exception e) {
             LOG.warn("Corporate event coverage write failed for {}: {}", code, e.getMessage());

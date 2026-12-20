@@ -2,6 +2,7 @@ package com.jujin.harness.market.store;
 import com.jujin.harness.market.store.db.DbWriteGate;
 
 import com.jujin.harness.market.IndexCode;
+import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import com.jujin.harness.market.KLineBar;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
@@ -58,10 +59,12 @@ public final class IndexKLineStore {
     }
 
     private final Database db;
+    private final DuckDbAnalyticsReader analytics;
 
     @Inject
     public IndexKLineStore(Database db) {
         this.db = db;
+        this.analytics = DuckDbAnalyticsReader.fromEnvironment(db);
         ensureTable();
     }
 
@@ -79,6 +82,15 @@ public final class IndexKLineStore {
 
     public List<KLineBar> query(String code, LocalDate from, LocalDate to) {
         String c = canonical(code);
+        if (analytics != null) {
+            try {
+                var bars = analytics.queryIndex(c, from, to);
+                if (bars != null) return bars;
+            } catch (Exception e) {
+                LOG.warn("IndexKLineStore analytics read failed ({}), fallback sqlite: {}",
+                    c, e.getMessage());
+            }
+        }
         var sql = "SELECT trade_date, open, high, low, close, volume FROM " + TABLE
                 + " WHERE code = :code AND trade_date BETWEEN :from AND :to"
                 + " ORDER BY trade_date";
@@ -103,6 +115,15 @@ public final class IndexKLineStore {
 
         public Optional<LocalDate> latestDate(String code) {
             String c = canonical(code);
+            if (analytics != null) {
+                try {
+                    var d = analytics.latestIndexDate(c);
+                    if (d != null) return Optional.of(d);
+                } catch (Exception e) {
+                    LOG.warn("IndexKLineStore analytics latestDate failed ({}), fallback sqlite: {}",
+                        c, e.getMessage());
+                }
+            }
             try {
                 var row = db.query("SELECT MAX(trade_date) AS d FROM " + TABLE
                     + " WHERE code = :code", c).one(Row.class);
@@ -116,6 +137,14 @@ public final class IndexKLineStore {
 
         public int recordCount(String code) {
             String c = canonical(code);
+            if (analytics != null) {
+                try {
+                    var cnt = analytics.countIndex(c);
+                    if (cnt != null) return cnt;
+                } catch (Exception e) {
+                    LOG.warn("IndexKLineStore analytics recordCount failed, fallback sqlite: {}", e.getMessage());
+                }
+            }
             try {
                 var row = db.query("SELECT COUNT(*) AS cnt FROM " + TABLE
                     + " WHERE code = :code", c).one(Row.class);

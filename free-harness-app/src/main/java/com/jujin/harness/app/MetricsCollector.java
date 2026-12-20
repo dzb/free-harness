@@ -188,6 +188,8 @@ public final class MetricsCollector {
 
         // 因子面板命中/构建（进程内累计、重启清零）
         m.put("factorPanel", com.jujin.harness.strategy.FactorPanelMetrics.snapshot());
+        // DuckDB 分析层读取/回退/连接池/manifest 观测（进程内累计、重启清零）
+        m.put("analytics", com.jujin.harness.market.analytics.DuckDbAnalyticsReader.statusSnapshot());
 
         // Data collection
         if (lastCollectionTime != null) {

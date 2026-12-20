@@ -385,7 +385,11 @@ public record TechnicalSummary(
         var close = list.get(list.size() - 1).close();
         var high = list.stream().map(KLineBar::high).max(Comparator.naturalOrder()).orElse(close);
         var low = list.stream().map(KLineBar::low).min(Comparator.naturalOrder()).orElse(close);
-        var vol = list.stream().mapToLong(KLineBar::volume).sum();
+        long vol = list.stream().mapToLong(KLineBar::volume).sum();
+        BigDecimal amount = list.stream()
+            .map(KLineBar::amount)
+            .filter(java.util.Objects::nonNull)
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
         return new KLineBar() {
             public LocalDate date() { return list.get(list.size()-1).date(); }
             public BigDecimal open() { return open; }
@@ -393,7 +397,7 @@ public record TechnicalSummary(
             public BigDecimal low() { return low; }
             public BigDecimal close() { return close; }
             public long volume() { return vol; }
-            public BigDecimal amount() { return BigDecimal.ZERO; }
+            public BigDecimal amount() { return amount; }
         };
     }
 

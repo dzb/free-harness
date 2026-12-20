@@ -20,6 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from harness_layout import data_root, factor_panel_dir, market_db  # noqa: E402
+import analytics_read  # noqa: E402
 
 
 def latest_batch_dir() -> Path:
@@ -42,7 +43,9 @@ def load_scores(path: Path) -> list[dict]:
     return rows
 
 
-def load_panel_asset_scale(panel: Path, day: date) -> dict[str, float]:
+def load_panel_asset_scale(panel: Path, day: date, use_parquet: bool = False) -> dict[str, float]:
+    if use_parquet:
+        return analytics_read.panel_asset_scale(day) or {}
     f = panel / f"{day.isoformat()}.jsonl.gz"
     out = {}
     if not f.exists():
@@ -60,18 +63,20 @@ def load_panel_asset_scale(panel: Path, day: date) -> dict[str, float]:
 
 
 def market_regime(day: date) -> str:
-    p = market_db()
-    if not p.exists():
-        return "UNKNOWN"
-    try:
-        con = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
-        rows = con.execute(
-            "SELECT trade_date, close FROM kline_index WHERE code='SH000906'"
-            " AND trade_date <= ? ORDER BY trade_date DESC LIMIT 60",
-            (day.isoformat(),)).fetchall()
-        con.close()
-    except Exception:
-        return "UNKNOWN"
+    rows = analytics_read.index_closes("SH000906", day, 60)
+    if rows is None:
+        p = market_db()
+        if not p.exists():
+            return "UNKNOWN"
+        try:
+            con = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+            rows = con.execute(
+                "SELECT trade_date, close FROM kline_index WHERE code='SH000906'"
+                " AND trade_date <= ? ORDER BY trade_date DESC LIMIT 60",
+                (day.isoformat(),)).fetchall()
+            con.close()
+        except Exception:
+            return "UNKNOWN"
     closes = [float(r[1]) for r in rows if r[1] is not None]
     if len(closes) < 60:
         return "UNKNOWN"
@@ -160,12 +165,14 @@ def main() -> int:
     batch = latest_batch_dir()
     day = date.fromisoformat(args.date) if args.date else date.fromisoformat(batch.name)
     scores = Path(args.scores) if args.scores else batch / f"scores_{args.strategy}.jsonl"
-    panel = Path(args.panel) if args.panel else factor_panel_dir()
+    use_pq_panel = args.panel is None and analytics_read.factor_panel_available()
+    panel = Path(args.panel) if args.panel else (
+        analytics_read.analytics_root() / "factor_panel" if use_pq_panel else factor_panel_dir())
     rows = load_scores(scores)
     if not rows:
         print(f"no scores: {scores}", file=sys.stderr)
         return 1
-    asset = load_panel_asset_scale(panel, day)
+    asset = load_panel_asset_scale(panel, day, use_pq_panel)
     with_contrib = [r for r in rows if contribution(r, args.strategy)]
     ranked = sorted(asset.items(), key=lambda kv: kv[1])
     unique_values = sorted({v for _, v in ranked})

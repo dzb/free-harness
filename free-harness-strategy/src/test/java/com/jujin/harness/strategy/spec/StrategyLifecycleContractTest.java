@@ -7,6 +7,7 @@ import com.jujin.harness.factor.dsl.DslStatus;
 import com.jujin.harness.factor.dsl.FactorDslRegistry;
 import com.jujin.harness.factor.score.CustomScoringProfile;
 import com.jujin.harness.factor.score.CustomScoringProfileStore;
+import com.jujin.harness.testutil.TestFsSupport;
 import com.jujin.harness.strategy.aigu.AiguPlugin;
 import com.jujin.harness.strategy.aigu2.Aigu2Plugin;
 import com.jujin.harness.strategy.garp.GarpPlugin;
@@ -154,8 +155,10 @@ class StrategyLifecycleContractTest {
         Path file = strategyRoot.resolve("s1").resolve("v1.json");
         assertTrue(Files.isRegularFile(file), "应落盘 strategies/s1/v1.json: " + file);
         assertTrue(file.endsWith(Path.of("strategies", "s1", "v1.json")));
-        assertEquals("rw-------", PosixFilePermissions.toString(
-            Files.getPosixFilePermissions(file)), "v1.json 应 0600");
+        if (TestFsSupport.posixSupported()) {
+            assertEquals("rw-------", PosixFilePermissions.toString(
+                Files.getPosixFilePermissions(file)), "v1.json 应 0600");
+        }
 
         // 旧 strategies/{id}.json 兼容读取为 v1/PUBLISHED，并可解析回测参数。
         Files.createDirectories(strategyRoot);
@@ -339,10 +342,8 @@ class StrategyLifecycleContractTest {
         assertTrue(registry.create(momentumSpec("f1")).ok());
         Path usageDir = dir.resolve("factors/usage");
         Files.createDirectories(usageDir);
-        var perms = Files.getPosixFilePermissions(usageDir);
+        Path blocker = TestFsSupport.blockAtomicWriteTmp(usageDir.resolve("fa.json"));
         try {
-            Files.setPosixFilePermissions(usageDir,
-                PosixFilePermissions.fromString("r-x------"));
             boolean failed = false;
             try {
                 failed = failed(registry.publish("f1", 1));
@@ -354,7 +355,7 @@ class StrategyLifecycleContractTest {
                 "失败 publish 必须回滚为 DRAFT");
             assertFalse(dsl.hasActiveUsage("fa", 1));
         } finally {
-            Files.setPosixFilePermissions(usageDir, perms);
+            TestFsSupport.unblockAtomicWriteTmp(blocker);
         }
         assertTrue(registry.publish("f1", 1).ok());
         assertEquals(DslStatus.PUBLISHED, registry.get("f1", 1).status());

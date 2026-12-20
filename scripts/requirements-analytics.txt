@@ -1,0 +1,2 @@
+# DuckDB 分析层离线导出/研究脚本依赖（不进入 Java 主 jar）
+duckdb>=2.0,<3

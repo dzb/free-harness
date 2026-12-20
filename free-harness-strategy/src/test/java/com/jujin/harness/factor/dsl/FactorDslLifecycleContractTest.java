@@ -3,6 +3,7 @@ package com.jujin.harness.factor.dsl;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.factor.score.CustomScoringProfile;
 import com.jujin.harness.factor.score.CustomScoringProfileStore;
+import com.jujin.harness.testutil.TestFsSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -10,6 +11,8 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -352,10 +355,16 @@ class FactorDslLifecycleContractTest {
         Path dirPf = root.resolve("custom/pf");
         Path filePf = dirPf.resolve("v1.json");
         Path tombs = root.resolve("tombstones.jsonl");
-        var perms = Files.getPosixFilePermissions(dirPf);
+        boolean posix = TestFsSupport.posixSupported();
+        Set<PosixFilePermission> perms = posix ? Files.getPosixFilePermissions(dirPf) : null;
         try {
-            Files.setPosixFilePermissions(dirPf,
-                java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
+            if (posix) {
+                Files.setPosixFilePermissions(dirPf,
+                    java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
+            } else {
+                // Windows: 只读属性使 Files.deleteIfExists 抛 AccessDeniedException
+                Files.setAttribute(filePf, "dos:readonly", true);
+            }
             try {
                 reg.purge(false, "tester");
             } catch (RuntimeException ignored) {
@@ -370,7 +379,8 @@ class FactorDslLifecycleContractTest {
                     "删除失败不得写该版本 tombstone: " + t);
             }
         } finally {
-            Files.setPosixFilePermissions(dirPf, perms);
+            if (posix) Files.setPosixFilePermissions(dirPf, perms);
+            else Files.setAttribute(filePf, "dos:readonly", false);
         }
         reg.purge(false, "tester");
         assertEquals(DslStatus.PURGED, reg.get("pf", 1).status(),
@@ -434,11 +444,9 @@ class FactorDslLifecycleContractTest {
         String oldContent = Files.readString(oldFile, StandardCharsets.UTF_8);
         String usageBefore = Files.readString(usageFile, StandardCharsets.UTF_8);
 
-        var usagePerms = Files.getPosixFilePermissions(usageDir);
+        // 跨平台写失败注入：阻塞 AtomicWrite 的 tmp 路径（POSIX/Windows 通用）
+        Path blocker = TestFsSupport.blockAtomicWriteTmp(usageFile);
         try {
-            Files.setPosixFilePermissions(usageDir,
-                java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
-
             assertThrows(RuntimeException.class, () ->
                 reg.recordUsage("scoring-profile", "profile:new", List.of("custom:uf@1"), true),
                 "usage 写失败必须抛出异常而非静默成功");
@@ -469,10 +477,10 @@ class FactorDslLifecycleContractTest {
             assertTrue(Files.isRegularFile(oldFile), "delete 失败不得删除旧文件");
             assertNotNull(profiles.get("pold"));
         } finally {
-            Files.setPosixFilePermissions(usageDir, usagePerms);
+            TestFsSupport.unblockAtomicWriteTmp(blocker);
         }
 
-        // 恢复权限后正常。
+        // 恢复后正常。
         profiles.create(new CustomScoringProfile("pnew", "pnew", Map.of("custom:uf@1", 1.0)));
         assertNotNull(profiles.get("pnew"));
         profiles.update(new CustomScoringProfile("pold", "pold", Map.of("custom:uf@1", 2.0)));

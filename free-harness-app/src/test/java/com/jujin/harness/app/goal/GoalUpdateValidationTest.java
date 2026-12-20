@@ -161,7 +161,8 @@ class GoalUpdateValidationTest {
         assertTrue(store.getValidation("s1").enabled());
 
         var absolute = tool(on, "goal_validate").executeReply(JsonUtils.parseObject(
-            "{\"enabled\":true,\"cwd\":\"" + dir.toAbsolutePath() + "\"}"));
+            "{\"enabled\":true,\"cwd\":"
+                + JsonUtils.toJson(dir.toAbsolutePath().toString()) + "}"));
         assertFalse(absolute.ok());
         var badTimeout = tool(on, "goal_validate").executeReply(JsonUtils.parseObject(
             "{\"enabled\":true,\"timeout_seconds\":10}"));

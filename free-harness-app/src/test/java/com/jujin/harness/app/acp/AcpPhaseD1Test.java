@@ -92,9 +92,13 @@ class AcpPhaseD1Test {
         server.handleLine("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}");
     }
 
+    private static String jsonString(String value) {
+        return com.jujin.freeway.commons.json.JsonUtils.toJson(value);
+    }
+
     private String newSession() {
         server.handleLine("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/new\","
-            + "\"params\":{\"cwd\":\"" + dir.toAbsolutePath() + "\"}}");
+            + "\"params\":{\"cwd\":" + jsonString(dir.toAbsolutePath().toString()) + "}}");
         return lastResult().getString("sessionId");
     }
 
@@ -229,7 +233,7 @@ class AcpPhaseD1Test {
     void methodsBeforeInitializeAreRejected() {
         open(false);
         server.handleLine("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"session/new\","
-            + "\"params\":{\"cwd\":\"" + dir.toAbsolutePath() + "\"}}");
+            + "\"params\":{\"cwd\":" + jsonString(dir.toAbsolutePath().toString()) + "}}");
         assertEquals(-32003, last().getObject("error").getInt("code"));
     }
 
@@ -243,7 +247,7 @@ class AcpPhaseD1Test {
             + "\"params\":{\"cwd\":\"relative\"}}");
         assertEquals(AcpProtocol.INVALID_PARAMS, last().getObject("error").getInt("code"));
         server.handleLine("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"session/new\","
-            + "\"params\":{\"cwd\":\"" + dir.resolve("nope") + "\"}}");
+            + "\"params\":{\"cwd\":" + jsonString(dir.resolve("nope").toString()) + "}}");
         assertEquals(AcpProtocol.INVALID_PARAMS, last().getObject("error").getInt("code"));
 
         String a = newSession();
@@ -459,7 +463,8 @@ class AcpPhaseD1Test {
 
             String input = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n"
                 + "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/new\",\"params\":{"
-                + "\"cwd\":\"" + sandbox.resolve("workspace").toAbsolutePath() + "\"}}\n";
+                + "\"cwd\":" + jsonString(sandbox.resolve("workspace").toAbsolutePath().toString())
+                + "}}\n";
             System.setIn(new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)));
             System.setOut(new PrintStream(stdout, true, StandardCharsets.UTF_8));
             System.setErr(new PrintStream(stderr, true, StandardCharsets.UTF_8));

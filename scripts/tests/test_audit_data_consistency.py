@@ -3,6 +3,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,13 +12,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import audit_data_consistency as audit_script
 
 
+@contextmanager
+def sqlite_conn(path):
+    con = sqlite3.connect(path)
+    try:
+        yield con
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+
+
 class DataConsistencyTest(unittest.TestCase):
     def test_calendar_coverage_factor_matching_and_events(self):
         days = [f"2025-01-{day:02}" for day in (2, 3, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17)]
         with tempfile.TemporaryDirectory() as tmp:
             db = Path(tmp) / "market.db"
             report = Path(tmp) / "audit.html"
-            with sqlite3.connect(db) as con:
+            with sqlite_conn(db) as con:
                 con.executescript("""
                     CREATE TABLE kline_index(code, trade_date);
                     CREATE TABLE kline_daily(market, code, trade_date, open, high, low, close, volume,
@@ -60,17 +74,17 @@ class DataConsistencyTest(unittest.TestCase):
                 self.assertIn("匹配同股同日正因子的日线数", report.read_text(encoding="utf-8"))
 
                 # SH000001 单独缺失时也必须发现；SH000906 同日有数据不能掩盖。
-                with sqlite3.connect(db) as con:
+                with sqlite_conn(db) as con:
                     con.execute("DELETE FROM kline_index WHERE code='SH000001' AND trade_date=?",
                                 (days[6],))
                 only_sh = audit_script.audit(days[0])
                 self.assertEqual([days[6]], only_sh["index_missing_days"])
                 self.assertEqual([days[5]], only_sh["portfolio_benchmark_missing_days"])
-                with sqlite3.connect(db) as con:
+                with sqlite_conn(db) as con:
                     con.execute("INSERT INTO kline_index VALUES ('SH000001', ?)", (days[6],))
 
                 # A completely empty factor table must still produce an actionable HTML report.
-                with sqlite3.connect(db) as con:
+                with sqlite_conn(db) as con:
                     con.execute(insert_bar, ("B", days[2]))
                     con.execute("DELETE FROM factor_daily")
                     con.execute("DELETE FROM kline_index WHERE code='SH000001' AND trade_date=?", (days[5],))

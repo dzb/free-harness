@@ -59,6 +59,10 @@ python3 scripts/walk_forward.py --start 2024-01-01 --end 2025-12-31 --test-days 
                                             # 固定配置滚动 OOS 评测（不拟合参数；读 runtime/http.port）
 ```
 
+Windows PowerShell 入口（与 `.sh` 并存，薄封装转发到 Git Bash；`HARNESS_BASH` 可覆盖 `bash.exe` 路径）：
+`build.ps1`、`scripts/test-clean-env.ps1`、`scripts/check-structure.ps1`、`scripts/build-frontend.ps1`、
+`scripts/build-release.ps1`。`.sh` 仍是 Unix/CI 唯一真源，不复制业务逻辑。
+
 **构建模型：** 模块间依赖以 jeno 原生坐标解析——本仓模块写 `vendor:0.1.12`（本地仓库由 `build.sh` 按依赖序发布），freeway 写**绝对 source** `https://dzb.github.io/freeway/@2.0.2`（jeno 0.3.5 起描述符可携带 absolute native source，框架无需镜像进 vendor）。`vendor/` 与 `jeno.ws.toml` 都是本机文件、不入库。日常在仓库根跑 `jeno build`/`jeno test` 时，workspace 用兄弟模块的 `target/classes` 代替已发布 jar。
 
 **CI（`.github/workflows/ci.yml`，仅 push `v*` tag 触发）四个 job：**
@@ -350,6 +354,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - `docs/settings.md` — 设置页四 Tab / 热生效端点 / 本地偏好 / 鉴权
 - `docs/themes.md` — 主题模式/强调色/图表同步/边界
 - `docs/export.md` — 数据导出：对话/诊断/组合/回测 / 鉴权 / CSV 约定 / 边界
+- `docs/analytics-export.md` — DuckDB 分析层：market.db → Parquet 分区 + manifest / DuckDB 查询 / 原子发布 / 边界
 - `docs/keyboard-shortcuts.md` — 全局快捷键：键位/ chord /忽略输入框/边界
 - `docs/message-search.md` — 跨会话消息搜索：范围/API/UI/线性扫描/边界
 - `docs/ops-api.md` — 运维接口（curl/脚本）与典型操作

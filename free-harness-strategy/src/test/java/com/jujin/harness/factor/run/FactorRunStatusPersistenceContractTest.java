@@ -3,6 +3,7 @@ package com.jujin.harness.factor.run;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.factor.dsl.FactorDataProvider;
 import com.jujin.harness.factor.dsl.FactorDslRegistry;
+import com.jujin.harness.testutil.TestFsSupport;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -153,8 +154,10 @@ class FactorRunStatusPersistenceContractTest {
         assertNotNull(json, "状态文件必须是可解析 JSON");
         assertEquals(runId, json.getString("runId"));
         assertEquals(state.wire(), json.getString("state"));
-        assertEquals(Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
-            Files.getPosixFilePermissions(file), "状态文件必须 0600: " + file);
+        if (TestFsSupport.posixSupported()) {
+            assertEquals(Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
+                Files.getPosixFilePermissions(file), "状态文件必须 0600: " + file);
+        }
     }
 
     @Test

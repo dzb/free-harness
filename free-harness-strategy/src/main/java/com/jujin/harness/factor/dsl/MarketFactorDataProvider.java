@@ -10,8 +10,10 @@ import com.jujin.harness.market.store.KLineStore;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * 生产数据视图 v1：K 线（QFQ）+ 基本面（按可见日截断）。
@@ -130,6 +132,69 @@ public final class MarketFactorDataProvider implements FactorDataProvider {
         this.lookbackDays = Math.max(1, Math.min(900, days));
     }
 
+    private static int prefetchMinCodes() {
+        String raw = System.getProperty("factor.run.prefetchMinCodes");
+        if (raw != null && !raw.isBlank()) {
+            try { return Math.max(1, Integer.parseInt(raw.strip())); }
+            catch (NumberFormatException ignored) { }
+        }
+        return 300;
+    }
+
+    @Override
+    public void prefetch(List<String> codes) {
+        if (codes == null || codes.size() < prefetchMinCodes()
+                || rangeStart == null || rangeEnd == null) return;
+        var wanted = new LinkedHashSet<String>(codes);
+        LocalDate from = rangeStart.minusDays(lookbackDays);
+        LocalDate to = rangeEnd;
+        if (kline != null) {
+            try {
+                var batch = kline.batchQuery(Market.CN, KLineStore.Period.DAILY, from, to,
+                    KLineStore.ADJUST_NONE);
+                if (batch.stockCount() > 0) {
+                    for (String code : wanted) bars.put(code, batch.forCode(code));
+                }
+            } catch (RuntimeException ignored) {
+                // 批量预取失败不阻断运行：求值时按 code 懒加载回退
+            }
+        }
+        if (factors != null) {
+            try {
+                var byCode = factors.factorsByRange(Market.CN, from, to);
+                if (byCode != null) {
+                    for (String code : wanted) {
+                        var map = new TreeMap<LocalDate, Double>();
+                        var list = byCode.get(code);
+                        if (list != null) {
+                            for (var f : list) {
+                                if (f.tradeDate() != null && f.factor() != null
+                                        && f.factor().signum() > 0
+                                        && !f.tradeDate().isBefore(from)
+                                        && !f.tradeDate().isAfter(to)) {
+                                    map.put(f.tradeDate(), f.factor().doubleValue());
+                                }
+                            }
+                        }
+                        factorMaps.put(code, map);
+                    }
+                }
+            } catch (RuntimeException ignored) {
+            }
+        }
+        if (fundamentals != null) {
+            try {
+                var all = fundamentals.queryRowsByCode();
+                if (all != null && !all.isEmpty()) {
+                    for (String code : wanted) {
+                        fins.put(code, all.getOrDefault(code, List.of()));
+                    }
+                }
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
+
     @Override
     public List<String> tradingDates(String start, String end) {
         LocalDate s = LocalDate.parse(start), e = LocalDate.parse(end);
@@ -203,12 +268,14 @@ public final class MarketFactorDataProvider implements FactorDataProvider {
             var map = new java.util.TreeMap<LocalDate, Double>();
             if (factors == null) return map;
             try {
-                for (var f : factors.factors(c, Market.CN)) {
+                LocalDate factorFrom = rangeStart == null ? null
+                    : rangeStart.minusDays(lookbackDays);
+                LocalDate factorTo = rangeEnd;
+                for (var f : factors.factors(c, Market.CN, factorFrom, factorTo)) {
                     if (f.tradeDate() != null && f.factor() != null
                         && f.factor().signum() > 0
-                        && (rangeStart == null || !f.tradeDate().isBefore(
-                            rangeStart.minusDays(lookbackDays)))
-                        && (rangeEnd == null || !f.tradeDate().isAfter(rangeEnd))) {
+                        && (factorFrom == null || !f.tradeDate().isBefore(factorFrom))
+                        && (factorTo == null || !f.tradeDate().isAfter(factorTo))) {
                         map.put(f.tradeDate(), f.factor().doubleValue());
                     }
                 }

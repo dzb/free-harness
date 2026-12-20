@@ -323,6 +323,7 @@ public final class DefaultFactorRunService implements FactorRunService {
                 throw new IllegalArgumentException("codes 超过 " + MAX_CODES);
             }
             if (codes.isEmpty()) throw new IllegalStateException("没有可运行标的");
+            provider.prefetch(codes);
             var dates = provider.tradingDates(run.request.start(), run.request.end());
             if (run.cancelled.get()) return;
             if (dates.isEmpty()) throw new IllegalStateException("样本区间没有交易日");

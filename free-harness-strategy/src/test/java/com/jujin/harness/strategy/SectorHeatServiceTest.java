@@ -182,6 +182,39 @@ class SectorHeatServiceTest {
         Files.write(sectorDir.resolve("eastmoney_concept.jsonl"), lines);
     }
 
+    @Test
+    void dbModeUsesStockEnrichmentAndClassificationHistory() throws Exception {
+        var db = com.jujin.freeway.db.Database.create(com.jujin.freeway.db.PoolConfig.defaults(
+            "jdbc:sqlite:" + tmp.resolve("sector-heat.db") + "?busy_timeout=10000", "sa", ""));
+        try {
+            var history = new com.jujin.harness.market.store.IndustryHistoryStore(db);
+            var enrichment = new com.jujin.harness.market.store.StockEnrichmentStore(db);
+            enrichment.upsert("600519", com.jujin.harness.market.Market.CN, "白酒",
+                List.of("当前概念"), java.time.Instant.now());
+            history.record("600519", "白酒", List.of("老板块"),
+                LocalDate.of(2024, 1, 2));
+            history.record("600519", "食品饮料", List.of("新板块"),
+                LocalDate.of(2025, 6, 3));
+
+            var service = new SectorHeatService(enrichment, history);
+            assertEquals(List.of("当前概念"), service.getConceptTags("600519"));
+            assertEquals(List.of("老板块"),
+                service.getConceptTags("600519", LocalDate.of(2024, 12, 31)));
+            assertEquals(List.of("新板块"),
+                service.getConceptTags("600519", LocalDate.of(2025, 6, 3)));
+            assertTrue(service.getConceptTags("600519", LocalDate.of(2023, 12, 31)).isEmpty());
+            assertTrue(service.getConceptTags("000001", LocalDate.of(2025, 6, 3)).isEmpty());
+
+            String fp1 = service.taxonomyFingerprint(LocalDate.of(2025, 6, 3));
+            enrichment.upsert("600519", com.jujin.harness.market.Market.CN, "白酒",
+                List.of("当前概念", "新增"), java.time.Instant.now());
+            var service2 = new SectorHeatService(enrichment, history);
+            assertNotEquals(fp1, service2.taxonomyFingerprint(LocalDate.of(2025, 6, 3)));
+        } finally {
+            db.close();
+        }
+    }
+
     private static List<LocalDate> dates(int n) {
         var out = new ArrayList<LocalDate>();
         var d = LocalDate.of(2025, 1, 2);

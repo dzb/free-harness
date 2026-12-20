@@ -22,8 +22,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from factor_ic_study import (INDUSTRY_HISTORY_SOURCES, bar_at, load_bars, load_industry_book,
-                             panel_files, rankdata, forward_exit_index)  # noqa: E402
+                             load_current_industry_map, resolve_panel, iter_panel_rows,
+                             rankdata, forward_exit_index)  # noqa: E402
 from harness_layout import cache_dir, factor_panel_dir, market_db  # noqa: E402
+import analytics_read  # noqa: E402
 
 POS = {"STABILITY", "DIVIDEND", "CASH_QUALITY", "ACCUMULATION"}
 NEG = {"PB", "PRICE52W", "MOMENTUM", "CHIP_PROFIT", "PS", "REVERSAL", "PE"}
@@ -32,37 +34,20 @@ MA_WINDOW = 200
 COST = 0.001  # 单边
 
 
-def load_panel(day: date, path: Path):
+def load_panel(day: date, path: Path, use_parquet: bool = False):
     rows = []
-    with gzip.open(path, "rt", encoding="utf-8") as f:
-        for line in f:
-            try:
-                r = json.loads(line)
-            except Exception:
-                continue
-            if r.get("st") or r.get("bse") or not r.get("lq", True):
-                continue
-            fac = r.get("f") or {}
-            if len(fac) < 4:
-                continue
-            rows.append((r["c"], fac))
+    for r in iter_panel_rows(day, path, use_parquet):
+        if r.get("st") or r.get("bse") or not r.get("lq", True):
+            continue
+        fac = r.get("f") or {}
+        if len(fac) < 4:
+            continue
+        rows.append((r["c"], fac))
     return rows
 
 
 def load_industry() -> dict[str, str]:
-    p = cache_dir() / "stock_info.jsonl"
-    out = {}
-    if not p.exists():
-        return out
-    with open(p, encoding="utf-8") as f:
-        for line in f:
-            try:
-                r = json.loads(line)
-            except Exception:
-                continue
-            if r.get("code") and r.get("industry"):
-                out[r["code"]] = r["industry"]
-    return out
+    return load_current_industry_map()
 
 
 def composite(rows, neutral="none", ind_map=None):
@@ -157,6 +142,9 @@ def composite_raw(rows):
 
 
 def load_index(db: Path, code: str, start: date, end: date, *, lookback: int = 0):
+    pq = analytics_read.load_index(code, start, end, lookback=lookback)
+    if pq is not None:
+        return pq
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     try:
         rows = con.execute(
@@ -228,7 +216,7 @@ def main() -> int:
     if any(n <= 0 for n in args.top):
         ap.error("--top values must be positive")
     start, end = date.fromisoformat(args.start), date.fromisoformat(args.end)
-    root = Path(args.panel_dir) if args.panel_dir else factor_panel_dir()
+    root, all_files, use_parquet = resolve_panel(args.panel_dir, start, end)
     db = market_db()
     bars = load_bars(db, start, date.fromordinal(end.toordinal() + 45))
     industry = load_industry_book() if args.neutral in ("industry", "both") else None
@@ -237,8 +225,9 @@ def main() -> int:
     if not bench:
         print(f"missing SH000906 index in {db}", file=sys.stderr)
         return 1
-    files = panel_files(root, start, end)[::max(1, args.step)]
-    print(f"db={db}\npanel={root}\npanels={len(files)} codes={len(bars)}", file=sys.stderr)
+    files = all_files[::max(1, args.step)]
+    print(f"db={db}\npanel={root} ({'parquet' if use_parquet else 'gz'})\n"
+          f"panels={len(files)} codes={len(bars)}", file=sys.stderr)
 
     results = {}
     for top_n in args.top:
@@ -269,7 +258,7 @@ def main() -> int:
                 print(f"SH000906: {error}", file=sys.stderr)
                 return 1
             exit_date = date.fromisoformat(dsb[exit_index])
-            rows = load_panel(d, p)
+            rows = load_panel(d, p, use_parquet)
             ind_map = industry.map_at(d, allow_current=args.allow_current_industry_fallback) if industry else {}
             scored = composite(rows, args.neutral, ind_map)
             scored.sort(key=lambda x: -x[1])
@@ -355,6 +344,7 @@ def main() -> int:
         Path(args.out).write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
         Path(str(args.out) + ".meta.json").write_text(json.dumps({
             "script": "factor_portfolio_study", "db": str(db), "panel": str(root),
+            "panelBackend": "parquet" if use_parquet else "gz",
             "from": start.isoformat(), "to": end.isoformat(), "benchmark": "SH000906",
             "weights": "fixed 1/top_n; missing exit price freezes its weight at 0 return",
             "neutral": args.neutral, "filter": args.filter,

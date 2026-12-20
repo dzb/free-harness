@@ -2,6 +2,7 @@ package com.jujin.harness.app.ops;
 
 import com.jujin.harness.app.ops.handler.MemoryHandlers;
 import com.jujin.harness.app.ops.handler.SearchHandlers;
+import com.jujin.harness.app.ops.handler.AnalyticsHandlers;
 import com.jujin.harness.app.ops.handler.OpsHandlers;
 import com.jujin.harness.app.ops.handler.SystemHandlers;
 import com.jujin.harness.app.ops.handler.ToolHandlers;
@@ -33,6 +34,8 @@ public final class OpsModule implements ModuleEx {
             .addDeferred(OpsAbility.class);
         // A16：管理端点鉴权（HARNESS_ADMIN_TOKEN；只对非 loopback 来源生效）
         b.bind(AdminAuth.class).to(AdminAuth.class);
+        // 分析层导出触发/状态（DuckDB Parquet 分析层运维闭环；脚本由 Python + duckdb 执行）
+        b.bind(AnalyticsExportService.class).to(AnalyticsExportService.class);
         // D2c-2：工具审计 JSONL（audit/tools.jsonl）+ 查询 API
         b.bind(com.jujin.harness.app.audit.ToolAudit.class)
             .to(com.jujin.harness.app.audit.ToolAudit.class);
@@ -121,6 +124,10 @@ public final class OpsModule implements ModuleEx {
         routes.add(Route.get("/api/export/portfolio", com.jujin.harness.app.export.ExportHandlers.PortfolioExport.class));
         routes.add(Route.get("/api/export/backtest", com.jujin.harness.app.export.ExportHandlers.BacktestExport.class));
         routes.add(Route.post("/api/admin/import-datapack", com.jujin.harness.app.ops.handler.OpsHandlers.DataPackImport.class));
+
+        // ── 分析层（DuckDB/Parquet）：状态 + 触发导出 ───────────
+        routes.add(Route.get("/api/analytics/status", AnalyticsHandlers.Status.class));
+        routes.add(Route.post("/api/admin/analytics/export", AnalyticsHandlers.Export.class));
     }
 
     /** GET /api/runtime/description — 应用级运行时描述（状态/profiles/配置键名/容器组合）。 */

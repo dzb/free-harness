@@ -47,16 +47,21 @@ kline_daily(market, code, trade_date, open, high, low, close, volume, amount, ad
 ### 2.2 事实层：除权事件（因子的事实源）
 
 ```sql
-corporate_events(market, code, ex_date, kind, dividend_per_share,
+corporate_events(market, code, ex_date, dividend_per_share,
                  per_share_bonus, allotment_ratio, allotment_price,
-                 source, verified, updated_at)
+                 source, created_at)
     PK(market, code, ex_date)
+
+corporate_event_coverage(market, code, status, events, source, checked_at, note)
+    PK(market, code)
 ```
 
 - 事件是因子维护的**唯一写入面**：写入永远写事件；因子可由事件派生，也可由比值法定稿
   （见 2.3 的现状约束）。
 - 事件来源可多路（hithink corporateActions / 官方 adjustment-factors dump / 巨潮分红
-  送转公告 / 手动 POST），同一 ex_date 幂等覆盖，`source`/`verified` 可审计。
+  送转公告 / 手动 POST），同一 ex_date 幂等覆盖，`source`/`created_at` 可审计；
+  `corporate_event_coverage` 区分 COVERED / EMPTY / ERROR / UNKNOWN 覆盖状态。
+- `created_at` / `checked_at` 统一 ISO-8601 UTC 文本（如 `2026-12-20T12:00:00.000Z`）。
 
 ### 2.3 派生层：因子 = 事件链派生 + 物化缓存
 
@@ -79,25 +84,36 @@ factor_daily(market, code, trade_date, factor)
   因子缓存按"事件版本"整码失效重建（毫秒级本地操作），不做逐日 UPDATE 修补。
 - 派生层写入口统一打版本水印（factor_version），存入账本。
 
-### 2.4 账本层：data_coverage
+### 2.4 账本层：data_coverage + factor_coverage
 
 ```sql
-CREATE TABLE IF NOT EXISTS data_coverage (
+CREATE TABLE IF NOT EXISTS data_coverage (       -- K 线覆盖账本（按周期）
     market            CHAR(2)   NOT NULL,
     code              CHAR(6)   NOT NULL,
     period            VARCHAR(8) NOT NULL,     -- DAILY / WEEKLY / MONTHLY
-    adjust            VARCHAR(4) NOT NULL,     -- 事实层恒为 NONE
     first_date        DATE,                    -- NONE 覆盖起点
     last_date         DATE,                    -- NONE 覆盖终点
     bars              INT,
-    factor_first_date DATE,                    -- 因子缓存覆盖
-    factor_last_date  DATE,
-    factor_version    BIGINT,                  -- 派生水印
     updated_at        TIMESTAMP,
-    PRIMARY KEY (market, code, period, adjust)
+    PRIMARY KEY (market, code, period)
+)
+
+CREATE TABLE IF NOT EXISTS factor_coverage (     -- 因子覆盖账本（日频）
+    market            CHAR(2)   NOT NULL,
+    code              CHAR(6)   NOT NULL,
+    first_date        DATE,                    -- factor_daily 覆盖起点
+    last_date         DATE,
+    factor_version    BIGINT    DEFAULT 0,     -- 派生水印
+    updated_at        TIMESTAMP,
+    PRIMARY KEY (market, code)
 )
 ```
 
+- 两本账领域分开：`data_coverage` 只记录 K 线事实层（NONE）覆盖，`factor_coverage`
+  记录因子缓存覆盖与版本水印（语义日频，不随 WEEKLY/MONTHLY 重复）。
+- 旧库的 `adjust` 维度与 `factor_*` 列由 `KLineStore` 构造时自动迁移（因子行转入
+  `factor_coverage`，重建 `data_coverage`）。K 线明细表仍保留 `adjust` 列作为存量
+  QFQ/HFQ 双轨标记。
 - **写入挂钩**：`KLineStore.upsert/replace/deleteCode` 提交后在同一事务内更新本表
   （写入口唯一，采集/回填/修复自动带出账本）。
 - **读取校验**：`queryRaw` 发现同码多 adjust（混口径）或与账本不一致 → 记

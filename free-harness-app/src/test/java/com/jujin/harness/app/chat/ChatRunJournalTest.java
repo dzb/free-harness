@@ -189,18 +189,25 @@ class ChatRunJournalTest {
         try (var ch = (FileChannel) channelField.get(journal)) {
             ch.close();
         }
-        Assumptions.assumeTrue(file.getFileSystem().supportedFileAttributeViews().contains("posix"));
-        Set<PosixFilePermission> original = java.nio.file.Files.getPosixFilePermissions(file);
+        boolean posix = file.getFileSystem().supportedFileAttributeViews().contains("posix");
+        Set<PosixFilePermission> original = posix
+            ? java.nio.file.Files.getPosixFilePermissions(file) : null;
         try {
-            java.nio.file.Files.setPosixFilePermissions(file,
-                PosixFilePermissions.fromString("r--------"));
+            if (posix) {
+                java.nio.file.Files.setPosixFilePermissions(file,
+                    PosixFilePermissions.fromString("r--------"));
+            } else {
+                // Windows: 只读属性阻止 APPEND 写恢复标记，走 .marker-failed 归档分支
+                java.nio.file.Files.setAttribute(file, "dos:readonly", true);
+            }
             assertTrue(ChatRunJournal.recover(dir, "sess_8").isEmpty(),
                 "恢复标记写失败时不能返回恢复内容");
             assertTrue(ChatRunJournal.recover(dir, "sess_8").isEmpty(),
                 "标记写失败不得导致下一次加载再次恢复");
         } finally {
             if (java.nio.file.Files.exists(file)) {
-                java.nio.file.Files.setPosixFilePermissions(file, original);
+                if (posix) java.nio.file.Files.setPosixFilePermissions(file, original);
+                else java.nio.file.Files.setAttribute(file, "dos:readonly", false);
             }
         }
     }
