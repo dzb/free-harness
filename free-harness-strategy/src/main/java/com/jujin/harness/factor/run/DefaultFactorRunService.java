@@ -417,6 +417,12 @@ public final class DefaultFactorRunService implements FactorRunService {
         if (lease != null) lease.close();
     }
 
+    /** 测试辅助：等待队列线程处理完所有已提交任务（含 finally 中释放面板租约）。 */
+    void awaitIdle(long timeoutMs) throws Exception {
+        if (registry == null && provider == null) return;
+        queue.submit(() -> { }).get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
     /** @return false = 状态写失败（调用方必须决定是否降级/拒绝）。 */
     private boolean persist(Run run) {
         return store == null || store.write(run.snapshot());

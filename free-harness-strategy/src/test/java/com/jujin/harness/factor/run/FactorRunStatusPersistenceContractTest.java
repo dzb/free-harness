@@ -277,7 +277,7 @@ class FactorRunStatusPersistenceContractTest {
                 || svc.status(queued).state() == FactorRunState.RUNNING)) {
             Thread.sleep(10);
         }
-        Thread.sleep(100);   // 等后台队列落盘收尾，避免 @TempDir 清理竞态
+        svc.awaitIdle(2_000);   // 等后台队列落盘并释放面板租约
     }
 
     @Test
@@ -378,13 +378,13 @@ class FactorRunStatusPersistenceContractTest {
 
         provider.gate.countDown();
         assertEquals(FactorRunState.CANCELLED, awaitTerminal(svc, runId).state());
+        svc.awaitIdle(2_000);
         var persisted = JsonUtils.parseObject(Files.readString(
             statusFile(valuesRoot, runId), StandardCharsets.UTF_8));
         assertEquals("cancelled", persisted.getString("state"),
             "持久状态不得被完成流程回写成 RUNNING/COMPLETED");
         assertTrue(svc.values(REF, D1).isEmpty());
         assertTrue(svc.valuesOf(runId, D1).isEmpty());
-        Thread.sleep(100);   // 等后台队列退出，避免 @TempDir 清理竞态
     }
 
     @Test
