@@ -210,6 +210,10 @@ class FactorRunStatusPersistenceContractTest {
             "取消后 status 不得随 values 目录删除而丢失");
         assertTrue(restarted.values(REF, D1).isEmpty());
         assertTrue(restarted.valuesOf(runId, D1).isEmpty());
+        // 释放测试 provider 并等待队列线程退出：否则后台任务最多阻塞 gate 的 10s，
+        // 期间仍持面板共享租约，后续清理类测试会在 CI 上不稳定失败。
+        provider.gate.countDown();
+        svc.awaitIdle(2_000);
     }
 
     @Test
