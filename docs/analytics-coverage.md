@@ -1,8 +1,8 @@
 # 分析层读取覆盖与剩余 SQLite 读取面（P2 梳理）
 
 > 目标：逐层盘点 18 个已导出数据集在 Java/Python 中的实际读取路径，区分
-> **已切 Parquet**、**已导出但读取仍走 SQLite/JSONL**、以及**应保留 SQLite 的真源/账本/运维写入面**。
-> 结论用于排定 P2 切换优先级，不代表所有 SQLite 读取都需要替换。
+> **已切 Parquet**、**仍需保留的 SQLite/JSON/JSONL/gz 回退或真源账本**。
+> 本轮读取切换已完成，本文同时作为覆盖矩阵与收尾记录；不代表所有 SQLite 读取都需要替换。
 
 ## 1. 已切到 Parquet（Java `DuckDbAnalyticsReader`）
 
@@ -21,7 +21,7 @@
 这些 Store 在读取失败/数据集缺失/stale 时均回退原 SQLite 路径并记录 WARN 与指标
 （`/api/metrics.analytics`、`/api/data/stats.analytics`）。
 
-## 2. 已导出但 Java 读取仍走 SQLite / 文件（P2 候选）
+## 2. 原 P2 候选已全部完成切换
 
 | 数据集 | 当前读取面 | 现状与影响 | 优先级 |
 |---|---|---|---|
@@ -29,7 +29,7 @@
 | `stock_enrichment` | `StockEnrichmentStore.get/loadAll/count`（`StockInfoEnricher`/`SectorHeatService` 经此） | **已切换**：优先读 `stock_enrichment` Parquet，失败回退 SQLite；写路径仍 SQLite | 已完成 |
 | `stock_industry_history` | `IndustryHistoryStore.industryAt/snapshotAt/conceptHistory/coverage/fingerprintMaterial` | **已切换**：优先读 `stock_industry_history` Parquet（按 asOf 做 year 裁剪），失败回退 SQLite；写/导入仍 SQLite | 已完成 |
 | `stock_master` | `StockInfoIndex.loadFromDb()`（启动全量加载约 5.5k 行） | **已切换**：优先读 `stock_master` Parquet，失败/不可用回退 SQLite；仅启动一次性装载 | 已完成 |
-| `factor_panel` | `FactorPanelStore.load/exists` | **已切换**：优先读 `factor_panel` Parquet（marker 校验 calibration/universe；输出清单新鲜度通过才用，否则回退 JSONL.gz；写路径仍写 JSONL.gz）；`CustomFactorPanelStore` 仍读写自有 JSON 文件（未导出） | 已完成 |
+| `factor_panel` | `FactorPanelStore.load/exists` | **已切换**：优先读 `factor_panel` Parquet（marker 校验 calibration/universe；输出清单新鲜度通过才用，否则回退 JSONL.gz；写路径仍写 JSONL.gz）；`CustomFactorPanelStore` 已单独切换 `custom_factor_panel` | 已完成 |
 | `score_cache` | `ScoringSignalProvider` | **已切换**：标准策略评分缓存优先读 `score_cache` Parquet（含 `entryTimingScore` 与嵌套 JSON 字段）；写路径仍写 JSONL；`score-cache/custom/` 未导出继续文件读取 | 已完成 |
 | `trading_calendar` | 无 Java 表读取面（`TradingCalendar` 使用内置 CN 日历 + HiThink 同步；`trading_calendar` 供研究/SQL 使用） | 仅导出派生数据集，Java 无 SQLite 读取点 | 保持现状 |
 

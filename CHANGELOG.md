@@ -3,6 +3,15 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — DuckDB 分析层与 Parquet 读取切换
+
+- 新增只读 DuckDB 分析层：`scripts/analytics_export.py` 将 SQLite/outputs/store 文件导出为 Parquet 分区 + JSON manifest（18 个数据集：K线/指数/因子/周月线/财务版本/事件/主数据/富化/行业历史/宇宙/交易日历/因子面板/评分缓存/自定义面板/分钟线/宏观/研报），原子替换、sha256/manifest 校验、源指纹/输出清单新鲜度、默认增量导出（数据集跳过 + 未变化分区/组合复用，`--full` 强制全量）与运维接口（`GET /api/analytics/status`、`POST /api/admin/analytics/export`）。
+- Java `DuckDbAnalyticsReader` 共享 reader + 有界连接池、按 range hive `year` 文件裁剪、因子运行批量预取（K线/因子/基本面）、运行指标（reads/fallbacks/pool/manifest 接入 `/api/metrics` 与 `/api/data/stats`）；Python `scripts/analytics_read.py` 同步只读访问与回退。
+- Store 读取切换：`KLineStore`、`AdjustmentFactorStore`、`FundamentalsStore`、`IndexKLineStore`、`UniverseHistoryStore`、`CorporateEventStore`、`StockEnrichmentStore`、`IndustryHistoryStore`、`StockInfoIndex`、`FactorPanelStore`、`ScoringSignalProvider`、`CustomFactorPanelStore`、`MinuteStore`、`MacroStore`、`ResearchReportStore` 均优先读 Parquet，auto 模式下源指纹/输出清单 stale、缺失或损坏自动回退 SQLite/JSON/JSONL/gz；写路径与账本保持 SQLite/原文件。
+- 研究脚本：因子 IC/中性化/组合/暴露研究及 `validate_distribution_proxy.py` 优先走 Parquet，保留 SQLite 回退；`audit_data_consistency.py` 等真源审计/补数写脚本保留 SQLite。
+- 修复全量回归暴露的稳定性问题：`BacktestRunService` 先落库终态再发布内存状态；`AtomicWrite` 对 Windows 瞬时 `AccessDeniedException` 做有限退避重试；测试夹具跨平台化。
+- 回归：`DuckDbAnalyticsReaderTest`、`DuckDbFactorReadPathTest`、`AnalyticsOutputReadTest`、`MinuteStoreAnalyticsReadTest`、`AnalyticsExportServiceTest`、`test_analytics_export.py`、`test_research_parquet_read.py` 等；全 Java 模块与 Python `scripts/tests` 全绿（仅 live 测试按 `HARNESS_LIVE=1` 门控跳过）。详见 `docs/analytics-export.md`、`docs/analytics-coverage.md`、`docs/analytics-benchmark.md`。
+
 ## Unreleased — B6 回测 PIT/成交假设/缓存可复现性审计
 
 - PIT QFQ：`KLineStore.query/batchQuery` 新增 asOf 锚定重载，QFQ 按 `raw(t)×f(t)/f(asOf)` 重锚（t > asOf 不返回；HFQ/NONE 与 asOf=null 旧语义不变）；存量 QFQ/HFQ 数据对 `adjustAsOf` 显式抛 `AdjustmentMismatchException`（custom 路径不再静默回退 legacy）。`FactorEngine`/`BatchFactorPipeline`/`BatchScoreEngine`/custom 评分全部走 asOf 锚定；滚动面板增量窗口按因子比值对全部旧 code 重锚（停牌/无重叠/gap 无该股不混锚）；`PANEL_VERSION` v9、`SCORE_CACHE_VERSION` v19。

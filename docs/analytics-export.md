@@ -26,6 +26,8 @@ analytics/v1/
   score_cache/strategy_id=aigu2/cache_version=v12/profile_fp=.../cache_variant=base/year=2024/part-00000.parquet
   custom_factor_panel/panel_key=<sha256>/year=2024/part-00000.parquet
   minute_bars/period=m15/year=2024/part-00000.parquet
+  macro_series/part-00000.parquet
+  research_reports/part-00000.parquet
   _manifest/
     kline_daily.json
     ...
@@ -157,8 +159,11 @@ Java 侧通过 `free-harness-market` 的 `DuckDbAnalyticsReader` 读取分析层
 - 覆盖链路：因子运行（`MarketFactorDataProvider` → KLineStore/FundamentalsStore/AdjustmentFactorStore，
   因子按 `rangeStart-lookbackDays .. rangeEnd` 区间读取）、回测面板与评分
   （`BatchFactorPipeline`/`ScoringSignalProvider`/`KLineMarketDataAccess` 经同一 Stores 读取）。
-- 需要的分析层数据集：`kline_daily`、`kline_weekly`、`kline_monthly`、`factor_daily`、
-  `kline_index`、`fin_data_versions`。缺失的数据集对应读取自动回退 SQLite。
+- 分析层数据集：`kline_daily`、`kline_weekly`、`kline_monthly`、`factor_daily`、
+  `kline_index`、`fin_data_versions`、`corporate_events`、`stock_master`、`stock_enrichment`、
+  `stock_industry_history`、`universe_history`、`trading_calendar`、`factor_panel`、
+  `score_cache`、`custom_factor_panel`、`minute_bars`、`macro_series`、`research_reports`（共 18 个）。
+  缺失的数据集/输出清单 stale 时对应读取自动回退 SQLite/JSON/JSONL/gz。
 - 注意：`auto` 模式下只要 `manifest.json` 存在就优先 Parquet；`market.db` 更新后需重跑导出
   （或临时设 `analytics.duckdb.enabled=false`），避免读到旧快照。
 ### 因子运行按 range 批量预取（P1-4）
@@ -309,12 +314,13 @@ Parquet（写接口、账本、运维元数据仍走 SQLite；读取失败自动
     `stock_master`、`stock_enrichment`、`stock_industry_history`、`universe_history`、
     `kline_index`、`macro_series` 行数+MAX(as_of)、`research_reports` 行数+MAX(fetched_at)+
     MAX(publish_date)）；
-  - 面板/评分缓存（outputs 数据集）：`sourceFingerprint` 来自 `outputs` 文件清单
+  - 输出型数据集（`factor_panel` / `score_cache` / `custom_factor_panel` / `minute_bars`）：
+    `sourceFingerprint` 来自对应输出目录文件清单
     （`factor-panel/**` 且相对路径 4 段的 `YYYY-MM-DD.jsonl.gz`，`score-cache/*.jsonl`
     匹配命名规则，`factors/values/panels/<64hex>/YYYY-MM-DD.json`，或
     `store/minute/{period}/{code}/YYYY-MM-DD.jsonl.gz`；`rows`=文件数、
     `watermark`=最新日期、`extra`=按相对路径排序的 `rel|size|mtime_ns` 的 SHA-256）；
-    输出根目录缺失时视为无法校验（保持可用），
+    输出/源目录缺失时视为无法校验（保持可用），
     目录存在但文件增删改则判定 stale。Java/Python 使用同一算法。
 - 读取侧（Java `DuckDbAnalyticsReader` 经 Store 传入 `Database`；Python `analytics_read.py`）
   在 manifest 校验后比较当前 `market.db` 指纹：
