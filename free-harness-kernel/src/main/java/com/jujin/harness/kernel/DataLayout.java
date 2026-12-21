@@ -479,6 +479,9 @@ public final class DataLayout {
     /** 实验产物（可再生）。 */
     public static Path outputsDir() { return dataRoot().resolve("outputs"); }
 
+    /** DuckDB 分析层（Parquet 分区 + manifest，只读派生副本；scripts/analytics_export.py 生成）。 */
+    public static Path analyticsDir() { return appDataDir().resolve("analytics").resolve("v1"); }
+
     /**
      * 持久运行时状态目录（**跨重启必须保留**）：boot.json、backfill/（水位线+进度）、
      * tencent_rate_limit.json、heartbeat.json、data_full_pass.date、scheduler 状态。

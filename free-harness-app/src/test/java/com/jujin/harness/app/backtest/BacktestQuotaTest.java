@@ -1,5 +1,6 @@
 package com.jujin.harness.app.backtest;
 
+import com.jujin.freeway.db.Database;
 import com.jujin.harness.kernel.BackgroundTaskMetrics;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -15,15 +16,21 @@ import static org.junit.jupiter.api.Assertions.*;
 /** 回测提交配额：拒绝/成功、Lease 释放、metrics 计数。 */
 class BacktestQuotaTest {
 
+    private Database db;
+
     @AfterEach
     void cleanup() {
         System.clearProperty("background.backtest.concurrency");
         System.clearProperty("background.backtest.minIntervalMs");
         BackgroundTaskMetrics.reset();
+        if (db != null) {
+            db.close();
+            db = null;
+        }
     }
 
-    private static BacktestRunService service(Path dir) {
-        var db = TestDbs.tempSqlite(dir);
+    private BacktestRunService service(Path dir) {
+        db = TestDbs.tempSqlite(dir);
         var runStore = new BacktestRunRepository(db);
         return new BacktestRunService(null, null, null, null,
             new com.jujin.harness.backtest.plugin.StrategyPluginRegistry(

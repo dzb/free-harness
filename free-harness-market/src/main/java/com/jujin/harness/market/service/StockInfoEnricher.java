@@ -5,6 +5,7 @@ import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.market.client.EmRateLimiter;
 import com.jujin.harness.market.http.HttpClientFacade;
+import com.jujin.harness.market.store.StockEnrichmentStore;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -33,13 +34,13 @@ import org.slf4j.LoggerFactory;
  * <pre>
  * enrich(code)
  *   ├─ 查内存缓存 (ConcurrentHashMap, TTL 5min)
- *   ├─ 查 stock_info.jsonl → 回写内存缓存
- *   └─ 在线补查东财 f127（行业）→ 写缓存 + 落盘
+ *   ├─ 查 stock_enrichment（旧库/无库模式：stock_info.jsonl）→ 回写内存缓存
+ *   └─ 在线补查东财 f127（行业）→ 写缓存 + 落库（含分类历史 stock_industry_history）
  * </pre>
  *
  * <p>行业在线来源 = 东财 push2 {@code qt/stock/get} 的 f127 字段（零鉴权，单只查询），
  * 概念标签由 {@code ConceptBlocksAdapter} 提供；本类负责行业归属的缓存与持久化。
- * 逐只查询带 5 分钟 TTL 内存缓存 + stock_info.jsonl 落盘，重复查询零 API。
+ * 逐只查询带 5 分钟 TTL 内存缓存 + SQLite 持久化（无库测试/离线工具沿用 JSONL）。
  *
  * <h3>缓存共享</h3>
  * 通过 {@link #peekCache} / {@link #putCache} 与其他组件共享 enrich 缓存，
@@ -54,21 +55,31 @@ public final class StockInfoEnricher {
     private final Path infoFile;
     private final HttpClientFacade http;
     private final com.jujin.harness.market.store.IndustryHistoryStore industryHistory;
+    /** null = 无库兼容模式（沿用 stock_info.jsonl）。 */
+    private final StockEnrichmentStore enrichmentStore;
 
     /** 富化缓存 — code → (industry, conceptTags, createdAt)。 */
     private final ConcurrentHashMap<String, CacheEntry> cache = new ConcurrentHashMap<>();
 
     /** 测试/无库场景：只写 JSONL。 */
     public StockInfoEnricher(HttpClientFacade http) {
-        this(http, null);
+        this(http, null, null);
+    }
+
+    /** 测试/无库兼容场景（沿用 JSONL）。 */
+    public StockInfoEnricher(HttpClientFacade http,
+                             com.jujin.harness.market.store.IndustryHistoryStore industryHistory) {
+        this(http, industryHistory, null);
     }
 
     @Inject
     public StockInfoEnricher(HttpClientFacade http,
-                             com.jujin.harness.market.store.IndustryHistoryStore industryHistory) {
+                             com.jujin.harness.market.store.IndustryHistoryStore industryHistory,
+                             StockEnrichmentStore enrichmentStore) {
         this.infoFile = com.jujin.harness.kernel.DataLayout.cacheDir().resolve("stock_info.jsonl");
         this.http = http;
         this.industryHistory = industryHistory;
+        this.enrichmentStore = enrichmentStore;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -122,8 +133,25 @@ public final class StockInfoEnricher {
     }
 
 
-    /** 预热缓存 — 从 stock_info.jsonl 加载已有富化数据。 */
+    /** 预热缓存 — 生产路径从 stock_enrichment 加载（表空时导入旧 JSONL）；无库模式沿用文件。 */
     public void warmup() {
+        if (enrichmentStore != null) {
+            if (enrichmentStore.count(Market.CN) == 0) {
+                if (industryHistory != null) {
+                    // 旧变更历史优先；当前缓存作为首次观测基线（enrichedAt 作为生效日）。
+                    industryHistory.importJsonl(infoFile.resolveSibling("stock_info_history.jsonl"));
+                    industryHistory.importJsonl(infoFile);
+                }
+                int imported = importLegacyJsonlToStore();
+                if (imported > 0) {
+                    LOG.info("stock_enrichment imported {} entries from legacy {}",
+                        imported, infoFile.getFileName());
+                }
+            }
+            int count = loadCacheFromStore();
+            LOG.info("Enricher warmed up: {} entries from stock_enrichment", count);
+            return;
+        }
         if (industryHistory != null) {
             // 旧变更历史优先；当前缓存作为首次观测基线（enrichedAt 作为生效日）。
             industryHistory.importJsonl(infoFile.resolveSibling("stock_info_history.jsonl"));
@@ -136,25 +164,9 @@ public final class StockInfoEnricher {
                 line = line.strip();
                 if (line.isBlank()) continue;
                 try {
-                    JsonObject obj = JsonUtils.parseObject(line);
-                    String code = obj.getString("code");
-                    String industry = obj.getString("industry");
-                    JsonArray tagsArr = obj.getArray("conceptTags");
-                    List<String> tags = new ArrayList<>();
-                    if (tagsArr != null) {
-                        for (int i = 0; i < tagsArr.size(); i++)
-                            tags.add(tagsArr.getString(i));
-                    }
-                    if (code != null) {
-                        Instant createdAt;
-                        try {
-                            String ts = obj.getString("enrichedAt");
-                            createdAt = ts != null ? Instant.parse(ts) : Instant.now();
-                        } catch (Exception e) {
-                            createdAt = Instant.now();
-                        }
-                        cache.put(code, new CacheEntry(
-                            industry != null ? industry : "", tags, createdAt));
+                    var parsed = parseLegacyEntry(line);
+                    if (parsed != null) {
+                        cache.put(parsed.code, parsed.entry);
                         count++;
                     }
                 } catch (Exception e) {
@@ -165,6 +177,67 @@ public final class StockInfoEnricher {
         } catch (IOException e) {
             LOG.debug("No enrich cache to warm up: {}", e.getMessage());
         }
+    }
+
+    private record ParsedLegacy(String code, CacheEntry entry) {}
+
+    private ParsedLegacy parseLegacyEntry(String line) {
+        JsonObject obj = JsonUtils.parseObject(line);
+        if (obj == null) return null;
+        String code = obj.getString("code");
+        if (code == null) return null;
+        String industry = obj.getString("industry");
+        JsonArray tagsArr = obj.getArray("conceptTags");
+        List<String> tags = new ArrayList<>();
+        if (tagsArr != null) {
+            for (int i = 0; i < tagsArr.size(); i++) tags.add(tagsArr.getString(i));
+        }
+        Instant createdAt;
+        try {
+            String ts = obj.getString("enrichedAt");
+            createdAt = ts != null ? Instant.parse(ts) : Instant.now();
+        } catch (Exception e) {
+            createdAt = Instant.now();
+        }
+        return new ParsedLegacy(code, new CacheEntry(industry != null ? industry : "",
+            tags, createdAt));
+    }
+
+    /** 旧 stock_info.jsonl → stock_enrichment 一次性导入（表空时）。 */
+    private int importLegacyJsonlToStore() {
+        if (enrichmentStore == null || !Files.exists(infoFile)) return 0;
+        int n = 0;
+        try {
+            for (String line : Files.readAllLines(infoFile)) {
+                line = line.strip();
+                if (line.isBlank()) continue;
+                try {
+                    var parsed = parseLegacyEntry(line);
+                    if (parsed == null) continue;
+                    enrichmentStore.upsert(parsed.code, Market.CN,
+                        parsed.entry.industry(), parsed.entry.conceptTags(),
+                        parsed.entry.createdAt());
+                    n++;
+                } catch (Exception e) {
+                    LOG.debug("Skipping corrupt legacy enrich entry: {}", e.getMessage());
+                }
+            }
+        } catch (IOException e) {
+            LOG.debug("No legacy enrich cache to import: {}", e.getMessage());
+        }
+        return n;
+    }
+
+    private int loadCacheFromStore() {
+        int count = 0;
+        for (var e : enrichmentStore.loadAll(Market.CN).values()) {
+            cache.put(e.code(), new CacheEntry(
+                e.industry() != null ? e.industry() : "",
+                e.conceptTags() != null ? e.conceptTags() : List.of(),
+                e.enrichedAt() != null ? e.enrichedAt() : Instant.now()));
+            count++;
+        }
+        return count;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -241,8 +314,12 @@ public final class StockInfoEnricher {
         persistAll(Map.of(code, entry));
     }
 
-    /** 批量落盘 — 一次性重写整个 jsonl（单条写入复用）。 */
+    /** 批量持久化 — 生产路径写 stock_enrichment + 分类历史；无库模式一次性重写 JSONL。 */
     private void persistAll(Map<String, CacheEntry> entries) {
+        if (enrichmentStore != null) {
+            persistAllDb(entries);
+            return;
+        }
         try {
             var all = new LinkedHashMap<String, String>();
             if (Files.exists(infoFile)) {
@@ -260,11 +337,14 @@ public final class StockInfoEnricher {
                 String old = all.get(e.getKey());
                 if (old == null || changed(old, e.getValue())) {
                     appendHistory(e.getKey(), e.getValue());
-                    if (industryHistory != null && e.getValue().industry() != null
-                            && !e.getValue().industry().isBlank()) {
-                        industryHistory.record(e.getKey(), e.getValue().industry(),
-                            e.getValue().createdAt().atZone(java.time.ZoneId.systemDefault())
-                                .toLocalDate());
+                    if (industryHistory != null) {
+                        var v = e.getValue();
+                        if ((v.industry() != null && !v.industry().isBlank())
+                                || !v.conceptTags().isEmpty()) {
+                            industryHistory.record(e.getKey(), v.industry(), v.conceptTags(),
+                                v.createdAt().atZone(java.time.ZoneId.of("Asia/Shanghai"))
+                                    .toLocalDate());
+                        }
                     }
                 }
                 all.put(e.getKey(), lineFor(e.getKey(), e.getValue()));
@@ -273,6 +353,27 @@ public final class StockInfoEnricher {
             Files.writeString(infoFile, String.join("\n", all.values()) + "\n");
         } catch (IOException e) {
             LOG.debug("Failed to persist enrich entries ({}): {}", entries.size(), e.getMessage());
+        }
+    }
+
+    /** DB 模式持久化：快照 upsert 到 stock_enrichment；变化时写分类历史（含概念标签）。 */
+    private void persistAllDb(Map<String, CacheEntry> entries) {
+        for (var e : entries.entrySet()) {
+            String code = e.getKey();
+            CacheEntry fresh = e.getValue();
+            String freshInd = fresh.industry() != null ? fresh.industry() : "";
+            List<String> freshTags = fresh.conceptTags() != null ? fresh.conceptTags() : List.of();
+            var oldOpt = enrichmentStore.get(code, Market.CN);
+            boolean isChanged = oldOpt.isEmpty()
+                || !freshInd.equals(oldOpt.get().industry() != null ? oldOpt.get().industry() : "")
+                || !freshTags.equals(oldOpt.get().conceptTags() != null
+                    ? oldOpt.get().conceptTags() : List.of());
+            if (isChanged && industryHistory != null
+                    && (!freshInd.isBlank() || !freshTags.isEmpty())) {
+                industryHistory.record(code, freshInd, freshTags,
+                    fresh.createdAt().atZone(java.time.ZoneId.of("Asia/Shanghai")).toLocalDate());
+            }
+            enrichmentStore.upsert(code, Market.CN, freshInd, freshTags, fresh.createdAt());
         }
     }
 

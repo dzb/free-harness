@@ -97,12 +97,12 @@ def process(code, db_max):
     # 覆盖账本同步（与 KlineStore.refreshCoverageLocked 同语义）：不刷 = 账本滞后，
     # 后续采集把已 fresh 的股票误判为 stale 反复重采（真实事故：3778 只账本停 11-09）
     cur.execute(
-        "DELETE FROM data_coverage WHERE market='CN' AND code=? AND period='DAILY' AND adjust='NONE'",
+        "DELETE FROM data_coverage WHERE market='CN' AND code=? AND period='DAILY'",
         (code,))
     cur.execute(
         "INSERT OR REPLACE INTO data_coverage "
-        "(market, code, period, adjust, first_date, last_date, bars) "
-        "SELECT market, code, 'DAILY', 'NONE', MIN(trade_date), MAX(trade_date), COUNT(*) "
+        "(market, code, period, first_date, last_date, bars) "
+        "SELECT market, code, 'DAILY', MIN(trade_date), MAX(trade_date), COUNT(*) "
         "FROM kline_daily WHERE market='CN' AND code=? GROUP BY market, code", (code,))
     conn.commit()
     n = cur.rowcount if cur.rowcount and cur.rowcount > 0 else len(fresh)

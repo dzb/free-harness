@@ -1,5 +1,6 @@
 package com.jujin.harness.market.store;
 
+import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
 import com.jujin.harness.market.client.EastmoneyMacroClient.Point;
@@ -16,6 +17,8 @@ import java.util.Optional;
  * {@code macro_fetch} 记录每个序列最近抓取时间（空结果也写），用于 24h 缓存。
  */
 public final class MacroStore {
+
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(MacroStore.class);
 
     private static final String TABLE = "macro_series";
     private static final String DDL =
@@ -38,10 +41,12 @@ public final class MacroStore {
         + ")";
 
     private final Database db;
+    private final DuckDbAnalyticsReader analytics;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public MacroStore(Database db) {
         this.db = db;
+        this.analytics = DuckDbAnalyticsReader.fromEnvironment(db);
         db.execute(DDL);
         db.execute(FETCH_DDL);
     }
@@ -69,6 +74,15 @@ public final class MacroStore {
 
     /** 最近 N 期（新→旧）。 */
     public List<Item> query(String series, int limit) {
+        if (analytics != null) {
+            try {
+                var pq = analytics.macroSeries(series, limit);
+                if (pq != null) return pq;
+            } catch (Exception e) {
+                LOG.warn("MacroStore analytics query failed ({}), fallback sqlite: {}",
+                    series, e.getMessage());
+            }
+        }
         var out = new ArrayList<Item>();
         for (Row r : db.query("SELECT series, period, value, yoy, mom, unit, source"
                 + " FROM " + TABLE + " WHERE series = ? ORDER BY period DESC LIMIT ?",

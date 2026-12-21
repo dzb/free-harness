@@ -503,16 +503,12 @@ public final class BacktestRunService {
         }
         if (!BacktestGuard.beginAfterCollection(java.time.Duration.ofMinutes(30))) {
             String err = "回测/采集占用超时 — 请重试";
+            runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
+                "failed", j_submittedAt(id), java.time.Instant.now().toString(),
+                null, null, null, err, j_specId(id));
             update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
                 "failed", j.submittedAt(), java.time.Instant.now().toString(), null,
                 err, j.strategySpecId()));
-            var after = jobs.get(id);
-            if (after != null && "failed".equals(after.status())) {
-                runStore.upsert(id, after.strategyId(), after.start(), after.end(),
-                    after.capital(), "failed", after.submittedAt(),
-                    java.time.Instant.now().toString(), null, null, null, err,
-                    after.strategySpecId());
-            }
             return;
         }
         try {
@@ -563,12 +559,14 @@ public final class BacktestRunService {
             // 短观察期指标当成完整区间结果参与排名。
             boolean stopped = r.outcome() != null && r.outcome().truncated();
             String status = stopped ? "stopped" : "completed";
-            update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
-                status, j.submittedAt(), java.time.Instant.now().toString(),
-                r.toJson(), null, j.strategySpecId()));
+            // 先落库再发布内存终态：观测到 completed/stopped 的调用方立即查 runStore
+            // 必须已看到终态行（否则存在内存/DB 短暂分叉窗口）。
             runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
                 status, j_submittedAt(id), java.time.Instant.now().toString(),
                 metrics, resultFile, persisted.sha256(), null, j_specId(id));
+            update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
+                status, j.submittedAt(), java.time.Instant.now().toString(),
+                r.toJson(), null, j.strategySpecId()));
             LOG.info("Backtest job {} {} resultSha256={} (observed {}→{})", id, status,
                 persisted.sha256(),
                 r.outcome() != null ? r.outcome().observedStart() : "?",
@@ -576,20 +574,20 @@ public final class BacktestRunService {
         } catch (com.jujin.harness.app.ops.MaintenanceGuard.MaintenanceRejectedException e) {
             // queued 窗口内进入维护：job 落 failed 而不是静默消失
             LOG.warn("Backtest job {} rejected by maintenance window", id);
-            update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
-                "failed", j.submittedAt(), java.time.Instant.now().toString(), null, e.getMessage(),
-                j.strategySpecId()));
             runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
                 "failed", j_submittedAt(id), java.time.Instant.now().toString(),
                 null, null, null, e.getMessage(), j_specId(id));
+            update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
+                "failed", j.submittedAt(), java.time.Instant.now().toString(), null, e.getMessage(),
+                j.strategySpecId()));
         } catch (Exception e) {
             LOG.error("Backtest job {} failed: {}", id, e.getMessage(), e);
-            update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
-                "failed", j.submittedAt(), java.time.Instant.now().toString(), null, e.getMessage(),
-                j.strategySpecId()));
             runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
                 "failed", j_submittedAt(id), java.time.Instant.now().toString(),
                 null, null, null, e.getMessage(), j_specId(id));
+            update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
+                "failed", j.submittedAt(), java.time.Instant.now().toString(), null, e.getMessage(),
+                j.strategySpecId()));
         }
     }
 

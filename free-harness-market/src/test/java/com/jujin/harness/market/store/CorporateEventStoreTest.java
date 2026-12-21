@@ -7,6 +7,7 @@ import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
+import com.jujin.freeway.db.Row;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
@@ -94,6 +95,11 @@ class CorporateEventStoreTest {
             0, "hithink", "timeout");
         assertEquals(CorporateEventStore.CoverageStatus.ERROR,
             eventStore.coverage(code, CN).status());
+        var row = db.query("SELECT checked_at FROM corporate_event_coverage"
+            + " WHERE market = :m AND code = :c", "CN", code).one(Row.class);
+        assertTrue(row.get().asString("checked_at")
+                .matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z"),
+            "checked_at 应为 ISO-8601 UTC 文本: " + row.get().asString("checked_at"));
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -111,6 +117,11 @@ class CorporateEventStoreTest {
         assertEquals(LocalDate.of(2026, 1, 6), loaded.get(0).exDate());
         assertEquals(0, new BigDecimal("0.5").compareTo(loaded.get(0).dividendPerShare()));
         assertEquals("test", loaded.get(0).source());
+        var tsRow = db.query("SELECT created_at FROM corporate_events"
+            + " WHERE market = :m AND code = :c", "CN", code).one(Row.class);
+        assertTrue(tsRow.get().asString("created_at")
+                .matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z"),
+            "created_at 应为 ISO-8601 UTC 文本: " + tsRow.get().asString("created_at"));
         // 幂等覆盖
         eventStore.upsertEvents(code, CN, List.of(exEvent()));
         assertEquals(1, eventStore.count(code, CN));

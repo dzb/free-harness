@@ -34,6 +34,10 @@ mkdir -p "$STAGE/free-harness/bin"
 cp dist/bin/*.sh dist/bin/*.service "$STAGE/free-harness/bin/"
 cp dist/config.example.json dist/config.example.toml dist/README.md "$STAGE/free-harness/"
 cp dist/bin/free-harness.jar "$STAGE/free-harness/bin/"
+# 分析层导出能力：发行包随带 Python 导出/读取脚本与依赖声明（不依赖仓库 checkout）
+mkdir -p "$STAGE/free-harness/scripts"
+cp scripts/analytics_export.py scripts/analytics_read.py scripts/harness_layout.py \
+   scripts/requirements-analytics.txt "$STAGE/free-harness/scripts/"
 chmod +x "$STAGE/free-harness/bin/"*.sh
 tar -czf free-harness-app/target/free-harness-release.tar.gz -C "$STAGE" free-harness
 (cd "$STAGE" && zip -qr ../free-harness-release.zip free-harness)

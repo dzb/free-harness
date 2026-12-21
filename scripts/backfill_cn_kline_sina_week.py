@@ -61,12 +61,12 @@ def fetch(code, datalen=DATALEN, retries=3):
 
 def refresh_coverage(cur, code):
     cur.execute(
-        "DELETE FROM data_coverage WHERE market='CN' AND code=? AND period='DAILY' AND adjust='NONE'",
+        "DELETE FROM data_coverage WHERE market='CN' AND code=? AND period='DAILY'",
         (code,))
     cur.execute(
         "INSERT OR REPLACE INTO data_coverage"
-        " (market, code, period, adjust, first_date, last_date, bars, updated_at)"
-        " SELECT market, code, 'DAILY', 'NONE', MIN(trade_date), MAX(trade_date), COUNT(*),"
+        " (market, code, period, first_date, last_date, bars, updated_at)"
+        " SELECT market, code, 'DAILY', MIN(trade_date), MAX(trade_date), COUNT(*),"
         "  datetime('now','localtime')"
         " FROM kline_daily WHERE market='CN' AND code=? GROUP BY market, code",
         (code,))

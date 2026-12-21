@@ -1,4 +1,5 @@
 import os
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -7,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "test-clean-env.sh"
+BASH = shutil.which("bash") or "bash"
 
 
 def parse_env(output):
@@ -47,10 +49,14 @@ class CleanEnvIndependentTest(unittest.TestCase):
         self.assertTrue(os.access(SCRIPT, os.X_OK), "test-clean-env.sh 必须可执行")
 
     def test_print_clean_env_isolates_and_preserves_required_tool_env(self):
+        orig_path = os.environ.get("PATH", "/usr/bin:/bin")
+        marker = "/tmp/fh-path-marker"
+        sep = ";" if os.name == "nt" else ":"
+        expected_path = orig_path + sep + marker
         with tempfile.TemporaryDirectory() as tmp_parent:
-            r = subprocess.run([str(SCRIPT), "--print-clean-env"],
+            r = subprocess.run([BASH, str(SCRIPT), "--print-clean-env"],
                                capture_output=True, text=True,
-                               env=base_env(tmp_parent))
+                               env=base_env(tmp_parent, PATH=expected_path))
             self.assertEqual(0, r.returncode, r.stderr)
             env = parse_env(r.stdout)
             for k in env:
@@ -68,7 +74,11 @@ class CleanEnvIndependentTest(unittest.TestCase):
             self.assertEqual(base / "data", Path(env["XDG_DATA_HOME"]))
             self.assertEqual(base / "state", Path(env["XDG_STATE_HOME"]))
 
-            self.assertEqual(os.environ.get("PATH"), env.get("PATH"))
+            cleaned_path = env.get("PATH")
+            self.assertIsNotNone(cleaned_path, "PATH 必须保留")
+            self.assertIn(marker, cleaned_path, "PATH 必须保留")
+            if os.name != "nt":
+                self.assertEqual(expected_path, cleaned_path)
             self.assertEqual("/tmp/fake-jdk", env.get("JAVA_HOME"))
             self.assertEqual("C.UTF-8", env.get("LANG"))
             self.assertEqual("true", env.get("CI"))
@@ -79,7 +89,7 @@ class CleanEnvIndependentTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp_parent:
             env_in = base_env(tmp_parent, GITHUB_SHA="abc123",
                               GITHUB_REF="refs/heads/main", GITHUB_RUN_ID="456")
-            r = subprocess.run([str(SCRIPT), "--print-clean-env"],
+            r = subprocess.run([BASH, str(SCRIPT), "--print-clean-env"],
                                capture_output=True, text=True, env=env_in)
             self.assertEqual(0, r.returncode, r.stderr)
             env = parse_env(r.stdout)
@@ -90,7 +100,7 @@ class CleanEnvIndependentTest(unittest.TestCase):
 
     def test_print_clean_env_removes_temp_dir(self):
         with tempfile.TemporaryDirectory() as tmp_parent:
-            r = subprocess.run([str(SCRIPT), "--print-clean-env"],
+            r = subprocess.run([BASH, str(SCRIPT), "--print-clean-env"],
                                capture_output=True, text=True,
                                env=base_env(tmp_parent))
             self.assertEqual(0, r.returncode, r.stderr)
@@ -102,11 +112,11 @@ class CleanEnvIndependentTest(unittest.TestCase):
         fake_bin.mkdir()
         marker = Path(tmp_parent) / "stub-jeno-ran"
         jeno = fake_bin / "jeno"
-        jeno.write_text(f"#!/bin/sh\necho \"$@\" > '{marker}'\nexit 0\n")
+        jeno.write_text(f"#!/bin/sh\necho \"$@\" > '{marker.as_posix()}'\nexit 0\n")
         jeno.chmod(jeno.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
         path = str(fake_bin) + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin")
         env_in = base_env(tmp_parent, PATH=path)
-        r = subprocess.run([str(SCRIPT)], capture_output=True, text=True, env=env_in)
+        r = subprocess.run([BASH, str(SCRIPT)], capture_output=True, text=True, env=env_in)
         return r, marker
 
     def test_normal_script_path_exits_zero_with_stub_jeno(self):

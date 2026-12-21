@@ -50,6 +50,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness_layout import data_root, market_db, outputs_dir  # noqa: E402
+import analytics_read  # noqa: E402
 
 UPPER_SHADOW_RATIO = 0.60   # DistributionDayDetector.UPPER_SHADOW_RATIO
 CLOSE_LOW_RATIO = 0.30      # DistributionDayDetector.CLOSE_LOW_RATIO
@@ -63,7 +64,7 @@ MIN_BARS_INTRADAY = 8       # 少于 8 根（2 小时）视为半日/停牌，�
 # ── 数据加载 ────────────────────────────────────────────────────────
 
 def load_daily(conn: sqlite3.Connection, start: date, end: date):
-    """按代码返回窗口前 150 天到窗口末的日线（保证 60 日回看 + 20 日均量）。"""
+    """按代码返回窗口前 150 天到窗口末的日线（SQLite 回退路径；保证 60 日回看 + 20 日均量）。"""
     since = (start - timedelta(days=150)).isoformat()
     rows = conn.execute(
         "select code, trade_date, open, high, low, close, volume "
@@ -74,6 +75,25 @@ def load_daily(conn: sqlite3.Connection, start: date, end: date):
     for r in rows:
         by[r[0]].append(r)
     return by
+
+
+def load_daily_any(start: date, end: date):
+    """优先分析层 Parquet，失败回退 SQLite；返回 code -> bars 列表。"""
+    since = start - timedelta(days=150)
+    pq = analytics_read.daily_rows(since, end)
+    if pq is not None:
+        by = defaultdict(list)
+        for r in pq:
+            by[r[0]].append(r)
+        print("[load] parquet kline_daily", file=sys.stderr)
+        return by
+    db = market_db()
+    print(f"[load] sqlite {db}", file=sys.stderr)
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        return load_daily(conn, start, end)
+    finally:
+        conn.close()
 
 
 def minute_root() -> Path:
@@ -350,11 +370,7 @@ def main():
 
     start = date.fromisoformat(args.start)
     end = date.fromisoformat(args.end)
-    db = market_db()
-    print(f"[load] {db}", file=sys.stderr)
-    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-    by_code = load_daily(conn, start, end)
-    conn.close()
+    by_code = load_daily_any(start, end)
 
     events, controls = [], []
     for code, bars in by_code.items():

@@ -53,3 +53,38 @@ systemctl --user daemon-reload && systemctl --user enable --now free-harness
 安装目录 `data/` 可写就落那里，否则落用户池。开发运行恒落用户池。
 选中的目录必须可写，不可写直接启动失败并提示 `chown` / `HARNESS_APP_DIR` 两条出路。
 启动 banner 会打印实际落点（`data: app=… | user=… | source=…`）。
+
+## DuckDB 分析层（可选）
+
+`bin/free-harness.jar` 内置 DuckDB JDBC 读取器；导出分析层需要 Python 3 + `duckdb` 包：
+
+```bash
+python3 -m pip install -r scripts/requirements-analytics.txt
+```
+
+发行包自带 `scripts/analytics_export.py` / `analytics_read.py` / `harness_layout.py`。
+默认 `analytics.duckdb.enabled=auto`：`<appDataDir>/analytics/v1/manifest.json` 存在且校验通过
+（status/schemaVersion/分区 sha256/源指纹）时，行情/财务/因子/指数/宇宙历史读取优先走
+Parquet，损坏或过期自动回退 SQLite。
+
+运维接口（`/api/admin/**` 非 loopback 需 `HARNESS_ADMIN_TOKEN`）：
+
+```bash
+# 查看分析层 manifest / 源指纹新鲜度 / 导出器与任务状态
+curl -s http://127.0.0.1:<port>/api/analytics/status
+
+# 触发异步导出（可选 datasets 子集；与 DataPack 维护窗口互斥）
+curl -X POST http://127.0.0.1:<port>/api/admin/analytics/export \
+  -H 'Content-Type: application/json' -d '{"datasets":["kline_daily","factor_daily"]}'
+
+# 或手动命令行
+python3 scripts/analytics_export.py --out <appDataDir>/analytics/v1
+```
+
+相关配置：`-Danalytics.export.script=<path>`（或 `ANALYTICS_EXPORT_SCRIPT`）、
+`-Danalytics.export.python=python3`（或 `ANALYTICS_EXPORT_PYTHON`）、
+`-Danalytics.export.timeoutSeconds=1800`、`-Danalytics.duckdb.enabled=auto|true|false`、
+`-Danalytics.duckdb.dir=<path>`、`-Danalytics.duckdb.connections=4`（有界连接池，1–8）、
+`-Danalytics.duckdb.memoryLimit=1GB`、`-Danalytics.duckdb.threads=2`、
+`-Danalytics.duckdb.tempDir=<path>`。DataPack 导入/换库后分析层会因源指纹变化自动判定 stale
+并回退 SQLite，重新触发导出即可恢复。

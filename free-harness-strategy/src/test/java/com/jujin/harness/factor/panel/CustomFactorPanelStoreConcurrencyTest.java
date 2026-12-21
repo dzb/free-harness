@@ -92,13 +92,23 @@ class CustomFactorPanelStoreConcurrencyTest {
             }
         }
         var st = store.stats();
-        assertNotNull(st.get("firstDate"));
-        assertTrue(((Number) st.get("files")).longValue() >= 0);
+        long remainingFiles = ((Number) st.get("files")).longValue();
+        assertTrue(remainingFiles >= 0);
+        if (remainingFiles == 0) {
+            assertNull(st.get("firstDate"), "空面板目录 firstDate 应为 null");
+        } else {
+            assertNotNull(st.get("firstDate"));
+        }
         for (String d : dates) {
             var v = store.read(key, d);
             for (double score : v.values()) {
                 assertTrue(Double.isFinite(score));
             }
         }
+        // 并发结束后再写入一天，确认 stats firstDate 恢复正常
+        store.write(key, dates[0], Map.of("c", 42.0));
+        var st2 = store.stats();
+        assertNotNull(st2.get("firstDate"));
+        assertEquals(dates[0], st2.get("firstDate"));
     }
 }

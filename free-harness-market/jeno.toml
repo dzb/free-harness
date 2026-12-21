@@ -24,6 +24,8 @@ url = "../vendor"
 "com.github.ben-manes.caffeine:caffeine" = "3.1.8"
 "io.modelcontextprotocol.sdk:mcp-core" = "0.14.1"
 "io.modelcontextprotocol.sdk:mcp-json-jackson2" = "0.14.1"
+# 可选分析层读取（Parquet + DuckDB；仅 analytics 读取路径加载，失败回退 SQLite）
+"org.duckdb:duckdb_jdbc" = "2.0.1.0"
 
 [deps-dev]
 "free-harness-testkit" = "vendor:0.1.12"

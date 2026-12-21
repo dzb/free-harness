@@ -6,6 +6,7 @@ import com.jujin.harness.factor.dsl.DslStatus;
 import com.jujin.harness.factor.dsl.FactorDslRegistry;
 import com.jujin.harness.factor.score.CustomScoringProfile;
 import com.jujin.harness.factor.score.CustomScoringProfileStore;
+import com.jujin.harness.testutil.TestFsSupport;
 import com.jujin.harness.strategy.aigu.AiguPlugin;
 import com.jujin.harness.strategy.aigu2.Aigu2Plugin;
 import com.jujin.harness.strategy.garp.GarpPlugin;
@@ -146,8 +147,10 @@ class StrategySpecRegistryContractTest {
         assertTrue(Files.isRegularFile(file), "应落盘 strategies/s1/v1.json: " + file);
         assertTrue(file.endsWith(Path.of("strategies", "s1", "v1.json")),
             "存储路径应为 strategies/s1/v1.json: " + file);
-        assertEquals("rw-------", PosixFilePermissions.toString(
-            Files.getPosixFilePermissions(file)), "文件应 0600");
+        if (TestFsSupport.posixSupported()) {
+            assertEquals("rw-------", PosixFilePermissions.toString(
+                Files.getPosixFilePermissions(file)), "文件应 0600");
+        }
         var parsed = com.jujin.freeway.commons.json.JsonUtils.parseObject(
             Files.readString(file, StandardCharsets.UTF_8));
         assertNotNull(parsed);
@@ -351,10 +354,8 @@ class StrategySpecRegistryContractTest {
         String originalContent = Files.readString(originalFile, StandardCharsets.UTF_8);
         Path usageDir = dir.resolve("factors/usage");
         Files.createDirectories(usageDir);
-        var perms = Files.getPosixFilePermissions(usageDir);
+        Path blocker = TestFsSupport.blockAtomicWriteTmp(usageDir.resolve("fa.json"));
         try {
-            Files.setPosixFilePermissions(usageDir,
-                PosixFilePermissions.fromString("r-x------"));
             boolean publishFailed = false;
             try {
                 var r = registry.publish("s1", 1);
@@ -369,7 +370,7 @@ class StrategySpecRegistryContractTest {
                 "失败 publish 不得修改策略文件");
             assertFalse(dsl.hasActiveUsage("fa", 1), "失败 publish 不得留下 active");
         } finally {
-            Files.setPosixFilePermissions(usageDir, perms);
+            TestFsSupport.unblockAtomicWriteTmp(blocker);
         }
         var pub = registry.publish("s1", 1);
         assertTrue(pub.ok(), "恢复权限后 publish 应成功: " + pub.code() + " " + pub.message());

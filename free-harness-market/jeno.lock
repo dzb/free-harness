@@ -301,6 +301,15 @@ sha256 = "f75ca597789b3dac58f61857b9ac2e1034a68fa672db35055a8fb4509e325f28"
 meta-sha256 = "54ba23d87a2d438540c99ef8794a0856fc573a256b498678283c3c67ef18ada8"
 depth = 3
 [[artifacts]]
+id = "org.duckdb:duckdb_jdbc"
+version = "2.0.1.0"
+source = "central"
+url = "https://repo.maven.apache.org/maven2/org/duckdb/duckdb_jdbc/2.0.1.0/duckdb_jdbc-2.0.1.0.jar"
+sha256 = "3f55cea5cac918c8b4f0519be019f2323fffbdc482dfcd5f73f54189ba9ad5ce"
+meta-sha256 = "b920ddbcf45722f7d32c4fb1e328624bdc81bef937a788f4cf2732046de53e29"
+depth = 1
+
+[[artifacts]]
 id = "org.slf4j:slf4j-api"
 version = "2.0.18"
 source = "central"

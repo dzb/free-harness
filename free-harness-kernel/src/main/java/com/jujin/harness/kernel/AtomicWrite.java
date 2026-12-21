@@ -87,11 +87,28 @@ public final class AtomicWrite {
     }
 
     private static void moveInto(Path tmp, Path target) throws IOException {
-        try {
-            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE);
-        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+        IOException last = null;
+        for (int attempt = 0; attempt < 6; attempt++) {
+            try {
+                try {
+                    Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE);
+                } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                    Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+                }
+                return;
+            } catch (java.nio.file.AccessDeniedException e) {
+                // Windows: 杀软/索引器短暂持有新文件句柄时，ATOMIC_MOVE+REPLACE 可能瞬时
+                // AccessDeniedException；短指数退避重试，仍失败则上抛给调用方 fail-closed。
+                last = e;
+                try {
+                    Thread.sleep(10L * (attempt + 1));
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
         }
+        throw last;
     }
 }

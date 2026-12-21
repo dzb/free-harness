@@ -97,13 +97,19 @@ class LoopTaskStoreTest {
         var store = new LoopTaskStore(dir);
         assertTrue(store.create(task("s1", "keep", 1)).ok());
 
-        assumeTrue(Files.getFileStore(dir)
-            .supportsFileAttributeView(PosixFileAttributeView.class), "需要 POSIX 文件系统");
-        var perms = Files.getPosixFilePermissions(dir);
-        Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("r-xr-xr-x"));
+        // 跨平台落盘失败注入：目标文件位置放非空目录，写入 move 必失败
+        // s1 用于 update/delete/mark，s2 用于 create(new)
+        Path target = dir.resolve("s1.json");
+        Path target2 = dir.resolve("s2.json");
+        Files.deleteIfExists(target);
+        Files.deleteIfExists(target2);
+        Path blocker = target.resolve("blocker");
+        Path blocker2 = target2.resolve("blocker");
+        Files.createDirectories(blocker.getParent());
+        Files.writeString(blocker, "block");
+        Files.createDirectories(blocker2.getParent());
+        Files.writeString(blocker2, "block");
         try {
-            assumeTrue(!Files.isWritable(dir), "目录仍可写（如 root），跳过");
-
             var created = store.create(task("s2", "blocked", 2));
             assertFalse(created.ok(), "只读目录 create 必须失败");
             assertTrue(created.error().contains("落盘失败"));
@@ -121,7 +127,10 @@ class LoopTaskStoreTest {
             assertFalse(store.markFinished("s1", "keep", 9, LoopTask.SUCCESS, "",
                 0, false, 9).ok(), "mark 失败必须返回错误");
         } finally {
-            Files.setPosixFilePermissions(dir, perms);
+            Files.deleteIfExists(blocker);
+            Files.deleteIfExists(blocker2);
+            Files.deleteIfExists(target);
+            Files.deleteIfExists(target2);
         }
     }
 

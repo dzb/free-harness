@@ -7,6 +7,7 @@ import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
+import com.jujin.freeway.db.Row;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -303,6 +304,45 @@ class KLineStoreTest {
         var after = store.coverageRows(Market.CN, KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
         assertTrue(after.stream().noneMatch(r -> r.code().equals("600123")), "删除后 coverage 行应移除");
     }
+    @Test
+    void legacyCoverageTableDropsAdjustDimension() {
+        String url = "jdbc:sqlite:" + java.nio.file.Path.of(
+            System.getProperty("java.io.tmpdir"), "kline-covmig-" + System.nanoTime() + ".db")
+            + "?busy_timeout=10000";
+        try (Database legacy = Database.create(PoolConfig.defaults(url, "sa", ""))) {
+            // 旧版 data_coverage：主键含 adjust 维度（恒为 NONE）
+            legacy.execute("CREATE TABLE data_coverage (\n"
+                + " market CHAR(2) NOT NULL, code CHAR(6) NOT NULL,\n"
+                + " period VARCHAR(8) NOT NULL, adjust VARCHAR(4) NOT NULL DEFAULT 'NONE',\n"
+                + " first_date DATE, last_date DATE, bars INT,\n"
+                + " factor_first_date DATE, factor_last_date DATE,\n"
+                + " factor_version BIGINT DEFAULT 0,\n"
+                + " updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,\n"
+                + " PRIMARY KEY (market, code, period, adjust))");
+            legacy.execute("INSERT INTO data_coverage"
+                + " (market, code, period, adjust, first_date, last_date, bars, factor_version)"
+                + " VALUES ('CN', '600519', 'DAILY', 'NONE', '2024-01-02', '2024-01-05', 4, 3)");
+
+            var migrated = new KLineStore(legacy, new AdjustmentFactorStore(legacy));
+            var covCols = legacy.query("PRAGMA table_info(data_coverage)").list(Row.class)
+                .stream().map(r -> r.asString("name")).toList();
+            assertFalse(covCols.contains("adjust"), "旧库账本应移除 adjust 列");
+            assertFalse(covCols.contains("factor_first_date"),
+                "data_coverage 不应再含因子账本列");
+            assertFalse(covCols.contains("factor_version"));
+            var factorRow = legacy.query("SELECT code, factor_version FROM factor_coverage"
+                + " WHERE code = '600519'").one(Row.class).orElseThrow();
+            assertEquals(3, factorRow.asLong("factor_version"),
+                "旧库因子账本行应迁入 factor_coverage");
+            var row = migrated.coverageRow("600519", Market.CN, KLineStore.Period.DAILY,
+                KLineStore.ADJUST_NONE).orElseThrow();
+            assertEquals(LocalDate.of(2024, 1, 2), row.firstDate());
+            assertEquals(LocalDate.of(2024, 1, 5), row.lastDate());
+            assertEquals(4, row.bars());
+            assertEquals(3, row.factorVersion());
+        }
+    }
+
     @Test
     void factorFirstThenPriceKeepsCoverageBoundary() {
         String code = "601998";

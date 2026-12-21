@@ -300,9 +300,10 @@ public final class DefaultFactorRunService implements FactorRunService {
             return;
         }
         boolean holdPanelLease = panelStore != null && run.request.codes().isEmpty();
-        try (var lease = holdPanelLease
-                ? com.jujin.harness.factor.panel.CustomFactorPanelStore.acquireSharedLease()
-                : null) {
+        var panelLease = holdPanelLease
+            ? com.jujin.harness.factor.panel.CustomFactorPanelStore.acquireSharedLease()
+            : null;
+        try {
         try {
             var parsed = FactorDslParser.parse(artifact.source());
             var check = FactorDslChecker.check(parsed);
@@ -323,6 +324,7 @@ public final class DefaultFactorRunService implements FactorRunService {
                 throw new IllegalArgumentException("codes 超过 " + MAX_CODES);
             }
             if (codes.isEmpty()) throw new IllegalStateException("没有可运行标的");
+            provider.prefetch(codes);
             var dates = provider.tradingDates(run.request.start(), run.request.end());
             if (run.cancelled.get()) return;
             if (dates.isEmpty()) throw new IllegalStateException("样本区间没有交易日");
@@ -367,6 +369,9 @@ public final class DefaultFactorRunService implements FactorRunService {
                     cleanupPanels(run);
                     return;
                 }
+                // 先释放面板写租约，再公开 COMPLETED，避免观测到终态的调用方
+                // 立即触发 cleanup 时仍看到 ACTIVE_LEASES>0 的瞬时窗口。
+                closeLease(panelLease);
                 // 持久化 latest 指针成功后才发布内存/完成；失败由外层 catch 标 FAILED 并清理。
                 persistLatestPointers(run, artifact);
                 run.values = immutable;
@@ -385,6 +390,10 @@ public final class DefaultFactorRunService implements FactorRunService {
                 }
             }
         } catch (Throwable e) {
+            // 面板写入失败：要求 values 文件保留；其余失败/取消清理 values。
+            cleanupPanels(run);
+            if (!(e instanceof PanelWriteException)) deleteRunDir(run.runId);
+            closeLease(panelLease);
             synchronized (run) {
                 if (run.state == FactorRunState.RUNNING) {
                     run.state = FactorRunState.FAILED;
@@ -397,12 +406,21 @@ public final class DefaultFactorRunService implements FactorRunService {
                     }
                 }
             }
-            // 面板写入失败：要求 values 文件保留；其余失败/取消清理 values。
-            cleanupPanels(run);
-            if (!(e instanceof PanelWriteException)) deleteRunDir(run.runId);
             LOG.warn("[factor-run] {} 失败: {}", run.runId, run.error);
         }
+        } finally {
+            closeLease(panelLease);
         }
+    }
+
+    private static void closeLease(com.jujin.harness.factor.panel.CustomFactorPanelStore.Lease lease) {
+        if (lease != null) lease.close();
+    }
+
+    /** 测试辅助：等待队列线程处理完所有已提交任务（含 finally 中释放面板租约）。 */
+    void awaitIdle(long timeoutMs) throws Exception {
+        if (registry == null && provider == null) return;
+        queue.submit(() -> { }).get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
     }
 
     /** @return false = 状态写失败（调用方必须决定是否降级/拒绝）。 */

@@ -5,11 +5,13 @@ name: CI
 #   - 结构检查独立成一个 job，失败即整体失败
 #   - 前端 typecheck + build + 产物一致性
 # 完整 live 集（真实行情源）由 HARNESS_LIVE 门控。
-# 触发策略：只在打 tag（v*）时运行；日常 push/PR 不触发，避免频繁 CI。
+# 触发策略：打 tag（v*）与针对 main 的 pull_request；日常 push 不触发。
 
 on:
   push:
     tags: ['v*']
+  pull_request:
+    branches: [main]
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -73,6 +75,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install analytics script dependencies
+        run: python3 -m pip install -r scripts/requirements-analytics.txt
       - name: Run research regression tests
         run: python3 -m unittest discover -s scripts/tests
 

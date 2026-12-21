@@ -3,13 +3,16 @@ import com.jujin.harness.market.store.db.DbWriteGate;
 
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
+import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -45,10 +48,12 @@ public final class AdjustmentFactorStore {
         + ")";
 
     private final Database db;
+    private final DuckDbAnalyticsReader analytics;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public AdjustmentFactorStore(Database db) {
         this.db = db;
+        this.analytics = DuckDbAnalyticsReader.fromEnvironment(db);
         // V3 全新建库/迁移建表：无 H2 时代的 legacy 事件表结构迁移
         db.execute(DDL);
     }
@@ -98,23 +103,22 @@ public final class AdjustmentFactorStore {
         }
     }
 
-    /** V3 覆盖账本：更新 data_coverage 的因子覆盖与版本水印（派生缓存代际）。 */
+    /** 因子覆盖账本（独立表 factor_coverage）：更新区间与版本水印（派生缓存代际）。 */
     private void updateFactorCoverage(String code, Market market) {
         try {
             var row = db.query("SELECT MIN(trade_date) AS a, MAX(trade_date) AS b FROM " + TABLE
                 + " WHERE market = :m AND code = :c", market.name(), code).one(Row.class);
             java.time.LocalDate first = row.isPresent() ? row.get().asLocalDate("a") : null;
             java.time.LocalDate last = row.isPresent() ? row.get().asLocalDate("b") : null;
-            // 因子可能先于价格覆盖行写入（全量重建/直写脚本）——先补账本行再更新。
-            db.execute("INSERT OR IGNORE INTO " + KLineStore.TABLE_COVERAGE
-                + " (market, code, period, adjust, factor_version)"
-                + " VALUES (:m, :c, 'DAILY', 'NONE', 0)",
+            db.execute("INSERT OR IGNORE INTO " + KLineStore.TABLE_FACTOR_COVERAGE
+                + " (market, code, factor_version)"
+                + " VALUES (:m, :c, 0)",
                 market.name(), code);
-            db.execute("UPDATE " + KLineStore.TABLE_COVERAGE
-                + " SET factor_first_date = :a, factor_last_date = :b,"
+            db.execute("UPDATE " + KLineStore.TABLE_FACTOR_COVERAGE
+                + " SET first_date = :a, last_date = :b,"
                 + " factor_version = COALESCE(factor_version, 0) + 1,"
                 + " updated_at = CURRENT_TIMESTAMP"
-                + " WHERE market = :m AND code = :c AND period = 'DAILY' AND adjust = 'NONE'",
+                + " WHERE market = :m AND code = :c",
                 first, last, market.name(), code);
         } catch (Exception e) {
             LOG.warn("Factor coverage update failed for {}: {}", code, e.getMessage());
@@ -123,12 +127,62 @@ public final class AdjustmentFactorStore {
 
     /** 查询单股因子（trade_date 升序）。 */
     public List<Factor> factors(String code, Market market) {
-        var rows = db.query("SELECT trade_date, factor FROM " + TABLE
-            + " WHERE market = :m AND code = :c ORDER BY trade_date",
-            market.name(), code).list(Row.class);
+        return factors(code, market, null, null);
+    }
+
+    /** 查询单股因子（可按日期范围裁剪；from/to 为空表示不限制）。 */
+    public List<Factor> factors(String code, Market market, LocalDate from, LocalDate to) {
+        if (analytics != null) {
+            try {
+                var list = analytics.factors(code, market, from, to);
+                if (list != null) return list;
+            } catch (Exception e) {
+                LOG.warn("AdjustmentFactorStore analytics read failed ({}), fallback sqlite: {}",
+                    code, e.getMessage());
+            }
+        }
+        var sql = new StringBuilder("SELECT trade_date, factor FROM " + TABLE
+            + " WHERE market = :m AND code = :c");
+        var args = new ArrayList<Object>();
+        args.add(market.name());
+        args.add(code);
+        if (from != null) {
+            sql.append(" AND trade_date >= :from");
+            args.add(from);
+        }
+        if (to != null) {
+            sql.append(" AND trade_date <= :to");
+            args.add(to);
+        }
+        sql.append(" ORDER BY trade_date");
+        var rows = db.query(sql.toString(), args.toArray()).list(Row.class);
         var out = new ArrayList<Factor>(rows.size());
         for (var r : rows) {
             out.add(new Factor(r.asLocalDate("trade_date"), r.asBigDecimal("factor")));
+        }
+        return out;
+    }
+
+    /** 区间内全部代码的因子（一次读取，供因子运行批量预取）。 */
+    public Map<String, List<Factor>> factorsByRange(Market market, LocalDate from, LocalDate to) {
+        if (from == null || to == null) return Map.of();
+        if (analytics != null) {
+            try {
+                var map = analytics.factorsByRange(market, from, to);
+                if (map != null) return map;
+            } catch (Exception e) {
+                LOG.warn("AdjustmentFactorStore analytics factorsByRange failed, fallback sqlite: {}",
+                    e.getMessage());
+            }
+        }
+        var out = new LinkedHashMap<String, List<Factor>>();
+        var rows = db.query("SELECT code, trade_date, factor FROM " + TABLE
+            + " WHERE market = :market AND factor > 0"
+            + " AND trade_date BETWEEN :from AND :to ORDER BY code, trade_date",
+            market.name(), from, to).list(Row.class);
+        for (var r : rows) {
+            out.computeIfAbsent(r.asString("code"), k -> new ArrayList<>())
+                .add(new Factor(r.asLocalDate("trade_date"), r.asBigDecimal("factor")));
         }
         return out;
     }
@@ -141,8 +195,11 @@ public final class AdjustmentFactorStore {
     public int deleteFactors(String code, Market market) {
         DbWriteGate.LOCK.lock();
         try {
-            return db.query("DELETE FROM " + TABLE + " WHERE market = :m AND code = :c",
+            int n = db.query("DELETE FROM " + TABLE + " WHERE market = :m AND code = :c",
                 market.name(), code).execute().rows();
+            db.execute("DELETE FROM " + KLineStore.TABLE_FACTOR_COVERAGE
+                + " WHERE market = :m AND code = :c", market.name(), code);
+            return n;
         } finally {
             DbWriteGate.LOCK.unlock();
         }
@@ -150,6 +207,14 @@ public final class AdjustmentFactorStore {
 
     /** 单股因子数（观测用）。 */
     public int count(String code, Market market) {
+        if (analytics != null) {
+            try {
+                var c = analytics.countFactors(code, market);
+                if (c != null) return c;
+            } catch (Exception e) {
+                LOG.warn("AdjustmentFactorStore analytics count failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         var row = db.query("SELECT COUNT(*) c FROM " + TABLE
             + " WHERE market = :m AND code = :c", market.name(), code).one(Row.class);
         return row.map(r -> r.asInt("c")).orElse(0);

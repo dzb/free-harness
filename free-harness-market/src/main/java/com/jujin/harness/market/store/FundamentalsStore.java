@@ -4,6 +4,7 @@ import com.jujin.harness.market.store.db.DbWriteGate;
 
 import com.jujin.harness.market.client.FundamentalsClient;
 import com.jujin.harness.market.DataUtils;
+import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -27,28 +28,19 @@ public final class FundamentalsStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(FundamentalsStore.class);
 
-    private static final String DDL = """
-        CREATE TABLE IF NOT EXISTS fin_data (
-            code            VARCHAR(6)    NOT NULL,
-            report_date     DATE          NOT NULL,
-            publish_date    DATE,
-            revenue         DECIMAL(20,4),
-            net_profit      DECIMAL(20,4),
-            roe             DECIMAL(10,4),
-            eps             DECIMAL(12,4),
-            bps             DECIMAL(12,4),
-            gross_margin    DECIMAL(10,4),
-            net_margin      DECIMAL(10,4),
-            debt_ratio      DECIMAL(10,4),
-            current_ratio   DECIMAL(10,4),
-            revenue_yoy     DECIMAL(10,4),
-            profit_yoy      DECIMAL(10,4),
-            op_cf_ps        DECIMAL(12,4),
-            total_assets    DECIMAL(20,4),
-            total_equity    DECIMAL(20,4),
-            fetched_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (code, report_date)
-        )""";
+    /** 兼容视图：每 (code, report_date) 取最新可见修订（仅供外部/旧查询，不是写入表）。 */
+    private static String viewSql(String order) {
+        return """
+            SELECT code, report_date, publish_date, revenue, net_profit, roe, eps, bps,
+                   gross_margin, net_margin, debt_ratio, current_ratio,
+                   revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity, fetched_at
+            FROM (
+                SELECT v.*, ROW_NUMBER() OVER (
+                           PARTITION BY code, report_date
+                           ORDER BY %s) AS rn
+                FROM fin_data_versions v
+            ) WHERE rn = 1""".formatted(order);
+    }
 
     /** 财报版本表：同一 report_date 的更正版全部保留，按 asOf 选当时可见版本。 */
     private static final String VERSIONS_DDL = """
@@ -86,14 +78,6 @@ public final class FundamentalsStore {
             :publish_date, :revenue, :net_profit, :roe, :eps, :bps, :gross_margin,
             :net_margin, :debt_ratio, :current_ratio, :revenue_yoy, :profit_yoy,
             :op_cf_ps, :total_assets, :total_equity)""";
-
-    private static final String MERGE_SQL = """
-        INSERT OR REPLACE INTO fin_data (code, report_date, publish_date, revenue, net_profit, roe, eps, bps,
-            gross_margin, net_margin, debt_ratio, current_ratio,
-            revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity)
-        VALUES (:code, :report_date, :publish_date, :revenue, :net_profit, :roe, :eps, :bps,
-            :gross_margin, :net_margin, :debt_ratio, :current_ratio,
-            :revenue_yoy, :profit_yoy, :op_cf_ps, :total_assets, :total_equity)""";
 
     // 旧启动逻辑可能回填了错误的 legacy 行。同一可见日、同一观测日优先采用具名内容修订。
     private static final String REVISION_ORDER = "visible_date DESC, observed_date DESC, "
@@ -137,10 +121,12 @@ public final class FundamentalsStore {
         LIMIT 1""".formatted(REVISION_ORDER);
 
     private final Database db;
+    private final DuckDbAnalyticsReader analytics;
 
     @Inject
     public FundamentalsStore(Database db) {
         this.db = db;
+        this.analytics = DuckDbAnalyticsReader.fromEnvironment(db);
         ensureTable();
     }
 
@@ -149,27 +135,64 @@ public final class FundamentalsStore {
     // ═══════════════════════════════════════════════════════════════
 
     private void ensureTable() {
-        db.execute(DDL);
         db.execute(VERSIONS_DDL);
         migrateVersionTableIfNeeded();
-        // 只迁移尚无任何历史修订的报告期；当前快照可能已包含后续更正。
-        db.execute("""
-            INSERT OR IGNORE INTO fin_data_versions
-                (code, report_date, visible_date, revision_id, observed_date, publish_date,
-                 revenue, net_profit, roe, eps, bps, gross_margin, net_margin, debt_ratio,
-                 current_ratio, revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity)
-            SELECT code, report_date, COALESCE(publish_date, report_date), 'legacy',
-                   publish_date, publish_date,
-                   revenue, net_profit, roe, eps, bps, gross_margin, net_margin, debt_ratio,
-                   current_ratio, revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity
-            FROM fin_data f
-            WHERE NOT EXISTS (
-                SELECT 1 FROM fin_data_versions v
-                WHERE v.code = f.code AND v.report_date = f.report_date)""");
-        // 主键 (code, report_date) 前缀已覆盖按 code 的查询，单列 code 索引冗余
+        migrateSnapshotTableIfNeeded();
+        ensureLatestView();
         db.execute("DROP INDEX IF EXISTS idx_fin_code");
-        db.execute("CREATE INDEX IF NOT EXISTS idx_fin_date ON fin_data(report_date)");
-        db.execute("CREATE INDEX IF NOT EXISTS idx_fin_publish_date ON fin_data(publish_date)");
+        db.execute("DROP INDEX IF EXISTS idx_fin_date");
+        db.execute("DROP INDEX IF EXISTS idx_fin_publish_date");
+        db.execute("CREATE INDEX IF NOT EXISTS idx_fin_versions_report_date"
+            + " ON fin_data_versions(report_date)");
+        db.execute("CREATE INDEX IF NOT EXISTS idx_fin_versions_publish_date"
+            + " ON fin_data_versions(publish_date)");
+    }
+
+    private String objectTypeSqlite(String name) {
+        try {
+            return db.query("SELECT type FROM sqlite_master WHERE name = :n", name)
+                .one(Row.class).map(r -> r.asString("type")).orElse(null);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * 旧库把 {@code fin_data} 作为快照表与 {@code fin_data_versions} 双写。
+     * 收敛：快照表行按“仅迁移尚无任何历史修订的报告期”并入版本表，随后删除快照表；
+     * {@code fin_data} 由 {@link #ensureLatestView()} 重建为兼容视图。
+     */
+    private void migrateSnapshotTableIfNeeded() {
+        if (!"table".equalsIgnoreCase(objectTypeSqlite("fin_data"))) return;
+        try {
+            // 只迁移尚无任何历史修订的报告期；当前快照可能已包含后续更正。
+            db.execute("""
+                INSERT OR IGNORE INTO fin_data_versions
+                    (code, report_date, visible_date, revision_id, observed_date, publish_date,
+                     revenue, net_profit, roe, eps, bps, gross_margin, net_margin, debt_ratio,
+                     current_ratio, revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity)
+                SELECT code, report_date, COALESCE(publish_date, report_date), 'legacy',
+                       publish_date, publish_date,
+                       revenue, net_profit, roe, eps, bps, gross_margin, net_margin, debt_ratio,
+                       current_ratio, revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity
+                FROM fin_data f
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM fin_data_versions v
+                    WHERE v.code = f.code AND v.report_date = f.report_date)""");
+            db.execute("DROP TABLE fin_data");
+            LOG.info("fin_data 快照表已收敛：真源 fin_data_versions，fin_data 改为兼容视图");
+        } catch (Exception e) {
+            LOG.warn("fin_data 快照表收敛失败（保留旧表）: {}", e.getMessage());
+        }
+    }
+
+    private void ensureLatestView() {
+        if ("table".equalsIgnoreCase(objectTypeSqlite("fin_data"))) return; // 迁移失败时保留旧表
+        try {
+            db.execute("CREATE VIEW IF NOT EXISTS fin_data AS " + viewSql(REVISION_ORDER));
+        } catch (Exception e) {
+            LOG.warn("fin_data 兼容视图创建失败: {}", e.getMessage());
+        }
     }
 
     /** 旧版本表没有 revision_id/observed_date：重建后把旧行标为 legacy。 */
@@ -218,25 +241,6 @@ public final class FundamentalsStore {
                 db.transaction(() -> {
                     for (var ind : indicators) {
                         if (ind.reportDate() == null) continue;
-                        db.query(MERGE_SQL)
-                            .bind("code", code)
-                            .bind("report_date", LocalDate.parse(ind.reportDate().substring(0, 10)))
-                            .bind("publish_date", parseDate(ind.publishDate()))
-                            .bind("revenue", ind.revenue())
-                            .bind("net_profit", ind.netProfit())
-                            .bind("roe", ind.roe())
-                            .bind("eps", ind.eps())
-                            .bind("bps", ind.bps())
-                            .bind("gross_margin", ind.grossMargin())
-                            .bind("net_margin", ind.netMargin())
-                            .bind("debt_ratio", ind.debtRatio())
-                            .bind("current_ratio", ind.currentRatio())
-                            .bind("revenue_yoy", ind.revenueYoy())
-                            .bind("profit_yoy", ind.netProfitYoy())
-                            .bind("op_cf_ps", ind.opCashFlowPerShare())
-                            .bind("total_assets", ind.totalAssets())
-                            .bind("total_equity", ind.totalEquity())
-                            .execute();
                         LocalDate reportDate = LocalDate.parse(ind.reportDate().substring(0, 10));
                         LocalDate publishDate = parseDate(ind.publishDate());
                         LocalDate visibleDate = publishDate != null ? publishDate : reportDate;
@@ -331,6 +335,15 @@ public final class FundamentalsStore {
 
     private List<String> queryHistoryOrThrow(String code, LocalDate asOf, int publishLagDays,
                                              int maxQuarters) {
+        if (analytics != null) {
+            try {
+                var rows = analytics.queryHistory(code, asOf, publishLagDays, maxQuarters);
+                if (rows != null) return rows;
+            } catch (Exception e) {
+                LOG.warn("FundamentalsStore analytics queryHistory failed ({}), fallback sqlite: {}",
+                    code, e.getMessage());
+            }
+        }
         return db.query(HISTORY_SQL)
             .bind("code", code)
             .bind("cutoff", asOf.minusDays(publishLagDays).toString())
@@ -346,6 +359,19 @@ public final class FundamentalsStore {
     }
 
     public String query(String code, LocalDate asOf, int publishLagDays) {
+        if (analytics != null) {
+            try {
+                var e = analytics.queryLatest(code, asOf, publishLagDays);
+                if (e != null) {
+                    return "营收:" + nd(e.revenue()) + "亿 净利:" + nd(e.netProfit())
+                        + "亿 ROE:" + nd(e.roe()) + "% EPS:" + nd(e.eps());
+                }
+                if (analytics.hasDataset("fin_data_versions")) return "";
+            } catch (Exception ex) {
+                LOG.warn("FundamentalsStore analytics query failed ({}), fallback sqlite: {}",
+                    code, ex.getMessage());
+            }
+        }
         try {
             return db.query(QUERY_LATEST_SQL)
                 .bind("code", code)
@@ -369,6 +395,15 @@ public final class FundamentalsStore {
      *  现有 query/queryHistory 返回格式化字符串，无法参与数值计算）。
      */
     public List<FinDataEntity> queryRows(String code) {
+        if (analytics != null) {
+            try {
+                var rows = analytics.queryRows(code);
+                if (rows != null) return rows;
+            } catch (Exception e) {
+                LOG.warn("FundamentalsStore analytics queryRows failed ({}), fallback sqlite: {}",
+                    code, e.getMessage());
+            }
+        }
         try {
             return db.query("SELECT * FROM fin_data WHERE code = :code ORDER BY report_date")
                 .bind("code", code)
@@ -380,12 +415,47 @@ public final class FundamentalsStore {
     }
 
     /**
+     * 全市场每代码按 report_date 去重后的最新可见修订（批量预取用；与逐码 queryRows 同口径）。
+     */
+    public Map<String, List<FinDataEntity>> queryRowsByCode() {
+        if (analytics != null) {
+            try {
+                var rows = analytics.queryRowsByCode();
+                if (rows != null) return rows;
+            } catch (Exception e) {
+                LOG.warn("FundamentalsStore analytics queryRowsByCode failed, fallback sqlite: {}",
+                    e.getMessage());
+            }
+        }
+        try {
+            var out = new java.util.LinkedHashMap<String, List<FinDataEntity>>();
+            for (var e : db.query("SELECT * FROM fin_data ORDER BY code, report_date")
+                    .list(FinDataEntity.class)) {
+                out.computeIfAbsent(e.code(), k -> new java.util.ArrayList<>()).add(e);
+            }
+            return out;
+        } catch (Exception e) {
+            LOG.warn("FundamentalsStore queryRowsByCode failed: {}", e.getMessage());
+            return Map.of();
+        }
+    }
+
+    /**
      * 全市场财报版本一次性装入内存（面板批处理用）——避免每个评分日对 5k 只股票各查一次。
      *
      * <p>从 {@code fin_data_versions} 读取，组内按 report_date、visible_date 降序；同一报告日
      * 会包含多个更正版本。调用方必须按 asOf/lag 选“当时最后可见版本”，不能再读最新表。
      */
     public Map<String, List<FinDataEntity>> loadAllRows() {
+        if (analytics != null) {
+            try {
+                var all = analytics.loadAllRows();
+                if (all != null) return all;
+            } catch (Exception e) {
+                LOG.warn("FundamentalsStore analytics loadAllRows failed, fallback sqlite: {}",
+                    e.getMessage());
+            }
+        }
         try {
             var out = new java.util.LinkedHashMap<String, List<FinDataEntity>>();
             String sql = "SELECT code, report_date, publish_date, visible_date, observed_date,"
@@ -411,6 +481,14 @@ public final class FundamentalsStore {
      * 基本面表没有独立账本表，这里直接聚合 {@code fin_data}（走 report_date 索引）。
      */
     public java.util.List<CoverageRow> coverageRows() {
+        if (analytics != null) {
+            try {
+                var rows = analytics.coverageRows();
+                if (rows != null) return rows;
+            } catch (Exception e) {
+                LOG.warn("FundamentalsStore analytics coverageRows failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         var out = new java.util.ArrayList<CoverageRow>();
         try {
             for (var r : db.query("SELECT code, MIN(report_date) AS f, MAX(report_date) AS l,"
@@ -427,6 +505,14 @@ public final class FundamentalsStore {
 
     /** 某码已有的季报报告期（季末日期集合）— 单码缺口逐季定位用。 */
     public java.util.Set<LocalDate> quarterEnds(String code) {
+        if (analytics != null) {
+            try {
+                var rows = analytics.quarterEnds(code);
+                if (rows != null) return rows;
+            } catch (Exception e) {
+                LOG.warn("FundamentalsStore analytics quarterEnds failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         var out = new java.util.HashSet<LocalDate>();
         try {
             for (var r : db.query("SELECT DISTINCT report_date AS d FROM fin_data WHERE code = :code")
@@ -441,6 +527,14 @@ public final class FundamentalsStore {
     }
 
     public Optional<LocalDate> earliestDate(String code) {
+        if (analytics != null) {
+            try {
+                var d = analytics.earliestReportDate(code);
+                if (d != null) return d;
+            } catch (Exception e) {
+                LOG.warn("FundamentalsStore analytics earliestDate failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         try {
             return db.query("SELECT MIN(report_date) AS d FROM fin_data WHERE code = :code")
                 .bind("code", code)
@@ -451,6 +545,14 @@ public final class FundamentalsStore {
 
     /** 最近一次基本面抓取时间（fetched_at）— 用于持久缓存新鲜度判断。 */
     public Optional<Instant> latestFetchedAt(String code) {
+        if (analytics != null) {
+            try {
+                var at = analytics.latestFetchedAt(code);
+                if (at != null) return at;
+            } catch (Exception e) {
+                LOG.warn("FundamentalsStore analytics latestFetchedAt failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         try {
             var row = db.query("SELECT MAX(fetched_at) AS fetched_at FROM fin_data WHERE code = :code")
                 .bind("code", code)
@@ -463,6 +565,14 @@ public final class FundamentalsStore {
 
     /** 最新报告期是否已经记录实际公告日期。 */
     public boolean latestHasPublishDate(String code) {
+        if (analytics != null) {
+            try {
+                var has = analytics.latestHasPublishDate(code);
+                if (has != null) return has;
+            } catch (Exception e) {
+                LOG.warn("FundamentalsStore analytics latestHasPublishDate failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         try {
             return db.query("SELECT publish_date FROM fin_data WHERE code = :code"
                     + " ORDER BY report_date DESC LIMIT 1")
@@ -485,6 +595,14 @@ public final class FundamentalsStore {
 
     /** 单只股票的可回放范围；参数为空时等同于全市场。 */
     public ReplayCoverage replayCoverage(String code) {
+        if (analytics != null) {
+            try {
+                var rc = analytics.replayCoverage(code);
+                if (rc != null) return rc;
+            } catch (Exception e) {
+                LOG.warn("FundamentalsStore analytics replayCoverage failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         try {
             var r = db.query("""
                 SELECT MIN(COALESCE(observed_date, visible_date, report_date)) AS a,
@@ -530,6 +648,14 @@ public final class FundamentalsStore {
 
     /** 当前股票还有多少财务行未记录公告日期。 */
     public int missingPublishDateCount(String code) {
+        if (analytics != null) {
+            try {
+                var c = analytics.missingPublishDateCount(code);
+                if (c != null) return c;
+            } catch (Exception e) {
+                LOG.warn("FundamentalsStore analytics missingPublishDateCount failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         try {
             return db.query("SELECT COUNT(*) AS c FROM fin_data"
                     + " WHERE code = :code AND publish_date IS NULL")
@@ -547,8 +673,7 @@ public final class FundamentalsStore {
         if (dates == null || dates.isEmpty()) return 0;
         try {
             int[] patched = {0};
-            // 最新表与版本表同事务补写；版本表的 visible_date 同步，否则 90 天兜底期
-            // 内按版本读取仍看不到该期（S1）。
+            // 版本表 visible_date/publish_date/observed_date 同事务补写（S1；fin_data 是视图）。
             db.transaction(() -> {
                 for (var e : dates.entrySet()) {
                     db.query("UPDATE OR IGNORE fin_data_versions SET visible_date = :p"
@@ -572,12 +697,12 @@ public final class FundamentalsStore {
                         .bind("code", code)
                         .bind("report_date", e.getKey())
                         .execute();
-                    patched[0] += db.query("UPDATE fin_data SET publish_date = :publish_date"
-                            + " WHERE code = :code AND report_date = :report_date")
-                        .bind("publish_date", e.getValue())
+                    boolean existed = db.query("SELECT 1 AS x FROM fin_data_versions"
+                            + " WHERE code = :code AND report_date = :report_date LIMIT 1")
                         .bind("code", code)
                         .bind("report_date", e.getKey())
-                        .execute().rows();
+                        .one(Row.class).isPresent();
+                    if (existed) patched[0]++;
                 }
             });
             return patched[0];
@@ -589,6 +714,14 @@ public final class FundamentalsStore {
 
     /** 最新报告期（数据路由 freshness 判定用）。 */
     public java.util.Optional<java.time.LocalDate> latestReportDate(String code) {
+        if (analytics != null) {
+            try {
+                var d = analytics.latestReportDate(code);
+                if (d != null) return d;
+            } catch (Exception e) {
+                LOG.warn("FundamentalsStore analytics latestReportDate failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         var rows = db.query("SELECT MAX(report_date) AS d FROM fin_data WHERE code = ?", code)
             .list(Row.class);
         var d = rows.isEmpty() ? null : rows.get(0).asString("d");
@@ -597,6 +730,14 @@ public final class FundamentalsStore {
     }
 
     public int count(String code) {
+        if (analytics != null) {
+            try {
+                var c = analytics.countReports(code);
+                if (c != null) return c;
+            } catch (Exception e) {
+                LOG.warn("FundamentalsStore analytics count failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         try {
             return db.query("SELECT COUNT(*) AS c FROM fin_data WHERE code = :code")
                 .bind("code", code)
@@ -605,6 +746,14 @@ public final class FundamentalsStore {
     }
 
     public int totalCount() {
+        if (analytics != null) {
+            try {
+                var c = analytics.totalReportCount();
+                if (c != null) return c;
+            } catch (Exception e) {
+                LOG.warn("FundamentalsStore analytics totalCount failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         try {
             return db.query("SELECT COUNT(*) AS c FROM fin_data")
                 .one(Row.class).map(r -> r.asInt("c")).orElse(0);

@@ -12,7 +12,8 @@ free-harness 是单用户本地平台；本切片的目标是防止**文件路�
 | 导出 | `sessionId`/`accountId` 走安全 id 校验；文件名固定 ASCII；不拼接用户输入路径 |
 | 配置/数据目录 | 统一经 `DataLayout`；不把路径参数直接拼进 `Path.of` |
 
-附件读取：`load` 用 realpath + `NOFOLLOW_LINKS` 校验并记录文件 `fileKey/size`；`extractText`/
+附件读取：`load` 用 realpath + `NOFOLLOW_LINKS` 校验并记录文件 `fileKey/size`（非 POSIX 且
+`fileKey` 为空时回退为 size+mtime+ctime 指纹对象）；`extractText`/
 `imageDataUrl` 通过一次 `Files.newByteChannel(READ, NOFOLLOW_LINKS)` 原子打开 channel 后流式读取
 （20MB 上限），打开前后比对 fileKey，拒绝 symlink、路径替换与超限。该机制缩小 check→use 竞态窗口；
 同一 OS 用户在 open 后直接原地改写同一 inode、或替换父目录再换回仍属于本机同用户权限范围，不在

@@ -130,6 +130,22 @@ class FundamentalsStoreTest {
     }
 
     @Test
+    void snapshotTableIsLatestViewOfVersionsAndNoDoubleWrite() {
+        store.upsert("600009", List.of(indPublishedEps("2024-09-30", "2024-10-15", 1.0)));
+        store.upsert("600009", List.of(indPublishedEps("2024-09-30", "2024-11-20", 2.0)));
+        assertEquals("view",
+            db.query("SELECT type FROM sqlite_master WHERE name = 'fin_data'")
+                .one(com.jujin.freeway.db.Row.class).get().asString("type"));
+        assertEquals(1, store.count("600009"), "视图按报告期去重，不随修订膨胀");
+        assertEquals(2, store.loadAllRows().get("600009").size(), "版本表保留两个修订");
+        var snap = db.query("SELECT eps FROM fin_data WHERE code = '600009'")
+            .list(com.jujin.freeway.db.Row.class);
+        assertEquals(1, snap.size());
+        assertEquals(2, snap.get(0).asBigDecimal("eps").intValueExact(),
+            "兼容视图应返回最新可见修订");
+    }
+
+    @Test
     void loadAllRowsIncludesAllVisibleVersions() {
         store.upsert("600004", List.of(indPublishedEps("2024-09-30", "2024-10-15", 1.0)));
         store.upsert("600004", List.of(indPublishedEps("2024-09-30", "2024-11-20", 2.0)));
@@ -212,5 +228,17 @@ class FundamentalsStoreTest {
         var visible = store.queryHistory("600002", LocalDate.of(2024, 10, 15), 90, 5);
         assertEquals(1, visible.size());
         assertTrue(visible.get(0).contains("\"publishDate\":\"2024-10-15\""));
+    }
+
+    @Test
+    void queryRowsByCodeReturnsLatestPerReportDateForAllCodes() {
+        store.upsert("600010", List.of(indPublishedEps("2024-09-30", "2024-10-15", 1.0)));
+        store.upsert("600010", List.of(indPublishedEps("2024-09-30", "2024-11-20", 2.0)));
+        store.upsert("600011", List.of(indPublishedEps("2024-09-30", "2024-10-15", 3.0)));
+        var all = store.queryRowsByCode();
+        assertNotNull(all.get("600010"));
+        assertEquals(1, all.get("600010").size(), "同一报告期应只保留最新可见修订");
+        assertEquals(2.0, all.get("600010").get(0).eps().doubleValue(), 1e-9);
+        assertEquals(3.0, all.get("600011").get(0).eps().doubleValue(), 1e-9);
     }
 }

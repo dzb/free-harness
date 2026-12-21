@@ -107,6 +107,9 @@ class B6D1D2RegressionTest {
             "CI backend job 必须调用 ./scripts/test-clean-env.sh");
 
         String origPath = System.getenv().getOrDefault("PATH", "/usr/bin:/bin");
+        String pathMarker = "/tmp/fh-path-marker";
+        String sep = origPath.contains(";") || origPath.contains("\\") ? ";" : ":";
+        String expectedPath = origPath.contains(pathMarker) ? origPath : origPath + sep + pathMarker;
         var pb = new ProcessBuilder("bash", script.toString(), "--print-clean-env");
         var env = pb.environment();
         env.put("HARNESS_DATA_DIR", "/tmp/poison-data");
@@ -117,7 +120,7 @@ class B6D1D2RegressionTest {
         env.put("FREEWAY_DB_URL", "jdbc:sqlite:/tmp/poison.db");
         env.put("XDG_CONFIG_HOME", "/tmp/poison-xdg");
         env.put("JENO_HOME", "/tmp/poison-jeno");
-        env.put("PATH", origPath);
+        env.put("PATH", expectedPath);
         env.put("JAVA_HOME", "/tmp/fake-jdk");
         env.put("LANG", "C.UTF-8");
         env.put("CI", "true");
@@ -158,7 +161,16 @@ class B6D1D2RegressionTest {
         assertEquals(base.resolve("state"), Path.of(kv.get("XDG_STATE_HOME")).normalize());
         assertNotEquals(System.getenv().get("HOME"), home, "HOME 不得沿用原值");
 
-        assertEquals(origPath, kv.get("PATH"), "PATH 必须保留");
+        String cleanedPath = kv.get("PATH");
+        assertNotNull(cleanedPath, "PATH 必须保留");
+        // Git Bash/MSYS 会把 Windows PATH 转换为 POSIX 形式；只要标记项保留即可证明未被清理。
+        assertTrue(cleanedPath.contains(pathMarker), "PATH 必须保留: " + cleanedPath);
+        if (!cleanedPath.contains(";") && !cleanedPath.contains("\\")) {
+            // 非 MSYS 转换场景（Linux/macOS 或已是 POSIX PATH）应原样保留
+            if (!cleanedPath.contains("/c/") && !cleanedPath.contains("/ucrt64/")) {
+                assertEquals(expectedPath, cleanedPath, "PATH 必须保留");
+            }
+        }
         assertEquals("/tmp/fake-jdk", kv.get("JAVA_HOME"), "JAVA_HOME 必须保留");
         assertEquals("C.UTF-8", kv.get("LANG"), "LANG 必须保留");
         assertEquals("true", kv.get("CI"), "CI 必须保留");

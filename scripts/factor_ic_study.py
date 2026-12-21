@@ -22,10 +22,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from harness_layout import cache_dir, factor_panel_dir, market_db  # noqa: E402
+import analytics_read  # noqa: E402
 
 
 def load_bars(db: Path, start: date, end: date):
-    """code -> (dates, opens, closes) QFQ；用 raw × factor，缺因子则跳过该 bar。"""
+    """code -> (dates, opens, closes) QFQ；优先分析层 Parquet，否则 SQLite。"""
+    pq = analytics_read.load_bars(start, end)
+    if pq is not None:
+        return pq
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     rows = con.execute(
         """SELECT k.code, k.trade_date, k.open, k.close, f.factor
@@ -59,6 +63,28 @@ def panel_files(root: Path, start: date, end: date):
     return out
 
 
+def resolve_panel(panel_dir_arg, start: date, end: date):
+    """返回 (panel_label_root, files, use_parquet)。显式 --panel-dir 始终读 gz 目录。"""
+    if panel_dir_arg is None and analytics_read.factor_panel_available():
+        root = analytics_read.analytics_root() / "factor_panel"
+        return root, [(d, None) for d in analytics_read.panel_dates(start, end)], True
+    root = Path(panel_dir_arg) if panel_dir_arg else factor_panel_dir()
+    return root, panel_files(root, start, end), False
+
+
+def iter_panel_rows(day: date, path, use_parquet: bool):
+    if use_parquet:
+        for r in (analytics_read.panel_rows(day) or []):
+            yield r
+        return
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        for line in f:
+            try:
+                yield json.loads(line)
+            except Exception:
+                continue
+
+
 def market_calendar(bars):
     """全市场交易日并集；未来标签按这个日历推进，停牌股缺价记为缺失而不是顺延下标。"""
     days = set()
@@ -83,13 +109,31 @@ def bar_at(rec, day):
     return opens[i], closes[i]
 
 
-INDUSTRY_HISTORY_SOURCES = ("market.db stock_industry_history (effective_date) and "
+INDUSTRY_HISTORY_SOURCES = ("analytics/v1 stock_industry_history Parquet (effective_date), "
+                            "market.db stock_industry_history and "
                             "stock_info_history.jsonl (effectiveFrom), where available")
 
 
-def load_industry_book():
-    """合并有生效日期的行业记录；仅在查询显式启用时回退当前缓存。"""
+def load_current_industry_map():
+    """当前行业归属：Parquet stock_enrichment 优先，其次 market.db，旧 JSONL 回退。"""
+    pq = analytics_read.current_industry_map()
+    if pq is not None:
+        return pq
     current = {}
+    db = market_db()
+    if db.exists():
+        try:
+            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+            try:
+                for code, industry in con.execute(
+                        "SELECT code, industry FROM stock_enrichment WHERE market='CN'"
+                ).fetchall():
+                    if code and industry:
+                        current[code] = industry
+            finally:
+                con.close()
+        except Exception:
+            pass
     cache = cache_dir()
     cur_file = cache / "stock_info.jsonl"
     if cur_file.exists():
@@ -98,8 +142,17 @@ def load_industry_book():
                 r = json.loads(line)
             except Exception:
                 continue
-            if r.get("code") and r.get("industry"):
+            if r.get("code") and r.get("industry") and r["code"] not in current:
                 current[r["code"]] = r["industry"]
+    return current
+
+
+def load_industry_book():
+    """合并有生效日期的行业记录；分析层 Parquet 优先，否则 SQLite/JSONL。"""
+    current = load_current_industry_map()
+    pq_hist = analytics_read.industry_history()
+    if pq_hist is not None:
+        return IndustryBook(current, defaultdict(list, pq_hist))
     history = defaultdict(set)
     db = market_db()
     if db.exists():
@@ -115,6 +168,7 @@ def load_industry_book():
             con.close()
         except Exception:
             pass
+    cache = cache_dir()
     hist_file = cache / "stock_info_history.jsonl"
     if hist_file.exists():
         for line in hist_file.read_text(encoding="utf-8").splitlines():
@@ -194,16 +248,15 @@ def main() -> int:
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
     start, end = date.fromisoformat(args.start), date.fromisoformat(args.end)
-    root = Path(args.panel_dir) if args.panel_dir else factor_panel_dir()
+    root, all_files, use_parquet = resolve_panel(args.panel_dir, start, end)
     db = market_db()
-    print(f"panel={root}\ndb={db}", file=sys.stderr)
+    print(f"panel={root} ({'parquet' if use_parquet else 'gz'})\ndb={db}", file=sys.stderr)
     # 未来标签需要超过面板末日 20 个交易日；单独加载到 end+45 天，避免尾端样本被截掉。
     bars = load_bars(db, start, date.fromordinal(end.toordinal() + 45))
     calendar = market_calendar(bars)
     print(f"bars codes={len(bars)} calendar={len(calendar)}", file=sys.stderr)
 
-    files = panel_files(root, start, end)
-    files = files[::max(1, args.step)]
+    files = all_files[::max(1, args.step)]
     print(f"panels={len(files)} (step={args.step})", file=sys.stderr)
 
     # 每个 panel 日：code -> (factors, fwd5/10/20)
@@ -211,12 +264,7 @@ def main() -> int:
     eligible = defaultdict(int)
     pooled = defaultdict(int)
     for d, p in files:
-        with gzip.open(p, "rt", encoding="utf-8") as f:
-            for line in f:
-                try:
-                    row = json.loads(line)
-                except Exception:
-                    continue
+        for row in iter_panel_rows(d, p, use_parquet):
                 code = row.get("c")
                 # 与组合研究同股票池：ST/北交所/非流动不进入 IC 样本。
                 pooled["rows"] += 1
@@ -317,6 +365,7 @@ def main() -> int:
         Path(args.out).write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
         Path(str(args.out) + ".meta.json").write_text(json.dumps({
             "script": "factor_ic_study", "db": str(db), "panel": str(root),
+            "panelBackend": "parquet" if use_parquet else "gz",
             "from": start.isoformat(), "to": end.isoformat(),
             "horizons": [5, 10, 20], "stockPool": "exclude ST/BSE/illiquid",
             "poolCounts": dict(pooled),

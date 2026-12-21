@@ -196,8 +196,8 @@ class FactorRunServiceContractTest {
         assertTrue(svc.cancel(runId));
         assertFalse(svc.cancel(runId), "终态 cancel 幂等");
         provider.gate.countDown();
-        Thread.sleep(150);
         assertEquals(FactorRunState.CANCELLED, svc.status(runId).state());
+        svc.awaitIdle(2_000);   // 等待队列线程收尾并释放面板共享租约
         assertTrue(svc.valuesOf(runId, D1).isEmpty(), "取消的 run 不得写 values");
         assertTrue(svc.values(REF, D1).isEmpty(), "取消的 run 不得发布 latest");
     }
@@ -241,6 +241,7 @@ class FactorRunServiceContractTest {
         assertTrue(svc.cancel(runId));
         provider.gate.countDown();
         assertEquals(FactorRunState.CANCELLED, awaitTerminal(svc, runId).state());
+        svc.awaitIdle(2_000);
     }
 
     private static void deleteRecursively(Path root) throws Exception {
@@ -318,6 +319,7 @@ class FactorRunServiceContractTest {
         provider.gate.countDown();
         assertEquals(FactorRunState.COMPLETED, awaitTerminal(svc, running).state());
         assertEquals(FactorRunState.COMPLETED, awaitTerminal(svc, queued).state());
+        svc.awaitIdle(2_000);
     }
 
     @Test

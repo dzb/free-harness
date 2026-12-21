@@ -3,6 +3,7 @@ package com.jujin.harness.market.store;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
 import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import com.jujin.harness.market.service.UniverseCoverage;
 import com.jujin.harness.market.service.UniverseFilter;
 import org.slf4j.Logger;
@@ -28,6 +29,7 @@ public final class UniverseHistoryStore {
     private static final Logger LOG = LoggerFactory.getLogger(UniverseHistoryStore.class);
 
     private final Database db;
+    private final DuckDbAnalyticsReader analytics;
     /** 单日评分会按 6000+ 代码反复查同一 asOf——只缓存最近一个快照，避免逐码打库。 */
     private volatile LocalDate cachedDate;
     private volatile Optional<Snapshot> cachedSnapshot = Optional.empty();
@@ -35,6 +37,7 @@ public final class UniverseHistoryStore {
     @Inject
     public UniverseHistoryStore(Database marketDb) {
         this.db = marketDb;
+        this.analytics = DuckDbAnalyticsReader.fromEnvironment(marketDb);
         db.execute("""
             CREATE TABLE IF NOT EXISTS universe_history (
               trade_date TEXT NOT NULL,
@@ -43,8 +46,8 @@ public final class UniverseHistoryStore {
               is_st      INTEGER NOT NULL DEFAULT 0,
               PRIMARY KEY (trade_date, code)
             )""");
-        db.execute("CREATE INDEX IF NOT EXISTS idx_universe_history_date"
-            + " ON universe_history(trade_date)");
+        // 主键 (trade_date, code) 的前缀已覆盖按 trade_date 查询；旧库的冗余索引在这里顺手清掉。
+        db.execute("DROP INDEX IF EXISTS idx_universe_history_date");
     }
 
     /** 某个快照日的可读视图。 */
@@ -86,6 +89,14 @@ public final class UniverseHistoryStore {
     }
 
     private Optional<Snapshot> loadLatestOnOrBefore(LocalDate date) {
+        if (analytics != null) {
+            try {
+                var snap = analytics.universeLatestOnOrBefore(date);
+                if (snap != null) return snap;
+            } catch (Exception e) {
+                LOG.warn("UniverseHistoryStore analytics latestOnOrBefore failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         var rows = db.query(
                 "SELECT trade_date, code, name, is_st FROM universe_history"
                     + " WHERE trade_date = (SELECT MAX(trade_date) FROM universe_history"
@@ -105,10 +116,26 @@ public final class UniverseHistoryStore {
     }
 
     public Optional<LocalDate> firstSnapshotDate() {
+        if (analytics != null) {
+            try {
+                var d = analytics.universeFirstDate();
+                if (d != null) return d;
+            } catch (Exception e) {
+                LOG.warn("UniverseHistoryStore analytics firstSnapshotDate failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         return firstDate("SELECT MIN(trade_date) AS d FROM universe_history");
     }
 
     public Optional<LocalDate> lastSnapshotDate() {
+        if (analytics != null) {
+            try {
+                var d = analytics.universeLastDate();
+                if (d != null) return d;
+            } catch (Exception e) {
+                LOG.warn("UniverseHistoryStore analytics lastSnapshotDate failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
         return firstDate("SELECT MAX(trade_date) AS d FROM universe_history");
     }
 
@@ -140,12 +167,26 @@ public final class UniverseHistoryStore {
     /** 区间内没有快照的交易日（用于识别断档；查询失败向上抛，由 coverage 归 UNKNOWN）。 */
     private java.util.List<LocalDate> missingTradingDays(LocalDate start, LocalDate end) {
         var covered = new java.util.HashSet<LocalDate>();
-        var rows = db.query("SELECT DISTINCT trade_date FROM universe_history"
-                + " WHERE trade_date BETWEEN ? AND ?", start.toString(), end.toString())
-            .list(Row.class);
-        for (Row r : rows) {
-            var d = r.asLocalDate("trade_date");
-            if (d != null) covered.add(d);
+        boolean fromAnalytics = false;
+        if (analytics != null) {
+            try {
+                var dates = analytics.universeDatesBetween(start, end);
+                if (dates != null) {
+                    covered.addAll(dates);
+                    fromAnalytics = true;
+                }
+            } catch (Exception e) {
+                LOG.warn("UniverseHistoryStore analytics missingTradingDays failed, fallback sqlite: {}", e.getMessage());
+            }
+        }
+        if (!fromAnalytics) {
+            var rows = db.query("SELECT DISTINCT trade_date FROM universe_history"
+                    + " WHERE trade_date BETWEEN ? AND ?", start.toString(), end.toString())
+                .list(Row.class);
+            for (Row r : rows) {
+                var d = r.asLocalDate("trade_date");
+                if (d != null) covered.add(d);
+            }
         }
         var missing = new java.util.ArrayList<LocalDate>();
         for (LocalDate d = start; !d.isAfter(end); d = d.plusDays(1)) {

@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
@@ -17,6 +18,20 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from factor_ic_study import IndustryBook, bar_at, market_calendar  # noqa: E402
+
+
+@contextmanager
+def sqlite_conn(path):
+    """提交并显式关闭连接（Windows 下避免临时目录清理时文件被占用）。"""
+    con = sqlite3.connect(path)
+    try:
+        yield con
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
 
 
 def sessions(n: int, start: date = date(2025, 1, 2)) -> list[str]:
@@ -34,7 +49,7 @@ def make_market(root: Path, codes, n_days=30, price=lambda ci, i: 10 + ci + i * 
     app.mkdir()
     db = app / "market.db"
     days = sessions(n_days)
-    with sqlite3.connect(db) as con:
+    with sqlite_conn(db) as con:
         con.executescript("""
             CREATE TABLE kline_daily(market, code, trade_date, open, close, high, low, volume, amount, adjust);
             CREATE TABLE factor_daily(market, code, trade_date, factor);
@@ -177,7 +192,7 @@ class ResearchCommandTest(unittest.TestCase):
             root = Path(tmp)
             codes = tuple(f"{i:06d}" for i in range(1, 41))
             app, db, days, panel = make_market(root, codes, n_days=20)
-            with sqlite3.connect(db) as con:
+            with sqlite_conn(db) as con:
                 # 第一只从 10 涨到 11（+10%），第二只全程 10（0%）
                 con.execute("UPDATE kline_daily SET open=10, close=10 WHERE code=?", (codes[0],))
                 con.execute("UPDATE kline_daily SET close=11 WHERE code=? AND trade_date=?",
@@ -208,7 +223,7 @@ class ResearchCommandTest(unittest.TestCase):
             self.assertEqual(complete["total"], swapped["total"])
             self.assertEqual(complete["periods"], swapped["periods"])
 
-            with sqlite3.connect(db) as con:
+            with sqlite_conn(db) as con:
                 con.execute("DELETE FROM kline_daily WHERE code=? AND trade_date>=?",
                             (codes[1], days[4]))
             incomplete = run_script(root, app, "factor_portfolio_study",

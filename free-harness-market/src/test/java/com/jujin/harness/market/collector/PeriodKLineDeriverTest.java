@@ -110,6 +110,8 @@ class PeriodKLineDeriverTest {
             "open = 跨年周第一个交易日开盘（旧 yyyy-'W'ww 键会并入年初旧周或分裂）");
         assertEquals(dailyBar(LocalDate.of(2026, 1, 2)).close(), bar.close());
         assertEquals(5 * 1000L, bar.volume(), "12-29/30/31 + 01-01/02 五根合成日线量能合并");
+        assertEquals(0, new BigDecimal("5000000").compareTo(bar.amount()),
+            "周线 amount 应合并五根日线成交额（P0 口径对齐）");
     }
 
     @Test

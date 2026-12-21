@@ -5,12 +5,15 @@ import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.market.Exchange;
 import com.jujin.harness.market.http.HttpClientFacade;
 import com.jujin.harness.market.Market;
+import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.market.StockInfo;
 import com.jujin.harness.market.TickerResolver;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.db.Database;
+import com.jujin.freeway.db.Row;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.io.IOException;
 import java.net.http.HttpRequest;
@@ -18,6 +21,7 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -64,21 +68,48 @@ public final class StockInfoIndex {
     /** 防止 API 失败后反复重试。 */
     private volatile boolean fetchAttempted;
 
+    /** 股票主数据表：生产路径的单一真源（旧 stocks.jsonl 仅在表空时一次性导入）。 */
+    public static final String TABLE_MASTER = "stock_master";
+    private static final String MASTER_DDL =
+        "CREATE TABLE IF NOT EXISTS " + TABLE_MASTER + " (\n"
+        + "    market      CHAR(2)     NOT NULL,\n"
+        + "    code        CHAR(6)     NOT NULL,\n"
+        + "    name        TEXT        NOT NULL,\n"
+        + "    exchange    VARCHAR(8),\n"
+        + "    board       VARCHAR(8),\n"
+        + "    area        TEXT,\n"
+        + "    updated_at  TIMESTAMP   DEFAULT CURRENT_TIMESTAMP,\n"
+        + "    PRIMARY KEY (market, code)\n"
+        + ")";
+
     private final Path cacheFile;
     private final com.jujin.harness.market.http.HttpClientFacade http;
     private final com.jujin.harness.market.store.UniverseHistoryStore history;
+    /** null = 无库兼容模式（测试/离线工具，沿用 stocks.jsonl 读写）。 */
+    private final Database db;
+    private final DuckDbAnalyticsReader analytics;
 
     /** 测试/无历史快照场景。 */
     public StockInfoIndex(com.jujin.harness.market.http.HttpClientFacade http) {
-        this(http, null);
+        this(http, null, null);
     }
 
-    @com.jujin.freeway.ioc.annotation.Inject
+    /** 测试/无库兼容场景（沿用 stocks.jsonl）。 */
     public StockInfoIndex(com.jujin.harness.market.http.HttpClientFacade http,
                           com.jujin.harness.market.store.UniverseHistoryStore history) {
+        this(http, history, null);
+    }
+
+    @Inject
+    public StockInfoIndex(com.jujin.harness.market.http.HttpClientFacade http,
+                          com.jujin.harness.market.store.UniverseHistoryStore history,
+                          Database db) {
         this.cacheFile = com.jujin.harness.kernel.DataLayout.cacheDir().resolve("stocks.jsonl");
         this.http = http;
         this.history = history;
+        this.db = db;
+        if (db != null) db.execute(MASTER_DDL);
+        this.analytics = db != null ? DuckDbAnalyticsReader.fromEnvironment(db) : null;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -98,7 +129,21 @@ public final class StockInfoIndex {
     public synchronized void ensureLoaded() {
         if (!entries.isEmpty()) return;
         if (fetchAttempted) return; // API already failed this session, don't retry
-        if (Files.exists(cacheFile)) {
+        if (db != null) {
+            loadFromDb();
+            if (entries.isEmpty()) {
+                int imported = importLegacyJsonlToDb();
+                if (imported > 0) {
+                    LOG.info("stock_master imported {} rows from legacy stocks.jsonl", imported);
+                    loadFromDb();
+                }
+            }
+            if (!entries.isEmpty()) {
+                warmLoaded();
+                LOG.info("StockInfoIndex loaded: {} stocks (stock_master)", entries.size());
+                return;
+            }
+        } else if (Files.exists(cacheFile)) {
             loadStocksJsonl();
             if (!entries.isEmpty()) { // loaded from cache
                 rebuildByCode();
@@ -109,16 +154,20 @@ public final class StockInfoIndex {
         fetchFromEastMoney();
         if (entries.isEmpty()) fetchFromSina();   // CDN blocked → fallback
         if (!entries.isEmpty()) {
-            for (var e : entries) {
-                TickerResolver.cache(e.name, e.code);
-                pinyinCache.put(e.code, toPinyin(e.name));
-            }
-            rebuildByCode();
+            warmLoaded();
         } else {
             fetchAttempted = true;
             LOG.warn("Stock index is empty — search disabled until next restart");
         }
         LOG.info("StockInfoIndex loaded: {} stocks", entries.size());
+    }
+
+    private void warmLoaded() {
+        for (var e : entries) {
+            TickerResolver.cache(e.name, e.code);
+            pinyinCache.put(e.code, toPinyin(e.name));
+        }
+        rebuildByCode();
     }
 
     /**
@@ -358,6 +407,90 @@ public final class StockInfoIndex {
     // 内部 — 加载
     // ═══════════════════════════════════════════════════════════════
 
+    /** 从 stock_master 全量加载（生产主路径：分析层 Parquet 优先，失败回退 SQLite）。 */
+    private void loadFromDb() {
+        if (analytics != null) {
+            try {
+                var rows = analytics.stockMasterAll();
+                if (rows != null) {
+                    for (var r : rows) {
+                        addCoreEntry(r.code(), r.name(), r.market(), r.exchange(),
+                            r.board(), r.area());
+                    }
+                    return;
+                }
+            } catch (Exception e) {
+                LOG.warn("StockInfoIndex analytics stock_master failed, fallback sqlite: {}",
+                    e.getMessage());
+            }
+        }
+        try {
+            for (var r : db.query("SELECT code, name, market, exchange, board, area FROM "
+                    + TABLE_MASTER).list(Row.class)) {
+                addCoreEntry(r.asString("code"), r.asString("name"), r.asString("market"),
+                    r.asString("exchange"), r.asString("board"), r.asString("area"));
+            }
+        } catch (Exception e) {
+            LOG.warn("Failed to read stock_master: {}", e.getMessage());
+        }
+    }
+
+    private void addCoreEntry(String code, String name, String marketStr,
+                              String exchangeStr, String boardStr, String area) {
+        if (code == null || name == null || marketStr == null) return;
+        try {
+            Market market = Market.parse(marketStr);
+            Exchange exchange = exchangeStr != null
+                ? Exchange.valueOf(exchangeStr) : Exchange.detect(code);
+            Board board = boardStr != null ? Board.valueOf(boardStr) : Board.detect(code);
+            entries.add(new CoreEntry(code, name, market, exchange, board,
+                area != null ? area : ""));
+        } catch (Exception e) {
+            LOG.warn("Failed to parse stock_master entry {}: {}", code, e.getMessage());
+        }
+    }
+
+    /** 旧 stocks.jsonl → stock_master 一次性导入（表空时）。返回导入行数。 */
+    private int importLegacyJsonlToDb() {
+        if (!Files.exists(cacheFile)) return 0;
+        var parsed = parseStocksJsonl();
+        if (parsed.isEmpty()) return 0;
+        persistEntries(parsed);
+        return parsed.size();
+    }
+
+    private List<CoreEntry> parseStocksJsonl() {
+        var out = new ArrayList<CoreEntry>();
+        try {
+            for (String line : Files.readAllLines(cacheFile)) {
+                line = line.strip();
+                if (line.isBlank()) continue;
+                try {
+                    JsonObject obj = JsonUtils.parseObject(line);
+                    String code = obj.getString("code");
+                    String name = obj.getString("name");
+                    String marketStr = obj.getString("market");
+                    if (code == null || name == null || marketStr == null) continue;
+                    Market market = Market.parse(marketStr);
+                    String exchangeStr = obj.getString("exchange");
+                    String boardStr = obj.getString("board");
+                    String area = obj.getString("area");
+                    Exchange exchange = exchangeStr != null
+                        ? Exchange.valueOf(exchangeStr) : Exchange.detect(code);
+                    Board board = boardStr != null
+                        ? Board.valueOf(boardStr) : Board.detect(code);
+                    if (area == null) area = "";
+                    out.add(new CoreEntry(code, name, market, exchange, board, area));
+                } catch (Exception e) {
+                    LOG.warn("Failed to parse stock cache entry: {}", e.getMessage());
+                }
+            }
+        } catch (IOException e) {
+            LOG.warn("Failed to read stocks.jsonl, will fetch: {}", e.getMessage());
+        }
+        return out;
+    }
+
     private void loadStocksJsonl() {
         try {
             var lines = Files.readAllLines(cacheFile);
@@ -497,6 +630,10 @@ public final class StockInfoIndex {
     // ═══════════════════════════════════════════════════════════════
 
     private void persist() {
+        if (db != null) {
+            persistEntries(entries);
+            return;
+        }
         try {
             var sb = new StringBuilder();
             for (var e : entries) {
@@ -512,6 +649,35 @@ public final class StockInfoIndex {
             Files.writeString(cacheFile, sb.toString());
         } catch (IOException e) {
             LOG.warn("Failed to persist stocks.jsonl: {}", e.getMessage());
+        }
+    }
+
+    /** stock_master 全量快照写入（事务内删旧插新，保持“整表替换”语义）。 */
+    private void persistEntries(List<CoreEntry> items) {
+        if (db == null) return;
+        com.jujin.harness.market.store.db.DbWriteGate.LOCK.lock();
+        try {
+            String now = Instant.now().toString();
+            var rows = new ArrayList<Object[]>(items.size());
+            for (var e : items) {
+                rows.add(new Object[]{e.market != null ? e.market.name() : Market.CN.name(),
+                    e.code, e.name, e.exchange != null ? e.exchange.name() : null,
+                    e.board != null ? e.board.name() : null,
+                    e.area != null ? e.area : "", now});
+            }
+            db.transaction(() -> {
+                db.execute("DELETE FROM " + TABLE_MASTER);
+                if (!rows.isEmpty()) {
+                    db.batch("INSERT OR REPLACE INTO " + TABLE_MASTER
+                        + " (market, code, name, exchange, board, area, updated_at)"
+                        + " VALUES (?, ?, ?, ?, ?, ?, ?)")
+                        .rowsRaw(rows.toArray(new Object[0][])).execute();
+                }
+            });
+        } catch (Exception e) {
+            LOG.warn("Failed to persist stock_master ({} rows): {}", items.size(), e.getMessage());
+        } finally {
+            com.jujin.harness.market.store.db.DbWriteGate.LOCK.unlock();
         }
     }
 

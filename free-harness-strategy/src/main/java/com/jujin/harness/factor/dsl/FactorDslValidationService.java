@@ -119,6 +119,7 @@ public final class FactorDslValidationService {
         if (useCodes.isEmpty()) {
             return noData(sourceHash, "样本区间没有可用标的");
         }
+        provider.prefetch(useCodes);
         List<String> dates = provider.tradingDates(start, end);
         if (dates.size() > MAX_TRADING_DAYS) {
             return error("INVALID_DATE_RANGE", "start/end 最多跨 250 个交易日");

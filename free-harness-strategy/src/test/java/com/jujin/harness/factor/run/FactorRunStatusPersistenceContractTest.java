@@ -3,6 +3,7 @@ package com.jujin.harness.factor.run;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.factor.dsl.FactorDataProvider;
 import com.jujin.harness.factor.dsl.FactorDslRegistry;
+import com.jujin.harness.testutil.TestFsSupport;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -153,8 +154,10 @@ class FactorRunStatusPersistenceContractTest {
         assertNotNull(json, "状态文件必须是可解析 JSON");
         assertEquals(runId, json.getString("runId"));
         assertEquals(state.wire(), json.getString("state"));
-        assertEquals(Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
-            Files.getPosixFilePermissions(file), "状态文件必须 0600: " + file);
+        if (TestFsSupport.posixSupported()) {
+            assertEquals(Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
+                Files.getPosixFilePermissions(file), "状态文件必须 0600: " + file);
+        }
     }
 
     @Test
@@ -207,6 +210,10 @@ class FactorRunStatusPersistenceContractTest {
             "取消后 status 不得随 values 目录删除而丢失");
         assertTrue(restarted.values(REF, D1).isEmpty());
         assertTrue(restarted.valuesOf(runId, D1).isEmpty());
+        // 释放测试 provider 并等待队列线程退出：否则后台任务最多阻塞 gate 的 10s，
+        // 期间仍持面板共享租约，后续清理类测试会在 CI 上不稳定失败。
+        provider.gate.countDown();
+        svc.awaitIdle(2_000);
     }
 
     @Test
@@ -274,7 +281,7 @@ class FactorRunStatusPersistenceContractTest {
                 || svc.status(queued).state() == FactorRunState.RUNNING)) {
             Thread.sleep(10);
         }
-        Thread.sleep(100);   // 等后台队列落盘收尾，避免 @TempDir 清理竞态
+        svc.awaitIdle(2_000);   // 等后台队列落盘并释放面板租约
     }
 
     @Test
@@ -375,13 +382,13 @@ class FactorRunStatusPersistenceContractTest {
 
         provider.gate.countDown();
         assertEquals(FactorRunState.CANCELLED, awaitTerminal(svc, runId).state());
+        svc.awaitIdle(2_000);
         var persisted = JsonUtils.parseObject(Files.readString(
             statusFile(valuesRoot, runId), StandardCharsets.UTF_8));
         assertEquals("cancelled", persisted.getString("state"),
             "持久状态不得被完成流程回写成 RUNNING/COMPLETED");
         assertTrue(svc.values(REF, D1).isEmpty());
         assertTrue(svc.valuesOf(runId, D1).isEmpty());
-        Thread.sleep(100);   // 等后台队列退出，避免 @TempDir 清理竞态
     }
 
     @Test

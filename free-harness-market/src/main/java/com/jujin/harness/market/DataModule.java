@@ -228,6 +228,8 @@ public final class DataModule implements ModuleEx {
         b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
         b.bind(com.jujin.harness.market.store.IndustryHistoryStore.class)
             .to(com.jujin.harness.market.store.IndustryHistoryStore.class);
+        b.bind(com.jujin.harness.market.store.StockEnrichmentStore.class)
+            .to(com.jujin.harness.market.store.StockEnrichmentStore.class);
         b.bind(AlertService.class).to(AlertService.class);
         b.bind(DataFeed.class).to(DataFeed.class);
         b.bind(MarketDataFacade.class).to(MarketDataFacade.class);
@@ -565,6 +567,9 @@ public final class DataModule implements ModuleEx {
                 catch (Exception ignored) { }
                 // 批量评分私有只读池（2026-11-23 P0：同源隔离）
                 try { c.get(com.jujin.harness.market.store.db.BatchReadPool.class).close(); }
+                catch (Exception ignored) { }
+                // 共享 DuckDB 分析层 reader 连接（P1 生命周期）
+                try { com.jujin.harness.market.analytics.DuckDbAnalyticsReader.shutdownAll(); }
                 catch (Exception ignored) { }
                 closeCache(c, NewsCache.class);
                 closeCache(c, FundFlowCache.class);

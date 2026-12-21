@@ -31,9 +31,9 @@
     ├── announcements/{code}.jsonl     #   公告
     ├── consensus/{code}.jsonl         #   一致预期
     ├── sectors/{source}_{type}.jsonl  #   板块快照（date-keyed upsert）
-    ├── stocks.jsonl                   #   股票名索引（StockInfoIndex，~6000 只）
-    ├── stock_info.jsonl               #   行业/概念富化（StockInfoEnricher 5min TTL + 落盘）
-    └── stock_info_history.jsonl       #   行业变更历史（启动导入 stock_industry_history）
+    ├── stocks.jsonl                   #   [旧] 股票名索引（已收敛到 market.db.stock_master；仅无库模式/一次性导入）
+    ├── stock_info.jsonl               #   [旧] 行业/概念富化（已收敛到 market.db.stock_enrichment；仅无库模式/一次性导入）
+    └── stock_info_history.jsonl       #   [旧] 分类变更历史（已收敛到 stock_industry_history；仅无库模式/一次性导入）
 
 $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重定向）
 ├── config.toml / config.json          # 统一配置（TOML 优先；AppConfigLoader 摊平 + 别名）
@@ -245,16 +245,20 @@ curl -s http://127.0.0.1:$(cat $XDG_RUNTIME_DIR/free-harness/http.port)/api/boot
 | `kline_weekly` / `kline_monthly` | 100% 由日线派生（`POST /api/data/periods/rebuild` 重建） | 同上 |
 | `kline_index` | 5 个基准指数日线 | 同上 |
 | `factor_daily` | 每日复权因子 `factor = qfq/raw` | `(code, trade_date)` |
-| `fin_data` | 财务数据（revenue/np/roe/eps/负债率等） | `(code, report_date)` |
+| `fin_data_versions` | 财务数据真源（含更正修订 `revision_id`/`visible_date`/`observed_date`；PIT 读取） | PK `(code, report_date, visible_date, revision_id)` |
+| `fin_data` | **兼容视图**：每 `(code, report_date)` 取最新可见修订（外部脚本/旧查询用，不再双写） | 视图（底层 `fin_data_versions`） |
 | `corporate_events` | 开放事件表（hithink 同步 / 手动 POST `/api/data/factors/{code}`），事件法生成因子 | — |
-| `stock_industry_history` | 行业分类按生效日历史（StockInfoEnricher 维护；回测/研究按 asOf 回放） | PK `(market, code, effective_date)` |
+| `stock_master` | 股票主数据（代码/名称/市场/交易所/板块/地区；原 `stocks.jsonl` 收敛；旧文件仅表空时一次性导入） | PK `(market, code)` |
+| `stock_enrichment` | 股票富化当前快照（行业 + concept_tags；原 `stock_info.jsonl` 收敛，表空时一次性导入） | PK `(market, code)` |
+| `stock_industry_history` | 分类历史（行业 + concept_tags 按生效日；回测/研究按 asOf 回放） | PK `(market, code, effective_date)` |
 | `research_reports` | 卖方研报元数据（东财；标题/机构/分析师/评级/预测 EPS/PE/PDF 链接，不存全文） | PK `info_code`；索引 `(code, publish_date)` |
 | `research_report_fetch` | 研报按代码的抓取时间（24h 缓存判定，空结果也写入） | PK `code` |
 | `macro_series` | 宏观核心序列（CPI/PPI/PMI/GDP/M2；period `yyyy-MM`/`yyyy-Qn`） | PK `(series, period)` |
 | `macro_fetch` | 宏观按序列抓取时间（24h 缓存判定） | PK `series` |
 | `universe` | 采集全域（bootstrap 全市场同步，与账户自选语义分离） | PK `code` |
 | `universe_history` | 前向宇宙快照（每日代码/名称/ST；回测时点过滤与 `universeCoverage` 依据） | PK `(trade_date, code)` |
-| `data_coverage` | 采集覆盖账本（per-topic 最新日期，DataCollector/readiness 消费） | — |
+| `data_coverage` | K 线覆盖账本（market/code/period → first/last/bars；DataCollector/readiness/CoverageService 消费） | PK `(market, code, period)` |
+| `factor_coverage` | 因子覆盖账本（日频：first_date/last_date/factor_version 水印；从 data_coverage 拆出） | PK `(market, code)` |
 | `memories` | agent 长期记忆（memory-design.md：五类型 TTL、principal 身份域 user/feedback per-account、hits 召回强化；FTS 派生索引 `memory_fts` 可重建；`memory/` md shard 是人可读导出非真源） | PK `key` |
 | `documents` / `documents_fts` | web 检索沉淀知识层（DocumentKnowledgeIndex 建在注入主库=market.db） | PK `id` / FTS |
 | `knowledge_documents` / `knowledge_chunks` / `knowledge_chunks_fts` | 文档 RAG 片段层（网页/上传附件/API 笔记；owner 隔离） | doc_id / chunk_id / FTS |
@@ -324,8 +328,9 @@ curl -s http://127.0.0.1:$(cat $XDG_RUNTIME_DIR/free-harness/http.port)/api/boot
 | agent 记忆 `memory/*.md` | `MemoryStore` 按需读分片 + FTS 查询 | FTS 索引库 + md 真源 | FTS/扫描 |
 | 诊断历史/风格索引 | 查询时 `Files.readAllLines()` | 用后即弃 | O(n) 单文件 |
 | JSONL 缓存 | 按 asOfDate 查询逐行扫描 | 用后即弃 | O(n) |
-| 股票索引 `stocks.jsonl` | `StockInfoIndex` 首次查询批量拉取 | 内存 HashMap + JSONL 持久化 | O(1) |
+| 股票主数据 `stock_master` | `StockInfoIndex` 启动时全量加载（旧 `stocks.jsonl` 仅表空时导入一次） | 内存 HashMap + SQLite `stock_master` | O(1) |
 | 画像/预警 | 构造时加载 | 内存常驻 + AtomicWrite 落盘 | O(1) |
+| 行业/概念富化 `stock_enrichment` | `StockInfoEnricher.warmup` 全量加载 | 内存 HashMap（5min TTL）+ SQLite 实源；旧 JSONL 仅表空时导入 | O(1) |
 
 ---
 

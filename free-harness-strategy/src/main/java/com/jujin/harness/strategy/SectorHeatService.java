@@ -27,6 +27,10 @@ public final class SectorHeatService {
     private final Path marketDir;
     private final Path infoFile;
     private final Path historyFile;
+    /** 生产路径：stock_enrichment + stock_industry_history（均注入时启用）；测试无库模式走 JSONL。 */
+    private final com.jujin.harness.market.store.StockEnrichmentStore enrichmentStore;
+    private final com.jujin.harness.market.store.IndustryHistoryStore historyStore;
+    private final boolean dbMode;
 
     /** 板块热度缓存：板块名 → SectorEntry。TTL 由调用方控制。 */
     private volatile Map<String, SectorEntry> heatCache;
@@ -43,17 +47,25 @@ public final class SectorHeatService {
     private volatile LocalDate historyTo;
     private volatile Map<LocalDate, Map<String, SectorEntry>> historyCache;
 
+    /** 测试/无库兼容模式：概念标签与历史从 JSONL 读取。 */
+    public SectorHeatService() {
+        this(null, null);
+    }
+
     /**
-     * 读侧路径必须与写侧同源（SectorCache/StockInfoEnricher 写 {@code appDataDir/cache}）。
-     * 旧实现取 {@code @Inject("appDir")}（= dataRoot）再拼 {@code market/}，那是已废弃布局
-     * 的路径 —— 结果同时段读取恒空：板块热度因子缺失、概念标签恒空（2026-11-08 审计修复）。
+     * 生产路径：注入 SQLite 富化/分类历史 Store（stock_enrichment / stock_industry_history）。
+     * 读侧路径仍保留 cacheDir/sectors 板块快照（JSONL 可重抓）。
      */
     @Inject
-    public SectorHeatService() {
+    public SectorHeatService(com.jujin.harness.market.store.StockEnrichmentStore enrichmentStore,
+                             com.jujin.harness.market.store.IndustryHistoryStore historyStore) {
         this.marketDir = com.jujin.harness.kernel.DataLayout.cacheDir().resolve("sectors");
         this.infoFile = com.jujin.harness.kernel.DataLayout.cacheDir().resolve("stock_info.jsonl");
         this.historyFile = com.jujin.harness.kernel.DataLayout.cacheDir()
             .resolve("stock_info_history.jsonl");
+        this.enrichmentStore = enrichmentStore;
+        this.historyStore = historyStore;
+        this.dbMode = enrichmentStore != null && historyStore != null;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -422,6 +434,16 @@ public final class SectorHeatService {
      * （文件不存在用稳定空值）；文件内容变更即变化。
      */
     public String taxonomyFingerprint(LocalDate asOf) {
+        if (dbMode) {
+            try {
+                String material = enrichmentStore.fingerprintMaterial(
+                        com.jujin.harness.market.Market.CN)
+                    + historyStore.fingerprintMaterial(com.jujin.harness.market.Market.CN);
+                if (!material.isBlank()) return sha256HexText(material);
+            } catch (Exception e) {
+                LOG.debug("taxonomyFingerprint db read failed: {}", e.getMessage());
+            }
+        }
         var sb = new StringBuilder();
         for (Path f : List.of(historyFile, infoFile)) {
             sb.append(f.getFileName()).append(':');
@@ -511,6 +533,34 @@ public final class SectorHeatService {
         if (historyLoaded) return;
         synchronized (this) {
             if (historyLoaded) return;
+            if (dbMode) {
+                try {
+                    var hist = historyStore.conceptHistory(
+                        com.jujin.harness.market.Market.CN);
+                    if (!hist.isEmpty()) {
+                        for (var en : hist.entrySet()) {
+                            var versions = new ArrayList<TagVersion>();
+                            for (var v : en.getValue()) {
+                                versions.add(new TagVersion(v.effectiveDate(), v.conceptTags()));
+                            }
+                            conceptTagHistory.put(en.getKey(), versions);
+                        }
+                        for (var vals : conceptTagHistory.values()) {
+                            vals.sort(java.util.Comparator.comparing(TagVersion::effectiveFrom));
+                        }
+                        historyLoaded = true;
+                        LOG.info("Loaded {} concept-tag history entries from stock_industry_history",
+                            conceptTagHistory.size());
+                        return;
+                    }
+                } catch (Exception e) {
+                    LOG.warn("Failed to load concept-tag history from DB: {}", e.getMessage());
+                }
+                if (!Files.exists(historyFile)) {
+                    historyLoaded = true;
+                    return;
+                }
+            }
             if (!Files.exists(historyFile)) return;
             try {
                 var parsedMap = new java.util.HashMap<String, List<TagVersion>>();
@@ -548,6 +598,23 @@ public final class SectorHeatService {
         if (!conceptTagsCache.isEmpty()) return; // 已加载
         synchronized (this) {
             if (!conceptTagsCache.isEmpty()) return; // double-check
+            if (dbMode) {
+                try {
+                    var all = enrichmentStore.loadAll(com.jujin.harness.market.Market.CN);
+                    if (!all.isEmpty()) {
+                        for (var e : all.values()) {
+                            List<String> tags = e.conceptTags() != null
+                                ? e.conceptTags() : List.<String>of();
+                            conceptTagsCache.put(e.code(), List.copyOf(tags));
+                        }
+                        LOG.info("Loaded {} stock concept tags from stock_enrichment",
+                            conceptTagsCache.size());
+                        return;
+                    }
+                } catch (Exception e) {
+                    LOG.warn("Failed to load concept tags from DB: {}", e.getMessage());
+                }
+            }
             if (!Files.exists(infoFile)) return;
             try {
                 for (String line : Files.readAllLines(infoFile)) {

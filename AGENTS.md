@@ -59,6 +59,10 @@ python3 scripts/walk_forward.py --start 2024-01-01 --end 2025-12-31 --test-days 
                                             # 固定配置滚动 OOS 评测（不拟合参数；读 runtime/http.port）
 ```
 
+Windows PowerShell 入口（与 `.sh` 并存，薄封装转发到 Git Bash；`HARNESS_BASH` 可覆盖 `bash.exe` 路径）：
+`build.ps1`、`scripts/test-clean-env.ps1`、`scripts/check-structure.ps1`、`scripts/build-frontend.ps1`、
+`scripts/build-release.ps1`。`.sh` 仍是 Unix/CI 唯一真源，不复制业务逻辑。
+
 **构建模型：** 模块间依赖以 jeno 原生坐标解析——本仓模块写 `vendor:0.1.12`（本地仓库由 `build.sh` 按依赖序发布），freeway 写**绝对 source** `https://dzb.github.io/freeway/@2.0.2`（jeno 0.3.5 起描述符可携带 absolute native source，框架无需镜像进 vendor）。`vendor/` 与 `jeno.ws.toml` 都是本机文件、不入库。日常在仓库根跑 `jeno build`/`jeno test` 时，workspace 用兄弟模块的 `target/classes` 代替已发布 jar。
 
 **CI（`.github/workflows/ci.yml`，仅 push `v*` tag 触发）四个 job：**
@@ -96,6 +100,7 @@ live 集（真实行情源 / LLM / 子进程）由 `HARNESS_LIVE=1 jeno test` �
 - 两套采集模式：直接客户端（own HTTP/TCP）与 `SourceAdapter` SPI → `DataFeed`（parallel collect + failover chain + health-aware routing）。`DataModule` 注册 **17 个 adapter**；`HiThinkSignalAdapter` = 同花顺官方龙虎榜+异动（cred 8，正常时压过东财）；`HiThinkQuoteAdapter`/`HiThinkKLineAdapter` = CN 行情/日线替补，需 `HITHINK_FINANCE_API_KEY`（2s 限流）。
 - CN 日线 = **raw 原始价 + 复权因子表**（`factor=qfq/raw`，与腾讯/同花顺官方 forward 一致；详见 `docs/data-layer-v2.md`）：`DataCollector`/`DataBackfillService` 写入 NONE 口径 + 每日因子；读取侧 `KLineStore.query(..., adjust)` 本地计算复权价，消费方显式 QFQ（评分/回测/诊断/图表）；**评分/回测使用 asOf 锚定 QFQ**（`query/batchQuery(..., QFQ, asOf)` = `raw(t)×f(t)/f(asOf)`，t>asOf 不返回；存量 QFQ/HFQ 对 asOf 显式拒绝）；`corporate_events` 开放事件表支持任意事件源（hithink/手动 POST）经事件法生成因子；周/月线 100% 由日线派生（`POST /api/data/periods/rebuild` 重建）。
 - 全部源限流：腾讯 500ms+熔断、Baidu 500ms、东财 1s（`EmRateLimiter`）、hithink 2s，`ratelimit.*` 可配置。板块采集 `SectorDerivedService` 用腾讯行情 API（qt.gtimg.cn）从成分股价反推兜底。`TradingCalendar` 启动时经 `HiThinkCalendarSync` 同步官方交易日历 CN 休市覆盖层（含周末补班，静态表 2022-2027 兜底）。
+- **DuckDB 分析层（只读派生）**：`<appDataDir>/analytics/v1` 的 Parquet 分区 + manifest，由 `scripts/analytics_export.py` 从 SQLite/outputs/store 文件生成；SQLite 仍是唯一事务真源。Java `DuckDbAnalyticsReader` / Python `analytics_read.py` 按 `auto` 源指纹/输出清单新鲜度校验优先读 Parquet，缺失/stale/损坏自动回退 SQLite/JSON/JSONL/gz；18 数据集覆盖 K线/因子/财务/事件/主数据/行业/宇宙/面板/评分缓存/自定义面板/分钟线/宏观/研报。详见 `docs/analytics-export.md`、`docs/analytics-coverage.md`、`docs/analytics-benchmark.md`。
 
 **Diagnosis 两条执行策略：**
 - **PM 编排**（`PmLoopDiagnosis`）— **不跑 DAG**：一次工具循环里 PM 自己决定查什么数据、问哪几个分析师（`ask_analyst` 有次数上限），直接给结论。用于对话诊股（"分析下 X"）。产出 `orchestration=pm-loop`，落诊断账本但**带编排标记**——`existsToday`/`loadToday` 只认 DAG 条目，quick 结果不进批量跳过/当日回显/复盘序列（同日同配置去重）。无投资计划/仓位，缺失效条件 → `degraded`。**禁止用于回测/批量**（必须逐日可复现）。
@@ -350,6 +355,9 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - `docs/settings.md` — 设置页四 Tab / 热生效端点 / 本地偏好 / 鉴权
 - `docs/themes.md` — 主题模式/强调色/图表同步/边界
 - `docs/export.md` — 数据导出：对话/诊断/组合/回测 / 鉴权 / CSV 约定 / 边界
+- `docs/analytics-export.md` — DuckDB 分析层：market.db → Parquet 分区 + manifest / DuckDB 查询 / 原子发布 / 边界
+- `docs/analytics-benchmark.md` — 分析层真实库性能基准与 P1 优化复测
+- `docs/analytics-coverage.md` — 分析层读取覆盖矩阵与剩余 SQLite 读取面收尾结论
 - `docs/keyboard-shortcuts.md` — 全局快捷键：键位/ chord /忽略输入框/边界
 - `docs/message-search.md` — 跨会话消息搜索：范围/API/UI/线性扫描/边界
 - `docs/ops-api.md` — 运维接口（curl/脚本）与典型操作

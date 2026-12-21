@@ -172,3 +172,61 @@
     对外表现是"搜索后端不可用 / header 配置错误"。**写入与读取两侧都要清洗控制字符**，
     读取侧尤其必须——老用户的 config 已经是脏的，只保护写入救不了他们。
     告警只报长度（`原长 46 → 清理后 35`），绝不打印 key。
+
+## 多平台（Windows）运行与测试
+
+37. **Windows 上不能直接 `CreateProcess` 执行 `.sh`（WinError 193）。**
+   Java `ProcessBuilder` 跑脚本、Python `subprocess.run([str(script)])` 都会把 shell 脚本
+   当成 exe 启动失败。测试与工具调用必须显式走 `bash script.sh`（`shutil.which("bash")`）；
+   Git Bash 下传给 shell 的路径用 `/` 形式（`Path.as_posix()`），不要把含反斜杠的
+   Windows 路径直接拼进 shell 命令或 stub 脚本。
+38. **Windows 路径进 JSON 必须由序列化器转义，不能字符串拼接。**
+   测试里 `"{\"cwd\":\"" + path + "\"}"` 在 Windows 上会产出 `C:\...` 中的 `\U`/`\t`
+   非法转义，JSON 解析直接返回 parse error（ACP 18 个用例、Goal 校验 1 个用例同因）。
+   所有动态字段走 `JsonUtils.toJson(value)`；同理 PATH 等环境变量在 Git Bash/MSYS 下会被
+   转成 POSIX 形式（`C:\...;...` → `/ucrt64/bin:/usr/bin:/c/...`），断言不要做原始字符串
+   相等，改为验证标记路径条目保留或经格式判定后再比较。
+39. **Windows 文件句柄阻止临时目录清理；测试必须显式关闭资源。**
+   - `@TempDir` 清理时报 `DirectoryNotEmptyException` / `WinError 32`：SQLite `Database`、
+     JDBC `Connection` 仍打开。测试创建的 `Database` 要在 `@AfterEach`/`finally` 关闭；
+     Python `with sqlite3.connect(db) as con:` **只提交不关闭**，要包一层显式
+     `commit/rollback + close()` 的上下文管理器。
+   - 这同样适用于并发异步任务：等任务终态（active=0）后再关 DB，否则后台线程仍持句柄。
+40. **Windows `ATOMIC_MOVE + REPLACE_EXISTING` 会偶发 `AccessDeniedException`。**
+   即使单线程快速连续原子替换同一文件也会触发（杀软/索引器/文件系统瞬时占用）；
+   并发 read-modify-write 用例会随机失败。`AtomicWrite.moveInto` 对
+   `AccessDeniedException` 做短暂指数退避重试（有限次数），仍失败则原样上抛保持
+   fail-closed；非瞬时错误不扩大重试范围。POSIX 下的只读目录失败注入仍会快速失败。
+41. **POSIX API 不是跨平台前提，能力探测后再断言。**
+   - `Files.getPosixFilePermissions` / `setPosixFilePermissions` / `PosixFileAttributeView`
+     在 Windows 抛 `UnsupportedOperationException`；权限断言用
+     `FileSystems.getDefault().supportedFileAttributeViews().contains("posix")` 守卫，
+     只在支持时断言 0600，不要整个用例 `assumeTrue(posix)` 把业务测试变成 skip。
+   - 故障注入优先用跨平台文件系统障碍，而不是 chmod：
+     - 写失败：在 `AtomicWrite` 的 `<target>.tmp` 位置放**非空目录**（两个平台
+       `deleteIfExists`/写入都会失败）；
+     - 删除/移动失败：目标路径放非空目录；或 Windows 上对文件设 `dos:readonly`
+       （`Files.setAttribute(path, "dos:readonly", true)` 会让 `deleteIfExists`/追加写抛
+       `AccessDeniedException`，测试后恢复）；
+     - 需要保留旧文件内容时，阻塞 tmp 路径而不是改目录权限。
+42. **Windows `BasicFileAttributes.fileKey()` 通常为 null，依赖它的安全机制要有回退。**
+   附件 TOCTOU 防护原先只在 fileKey 非空时比较，Windows 下替换检测失效，测试
+   `assertNotNull(fileKey)` 失败。生产回退为 `size + lastModifiedTime + creationTime`
+   指纹对象（POSIX 仍用原生 fileKey），`load` 与打开前后检查统一用同一 `fileIdentity`
+   函数；旧 6 参构造仍允许 `null`（跳过该检查）。文档边界同步写明。
+43. **Windows 的“只读文件”与 POSIX 不同，删除/改写行为要实测。**
+   Windows 文件只读属性会阻止 `Files.deleteIfExists` 与 APPEND 写入（抛
+   `AccessDeniedException`），但目录只读通常不限制创建子文件；因此不能把 POSIX
+   “只读目录阻止写”直接照搬到 Windows。用路径障碍（非空目录）或 DOS 只读属性构造确定性
+   失败，并在 `finally` 恢复，避免临时目录清理残留。
+44. **构建/测试命令的平台入口要写清楚。**
+   本机 Windows 下 `jeno` 是 `jeno.cmd`（bash 内 `./jeno` 不一定存在，用 `jeno`
+   或 `cmd //c "jeno ..."`）；`jeno test` 不接受类名过滤参数，单模块测试要 `cd 模块 && jeno test`。
+   跨平台验证前先确认 JDK/Node/Python 均为同一 shell 可见版本，避免“代码问题”实为环境差异。
+
+45. **多平台入口用 `.sh`/`.ps1` 并存薄封装，不复制业务逻辑。**
+   Unix/macOS/CI 继续以 `.sh` 为唯一真源；Windows 提供同名 `.ps1` 薄封装，仅解析 Git Bash
+   （优先 PATH/从 git.exe 推导/常见 Git 安装路径，`HARNESS_BASH` 可覆盖），把脚本路径转为
+   `/` 形式并原样转发参数与退出码到同目录 `.sh`。不要用 `.ps1` 替换 `.sh`，也不要在两套脚本里
+   复制实现；Windows 原生调用若被 PowerShell 执行策略拦截，可用 `-ExecutionPolicy Bypass -File`
+   或 `pwsh -File`。
