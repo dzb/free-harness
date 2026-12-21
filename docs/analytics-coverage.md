@@ -1,6 +1,6 @@
 # 分析层读取覆盖与剩余 SQLite 读取面（P2 梳理）
 
-> 目标：逐层盘点 14 个已导出数据集在 Java/Python 中的实际读取路径，区分
+> 目标：逐层盘点 18 个已导出数据集在 Java/Python 中的实际读取路径，区分
 > **已切 Parquet**、**已导出但读取仍走 SQLite/JSONL**、以及**应保留 SQLite 的真源/账本/运维写入面**。
 > 结论用于排定 P2 切换优先级，不代表所有 SQLite 读取都需要替换。
 
@@ -13,6 +13,10 @@
 | `fin_data_versions` | `FundamentalsStore` | `queryRows`、`queryRowsByCode`、`loadAllRows`、`queryHistory`（含 Strict）、`query`、`coverageRows`、`quarterEnds`、`earliestDate`、`latestReportDate`、`count`、`totalCount`、`latestHasPublishDate`、`missingPublishDateCount`、`latestFetchedAt`、`replayCoverage` |
 | `kline_index` | `IndexKLineStore` | `query`、`latestDate`、`recordCount` |
 | `universe_history` | `UniverseHistoryStore`（及 `StockInfoIndex.allCnCodes(asOf)` 经其历史快照） | `latestOnOrBefore`、`firstSnapshotDate`、`lastSnapshotDate`、`coverage`（gaps） |
+| `custom_factor_panel` | `CustomFactorPanelStore` | `read`/`has` 优先 Parquet（`panel_key/year` 分区、输出清单新鲜度），stale/失败回退 JSON 文件 |
+| `minute_bars` | `MinuteStore` | `load`/`dates` 优先 Parquet（`period/year` 分区、输出清单新鲜度），stale/失败回退 `.jsonl.gz` |
+| `macro_series` | `MacroStore` | `query(series, limit)` 优先 Parquet，失败回退 SQLite |
+| `research_reports` | `ResearchReportStore` | `query(code, from, org, limit)` 优先 Parquet，失败回退 SQLite |
 
 这些 Store 在读取失败/数据集缺失/stale 时均回退原 SQLite 路径并记录 WARN 与指标
 （`/api/metrics.analytics`、`/api/data/stats.analytics`）。
@@ -96,3 +100,15 @@
 1. `CustomFactorPanelStore`（`custom_factor_panel` 数据集）— 已实现导出、Java 读取、输出清单新鲜度校验、JSON 回退与回归测试。
 2. `MinuteStore`（`minute_bars` 数据集）— 已实现导出、Java `load/dates` 读取、`period/year` 分区、输出清单新鲜度校验与 `.jsonl.gz` 回退。
 3. `MacroStore` / `ResearchReportStore`（`macro_series` / `research_reports` 数据集）— 已实现导出、Java `query` 读取、源表指纹新鲜度校验与 SQLite 回退。
+
+## 7. 收尾结论（P2 完成）
+
+- 18 个分析层数据集均已接入导出与读取；所有读取型市场/因子/面板/分钟/宏观/研报 Store 均已优先走
+  Parquet，并保留 SQLite/JSON/JSONL/gz 回退（`auto` 模式按源表或输出清单指纹校验新鲜度）。
+- **不再继续切换的剩余候选**：
+  - `ScoringSignalProvider` 自定义画像评分缓存（`outputs/score-cache/custom/v19_<hash>.jsonl`）：
+    文件名是 hash、无日期维度，且属于本地重算缓存；继续文件读取，不纳入 v1 导出。
+  - 账户/会话/诊断/回测/实验/校准/审批/审计/记忆/Goal/Loop/文档 RAG 等账本与用户态 Store：
+    事务性与用户级真源，按设计保留 SQLite/文件。
+  - `TradingCalendar` 内置日历 + 采集同步，无 SQLite 表读取点；`trading_calendar` 仅作派生分析数据集。
+- 结论：分析层读取切换工作收尾；后续新增读取面应按同一模式补数据集、输出/源指纹、回退与回归测试。

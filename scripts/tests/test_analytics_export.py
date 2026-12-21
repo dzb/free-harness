@@ -361,6 +361,8 @@ class AnalyticsExportTest(unittest.TestCase):
         mtime_p10 = p10.stat().st_mtime_ns
         m1_ds = {d: m1["datasets"][d]["generatedAt"] for d in
                  ("kline_daily", "factor_daily", "factor_panel")}
+        m1_panel = json.loads((out / "_manifest" / "factor_panel.json").read_text(encoding="utf-8"))
+        m1_panel_fp = m1_panel["sourceFingerprint"]
 
         # 无源变化：全部数据集按 sourceFingerprint 跳过
         p2 = self.run_export(*args)
@@ -403,7 +405,8 @@ class AnalyticsExportTest(unittest.TestCase):
         fp_by_key = {tuple(sorted(p["key"].items())): p for p in fp_manifest["partitions"]}
         self.assertEqual(2, len(fp_by_key))
         self.assertEqual(mtime_p10, p10.stat().st_mtime_ns, "未变化面板分区应复用")
-        self.assertNotEqual(m1_ds["factor_panel"], fp_manifest["generatedAt"])
+        self.assertNotEqual(m1_panel_fp, fp_manifest["sourceFingerprint"],
+            "新增面板日后输出清单指纹应变化并重写 manifest")
 
         # 分区文件缺失时自动回退重导；--full 强制全量重写
         k23.unlink()

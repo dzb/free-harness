@@ -355,6 +355,8 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - `docs/themes.md` — 主题模式/强调色/图表同步/边界
 - `docs/export.md` — 数据导出：对话/诊断/组合/回测 / 鉴权 / CSV 约定 / 边界
 - `docs/analytics-export.md` — DuckDB 分析层：market.db → Parquet 分区 + manifest / DuckDB 查询 / 原子发布 / 边界
+- `docs/analytics-benchmark.md` — 分析层真实库性能基准与 P1 优化复测
+- `docs/analytics-coverage.md` — 分析层读取覆盖矩阵与剩余 SQLite 读取面收尾结论
 - `docs/keyboard-shortcuts.md` — 全局快捷键：键位/ chord /忽略输入框/边界
 - `docs/message-search.md` — 跨会话消息搜索：范围/API/UI/线性扫描/边界
 - `docs/ops-api.md` — 运维接口（curl/脚本）与典型操作
