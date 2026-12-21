@@ -3,6 +3,10 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — CI 增加 main push 门禁
+
+- `.github/workflows/ci.yml` 增加 `push.branches: [main]` 触发：合并后的 main 提交自动运行 4 个门禁 job（structure/backend/research/frontend）；`pull_request` 与 `v*` tag 触发保留，`live-release.yml` 仍仅 tag 触发。
+
 ## Unreleased — DuckDB 分析层与 Parquet 读取切换
 
 - 新增只读 DuckDB 分析层：`scripts/analytics_export.py` 将 SQLite/outputs/store 文件导出为 Parquet 分区 + JSON manifest（18 个数据集：K线/指数/因子/周月线/财务版本/事件/主数据/富化/行业历史/宇宙/交易日历/因子面板/评分缓存/自定义面板/分钟线/宏观/研报），原子替换、sha256/manifest 校验、源指纹/输出清单新鲜度、默认增量导出（数据集跳过 + 未变化分区/组合复用，`--full` 强制全量）与运维接口（`GET /api/analytics/status`、`POST /api/admin/analytics/export`）。

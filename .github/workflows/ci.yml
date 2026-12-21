@@ -5,10 +5,11 @@ name: CI
 #   - 结构检查独立成一个 job，失败即整体失败
 #   - 前端 typecheck + build + 产物一致性
 # 完整 live 集（真实行情源）由 HARNESS_LIVE 门控。
-# 触发策略：打 tag（v*）与针对 main 的 pull_request；日常 push 不触发。
+# 触发策略：打 tag（v*）、main push 与针对 main 的 pull_request；功能分支日常 push 不触发。
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
   pull_request:
     branches: [main]
