@@ -15,7 +15,9 @@ import com.jujin.harness.market.store.CorporateEventStore;
 import com.jujin.harness.market.store.FinDataEntity;
 import com.jujin.harness.market.store.FundamentalsStore;
 import com.jujin.harness.market.store.IndustryHistoryStore;
+import com.jujin.harness.market.store.MacroStore;
 import com.jujin.harness.market.store.IndexKLineStore;
+import com.jujin.harness.market.store.ResearchReportStore;
 import com.jujin.harness.market.store.StockEnrichmentStore;
 import com.jujin.harness.market.store.KLineStore;
 import java.lang.reflect.InvocationTargetException;
@@ -859,6 +861,17 @@ public final class DuckDbAnalyticsReader {
             if (!tableExists("universe_history")) return null;
             return queryFp("SELECT CAST(COUNT(*) AS TEXT) AS r,"
                 + " CAST(MAX(trade_date) AS TEXT) AS w, NULL AS e FROM universe_history");
+        }
+        if (dataset.equals("macro_series")) {
+            if (!tableExists("macro_series")) return null;
+            return queryFp("SELECT CAST(COUNT(*) AS TEXT) AS r,"
+                + " CAST(MAX(as_of) AS TEXT) AS w, NULL AS e FROM macro_series");
+        }
+        if (dataset.equals("research_reports")) {
+            if (!tableExists("research_reports")) return null;
+            return queryFp("SELECT CAST(COUNT(*) AS TEXT) AS r,"
+                + " CAST(MAX(fetched_at) AS TEXT) AS w,"
+                + " CAST(MAX(publish_date) AS TEXT) AS e FROM research_reports");
         }
         return null;
     }
@@ -2051,6 +2064,73 @@ public final class DuckDbAnalyticsReader {
         } catch (Exception e) {
             throw new IllegalStateException("DuckDB replayCoverage 失败: " + e.getMessage(), e);
         }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 宏观序列 / 研报元数据（macro_series / research_reports Parquet）
+    // ═══════════════════════════════════════════════════════════════
+
+    /** 宏观序列最近 N 期（新→旧）；数据集不可用返回 null。 */
+    public List<MacroStore.Item> macroSeries(String series, int limit) {
+        if (!hasDataset("macro_series")) return null;
+        String sql = "SELECT series, period, value, yoy, mom, unit, source "
+            + "FROM read_parquet(?, hive_partitioning=true) "
+            + "WHERE series = ? ORDER BY period DESC LIMIT ?";
+        try (var lease = leaseConnection();
+             var ps = prepare(lease.connection, sql, parquetGlob("macro_series"),
+                 series, Math.max(1, Math.min(120, limit)));
+             var rs = ps.executeQuery()) {
+            var out = new ArrayList<MacroStore.Item>();
+            while (rs.next()) {
+                out.add(new MacroStore.Item(str(rs, 1), str(rs, 2),
+                    nullableDbl(rs, 3), nullableDbl(rs, 4), nullableDbl(rs, 5),
+                    str(rs, 6), str(rs, 7)));
+            }
+            return out;
+        } catch (Exception e) {
+            throw new IllegalStateException("DuckDB macroSeries 失败: " + e.getMessage(), e);
+        }
+    }
+
+    /** 研报元数据（按代码 + 发布日期/机构过滤，新→旧）；数据集不可用返回 null。 */
+    public List<ResearchReportStore.Item> researchReports(String code, LocalDate from,
+                                                          String org, int limit) {
+        if (!hasDataset("research_reports")) return null;
+        String sql = "SELECT info_code, code, title, org, analysts, rating, rating_change,"
+            + " publish_date, industry, eps_this, pe_this, eps_next, pe_next, pdf_url"
+            + " FROM read_parquet(?, hive_partitioning=true)"
+            + " WHERE code = ? AND publish_date >= CAST(? AS DATE)";
+        var args = new ArrayList<Object>();
+        args.add(parquetGlob("research_reports"));
+        args.add(code);
+        args.add(from.toString());
+        if (org != null && !org.isBlank()) {
+            sql += " AND (org ILIKE ? OR org = ?)";
+            args.add("%" + org.strip() + "%");
+            args.add(org.strip());
+        }
+        sql += " ORDER BY publish_date DESC LIMIT ?";
+        args.add(Math.max(1, Math.min(100, limit)));
+        try (var lease = leaseConnection();
+             var ps = prepare(lease.connection, sql, args.toArray());
+             var rs = ps.executeQuery()) {
+            var out = new ArrayList<ResearchReportStore.Item>();
+            while (rs.next()) {
+                out.add(new ResearchReportStore.Item(str(rs, 1), str(rs, 2),
+                    str(rs, 3) == null ? "" : str(rs, 3), str(rs, 4), str(rs, 5),
+                    str(rs, 6), str(rs, 7), date(rs, 8), str(rs, 9),
+                    nullableDbl(rs, 10), nullableDbl(rs, 11), nullableDbl(rs, 12),
+                    nullableDbl(rs, 13), str(rs, 14)));
+            }
+            return out;
+        } catch (Exception e) {
+            throw new IllegalStateException("DuckDB researchReports 失败: " + e.getMessage(), e);
+        }
+    }
+
+    private static Double nullableDbl(ResultSet rs, int idx) throws Exception {
+        BigDecimal v = dec(rs, idx);
+        return v == null ? null : v.doubleValue();
     }
 
     // ═══════════════════════════════════════════════════════════════

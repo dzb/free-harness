@@ -221,6 +221,28 @@ DATASETS: dict[str, dict] = {
             ORDER BY 1
         """,
     },
+    "macro_series": {
+        "partition_date": None,
+        "watermark_sql": "SELECT MAX(as_of) FROM src.macro_series",
+        "base_sql": """
+            SELECT series, period, CAST(value AS DOUBLE) AS value,
+                   CAST(yoy AS DOUBLE) AS yoy, CAST(mom AS DOUBLE) AS mom,
+                   unit, source, as_of
+            FROM src.macro_series
+        """,
+    },
+    "research_reports": {
+        "partition_date": None,
+        "watermark_sql": "SELECT MAX(fetched_at) FROM src.research_reports",
+        "base_sql": """
+            SELECT info_code, code, title, org, analysts, rating, rating_change,
+                   CAST(publish_date AS DATE) AS publish_date, industry,
+                   CAST(eps_this AS DOUBLE) AS eps_this, CAST(pe_this AS DOUBLE) AS pe_this,
+                   CAST(eps_next AS DOUBLE) AS eps_next, CAST(pe_next AS DOUBLE) AS pe_next,
+                   pdf_url, source, fetched_at
+            FROM src.research_reports
+        """,
+    },
 }
 
 OUTPUT_DATASETS = ["factor_panel", "score_cache", "custom_factor_panel", "minute_bars"]
@@ -389,6 +411,18 @@ def _current_source_fingerprint(con: sqlite3.Connection, dataset: str) -> dict |
         return _fingerprint_row(con.execute(
             "SELECT CAST(COUNT(*) AS TEXT), CAST(MAX(trade_date) AS TEXT), NULL"
             " FROM universe_history").fetchone())
+    if dataset == "macro_series":
+        if not _table_exists(con, "macro_series"):
+            return None
+        return _fingerprint_row(con.execute(
+            "SELECT CAST(COUNT(*) AS TEXT), CAST(MAX(as_of) AS TEXT), NULL"
+            " FROM macro_series").fetchone())
+    if dataset == "research_reports":
+        if not _table_exists(con, "research_reports"):
+            return None
+        return _fingerprint_row(con.execute(
+            "SELECT CAST(COUNT(*) AS TEXT), CAST(MAX(fetched_at) AS TEXT),"
+            " CAST(MAX(publish_date) AS TEXT) FROM research_reports").fetchone())
     return None
 
 

@@ -87,7 +87,7 @@
 | `CustomFactorPanelStore` | `read/has` 读 `factors/values/panels/<64hex>/<date>.json` | 适合（纯派生面板缓存） | **本轮已切换**：新增 `custom_factor_panel` 导出数据集 + 输出清单新鲜度校验；写/cleanup 留文件 |
 | `ScoringSignalProvider` 自定义评分缓存 | `outputs/score-cache/custom/v19_<sha>.jsonl` | 暂不适合 | 文件名为 hash，日期/画像维度已被哈希隐藏；v1 导出明确排除，继续文件读取 |
 | `MinuteStore` | `store/minute/{period}/{code}/{date}.jsonl.gz` | **已切换**：新增 `minute_bars` 导出数据集（`period, year` 分区），`load/dates` 优先 Parquet，stale/失败回退文件；写入/合并仍以文件真源为准 | 已完成 |
-| `MacroStore` / `ResearchReportStore` | SQLite 小表（宏观序列 / 卖方研报元数据） | 低收益 | 均未在现有分析层数据集内；数据量小且查询以单码/单序列为主，保留 SQLite 真源 |
+| `MacroStore` / `ResearchReportStore` | SQLite 小表（宏观序列 / 卖方研报元数据） | **已切换**：新增 `macro_series` / `research_reports` 导出数据集，`query` 优先 Parquet，失败回退 SQLite；抓取缓存表仍 SQLite | 已完成 |
 | `AccountStore` / `BacktestRunRepository` / `CalibrationProposalStore` | SQLite 账本/用户数据 | 不适合 | 事务性真源，必须保留 SQLite |
 | `ChatSessionStore` / `GoalStore` / `LoopTaskStore` / `FactorRunStore` / `CustomScoringProfileStore` 等 | JSON/文件用户态与配置 | 不适合 | 用户会话/配置/运行账本，不是市场派生数据 |
 | `JsonlDiagnosisStore` / `ThesisStore` / `ResearchNoteStore` / `ReportStore` | 诊断/研究产物文件 | 不适合 | 历史与研究正文真源，不纳入分析层 |
@@ -95,3 +95,4 @@
 **本轮切换记录**：
 1. `CustomFactorPanelStore`（`custom_factor_panel` 数据集）— 已实现导出、Java 读取、输出清单新鲜度校验、JSON 回退与回归测试。
 2. `MinuteStore`（`minute_bars` 数据集）— 已实现导出、Java `load/dates` 读取、`period/year` 分区、输出清单新鲜度校验与 `.jsonl.gz` 回退。
+3. `MacroStore` / `ResearchReportStore`（`macro_series` / `research_reports` 数据集）— 已实现导出、Java `query` 读取、源表指纹新鲜度校验与 SQLite 回退。

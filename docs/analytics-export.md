@@ -52,6 +52,8 @@ analytics/v1/
 | `score_cache` | `strategy_id, cache_version, profile_fp, cache_variant, year` | 评分缓存（原 `outputs/score-cache/*.jsonl`）：按文件名解析策略/版本/画像指纹/变体/日期，字段含 `code,name,industry`、各评分列（含 `entryTimingScore`）与嵌套 JSON 列 `valuationFactorsJson/scoreCoverageJson/missingFactorsJson/factorContributionsJson` |
 | `custom_factor_panel` | `panel_key, year` | 自定义因子面板（原 `factors/values/panels/<64hex>/<YYYY-MM-DD>.json`）：`trade_date, code, score`；`panel_key` 为 `CustomFactorPanelStore` 的面板 key 目录哈希 |
 | `minute_bars` | `period, year` | 分钟线（原 `store/minute/{period}/{code}/{YYYY-MM-DD}.jsonl.gz`）：`trade_date, code, time, open, high, low, close, volume, turnover_pct` |
+| `macro_series` | 不分区 | 宏观序列（`macro_series` 表）：`series, period, value, yoy, mom, unit, source, as_of` |
+| `research_reports` | 不分区 | 研报元数据（`research_reports` 表）：`info_code, code, title, org, analysts, rating, rating_change, publish_date, industry, eps_this, pe_this, eps_next, pe_next, pdf_url, source, fetched_at` |
 
 **不在导出时固化 QFQ**：只导出 raw + `factor_daily`，前复权在 DuckDB 查询侧按
 `raw(t) * f(t) / f(asOf)` 计算（与 `KLineStore` 同一口径）。
@@ -148,6 +150,8 @@ Java 侧通过 `free-harness-market` 的 `DuckDbAnalyticsReader` 读取分析层
     输出清单 stale/失败回退 JSON 文件；写/清理仍走原文件路径
   - 分钟线：`MinuteStore.load/dates` 优先读 `minute_bars` Parquet；输出清单 stale/失败回退
     原 `.jsonl.gz` 文件，写入/合并仍以文件真源为准
+  - 宏观/研报元数据：`MacroStore.query`、`ResearchReportStore.query` 优先读对应 Parquet，
+    失败/不可用回退 SQLite；`macro_fetch`/`research_report_fetch` 抓取缓存表仍 SQLite
   - `FundamentalsStore.queryRows` / `loadAllRows` / `queryHistory` / `query`
   - `IndexKLineStore.query` / `latestDate`
 - 覆盖链路：因子运行（`MarketFactorDataProvider` → KLineStore/FundamentalsStore/AdjustmentFactorStore，
@@ -303,7 +307,8 @@ Parquet（写接口、账本、运维元数据仍走 SQLite；读取失败自动
   - 财务：`fin_data_versions` 行数 + 最新观测日 + 最新可见日；
   - 事件/主数据/维度：对应表行数 + 最大业务日期/更新时间（`corporate_events`、
     `stock_master`、`stock_enrichment`、`stock_industry_history`、`universe_history`、
-    `kline_index`）；
+    `kline_index`、`macro_series` 行数+MAX(as_of)、`research_reports` 行数+MAX(fetched_at)+
+    MAX(publish_date)）；
   - 面板/评分缓存（outputs 数据集）：`sourceFingerprint` 来自 `outputs` 文件清单
     （`factor-panel/**` 且相对路径 4 段的 `YYYY-MM-DD.jsonl.gz`，`score-cache/*.jsonl`
     匹配命名规则，`factors/values/panels/<64hex>/YYYY-MM-DD.json`，或

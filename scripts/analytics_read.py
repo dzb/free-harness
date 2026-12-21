@@ -205,6 +205,18 @@ def _current_source_fingerprint(dataset: str):
             return _fp_row(con.execute(
                 "SELECT CAST(COUNT(*) AS TEXT), CAST(MAX(trade_date) AS TEXT), NULL"
                 " FROM universe_history").fetchone())
+        if dataset == "macro_series":
+            if not exists("macro_series"):
+                return None
+            return _fp_row(con.execute(
+                "SELECT CAST(COUNT(*) AS TEXT), CAST(MAX(as_of) AS TEXT), NULL"
+                " FROM macro_series").fetchone())
+        if dataset == "research_reports":
+            if not exists("research_reports"):
+                return None
+            return _fp_row(con.execute(
+                "SELECT CAST(COUNT(*) AS TEXT), CAST(MAX(fetched_at) AS TEXT),"
+                " CAST(MAX(publish_date) AS TEXT) FROM research_reports").fetchone())
         return None
     except Exception:
         return None

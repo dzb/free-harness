@@ -646,6 +646,92 @@ class AnalyticsExportTest(unittest.TestCase):
                 os.environ["HARNESS_ANALYTICS_DIR"] = old_ana
             analytics_read.reset_cache()
 
+    def test_macro_and_research_reports_export_and_freshness(self):
+        import analytics_read
+        import duckdb
+        db = self.app / "market.db"
+        con = sqlite3.connect(db)
+        con.executescript("""
+            CREATE TABLE macro_series(series TEXT, period TEXT, value REAL, yoy REAL,
+                mom REAL, unit TEXT, source TEXT, as_of TEXT, PRIMARY KEY(series, period));
+            CREATE TABLE research_reports(info_code TEXT PRIMARY KEY, code TEXT,
+                title TEXT, org TEXT, analysts TEXT, rating TEXT, rating_change TEXT,
+                publish_date TEXT, industry TEXT, eps_this REAL, pe_this REAL,
+                eps_next REAL, pe_next REAL, pdf_url TEXT, source TEXT, fetched_at TEXT);
+        """)
+        con.executemany("INSERT INTO macro_series VALUES (?,?,?,?,?,?,?,?)", [
+            ("GDP", "2024-Q1", 5.0, 4.5, 0.3, "%", "test", "2024-04-15T00:00:00Z"),
+            ("GDP", "2024-Q2", 5.2, 4.8, 0.5, "%", "test", "2024-07-15T00:00:00Z"),
+        ])
+        con.execute("INSERT INTO research_reports VALUES "
+                    "('r1','600519','深度','中信','张','买入','首次','2024-05-01','白酒',"
+                    "10.5,25,12,22,'http://pdf/1','eastmoney','2024-05-02T00:00:00Z')")
+        con.commit()
+        con.close()
+
+        out = self.root / "analytics_lookup"
+        env = {**os.environ, "HARNESS_APP_DIR": str(self.app),
+               "HARNESS_DATA_DIR": str(self.root),
+               "HARNESS_ANALYTICS_DIR": str(out)}
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPTS / "analytics_export.py"),
+             "--out", str(out), "--datasets", "macro_series,research_reports"],
+            env=env, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(2, manifest["datasets"]["macro_series"]["rowCount"])
+        self.assertEqual(1, manifest["datasets"]["research_reports"]["rowCount"])
+        con = duckdb.connect()
+        try:
+            macro_rows = con.execute(
+                "SELECT series, period, value FROM read_parquet(?) ORDER BY period",
+                [str((out / "macro_series" / "part-00000.parquet").as_posix())]).fetchall()
+            report_rows = con.execute(
+                "SELECT info_code, code, title, publish_date, eps_this FROM read_parquet(?)",
+                [str((out / "research_reports" / "part-00000.parquet").as_posix())]).fetchall()
+        finally:
+            con.close()
+        self.assertEqual([("GDP", "2024-Q1", 5.0), ("GDP", "2024-Q2", 5.2)],
+                         [(r[0], r[1], float(r[2])) for r in macro_rows])
+        self.assertEqual("r1", report_rows[0][0])
+        self.assertEqual("600519", report_rows[0][1])
+        self.assertEqual("2024-05-01", report_rows[0][3].isoformat())
+        self.assertAlmostEqual(10.5, float(report_rows[0][4]))
+
+        old_app = os.environ.get("HARNESS_APP_DIR")
+        old_data = os.environ.get("HARNESS_DATA_DIR")
+        old_ana = os.environ.get("HARNESS_ANALYTICS_DIR")
+        try:
+            os.environ["HARNESS_APP_DIR"] = str(self.app)
+            os.environ["HARNESS_DATA_DIR"] = str(self.root)
+            os.environ["HARNESS_ANALYTICS_DIR"] = str(out)
+            analytics_read.reset_cache()
+            self.assertTrue(analytics_read.dataset_available("macro_series"))
+            self.assertTrue(analytics_read.dataset_available("research_reports"))
+            con = sqlite3.connect(db)
+            con.execute("INSERT INTO macro_series VALUES "
+                        "('GDP','2024-Q3',5.1,4.9,0.4,'%','test','2024-10-15T00:00:00Z')")
+            con.commit()
+            con.close()
+            analytics_read.reset_cache()
+            self.assertFalse(analytics_read.dataset_available("macro_series"),
+                             "macro_series 源表指纹变化应 stale")
+            self.assertTrue(analytics_read.dataset_available("research_reports"))
+        finally:
+            if old_app is None:
+                os.environ.pop("HARNESS_APP_DIR", None)
+            else:
+                os.environ["HARNESS_APP_DIR"] = old_app
+            if old_data is None:
+                os.environ.pop("HARNESS_DATA_DIR", None)
+            else:
+                os.environ["HARNESS_DATA_DIR"] = old_data
+            if old_ana is None:
+                os.environ.pop("HARNESS_ANALYTICS_DIR", None)
+            else:
+                os.environ["HARNESS_ANALYTICS_DIR"] = old_ana
+            analytics_read.reset_cache()
+
 
 if __name__ == "__main__":
     unittest.main()

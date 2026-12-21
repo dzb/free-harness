@@ -52,6 +52,8 @@ class DuckDbAnalyticsReaderTest {
         Path ceDir24 = Files.createDirectories(root.resolve("corporate_events/year=2024"));
         Path seDir = Files.createDirectories(root.resolve("stock_enrichment"));
         Path masterDir = Files.createDirectories(root.resolve("stock_master"));
+        Path macroDir = Files.createDirectories(root.resolve("macro_series"));
+        Path reportDir = Files.createDirectories(root.resolve("research_reports"));
         Path ihDir23 = Files.createDirectories(root.resolve("stock_industry_history/year=2023"));
         Path ihDir24 = Files.createDirectories(root.resolve("stock_industry_history/year=2024"));
         try (Connection c = DriverManager.getConnection("jdbc:duckdb:");
@@ -116,6 +118,25 @@ class DuckDbAnalyticsReaderTest {
                 + " ('CN','000001','平安银行','SZSE','MAIN','深圳','2024-01-01T00:00:00Z')");
             st.execute("COPY sm TO '" + masterDir.resolve("part-00000.parquet").toString().replace("\\","/")
                 + "' (FORMAT PARQUET)");
+            st.execute("CREATE TABLE macro(series VARCHAR, period VARCHAR, value DOUBLE,"
+                + " yoy DOUBLE, mom DOUBLE, unit VARCHAR, source VARCHAR, as_of VARCHAR)");
+            st.execute("INSERT INTO macro VALUES"
+                + " ('GDP','2024-Q2',5.2,4.8,0.5,'%','test','2024-07-15T00:00:00Z'),"
+                + " ('GDP','2024-Q1',5.0,4.5,0.3,'%','test','2024-04-15T00:00:00Z')");
+            st.execute("COPY macro TO '" + macroDir.resolve("part-00000.parquet").toString().replace("\\","/")
+                + "' (FORMAT PARQUET)");
+            st.execute("CREATE TABLE rr(info_code VARCHAR, code VARCHAR, title VARCHAR,"
+                + " org VARCHAR, analysts VARCHAR, rating VARCHAR, rating_change VARCHAR,"
+                + " publish_date DATE, industry VARCHAR, eps_this DOUBLE, pe_this DOUBLE,"
+                + " eps_next DOUBLE, pe_next DOUBLE, pdf_url VARCHAR, source VARCHAR,"
+                + " fetched_at VARCHAR)");
+            st.execute("INSERT INTO rr VALUES"
+                + " ('r1','600519','茅台深度','中信','张','买入','首次',DATE '2024-05-01',"
+                + "'白酒',10.5,25.0,12.0,22.0,'http://pdf/1','eastmoney','2024-05-02T00:00:00Z'),"
+                + " ('r2','600519','茅台跟踪','中金','李','增持','维持',DATE '2024-06-01',"
+                + "'白酒',11.0,24.0,12.5,21.0,'http://pdf/2','eastmoney','2024-06-02T00:00:00Z')");
+            st.execute("COPY rr TO '" + reportDir.resolve("part-00000.parquet").toString().replace("\\","/")
+                + "' (FORMAT PARQUET)");
             st.execute("CREATE TABLE ih(market VARCHAR, code VARCHAR, industry VARCHAR,"
                 + " concept_tags VARCHAR, effective_date DATE, source VARCHAR, created_at VARCHAR)");
             st.execute("INSERT INTO ih VALUES"
@@ -138,6 +159,8 @@ class DuckDbAnalyticsReaderTest {
             new Part("corporate_events/year=2024/part-00000.parquet", 1)));
         specs.put("stock_enrichment", List.of(new Part("stock_enrichment/part-00000.parquet", 1)));
         specs.put("stock_master", List.of(new Part("stock_master/part-00000.parquet", 2)));
+        specs.put("macro_series", List.of(new Part("macro_series/part-00000.parquet", 2)));
+        specs.put("research_reports", List.of(new Part("research_reports/part-00000.parquet", 2)));
         specs.put("stock_industry_history", List.of(
             new Part("stock_industry_history/year=2023/part-00000.parquet", 1),
             new Part("stock_industry_history/year=2024/part-00000.parquet", 1)));
@@ -735,6 +758,44 @@ class DuckDbAnalyticsReaderTest {
                 assertEquals("贵州", core.area());
                 assertTrue(index.allCnCodes().contains("600519"));
                 assertTrue(index.allCnCodes().contains("000001"));
+            } finally {
+                db.close();
+            }
+        } finally {
+            DuckDbAnalyticsReader.resetSharedCache();
+            for (var e : old.entrySet()) {
+                if (e.getValue() == null) System.clearProperty(e.getKey());
+                else System.setProperty(e.getKey(), e.getValue());
+            }
+        }
+    }
+
+    @Test
+    void macroAndResearchReportStoresReadFromParquet() throws Exception {
+        var old = new LinkedHashMap<String, String>();
+        for (String k : keys) old.put(k, System.getProperty(k));
+        try {
+            Path app = writeParquetFixture();
+            applyProps(app, "true");
+            DuckDbAnalyticsReader.resetSharedCache();
+            var db = emptyDb();
+            try {
+                var macro = new com.jujin.harness.market.store.MacroStore(db);
+                var series = macro.query("GDP", 10);
+                assertEquals(2, series.size());
+                assertEquals("2024-Q2", series.get(0).period(), "应按 period 新→旧");
+                assertEquals(5.2, series.get(0).value(), 1e-9);
+                assertEquals(1, macro.query("GDP", 1).size());
+
+                var reports = new com.jujin.harness.market.store.ResearchReportStore(db);
+                var all = reports.query("600519", LocalDate.of(2024, 1, 1), null, 10);
+                assertEquals(2, all.size());
+                assertEquals("r2", all.get(0).infoCode(), "应按 publish_date 倒序");
+                assertEquals(LocalDate.of(2024, 6, 1), all.get(0).publishDate());
+                var filtered = reports.query("600519", LocalDate.of(2024, 1, 1), "中信", 10);
+                assertEquals(1, filtered.size());
+                assertEquals("r1", filtered.get(0).infoCode());
+                assertEquals(0, reports.query("600519", LocalDate.of(2025, 1, 1), null, 10).size());
             } finally {
                 db.close();
             }

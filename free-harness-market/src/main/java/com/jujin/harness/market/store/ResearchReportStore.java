@@ -1,5 +1,6 @@
 package com.jujin.harness.market.store;
 
+import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
 import com.jujin.harness.market.client.EastmoneyResearchReportClient.Report;
@@ -17,6 +18,8 @@ import java.util.Optional;
  * {@code fetched_at} 用于 24h 缓存判定，避免每次工具调用都打东财。
  */
 public final class ResearchReportStore {
+
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(ResearchReportStore.class);
 
     private static final String TABLE = "research_reports";
 
@@ -50,10 +53,12 @@ public final class ResearchReportStore {
         + ")";
 
     private final Database db;
+    private final DuckDbAnalyticsReader analytics;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public ResearchReportStore(Database db) {
         this.db = db;
+        this.analytics = DuckDbAnalyticsReader.fromEnvironment(db);
         db.execute(DDL);
         db.execute(INDEX);
         db.execute(FETCH_DDL);
@@ -93,6 +98,15 @@ public final class ResearchReportStore {
     }
 
     public List<Item> query(String code, LocalDate from, String org, int limit) {
+        if (analytics != null) {
+            try {
+                var pq = analytics.researchReports(code, from, org, limit);
+                if (pq != null) return pq;
+            } catch (Exception e) {
+                LOG.warn("ResearchReportStore analytics query failed ({}), fallback sqlite: {}",
+                    code, e.getMessage());
+            }
+        }
         var sql = new StringBuilder(
             "SELECT * FROM " + TABLE + " WHERE code = ? AND publish_date >= ?");
         var args = new ArrayList<Object>();
