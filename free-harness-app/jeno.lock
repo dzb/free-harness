@@ -90,67 +90,67 @@ meta-sha256 = "92d9c735808eda632a214c7f2c1640266cfc7269c3a63fd2346e15c988aeb11e"
 depth = 2
 [[artifacts]]
 id = "free-harness-agent"
-version = "0.1.12"
+version = "0.1.13"
 source = "local:../vendor"
-url = "file:../vendor/free-harness-agent/0.1.12/free-harness-agent-0.1.12.jar"
-sha256 = "c0d05e2da94d2efb2be663d4de5ce938230031e4a00e0a47dd989e3d6f0c92c0"
-meta-sha256 = "0015fd44e61de3fa88e0a74e0d54b793f21dc79afe3727233090c4b8ebdf9af4"
+url = "file:../vendor/free-harness-agent/0.1.13/free-harness-agent-0.1.13.jar"
+sha256 = "25d4b0b33bd482cf90eb3cafbfa248ae21080481a4753b25590fa334d6418ad7"
+meta-sha256 = "ec216634e25f217a14ed1c779f4203dd8d41a80a559e919fa59b0f3d4d2cee00"
 depth = 1
 [[artifacts]]
 id = "free-harness-backtest"
-version = "0.1.12"
+version = "0.1.13"
 source = "local:../vendor"
-url = "file:../vendor/free-harness-backtest/0.1.12/free-harness-backtest-0.1.12.jar"
-sha256 = "83d045a6e2037aea88a59449400f64d312dea12cd84a332bf890415618678061"
-meta-sha256 = "9e89db070fb6aa76fea2c7a66e44b6def379ef350911cad935a5ad8aabbf0380"
+url = "file:../vendor/free-harness-backtest/0.1.13/free-harness-backtest-0.1.13.jar"
+sha256 = "a639c97e869d44bf6164f1102971680fd57688eed9c7e4219605c1b7b9ef9a0d"
+meta-sha256 = "5156a24f1ac270e0f826a94dfd0539058f672bdeecf925dbdbcf34ddc8f3929a"
 depth = 1
 [[artifacts]]
 id = "free-harness-diagnosis"
-version = "0.1.12"
+version = "0.1.13"
 source = "local:../vendor"
-url = "file:../vendor/free-harness-diagnosis/0.1.12/free-harness-diagnosis-0.1.12.jar"
-sha256 = "c9c9046d473e079f4e948a6e5b2bfb68800081f96ec64f6bfcf08e9d9f51ced6"
-meta-sha256 = "5d6bc87218c69ce4d75abb0f43eead1b4022b72a45ea7344a7da3f02d7c5b1c0"
+url = "file:../vendor/free-harness-diagnosis/0.1.13/free-harness-diagnosis-0.1.13.jar"
+sha256 = "08b471ac4f3118d6532a35ba041e7f0831340c0a62e6483f8a551b1dc1b931fc"
+meta-sha256 = "f055934bb90324ac21ad66cd2aa61a7b570be75c135130af1d0110a8e924cb52"
 depth = 1
 [[artifacts]]
 id = "free-harness-infra"
-version = "0.1.12"
+version = "0.1.13"
 source = "local:../vendor"
-url = "file:../vendor/free-harness-infra/0.1.12/free-harness-infra-0.1.12.jar"
-sha256 = "a93eb1623cd7f7c73529355840e36b037e6404f101826ff13e89fdc368aa19d7"
-meta-sha256 = "7080538d540ab65f3fd71f46c9d2a959ae22f67bc49fe241cbefce3c07bb75dc"
+url = "file:../vendor/free-harness-infra/0.1.13/free-harness-infra-0.1.13.jar"
+sha256 = "496a6adade6b2e5b675d8c35a87cabb3dde042dc3934196f6eb62cfb4335d068"
+meta-sha256 = "1c2a62f0b2adfb1b5b301349620b4a5dffab07c13b3e1aa4772367cc47916ae1"
 depth = 1
 [[artifacts]]
 id = "free-harness-kernel"
-version = "0.1.12"
+version = "0.1.13"
 source = "local:../vendor"
-url = "file:../vendor/free-harness-kernel/0.1.12/free-harness-kernel-0.1.12.jar"
-sha256 = "575fcfe86bd4ae498527e2dffe552df524cd59ad69f6b79266b402a6916d5331"
-meta-sha256 = "c24be2a43ff1007bc74a7835f6bbbae8b52d7c60abc774469b84d5e67fb513fa"
+url = "file:../vendor/free-harness-kernel/0.1.13/free-harness-kernel-0.1.13.jar"
+sha256 = "90ce57152af762bef06d7193f611617f762ed52eb7ce469be55b22accb983228"
+meta-sha256 = "fae6f42cbba7a3bb1b237b5d5b423aaad2183eafa1dfae673f59b6e49849e87e"
 depth = 1
 [[artifacts]]
 id = "free-harness-market"
-version = "0.1.12"
+version = "0.1.13"
 source = "local:../vendor"
-url = "file:../vendor/free-harness-market/0.1.12/free-harness-market-0.1.12.jar"
-sha256 = "aac400264183eba88e5827d7a14355fb95d0415ca1d1fb8807e5adf90cea3e80"
-meta-sha256 = "09304ce2813f19122be923152a01319877bd64b3b6ccff5f827216aeb71890ae"
+url = "file:../vendor/free-harness-market/0.1.13/free-harness-market-0.1.13.jar"
+sha256 = "e5ea02aa9613c6596401e824918ebee9facf8a96a5fac3c6e5f49eb8c4d2dafd"
+meta-sha256 = "83d810bc25b3abaa77648837b6f05a08890cf0f862448e7fe4b9857e704f870d"
 depth = 1
 [[artifacts]]
 id = "free-harness-strategy"
-version = "0.1.12"
+version = "0.1.13"
 source = "local:../vendor"
-url = "file:../vendor/free-harness-strategy/0.1.12/free-harness-strategy-0.1.12.jar"
-sha256 = "ad89521629b1dc8168e5cf846ce624669fbd742050c5f4c1b5f408d47dc2e97a"
-meta-sha256 = "3699c46a74b25084b78c4614eacaf73df1edd09bc06e5aea1f40fbaf567546e0"
+url = "file:../vendor/free-harness-strategy/0.1.13/free-harness-strategy-0.1.13.jar"
+sha256 = "222b78e5b6b075fd2b658ffddefe9859b69f0808faf7427efc9445506a1f5ceb"
+meta-sha256 = "a00b7a047f957555bbe9917255a77179457cc9ee857ea0768202555d8b8088dc"
 depth = 1
 [[artifacts]]
 id = "free-harness-testkit"
-version = "0.1.12"
+version = "0.1.13"
 source = "local:../vendor"
-url = "file:../vendor/free-harness-testkit/0.1.12/free-harness-testkit-0.1.12.jar"
-sha256 = "6211b73cbce3bfff90864b963c6d2ae31b39409601716771e97a736c3cf33a7d"
-meta-sha256 = "b490f439948d2061aeb3b78b6cdf63cbbb29c83903f72bd059ec73ea89f08536"
+url = "file:../vendor/free-harness-testkit/0.1.13/free-harness-testkit-0.1.13.jar"
+sha256 = "20f7c11f1098662d55b032e0987bd0050e41ffefedff65bc5a9c962d7ea2ea20"
+meta-sha256 = "74dce7a82b325a6669b7aa8b3a9d6c38d1f4411c0631b58f65b824f075b0856f"
 depth = 1
 scope = "dev"
 [[artifacts]]
@@ -284,6 +284,14 @@ sha256 = "e4ce1376cc2735e1dde220b62ad0913f51297704daad155a33f386bc5db0d9f7"
 meta-sha256 = "02392fbd4ce21901f945615472b1d4d4d3591b3aabdf013105f5c92ec32cb4f0"
 depth = 3
 [[artifacts]]
+id = "org.duckdb:duckdb_jdbc"
+version = "2.0.1.0"
+source = "central"
+url = "https://repo.maven.apache.org/maven2/org/duckdb/duckdb_jdbc/2.0.1.0/duckdb_jdbc-2.0.1.0.jar"
+sha256 = "3f55cea5cac918c8b4f0519be019f2323fffbdc482dfcd5f73f54189ba9ad5ce"
+meta-sha256 = "b920ddbcf45722f7d32c4fb1e328624bdc81bef937a788f4cf2732046de53e29"
+depth = 1
+[[artifacts]]
 id = "org.jline:jline"
 version = "3.26.3"
 source = "central"
@@ -380,15 +388,6 @@ url = "https://repo.maven.apache.org/maven2/org/reactivestreams/reactive-streams
 sha256 = "f75ca597789b3dac58f61857b9ac2e1034a68fa672db35055a8fb4509e325f28"
 meta-sha256 = "54ba23d87a2d438540c99ef8794a0856fc573a256b498678283c3c67ef18ada8"
 depth = 4
-[[artifacts]]
-id = "org.duckdb:duckdb_jdbc"
-version = "2.0.1.0"
-source = "central"
-url = "https://repo.maven.apache.org/maven2/org/duckdb/duckdb_jdbc/2.0.1.0/duckdb_jdbc-2.0.1.0.jar"
-sha256 = "3f55cea5cac918c8b4f0519be019f2323fffbdc482dfcd5f73f54189ba9ad5ce"
-meta-sha256 = "b920ddbcf45722f7d32c4fb1e328624bdc81bef937a788f4cf2732046de53e29"
-depth = 1
-
 [[artifacts]]
 id = "org.slf4j:slf4j-api"
 version = "2.0.18"

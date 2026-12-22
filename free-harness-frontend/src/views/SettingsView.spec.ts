@@ -48,7 +48,7 @@ describe('SettingsView', () => {
         return ok({ traceExpanded: false, activeAccount: 'default', theme: 'default' })
       }
       if (url === '/api/runtime/build-info') {
-        return ok({ version: '0.1.12', commit: 'abcdef1234567890', branch: 'main', builtAt: '2026-12-08T00:00:00Z', dirty: false, javaVersion: '25' })
+        return ok({ version: '0.1.13', commit: 'abcdef1234567890', branch: 'main', builtAt: '2026-12-08T00:00:00Z', dirty: false, javaVersion: '25' })
       }
       if (url === '/api/tools/mcp/status') return ok({ enabled: false, servers: [] })
       if (url === '/healthz') return ok({ status: 'ok' })
@@ -77,7 +77,7 @@ describe('SettingsView', () => {
     await systemTab!.trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('0.1.12')
+    expect(wrapper.text()).toContain('0.1.13')
     expect(wrapper.text()).toContain('abcdef123456')
     expect(wrapper.text()).toContain('服务健康')
     wrapper.unmount()

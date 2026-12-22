@@ -3,6 +3,13 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## 0.1.13 — 2026-12-22
+
+- 分析层自动化与 stale 指纹补强：按需预热 + Python 运行时自举；`analytics_source_revision` 触发器把源表修订号纳入 sourceFingerprint，补同日覆盖等 in-place 写入盲区。
+- 诊断进度与单飞：新增 `DiagnosisProgressRegistry`、`get_diagnosis_progress` / `cancel_diagnosis` 工具与 `/api/analysis/{code}/progress|cancel`，同码不同 mode 可并行，`get_latest_diagnosis` 合并在途进度与最近失败尝试。
+- DAG 完整性修复：`DiagnosisRunGuard` 让超时/取消真正收敛到 LLM 请求，质量门硬失败达到 `DIAGNOSIS_QUALITY_ABORT_FAILURES`（默认 4）即中止；统一 `DegradedSignals` 与 risk-debate 失败降级；chat「完整诊断」续句按上下文 code 直达；chat DAG 使用账户 investStyle；审批摘要显示 depth/waitSeconds；异步完成自动回写发起会话。
+- 回归：新增诊断进度/超时/质量门/降级/上下文/回写等测试；app 测试默认关闭分析层真实导出预热，消除 `MaintenanceGuard` 排空 flake。
+
 ## Unreleased — DAG 诊股完整性审计修复
 
 - 超时真正止损：新增 `DiagnosisRunGuard`（按 diagId 的整跑墙钟闸门），`evalWithBudget` 超时/中断时置 cancelled；`HttpLlmClient` 的 request timeout 取 `min(120s, 剩余预算)`，重试循环与退避 sleep 在超时后立即退出（修复真实事故：25 分钟超时后旧线程又跑了 5 分钟）。`DiagnosisRunGuard` 由 eval 线程结束时清理，非诊断 LLM 调用不受影响。

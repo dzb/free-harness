@@ -49,7 +49,7 @@ Windows 上提供同名 `.ps1` 薄封装（与 `.sh` 并存，仅转发参数/�
 .\scripts\build-frontend.ps1
 .\scripts\check-structure.ps1
 .\scripts\test-clean-env.ps1
-.\scripts\build-release.ps1 v0.1.12          # 参数透传给 scripts/build-release.sh
+.\scripts\build-release.ps1 v0.1.13          # 参数透传给 scripts/build-release.sh
 ```
 
 前置：安装 Git for Windows（封装会自动查找 `bash.exe`；也可设置 `HARNESS_BASH` 指向 `bash.exe`）。

@@ -8,7 +8,7 @@
 
 ## Project
 
-- **Owner:** `com.jujin8.freeway:free-harness-parent:0.1.12` (jeno multi-module)
+- **Owner:** `com.jujin8.freeway:free-harness-parent:0.1.13` (jeno multi-module)
 - **Backend entry:** `free-harness-app/.../AgentApp.main()` — 显式装配 15 个模块：App / Chat / Profile / EventStream / Db / Data / Infra / Diagnosis / Backtest / Portfolio / Ops / Boot / Scheduler / Flow / Http。
 - **ACP entry:** `java -jar free-harness.jar acp`（或 `dist/bin/free-acp.sh`）— ACP v1 只读 stdio 宿主：stdout 只出 JSON-RPC，日志 stderr，不装 HttpModule；见 `docs/acp.md`。
 **Frontend entry:** `free-harness-frontend/` — Vue 3 + Vite 8 + naive-ui + Pinia + vue-router；首启 `/setup` 准备页（见 `docs/first-run.md`）。
@@ -63,7 +63,7 @@ Windows PowerShell 入口（与 `.sh` 并存，薄封装转发到 Git Bash；`HA
 `build.ps1`、`scripts/test-clean-env.ps1`、`scripts/check-structure.ps1`、`scripts/build-frontend.ps1`、
 `scripts/build-release.ps1`。`.sh` 仍是 Unix/CI 唯一真源，不复制业务逻辑。
 
-**构建模型：** 模块间依赖以 jeno 原生坐标解析——本仓模块写 `vendor:0.1.12`（本地仓库由 `build.sh` 按依赖序发布），freeway 写**绝对 source** `https://dzb.github.io/freeway/@2.0.2`（jeno 0.3.5 起描述符可携带 absolute native source，框架无需镜像进 vendor）。`vendor/` 与 `jeno.ws.toml` 都是本机文件、不入库。日常在仓库根跑 `jeno build`/`jeno test` 时，workspace 用兄弟模块的 `target/classes` 代替已发布 jar。
+**构建模型：** 模块间依赖以 jeno 原生坐标解析——本仓模块写 `vendor:0.1.13`（本地仓库由 `build.sh` 按依赖序发布），freeway 写**绝对 source** `https://dzb.github.io/freeway/@2.0.2`（jeno 0.3.5 起描述符可携带 absolute native source，框架无需镜像进 vendor）。`vendor/` 与 `jeno.ws.toml` 都是本机文件、不入库。日常在仓库根跑 `jeno build`/`jeno test` 时，workspace 用兄弟模块的 `target/classes` 代替已发布 jar。
 
 **CI（`.github/workflows/ci.yml`，仅 push `v*` tag 触发）四个 job：**
 1. `structure` — `scripts/check-structure.sh`（10 组，秒级）
