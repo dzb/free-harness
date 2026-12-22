@@ -21,7 +21,7 @@ import java.util.function.Function;
 /**
  * 批量分析自选（{@code batch_analyze} + {@code get_batch_status}）。
  *
- * <p><b>为什么异步</b>：自选 10–50 只，逐只诊断 2–5 分钟一只——同步等必然超时。
+ * <p><b>为什么异步</b>：自选 10–50 只，逐只诊断通常数分钟（full 更久）——同步等必然超时。
  * 发起后立即返回 {@code running}，进度用 {@code get_batch_status} 查。
  *
  * <p><b>默认跳过今日已有结果</b>（与 {@code /api/analysis/batch/{market}} 一致）：
@@ -321,7 +321,8 @@ public final class BatchAnalyzeAbility implements Ability {
             out.put("hint", "自选今日都已诊断过（可 force=true 重跑）");
             return JsonUtils.toJson(out);
         }
-        out.put("hint", "已发起，用 get_batch_status 查进度（每只约 2–5 分钟）");
+        out.put("hint", "已发起，用 get_batch_status 查进度（每只通常数分钟，full 可能更久；"
+            + "单只用 get_diagnosis_progress 看节点进度/预算）");
 
         String marketFinal = market;
         Thread.ofVirtual().name("batch-analyze-" + marketFinal).start(() -> {

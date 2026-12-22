@@ -12,6 +12,12 @@ import java.util.List;
  */
 public final class QualityGateService {
 
+    /**
+     * 硬检查失败达到此数量即中止整跑（否则 0/7 通过仍会继续 manager/assumption/observer
+     * 等昂贵的 LLM 节点，真实事故里 25 分钟预算被直接烧完）。
+     */
+    public static final int ABORT_THRESHOLD = 4;
+
     static final int MIN_REPORT_LENGTH = 200;
     static final List<String> FAILURE_MARKERS = List.of(
         "无法获取", "I cannot retrieve", "I don't have access",

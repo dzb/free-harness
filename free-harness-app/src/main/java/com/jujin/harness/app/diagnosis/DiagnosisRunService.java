@@ -108,6 +108,13 @@ public final class DiagnosisRunService {
                 req.market().name(), req.code(), styleId, req.mode())) {
             throw new InFlightException("同代码/风格/模式的诊断正在执行中，未重复触发");
         }
+        var progress = com.jujin.harness.diagnosis.DiagnosisProgressRegistry.begin(
+            req.market().name(), req.code(), styleId, req.mode(), graph.timeoutMs());
+        com.jujin.harness.diagnosis.DiagnosisProgressRegistry.bindThread(progress);
+        DiagnosisEvent.Listener effectiveListener = event -> {
+            com.jujin.harness.diagnosis.DiagnosisProgressRegistry.record(progress, event);
+            if (req.listener() != null) req.listener().onEvent(event);
+        };
         try {
             // quick（pm-loop）分支（2026-11-17 收口）：此前 DiagnosisHandlers 与
             // ChatAgent 各自直调 pmLoop.diagnose——防重有（InFlight）、但账本落盘
@@ -118,20 +125,30 @@ public final class DiagnosisRunService {
             // ③ 正式序列隔离——existsToday/loadToday 已排除 pm-loop 条目（JsonlDiagnosisStore）。
             if ("pm-loop".equals(req.mode()) || "quick".equals(req.mode())) {
                 var result = pmLoop.diagnose(req.code(), req.market(),
-                    req.style().toContext(), req.listener(),
+                    req.style().toContext(), effectiveListener,
                     req.imageDataUrls(), req.attachmentText(), req.toolObserver(), req.account());
                 store.save(result, req.market(), styleId, fingerprint(req).orElse(null));
+                com.jujin.harness.diagnosis.DiagnosisProgressRegistry.finish(
+                    progress, "succeeded", null);
                 return new Outcome(Optional.empty(), result);
             }
             var result = PipelineContract.MODE_LIGHT.equals(req.mode())
-                ? graph.diagnoseLight(req.code(), req.market(), req.listener(), styleId,
+                ? graph.diagnoseLight(req.code(), req.market(), effectiveListener, styleId,
                     req.account(), req.attachmentText())
-                : graph.diagnose(req.code(), req.market(), req.listener(), styleId,
+                : graph.diagnose(req.code(), req.market(), effectiveListener, styleId,
                     req.account(), req.attachmentText());
             store.save(result, req.market(), styleId, fingerprint(req).orElse(null));
             // 落账之后再发 result：ChatAgent 的深度诊断补写/客户端刷新依赖账本已可见。
             if (req.listener() != null) req.listener().onEvent(DiagnosisEvent.result(result));
+            com.jujin.harness.diagnosis.DiagnosisProgressRegistry.finish(
+                progress, "succeeded", null);
             return new Outcome(Optional.empty(), result);
+        } catch (RuntimeException | Error e) {
+            String state = progress.cancelRequested() ? "cancelled" : "failed";
+            String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            com.jujin.harness.diagnosis.DiagnosisProgressRegistry.finish(progress, state, msg);
+            if (progress.cancelRequested()) Thread.interrupted(); // 清掉取消中断标志
+            throw e;
         } finally {
             com.jujin.harness.diagnosis.DiagnosisInFlight.end(
                 req.market().name(), req.code(), styleId, req.mode());
@@ -160,4 +177,7 @@ public final class DiagnosisRunService {
         return freshness.fingerprint(req.code(), req.market(), req.style(), req.mode(), dagJson,
             graph.debateRounds(), graph.riskRounds(), context);
     }
+
+    /** 整跑墙钟预算（毫秒），与 DiagnosisGraph 的 DIAGNOSIS_TIMEOUT_MINUTES 同源。 */
+    public long timeoutMs() { return graph.timeoutMs(); }
 }

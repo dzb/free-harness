@@ -173,27 +173,51 @@ public class HttpLlmClient implements LlmClient {
 
     /** 状态分类退避 + 传输错误有限重试（指数退避 1s/2s + 抖动；Retry-After 优先，封顶 60s）。 */
     private Message callWithRetry(String body) throws IOException, InterruptedException {
+        String diagId = com.jujin.harness.market.DiagnosticContext.getDiagnosisId();
         for (int attempt = 1; ; attempt++) {
+            // 墙钟预算已到/已取消 → 不发起下一次（旧 run 超时后继续重试 5 分钟是真实事故）。
+            if (DiagnosisRunGuard.aborted(diagId)) throw new IOException("diagnosis budget exhausted");
             try {
                 return sendAttempt(body);
             } catch (LlmStatusException se) {
+                if (DiagnosisRunGuard.aborted(diagId)) throw se;
                 if (!isRetryableStatus(se.status) || attempt >= MAX_SEND_ATTEMPTS) throw se;
                 LOG.warn("LLM HTTP {} — backing off (attempt {}/{})", se.status, attempt, MAX_SEND_ATTEMPTS);
-                sleepBackoff(se.retryAfterMs, attempt);
+                sleepBackoff(se.retryAfterMs, attempt, diagId);
             } catch (IOException io) {
+                if (DiagnosisRunGuard.aborted(diagId)) throw io;
                 if (attempt >= MAX_SEND_ATTEMPTS) throw io;
                 LOG.warn("LLM transport error — retrying (attempt {}/{}): {}",
                     attempt, MAX_SEND_ATTEMPTS, io.getMessage());
-                sleepBackoff(-1, attempt);
+                sleepBackoff(-1, attempt, diagId);
             }
         }
     }
 
-    private static void sleepBackoff(long retryAfterMs, int attempt) throws InterruptedException {
+    private static void sleepBackoff(long retryAfterMs, int attempt, String diagId) throws InterruptedException {
         long ms = retryAfterMs > 0
             ? Math.min(retryAfterMs, 60_000L)
             : (1000L << (attempt - 1)) + ThreadLocalRandom.current().nextLong(500);
+        long remaining = DiagnosisRunGuard.remainingMillis(diagId);
+        if (remaining != Long.MAX_VALUE) ms = Math.min(ms, remaining);
         Thread.sleep(ms);
+    }
+
+    /**
+     * 当前 DAG run 的请求超时 = min(单请求 120s, 整跑剩余预算)。
+     * 非诊断/未 arm 的调用返回原 REQUEST_TIMEOUT，不受影响。
+     */
+    private static Duration requestTimeoutForCurrentRun() {
+        long remaining = DiagnosisRunGuard.remainingMillis(
+            com.jujin.harness.market.DiagnosticContext.getDiagnosisId());
+        if (remaining == Long.MAX_VALUE) return REQUEST_TIMEOUT;
+        return Duration.ofMillis(Math.max(1, Math.min(REQUEST_TIMEOUT.toMillis(), remaining)));
+    }
+
+    private static void assertRunHasBudget() throws IOException {
+        if (DiagnosisRunGuard.aborted(com.jujin.harness.market.DiagnosticContext.getDiagnosisId())) {
+            throw new IOException("diagnosis budget exhausted");
+        }
     }
 
     /** 运行时配置单一持有者（key/baseUrl/provider/模型/thinking 均可热更新）。 */
@@ -368,7 +392,7 @@ public class HttpLlmClient implements LlmClient {
             .uri(URI.create(creds.baseUrl() + "/chat/completions"))
             .header("Content-Type", "application/json")
             .header("Authorization", "Bearer " + creds.apiKey())
-            .timeout(REQUEST_TIMEOUT)
+            .timeout(requestTimeoutForCurrentRun())
             .POST(HttpRequest.BodyPublishers.ofString(JsonUtils.toJson(body)))
             .build();
         gate().acquire();
@@ -388,7 +412,7 @@ public class HttpLlmClient implements LlmClient {
                     .uri(URI.create(creds.baseUrl() + "/chat/completions"))
                     .header("Content-Type", "application/json")
                     .header("Authorization", "Bearer " + creds.apiKey())
-                    .timeout(REQUEST_TIMEOUT)
+                    .timeout(requestTimeoutForCurrentRun())
                     .POST(HttpRequest.BodyPublishers.ofString(JsonUtils.toJson(body)))
                     .build();
                 stream = openStream(req2);
@@ -604,11 +628,12 @@ public class HttpLlmClient implements LlmClient {
     }
 
     private Message callRaw(String body) throws IOException, InterruptedException {
+        assertRunHasBudget();
         var req = HttpRequest.newBuilder()
             .uri(URI.create(creds.baseUrl() + "/chat/completions"))
             .header("Content-Type", "application/json")
             .header("Authorization", "Bearer " + creds.apiKey())
-            .timeout(Duration.ofSeconds(120))
+            .timeout(requestTimeoutForCurrentRun())
             .POST(HttpRequest.BodyPublishers.ofString(body))
             .build();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofString());

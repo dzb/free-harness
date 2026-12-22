@@ -3,6 +3,7 @@ package com.jujin.harness.app.diagnosis;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.diagnosis.DiagnosisGraph;
 import com.jujin.harness.diagnosis.DiagnosisInFlight;
 import com.jujin.harness.diagnosis.DiagnosisResult;
 import com.jujin.harness.diagnosis.InvestStyleProfile;
@@ -10,6 +11,8 @@ import com.jujin.harness.market.Market;
 import com.jujin.harness.market.TickerNormalizer;
 import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.market.service.StockInfoIndex;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -32,6 +35,7 @@ import java.util.concurrent.TimeoutException;
  */
 public final class RunDiagnosisAbility implements Ability {
 
+    private static final Logger LOG = LoggerFactory.getLogger(RunDiagnosisAbility.class);
 
     /** 同步等待上限（waitSeconds 参数范围）。 */
     static final int MAX_WAIT_SECONDS = 60;
@@ -42,14 +46,28 @@ public final class RunDiagnosisAbility implements Ability {
     private final StockInfoIndex index;
     private final DiagnosisEventFeed events;
     private final CompareStocksAbility compare;
+    private final com.jujin.harness.market.store.AccountStore accounts;
+    private final DiagnosisGraph graph;
+    private final DiagnosisChatNotifier chatNotifier;
 
     @Inject
     public RunDiagnosisAbility(DiagnosisRunService runs, StockInfoIndex index,
-                               DiagnosisEventFeed events, CompareStocksAbility compare) {
+                               DiagnosisEventFeed events, CompareStocksAbility compare,
+                               com.jujin.harness.market.store.AccountStore accounts,
+                               DiagnosisGraph graph, DiagnosisChatNotifier chatNotifier) {
         this.runs = runs;
         this.index = index;
         this.events = events;
         this.compare = compare;
+        this.accounts = accounts;
+        this.graph = graph;
+        this.chatNotifier = chatNotifier;
+    }
+
+    /** 兼容构造（无账户/图依赖——单测/旧装配）。 */
+    public RunDiagnosisAbility(DiagnosisRunService runs, StockInfoIndex index,
+                               DiagnosisEventFeed events, CompareStocksAbility compare) {
+        this(runs, index, events, compare, null, null, null);
     }
 
     /** 兼容构造（无事件流——单测/旧装配）。 */
@@ -68,7 +86,8 @@ public final class RunDiagnosisAbility implements Ability {
 
     /** 诊断是重操作但由用户显式要求发起，幂等性由在途守卫保证 → 免审批。 */
     @Override public boolean autoAllow(String toolName, boolean readOnly) {
-        return readOnly || "run_diagnosis".equals(toolName) || "compare_diagnoses".equals(toolName);
+        return readOnly || "run_diagnosis".equals(toolName) || "cancel_diagnosis".equals(toolName)
+            || "compare_diagnoses".equals(toolName);
     }
 
     @Override
@@ -78,8 +97,11 @@ public final class RunDiagnosisAbility implements Ability {
         out.add(ToolDef.builder("run_diagnosis").heavy()
             .description("**用户说「诊断/分析/看看某只股票」时使用**（发起新诊断，不是读缓存）。"
                 + "只给名称也可以（如「茅台」会自动解析成代码）。"
-                + "**发起后立即返回 running**（诊断要 2–5 分钟），完成后用 get_latest_diagnosis 查结果；"
-                + "**不要重复发起**——同一代码在跑时会直接返回「进行中」。"
+                + "**发起后立即返回 running**，完成后用 get_latest_diagnosis 查结果；"
+                + "进度用 get_diagnosis_progress 查（当前节点/已完成节点/耗时/预算），"
+                + "需要取消用 cancel_diagnosis。"
+                + "**不要重复发起**同一 (code,style,mode) 的任务——在跑时会返回「进行中」。"
+                + "full 通常比 light 慢；整跑硬预算约 " + timeoutText() + "。"
                 + "需要短等可传 waitSeconds（0–60，默认 0）。")
             .param("code", "string", false, "6 位股票代码（与 name 二选一）")
             .param("name", "string", false, "股票名称/简称（如 茅台、宁德时代；解析不到会列候选）")
@@ -102,26 +124,26 @@ public final class RunDiagnosisAbility implements Ability {
                 if (resolved.error() != null) return resolved.error();
                 String code = resolved.code();
                 String name = nameOf(code);
+                String account = run != null ? run.get("account", String.class) : null;
+                String styleId = styleIdFor(account);
+                String sessionId = run != null ? run.get("sessionId", String.class) : null;
+                long startedAtMs = System.currentTimeMillis();
 
-                if (DiagnosisInFlight.inFlightFor(Market.CN.name(), code)) {
+                // 只读预检用于快速回包；真正的单飞由 DiagnosisRunService 按完整
+                // (market,code,style,mode) key 原子领取。不要在这里 begin——
+                // 那会让同码不同深度被错误挡掉，并与 service 的 key 重复。
+                if (sameKeyActive(code, styleId, depth)) {
                     return inFlightPayload(code, name, depth);
-                }
-                try {
-                    if (!DiagnosisInFlight.begin(Market.CN.name(), code, "trend", depth)) {
-                        return inFlightPayload(code, name, depth);
-                    }
-                } catch (Exception e) {
-                    return "发起诊断失败：" + e.getMessage();
                 }
 
                 var future = java.util.concurrent.CompletableFuture.supplyAsync(
-                    () -> runBlocking(code, depth),
+                    () -> runBlocking(code, depth, styleId, account),
                     java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
                 future.whenComplete((r, err) -> {
-                    DiagnosisInFlight.end(Market.CN.name(), code, "trend", depth);
                     if (err != null) {
+                        if (inFlightCause(err) != null) return; // 同 key 竞争失败：已有在跑，不发失败事件
                         events.emit(code, null, null, null, true,
-                            err.getCause() != null ? err.getCause().getMessage() : err.getMessage());
+                            rootMessage(err));
                         return;
                     }
                     var result = r != null ? r.result() : null;
@@ -139,16 +161,90 @@ public final class RunDiagnosisAbility implements Ability {
                             ? formatCached(code, done.cached().get(), 0)
                             : format(code, done.result(), 0);
                     } catch (java.util.concurrent.TimeoutException e) {
+                        notifyCompletionWhenDone(future, sessionId, code, name, depth, startedAtMs);
                         return runningPayload(code, name, depth,
                             "已等 " + waitSeconds + "s 仍未完成");
+                    } catch (java.util.concurrent.ExecutionException e) {
+                        if (inFlightCause(e) != null) return inFlightPayload(code, name, depth);
+                        return "诊断启动失败：" + rootMessage(e);
                     } catch (Exception e) {
+                        if (e instanceof InterruptedException) {
+                            Thread.currentThread().interrupt();
+                        }
+                        notifyCompletionWhenDone(future, sessionId, code, name, depth, startedAtMs);
                         return runningPayload(code, name, depth, "已发起，等待中断");
                     }
                 }
+                notifyCompletionWhenDone(future, sessionId, code, name, depth, startedAtMs);
                 return runningPayload(code, name, depth, null);
             })
             .build());
+        out.add(ToolDef.builder("cancel_diagnosis")
+            .description("取消正在执行的诊断任务（按代码；可选 mode）。取消是异步生效："
+                + "请求删除 in-flight 后会中断执行/在节点边界停止，随后即可重新发起。"
+                + "能查到进度用 get_diagnosis_progress。")
+            .param("code", "6 位股票代码")
+            .param("mode", "string", false, "可选 quick|light|full；缺省取消该代码全部在途诊断")
+            .timeoutMs(5_000)
+            .executor(args -> {
+                String code = args != null ? args.getString("code") : null;
+                if (code == null || code.isBlank()) return "code 参数缺失";
+                String norm = TickerNormalizer.normalize(code.trim(), Market.CN);
+                if (norm.isEmpty()) return "非法代码: " + code;
+                String mode = args.getString("mode");
+                if (mode != null && !mode.isBlank()) {
+                    mode = mode.strip().toLowerCase();
+                    if (!List.of("quick", "light", "full", "pm-loop").contains(mode)) {
+                        return "mode 只能是 quick|light|full（收到: " + mode + "）";
+                    }
+                }
+                var cancelled = com.jujin.harness.diagnosis.DiagnosisProgressRegistry
+                    .cancelForCode(norm, mode);
+                if (cancelled.isEmpty()) {
+                    return "{\"state\":\"not_running\",\"code\":\"" + norm
+                        + "\",\"hint\":\"该代码当前没有在途诊断（或已结束）\"}";
+                }
+                var ids = new java.util.ArrayList<String>();
+                for (var r : cancelled) ids.add(r.runId());
+                return "{\"code\":\"" + norm + "\",\"state\":\"cancelling\","
+                    + "\"runIds\":" + com.jujin.freeway.commons.json.JsonUtils.toJson(ids) + "}";
+            })
+            .build());
         return List.copyOf(out);
+    }
+
+    private String timeoutText() {
+        long min = timeoutMs() / 60_000L;
+        return min > 0 ? min + " 分钟" : "25 分钟";
+    }
+
+    private long timeoutMs() {
+        return runs != null ? runs.timeoutMs() : 25L * 60_000L;
+    }
+
+    private static DiagnosisRunService.InFlightException inFlightCause(Throwable t) {
+        Throwable cur = t;
+        while (cur != null) {
+            if (cur instanceof DiagnosisRunService.InFlightException ie) return ie;
+            cur = cur.getCause() == cur ? null : cur.getCause();
+        }
+        return null;
+    }
+
+    private static String rootMessage(Throwable t) {
+        Throwable cur = t;
+        while (cur != null && cur.getCause() != null && cur.getCause() != cur) cur = cur.getCause();
+        return cur == null || cur.getMessage() == null ? String.valueOf(t) : cur.getMessage();
+    }
+
+    /** 快速预检：只挡相同 (style,mode) key 的在途任务；不同 depth 可并行。 */
+    static boolean sameKeyActive(String code, String depth) {
+        return sameKeyActive(code, "momentum", depth);
+    }
+
+    static boolean sameKeyActive(String code, String styleId, String depth) {
+        return DiagnosisInFlight.activeFor(Market.CN.name(), code).stream()
+            .anyMatch(a -> styleId.equals(a.style()) && depth.equals(a.mode()));
     }
 
     /** 代码/名称解析结果（error 非空 = 解析失败文案）。 */
@@ -192,35 +288,115 @@ public final class RunDiagnosisAbility implements Ability {
 
     /** 同步执行一次诊断（在异步线程里跑）；异常原样抛给 whenComplete。 */
     DiagnosisRunService.Outcome runBlocking(String code, String depth) {
+        return runBlocking(code, depth, "momentum", null);
+    }
+
+    /** 带账户风格与账户归属的同步执行（chat 与批量诊断同口径）。 */
+    DiagnosisRunService.Outcome runBlocking(String code, String depth, String styleId, String account) {
         return runs.run(new DiagnosisRunService.Request(
-            Market.CN, code, InvestStyleProfile.of("trend"), depth,
-            null, null, null, true));
+            Market.CN, code, InvestStyleProfile.of(styleId), depth,
+            account, null, null, true));
+    }
+
+    /** 账户 investStyle 优先；无账户/读不到时回落 DiagnosisGraph 默认（无图时保留旧 trend）。 */
+    private String styleIdFor(String accountId) {
+        try {
+            if (accounts != null && accountId != null && !accountId.isBlank()) {
+                var a = accounts.account(accountId);
+                if (a != null && a.investStyle() != null && !a.investStyle().isBlank()) {
+                    return InvestStyleProfile.of(a.investStyle()).id();
+                }
+            }
+        } catch (Exception ignored) {
+            // 账户不存在/读取失败 → 走图默认
+        }
+        return graph != null ? graph.defaultStyleId() : "momentum";
+    }
+
+    /**
+     * 仅在调用方返回了 running（未同步拿到结果）时，完成后再写一条助手消息到
+     * 发起会话；同步拿到结果的分支（get 成功）不挂此回调，避免同一结果出现两次。
+     */
+    void notifyCompletionWhenDone(
+        java.util.concurrent.CompletableFuture<DiagnosisRunService.Outcome> future,
+        String sessionId, String code, String name, String depth, long startedAtMs) {
+        if (chatNotifier == null || sessionId == null || sessionId.isBlank()) return;
+        future.whenComplete((out, err) -> {
+            if (err != null && inFlightCause(err) != null) return;  // 同 key 竞争失败不发假通知
+            String text = completionMessage(code, name, depth,
+                Math.max(0, System.currentTimeMillis() - startedAtMs), out, err);
+            if (text == null) return;
+            try {
+                if (!chatNotifier.append(sessionId, text)) {
+                    LOG.info("后台诊断完成通知未写入会话（正忙/不存在） code={} session={}",
+                        code, sessionId);
+                }
+            } catch (RuntimeException e) {
+                LOG.warn("后台诊断完成通知写入失败（忽略） code={}: {}", code, e.getMessage());
+            }
+        });
+    }
+
+    /** 后台完成后的会话消息：成功给结果摘要，失败给可见的错误原因。 */
+    static String completionMessage(String code, String name, String depth, long elapsedMs,
+                                    DiagnosisRunService.Outcome out, Throwable err) {
+        String label = code + (name != null && !name.isBlank() ? " " + name : "");
+        if (err != null) {
+            return "⚠️ 后台诊断失败（" + label + " · " + depth + "）：" + rootMessage(err);
+        }
+        if (out == null) return null;
+        if (out.isCached()) {
+            return "📄 后台诊断完成（" + depth + "，命中当日缓存）\n"
+                + formatCached(code, out.cached().get(), elapsedMs);
+        }
+        return "📄 后台诊断完成（" + depth + "）\n"
+            + format(code, out.result(), elapsedMs);
     }
 
     /** 立即返回的 running 载荷（工具返回值是给模型读的文本）。 */
     String runningPayload(String code, String name, String depth, String extra) {
         var started = DiagnosisInFlight.startedAtMs(Market.CN.name(), code);
-        var sb = new StringBuilder();
-        sb.append("{\"state\":\"running\",\"code\":\"").append(code).append("\"");
-        if (name != null) sb.append(",\"name\":\"").append(name).append("\"");
-        sb.append(",\"mode\":\"").append(depth).append("\"");
-        started.ifPresent(ms -> sb.append(",\"startedAt\":").append(ms));
-        if (extra != null) sb.append(",\"note\":\"").append(extra).append("\"");
-        sb.append(",\"hint\":\"完成后用 get_latest_diagnosis 查结果（约 2–5 分钟）\"}");
-        return sb.toString();
+        var m = new LinkedHashMap<String, Object>();
+        m.put("state", "running");
+        m.put("code", code);
+        if (name != null) m.put("name", name);
+        m.put("mode", depth);
+        if (started.isPresent()) m.put("startedAt", started.getAsLong());
+        if (extra != null) m.put("note", extra);
+        m.put("timeoutMs", timeoutMs());
+        m.put("hint", "用 get_diagnosis_progress 查节点进度/已完成节点/耗时；"
+            + "完成后用 get_latest_diagnosis 查结果。");
+        return com.jujin.freeway.commons.json.JsonUtils.toJson(m);
     }
 
     /** 已在途时的返回（不重复发起）。 */
     String inFlightPayload(String code, String name, String depth) {
-        var started = DiagnosisInFlight.startedAtMs(Market.CN.name(), code);
-        long elapsed = started.isPresent()
-            ? Math.max(0, System.currentTimeMillis() - started.getAsLong()) : 0;
-        return "{\"state\":\"running\",\"code\":\"" + code + "\""
-            + (name != null ? ",\"name\":\"" + name + "\"" : "")
-            + ",\"mode\":\"" + depth + "\""
-            + (started.isPresent() ? ",\"startedAt\":" + started.getAsLong() : "")
-            + ",\"elapsedMs\":" + elapsed
-            + ",\"hint\":\"该代码已有诊断在跑，不要重复发起；完成后用 get_latest_diagnosis 查询\"}";
+        var active = DiagnosisInFlight.activeFor(Market.CN.name(), code);
+        long now = System.currentTimeMillis();
+        long maxElapsed = 0;
+        var runs = new java.util.ArrayList<Map<String, Object>>();
+        for (var a : active) {
+            long elapsed = a.startedAtMs() > 0 ? Math.max(0, now - a.startedAtMs()) : 0;
+            maxElapsed = Math.max(maxElapsed, elapsed);
+            var rm = new LinkedHashMap<String, Object>();
+            rm.put("mode", a.mode());
+            rm.put("style", a.style());
+            rm.put("startedAt", a.startedAtMs());
+            rm.put("elapsedMs", elapsed);
+            rm.put("state", "running");
+            runs.add(rm);
+        }
+        var m = new LinkedHashMap<String, Object>();
+        m.put("state", "running");
+        m.put("code", code);
+        if (name != null) m.put("name", name);
+        m.put("requestedMode", depth);
+        m.put("inFlight", runs);
+        m.put("elapsedMs", maxElapsed);
+        m.put("timeoutMs", timeoutMs());
+        m.put("hint", "该代码已有诊断在跑，不要重复发起；用 get_diagnosis_progress 查节点进度，"
+            + "完成后用 get_latest_diagnosis 查询。不同 depth 可并行（见 inFlight[].mode）。");
+        return com.jujin.freeway.commons.json.JsonUtils.toJson(m);
     }
 
     /** 名称（用于回包；索引缺失时 null）。 */

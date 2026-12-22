@@ -89,6 +89,8 @@ public final class DiagnosisGraph {
      *  （不落缓存、不写记忆），在途 LLM 调用由各自 120s HTTP 超时自然收敛。 */
     @Symbol("${DIAGNOSIS_TIMEOUT_MINUTES:25}") private int diagnosisTimeoutMin;
     @Symbol("${DIAGNOSIS_TOKEN_BUDGET:0}") private long diagnosisTokenBudget;
+    /** quality_gate 硬失败达到多少份报告即中止（1–7；默认 4，见 QualityGateService.ABORT_THRESHOLD）。 */
+    @Symbol("${DIAGNOSIS_QUALITY_ABORT_FAILURES:4}") private int qualityAbortFailures = QualityGateService.ABORT_THRESHOLD;
     private static final int RISK_ROUNDS = PipelineContract.RISK_ROUNDS;
     /**
      * Per-report caps when feeding raw analyst reports to the PM, split by the
@@ -407,8 +409,7 @@ public final class DiagnosisGraph {
             return;
         }
         String s = NodeOutput.output(ctx, node);
-        if (s != null && (s.contains("辩论失败") || s.contains("评估失败")
-                || s.contains("分析失败") || s.contains("暂不可用"))) {
+        if (com.jujin.harness.diagnosis.dag.DegradedSignals.isDegradedText(s)) {
             out.add(node);
         }
     }
@@ -806,12 +807,17 @@ public final class DiagnosisGraph {
             // MDC 接力: runGraph 调用线程的 diagId/code 必须传入 eval 线程,
             // 否则引擎主体(排他节点)与 fork 链全部丢归因 — token 账本/日志同受影响。
             var mdc = DiagnosticContext.snapshot();
+            String diagId = DiagnosticContext.getDiagnosisId();
+            DiagnosisRunGuard.arm(diagId, java.util.concurrent.TimeUnit.MINUTES.toMillis(budgetMin));
             var future = oneShot.submit(() -> {
                 DiagnosticContext.restore(mdc);
                 try {
                     engine.run(graph, ctx);
                     return null;
                 } finally {
+                    // 由真正跑 eval 的线程清理：父线程超时后不要提前清，否则被遗弃的
+                    // 线程会失去 cancelled/deadline 信号，又继续重试请求。
+                    DiagnosisRunGuard.clear(diagId);
                     DiagnosticContext.clear();
                 }
             });
@@ -819,11 +825,13 @@ public final class DiagnosisGraph {
                 future.get(budgetMin, java.util.concurrent.TimeUnit.MINUTES);
             } catch (java.util.concurrent.TimeoutException te) {
                 ctx.stop();
+                DiagnosisRunGuard.cancel(diagId);
                 future.cancel(true);
                 throw new IllegalStateException(
                     "diagnosis exceeded " + budgetMin + "min budget", te);
             } catch (InterruptedException ie) {
                 ctx.stop();
+                DiagnosisRunGuard.cancel(diagId);
                 future.cancel(true);
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException("diagnosis interrupted", ie);
@@ -852,7 +860,8 @@ public final class DiagnosisGraph {
     private static String fatalError(FlowContext ctx) {
         for (var kv : new String[][]{
             {DiagnosisKeys.ERROR_COLLECT, "collect"}, {DiagnosisKeys.ERROR_PLAN, "plan"},
-            {DiagnosisKeys.ERROR_TRADER, "trader"}, {DiagnosisKeys.ERROR_PM, "pm"}}) {
+            {DiagnosisKeys.ERROR_TRADER, "trader"}, {DiagnosisKeys.ERROR_PM, "pm"},
+            {DiagnosisKeys.ERROR_QUALITY_GATE, "quality_gate"}}) {
             Object v = ctx.getAs(kv[0]);
             if (v != null) return kv[1] + " failed: " + v;
         }
@@ -862,6 +871,12 @@ public final class DiagnosisGraph {
 
     /** 无显式 style 参数时 runGraph 使用的默认投资风格 id（batch 路由查同日缓存需用它）。 */
     public String defaultStyleId() { return investStyle.id(); }
+
+    /** 整跑墙钟预算（毫秒）。与 {@link #evalWithBudget} 的预算同一配置源。 */
+    public long timeoutMs() {
+        long min = diagnosisTimeoutMin > 0 ? diagnosisTimeoutMin : 25;
+        return java.util.concurrent.TimeUnit.MINUTES.toMillis(min);
+    }
 
     private DiagnosisResult runGraph(String code, Market market, Graph graph, String mode,
                                      DiagnosisEvent.Listener listener) {
@@ -1165,11 +1180,20 @@ public final class DiagnosisGraph {
             ctx.put(DiagnosisKeys.QUALITY_FAILURE_COUNT, snapshot.failCount());
             long elapsed = (System.nanoTime() - t0) / 1_000_000;
             LOG.info("Quality gate done for {}: {}/7 passing, {} chars ({} ms)", code, 7 - snapshot.failCount(), snapshot.totalChars(), elapsed);
+            int abortAt = Math.max(1, Math.min(7, qualityAbortFailures));
+            if (snapshot.failCount() >= abortAt) {
+                String abort = "quality gate: " + snapshot.failCount()
+                    + "/7 analyst reports failed hard checks — abort before manager";
+                ctx.put(DiagnosisKeys.ERROR_QUALITY_GATE, abort);
+                LOG.error("Quality gate aborted diagnosis for {}: {}", code, abort);
+                ctx.stop();   // fatalError() 在 eval 返回后把 ERROR_QUALITY_GATE 判为致命
+            }
 
         } catch (Exception e) {
             LOG.error("Quality gate failed: {}", e.getMessage(), e);
             NodeOutput.put(ctx, "quality_gate", "质量门控异常: " + e.getMessage(), "neutral");
             ctx.put(DiagnosisKeys.ERROR_QUALITY_GATE, e.getMessage());
+            ctx.stop();   // quality gate 自身异常同样 fatal，不再继续花 LLM 调用
         }
     }
 

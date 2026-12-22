@@ -5,6 +5,7 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.kernel.DataLayout;
+import com.jujin.harness.market.analytics.AnalyticsSourceRevision;
 import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -43,6 +44,10 @@ public final class AnalyticsExportService {
     public static final String SCRIPT_PROP = "analytics.export.script";
     public static final String PYTHON_PROP = "analytics.export.python";
     public static final String TIMEOUT_PROP = "analytics.export.timeoutSeconds";
+    /** 按需预热开关（默认开启；false/0/off 时 AnalyticsWarmup.request 只做 no-op 检查）。 */
+    public static final String AUTOMATION_PROP = "analytics.automation.enabled";
+    public static final String CHECK_TTL_PROP = "analytics.automation.checkTtlSeconds";
+    public static final String FAILURE_BACKOFF_PROP = "analytics.automation.failureBackoffSeconds";
     private static final long DEFAULT_TIMEOUT_MS = TimeUnit.MINUTES.toMillis(30);
 
     /** 导出器不可用（脚本缺失/解释器启动失败）。 */
@@ -118,20 +123,40 @@ public final class AnalyticsExportService {
     private final long timeoutMs;
     private final Database db;
     private final Runner runner;
+    /** Python 运行时自举器；测试构造器显式传入的 pythonExe 直通时为 null。 */
+    private final AnalyticsPythonRuntime pythonRuntime;
 
     private final Object lock = new Object();
     private volatile Job active;
     private volatile Job last;
+    /** 按需预热的节流/状态（只用于 status 观测；不参与导出正确性）。 */
+    private volatile long lastEnsureNanos;
+    private volatile long lastFailureNanos;
+    private volatile String lastEnsureAt;
+    private volatile String lastEnsureReason;
+    private volatile String lastEnsureOutcome;
+    private volatile String lastTriggerAt;
+    private volatile String lastTriggerReason;
+    private volatile String lastSuccessAt;
+    private volatile String lastFailureAt;
 
     @Inject
     public AnalyticsExportService(Database db) {
         this(DataLayout.analyticsDir(), DataLayout.marketDb(), DataLayout.outputsDir(),
-            resolveScript(), resolvePython(), timeoutMs(), db, null);
+            resolveScript(), resolvePython(), timeoutMs(), db, null,
+            defaultPythonRuntime(DataLayout.analyticsDir(), resolveScript()));
     }
 
     /** 测试用：显式路径/命令执行器。 */
     AnalyticsExportService(Path analyticsDir, Path marketDb, Path outputsDir, Path script,
                            String pythonExe, long timeoutMs, Database db, Runner runner) {
+        this(analyticsDir, marketDb, outputsDir, script, pythonExe, timeoutMs, db, runner, null);
+    }
+
+    /** 测试用：可注入 Python 运行时自举器（基于同一个 Runner 桩）。 */
+    AnalyticsExportService(Path analyticsDir, Path marketDb, Path outputsDir, Path script,
+                           String pythonExe, long timeoutMs, Database db, Runner runner,
+                           AnalyticsPythonRuntime pythonRuntime) {
         this.analyticsDir = analyticsDir;
         this.marketDb = marketDb;
         this.outputsDir = outputsDir;
@@ -140,6 +165,14 @@ public final class AnalyticsExportService {
         this.timeoutMs = timeoutMs;
         this.db = db;
         this.runner = runner != null ? runner : new ProcessRunner();
+        this.pythonRuntime = pythonRuntime;
+    }
+
+    private static AnalyticsPythonRuntime defaultPythonRuntime(Path analyticsDir, Path script) {
+        Path requirements = script.resolveSibling("requirements-analytics.txt");
+        return new AnalyticsPythonRuntime(analyticsDir,
+            Files.isRegularFile(requirements) ? requirements : null,
+            resolvePython(), new ProcessRunner());
     }
 
     private static long timeoutMs() {
@@ -213,6 +246,93 @@ public final class AnalyticsExportService {
         }
     }
 
+    /**
+     * 按需预热：只在重计算入口（回测/批量评分/因子运行/全市场筛选）被调用。
+     *
+     * <p>检查分析层 manifest：缺失/无效 → 触发一次全量导出；存在但有数据集 stale →
+     * 只导出 stale 清单。导出完全异步，本方法快速返回、不抛异常；本次计算继续走
+     * SQLite，导出完成后 reader 会自动 reload manifest。
+     *
+     * <p>节流/退避：检查结果短 TTL 缓存；失败后一段退避期内不重复启动。不是定时任务。
+     */
+    public void ensureAnalyticsReady(String reason) {
+        if (!automationEnabled()) return;
+        long now = System.nanoTime();
+        synchronized (lock) {
+            if (active != null && active.running()) return;
+            long ttl = secondsToNanos(System.getProperty(CHECK_TTL_PROP), 30);
+            if (lastEnsureNanos != 0 && now - lastEnsureNanos < ttl) return;
+            long backoff = secondsToNanos(System.getProperty(FAILURE_BACKOFF_PROP), 300);
+            if (lastFailureNanos != 0 && now - lastFailureNanos < backoff) return;
+            lastEnsureNanos = now;
+            lastEnsureAt = Instant.now().toString();
+            lastEnsureReason = reason == null ? "unknown" : reason;
+            lastEnsureOutcome = "checking";
+            try {
+                if (MaintenanceGuard.active()) {
+                    lastEnsureOutcome = "maintenance";
+                    return;
+                }
+                // 源表修订触发器（发现聚合指纹看不出的 in-place 写入）幂等安装。
+                if (db != null) AnalyticsSourceRevision.ensure(db);
+                var reader = DuckDbAnalyticsReader.fromEnvironment(db);
+                if (reader == null) {
+                    lastEnsureOutcome = "analytics-disabled";
+                    return;
+                }
+                List<String> targets;
+                if (!reader.manifestReady()) {
+                    targets = List.of();
+                    lastEnsureOutcome = "manifest-missing";
+                } else {
+                    var report = reader.freshnessReport();
+                    var stale = new ArrayList<String>();
+                    for (var e : report.entrySet()) {
+                        if (e.getValue() instanceof Map<?, ?> m
+                                && "stale".equals(String.valueOf(m.get("state")))) {
+                            stale.add(e.getKey());
+                        }
+                    }
+                    if (stale.isEmpty()) {
+                        lastEnsureOutcome = "fresh";
+                        return;
+                    }
+                    targets = stale;
+                    lastEnsureOutcome = "stale:" + String.join(",", stale);
+                }
+                try {
+                    trigger(targets);
+                    lastTriggerReason = lastEnsureReason;
+                    lastTriggerAt = Instant.now().toString();
+                } catch (MaintenanceGuard.MaintenanceRejectedException ex) {
+                    lastEnsureOutcome = "maintenance";
+                } catch (IllegalStateException ex) {
+                    // 单飞被其它触发抢先：无需重复导出，保留原 active 任务即可。
+                    LOG.debug("analytics on-demand warmup skipped ({}): {}", reason, ex.getMessage());
+                }
+            } catch (Exception e) {
+                lastEnsureOutcome = "error: " + (e.getMessage() == null
+                    ? e.getClass().getSimpleName() : e.getMessage());
+                LOG.debug("analytics on-demand readiness check failed ({}): {}",
+                    reason, e.getMessage());
+            }
+        }
+    }
+
+    private static boolean automationEnabled() {
+        String raw = System.getProperty(AUTOMATION_PROP, "true").trim().toLowerCase();
+        return !(raw.equals("false") || raw.equals("0") || raw.equals("off") || raw.equals("no"));
+    }
+
+    private static long secondsToNanos(String raw, long defaultSeconds) {
+        long sec = defaultSeconds;
+        if (raw != null && !raw.isBlank()) {
+            try { sec = Math.max(0, Long.parseLong(raw.strip())); }
+            catch (NumberFormatException ignored) { }
+        }
+        return TimeUnit.SECONDS.toNanos(sec);
+    }
+
     private void runJob(Job job) {
         try {
             MaintenanceGuard.withLease("analytics export", () -> {
@@ -220,7 +340,9 @@ public final class AnalyticsExportService {
                     throw new ExporterUnavailableException("未找到分析层导出脚本: " + script);
                 }
                 List<String> cmd = new ArrayList<>();
-                cmd.add(pythonExe);
+                String python = pythonExe;
+                if (pythonRuntime != null) python = pythonRuntime.ensure();
+                cmd.add(python);
                 cmd.add(script.toString());
                 cmd.add("--db");
                 cmd.add(marketDb.toString());
@@ -257,6 +379,13 @@ public final class AnalyticsExportService {
             LOG.warn("分析层导出失败: {}: {}", job.id, msg);
         } finally {
             job.markFinished();
+            if ("failed".equals(job.state())) {
+                lastFailureNanos = System.nanoTime();
+                lastFailureAt = Instant.now().toString();
+            } else if ("succeeded".equals(job.state())) {
+                lastFailureNanos = 0;
+                lastSuccessAt = Instant.now().toString();
+            }
             synchronized (lock) {
                 if (active == job) active = null;
             }
@@ -281,6 +410,28 @@ public final class AnalyticsExportService {
         exp.put("python", pythonExe);
         exp.put("timeoutSeconds", timeoutMs / 1000);
         out.put("exporter", exp);
+        if (pythonRuntime != null) out.put("pythonRuntime", pythonRuntime.snapshot());
+        else {
+            var py = new LinkedHashMap<String, Object>();
+            py.put("ready", true);
+            py.put("python", pythonExe);
+            py.put("source", "explicit");
+            out.put("pythonRuntime", py);
+        }
+        var automation = new LinkedHashMap<String, Object>();
+        automation.put("enabled", automationEnabled());
+        automation.put("checkTtlSeconds", secondsToNanos(System.getProperty(CHECK_TTL_PROP), 30)
+            / 1_000_000_000L);
+        automation.put("failureBackoffSeconds",
+            secondsToNanos(System.getProperty(FAILURE_BACKOFF_PROP), 300) / 1_000_000_000L);
+        automation.put("lastEnsureAt", lastEnsureAt);
+        automation.put("lastEnsureReason", lastEnsureReason);
+        automation.put("lastEnsureOutcome", lastEnsureOutcome);
+        automation.put("lastTriggerAt", lastTriggerAt);
+        automation.put("lastTriggerReason", lastTriggerReason);
+        automation.put("lastSuccessAt", lastSuccessAt);
+        automation.put("lastFailureAt", lastFailureAt);
+        out.put("automation", automation);
         out.put("manifest", manifestStatus());
         Map<String, Object> freshness;
         try {

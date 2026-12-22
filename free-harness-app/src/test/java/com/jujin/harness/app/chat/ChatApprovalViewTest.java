@@ -29,4 +29,12 @@ class ChatApprovalViewTest {
         assertEquals("无参数", ChatAgent.approvalSummary(""));
         assertEquals("无参数", ChatAgent.approvalSummary("{}"));
     }
+
+    @Test
+    void diagnosisDepthIsVisibleInApprovalCard() {
+        String s = ChatAgent.approvalSummary(
+            "{\"code\":\"300750\",\"depth\":\"full\",\"waitSeconds\":60}");
+        assertTrue(s.contains("depth=full"), "审批 full 诊断必须让用户看到读深度: " + s);
+        assertTrue(s.contains("waitSeconds=60"), s);
+    }
 }

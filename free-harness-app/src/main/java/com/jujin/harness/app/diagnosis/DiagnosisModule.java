@@ -136,6 +136,16 @@ public final class DiagnosisModule implements ModuleEx {
             try { hub = c.get(com.jujin.harness.app.web.SseHub.class); } catch (Exception ignored) { }
             return new DiagnosisEventFeed(hub);
         });
+        // 后台诊断完成后自动续写发起会话。用 provider 懒取 ChatAgent：ChatAgent 的构造
+        // 依赖 AbilityRegistry（会 drain 本模块的 RunDiagnosisAbility），直接构造注入会成环。
+        b.bind(DiagnosisChatNotifier.class).to(c -> (sessionId, text) -> {
+            try {
+                return c.get(com.jujin.harness.app.chat.ChatAgent.class)
+                    .appendAsyncDiagnosisMessage(sessionId, text);
+            } catch (Exception e) {
+                return false;
+            }
+        });
         // 分析型能力（阶段 1）——7 个角色分析师接入能力池；编排能力（阶段 2）——ask_analyst 门面
         var analysisAbilities = b.contribute(com.jujin.harness.agent.ability.AnalysisAbility.class);
         analysisAbilities.addDeferred("analyst_technical",
@@ -250,6 +260,10 @@ public final class DiagnosisModule implements ModuleEx {
         // Diagnosis — CN
         r.add(Route.get("/api/analysis/{code}", DiagnosisHandlers.Diagnose.class));
         r.add(Route.get("/api/analysis/{code}/stream", DiagnosisHandlers.DiagnoseStream.class));
+        r.add(Route.post("/api/analysis/{code}/cancel",
+            DiagnosisHandlers.CancelDiagnosis.class));
+        r.add(Route.get("/api/analysis/{code}/progress",
+            DiagnosisHandlers.GetDiagnosisProgress.class));
         // 前端「诊断历史」调的就是这条（stores/diagnosis.ts）；handler 一直在，
         // 模块拆分时漏了注册 → 请求落到 SPA fallback 拿到 index.html，历史页静默空。
         r.add(Route.get("/api/analysis/{code}/history", DiagnosisHandlers.GetDiagnosisHistory.class));

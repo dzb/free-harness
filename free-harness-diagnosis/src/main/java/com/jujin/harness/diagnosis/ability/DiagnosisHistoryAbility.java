@@ -1,10 +1,14 @@
 package com.jujin.harness.diagnosis.ability;
+import com.jujin.harness.diagnosis.DiagnosisInFlight;
+import com.jujin.harness.diagnosis.DiagnosisProgressRegistry;
 import com.jujin.harness.diagnosis.store.DiagnosisSummaryFormatter;
 import com.jujin.harness.diagnosis.store.JsonlDiagnosisStore;
 
 import com.jujin.harness.market.Market;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.tool.ToolDef;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -67,19 +71,54 @@ public final class DiagnosisHistoryAbility implements Ability {
                 String norm = com.jujin.harness.market.TickerNormalizer.normalize(
                     code.trim(), Market.CN);
                 if (norm.isEmpty()) return "非法代码: " + code;
-                // 在途优先：正在跑的诊断还没落账本，直接说"未诊断过"会误导用户重复发起
-                var started = com.jujin.harness.diagnosis.DiagnosisInFlight
-                    .startedAtMs(Market.CN.name(), norm);
-                if (started.isPresent()) {
-                    long elapsed = Math.max(0, System.currentTimeMillis() - started.getAsLong());
-                    return "{\"state\":\"running\",\"code\":\"" + norm + "\""
-                        + ",\"startedAt\":" + started.getAsLong()
-                        + ",\"elapsedMs\":" + elapsed
-                        + ",\"hint\":\"诊断仍在进行中（约 2–5 分钟），稍后再查\"}";
+                // 在途优先：正在跑的诊断还没落账本，返回进度 + 上一次可用结论，而不是只说“在跑”。
+                var progressRuns = DiagnosisProgressRegistry.runsForCode(norm);
+                var activeRuns = new ArrayList<DiagnosisProgressRegistry.Run>();
+                for (var r : progressRuns) if (r.active()) activeRuns.add(r);
+                var diag = store.loadLatest(norm, Market.CN, null);
+                if (!activeRuns.isEmpty()) return runningView(norm, activeRuns, diag);
+                if (DiagnosisInFlight.inFlightFor(Market.CN.name(), norm)) {
+                    // 兼容不含进度台账的旧在途任务
+                    var m = new LinkedHashMap<String, Object>();
+                    m.put("state", "running");
+                    m.put("code", norm);
+                    var active = new ArrayList<Map<String, Object>>();
+                    for (var a : DiagnosisInFlight.activeFor(Market.CN.name(), norm)) {
+                        var am = new LinkedHashMap<String, Object>();
+                        am.put("mode", a.mode());
+                        am.put("style", a.style());
+                        am.put("startedAt", a.startedAtMs());
+                        active.add(am);
+                    }
+                    m.put("inFlight", active);
+                    m.put("hint", "诊断仍在进行中；进度用 get_diagnosis_progress 查，稍后再用 get_latest_diagnosis 查结果");
+                    return com.jujin.freeway.commons.json.JsonUtils.toJson(m);
                 }
-                Optional<Map<String, Object>> diag = store.loadLatest(norm, Market.CN, "trend");
+                var latestAttempt = progressRuns.isEmpty() ? null : progressRuns.get(0);
+                if (latestAttempt != null && !latestAttempt.active()
+                        && latestAttempt.finishedAtMs() > 0
+                        && System.currentTimeMillis() - latestAttempt.finishedAtMs() <= 60 * 60_000L
+                        && !"succeeded".equals(latestAttempt.state())) {
+                    return failedAttemptView(norm, latestAttempt, diag);
+                }
                 if (diag.isEmpty()) return norm + " 近期未诊断过 — 请用户直接输入股票代码发起诊断";
                 return format(diag.get());
+            })
+            .build(),
+        ToolDef.builder("get_diagnosis_progress")
+            .description("查询诊断任务的执行进度（只读）：当前节点、已完成/各节点状态与耗时、"
+                + "总耗时、剩余预算、是否正在取消。诊断已经在跑时用它判断是否在推进，"
+                + "不要因为耗时长就断言卡死。")
+            .param("code", "6 位股票代码")
+            .readOnly().timeoutMs(5_000).maxOutputChars(20_000)
+            .executor(args -> {
+                String code = args != null ? args.getString("code") : null;
+                if (code == null) return "code 参数缺失";
+                String norm = com.jujin.harness.market.TickerNormalizer.normalize(
+                    code.trim(), Market.CN);
+                if (norm.isEmpty()) return "非法代码: " + code;
+                var runs = DiagnosisProgressRegistry.runsForCode(norm);
+                return progressJson(norm, runs);
             })
             .build(),
         ToolDef.builder("get_diagnosis_trend")
@@ -116,6 +155,62 @@ public final class DiagnosisHistoryAbility implements Ability {
             })
             .build()));
         return List.copyOf(out);
+    }
+
+    /** 在途时的合并视图：进度 runs + 上一次可用诊断，两者都给。 */
+    private static String runningView(String norm, List<DiagnosisProgressRegistry.Run> activeRuns,
+                                      Optional<Map<String, Object>> previous) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("state", "running");
+        m.put("code", norm);
+        var runs = new ArrayList<Map<String, Object>>();
+        for (var r : activeRuns) runs.add(r.snapshot());
+        m.put("progress", runs);
+        if (previous.isPresent()) m.put("previous", previousView(previous.get()));
+        m.put("hint", "任务仍在执行（不等于卡死）。看 progress[].currentNode/nodes/remainingMs；"
+            + "要取消可调用 cancel_diagnosis；完成后用 get_latest_diagnosis 取新结果。");
+        return com.jujin.freeway.commons.json.JsonUtils.toJson(m);
+    }
+
+    private static String failedAttemptView(String norm, DiagnosisProgressRegistry.Run last,
+                                            Optional<Map<String, Object>> previous) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("state", last.state());
+        m.put("code", norm);
+        m.put("lastAttempt", last.snapshot());
+        if (previous.isPresent()) m.put("previous", previousView(previous.get()));
+        m.put("hint", "最近一次诊断尝试未成功（见 lastAttempt.error）。previous 是更早的可用结论，"
+            + "不要把它当作这次的新结果。");
+        return com.jujin.freeway.commons.json.JsonUtils.toJson(m);
+    }
+
+    /** 诊断结果的精简外露（给 running/failed 视图附带上一次可用结论）。 */
+    private static Map<String, Object> previousView(Map<String, Object> diag) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("date", diag.get("date"));
+        m.put("decision", diag.get("decision"));
+        m.put("confidence", diag.get("confidence"));
+        if (diag.get("position") != null) m.put("position", diag.get("position"));
+        m.put("text", DiagnosisSummaryFormatter.format(diag, 400));
+        return m;
+    }
+
+    /* 可见测试：把进度 JSON 生成拆成静态纯函数。 */
+    static String progressJson(String norm, List<DiagnosisProgressRegistry.Run> runs) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("code", norm);
+        var list = new ArrayList<Map<String, Object>>();
+        boolean anyActive = false;
+        for (int i = 0; i < runs.size() && i < 3; i++) {
+            var r = runs.get(i);
+            if (r.active()) anyActive = true;
+            list.add(r.snapshot());
+        }
+        m.put("active", anyActive);
+        m.put("runs", list);
+        m.put("note", "进度为进程内实时快照；无 run 表示当前进程没有该股诊断记录"
+            + "（完成/失败/取消历史保留到内存裁剪）。");
+        return com.jujin.freeway.commons.json.JsonUtils.toJson(m);
     }
 
     /** 历史诊断走势（文本 JSON）。 */

@@ -114,4 +114,21 @@ class DeepDiagnosisRecordTest {
         assertFalse(agent(staleSessions, staleStore).recordDeepDiagnosis(staleSid, "600519"));
         assertEquals(1, staleSessions.getMessages(staleSid).size());
     }
+
+    @Test
+    void backgroundDiagnosisMessageIsAppendedToExistingSession(@TempDir Path dir) {
+        System.setProperty("harness.data.dir", dir.toString());
+        var sessions = new ChatSessionStore(false);
+        String sid = sessions.getOrCreateSession("local");
+        sessions.addMessage(sid, ChatMessage.user("诊断 600519"));
+        var agent = agent(sessions, null);
+
+        assertTrue(agent.appendAsyncDiagnosisMessage(sid, "📄 后台诊断完成\n- 决策: HOLD"));
+        var msgs = sessions.getMessages(sid);
+        assertEquals(2, msgs.size());
+        assertEquals(ChatMessage.Role.ASSISTANT, msgs.get(1).role());
+        assertTrue(msgs.get(1).content().contains("后台诊断完成"));
+        assertFalse(agent.appendAsyncDiagnosisMessage("no-such-session", "x"),
+            "不存在的会话不得写出幽灵消息");
+    }
 }

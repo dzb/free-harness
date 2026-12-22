@@ -76,6 +76,30 @@ public final class OpsModule implements ModuleEx {
             }
             @Override public void stop(Container c) { }
         });
+        // 分析层按需预热：重计算入口经 AnalyticsWarmup 回调到本服务；不做定时任务。
+        b.contribute(RuntimeHook.class).add("ops.analytics.warmup", new RuntimeHook() {
+            private volatile java.util.function.Consumer<String> listener;
+            @Override public void start(Container c) {
+                try {
+                    try {
+                        com.jujin.harness.market.analytics.AnalyticsSourceRevision
+                            .ensure(c.get(com.jujin.freeway.db.Database.class));
+                    } catch (RuntimeException e) {
+                        org.slf4j.LoggerFactory.getLogger(OpsModule.class)
+                            .warn("分析层源修订触发器安装失败: {}", e.getMessage());
+                    }
+                    var svc = c.get(AnalyticsExportService.class);
+                    listener = reason -> svc.ensureAnalyticsReady(reason);
+                    com.jujin.harness.market.analytics.AnalyticsWarmup.register(listener);
+                } catch (RuntimeException e) {
+                    org.slf4j.LoggerFactory.getLogger(OpsModule.class)
+                        .warn("分析层按需预热未接线: {}", e.getMessage());
+                }
+            }
+            @Override public void stop(Container c) {
+                com.jujin.harness.market.analytics.AnalyticsWarmup.unregister(listener);
+            }
+        });
 
         var infoRoutes = b.contribute(Route.class);
         infoRoutes.add(Route.get("/api/runtime/description", Description.class));

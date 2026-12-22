@@ -106,6 +106,7 @@ public final class DebateRisk {
                 ctx.put(DiagnosisKeys.risk_stop(stance, round), "");
                 ctx.put(DiagnosisKeys.risk_confidence(stance, round), "low");
             }
+            ctx.put(DiagnosisKeys.error(dagNode), "risk debate round " + (round + 1) + " failed");
             NodeOutput.put(ctx, dagNode, "风险辩论 R" + (round + 1) + " 失败", "neutral");
         }
     }

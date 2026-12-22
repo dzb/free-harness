@@ -28,4 +28,22 @@ class CompletenessGateDegradedTest {
         assertTrue(degraded.contains("降级占位"), degraded);
         assertTrue(degraded.contains("1 项"), degraded);
     }
+
+    @Test
+    void blankIsMissingAndSummaryNamesMissingAndQualityFailures() {
+        var ctx = FlowContext.of();
+        ctx.put(DiagnosisKeys.MODE, PipelineContract.MODE_LIGHT);
+        ctx.put(PipelineContract.DEBATE_ROUNDS_KEY, 0);
+        var expected = PipelineContract.prePmKeys(PipelineContract.MODE_LIGHT, 0);
+        for (String k : expected) ctx.put(k, "内容");
+        String missingKey = expected.iterator().next();
+        ctx.put(missingKey, "   ");
+        ctx.put(DiagnosisKeys.QUALITY_FAILURE_COUNT, 2);
+
+        new CompletenessGate().check(ctx);
+        String summary = NodeOutput.output(ctx, "completeness");
+        assertTrue(summary.contains("缺失: " + missingKey), summary);
+        assertTrue(summary.contains("质量门失败 2/7"), summary);
+        assertFalse(summary.contains("100%"), "空白值必须算缺失而不是完整: " + summary);
+    }
 }

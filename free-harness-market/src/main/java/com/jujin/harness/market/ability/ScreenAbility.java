@@ -5,6 +5,7 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.tool.ToolDef;
 import com.jujin.harness.market.StockQuote;
+import com.jujin.harness.market.analytics.AnalyticsWarmup;
 import com.jujin.harness.market.screener.ScoringSignal;
 import com.jujin.harness.market.screener.StockScreener;
 import com.jujin.harness.market.service.QuoteService;
@@ -302,6 +303,7 @@ public final class ScreenAbility implements Ability {
                                           Double ratio, Integer limit) {
         var c = parseCriteria(criteria, days, minPct, maxPct, ratio);
         if (c == null) return null;
+        AnalyticsWarmup.request("screen");
         int lim = limit == null ? DEFAULT_HTTP_LIMIT
             : Math.max(1, Math.min(MAX_HTTP_LIMIT, limit));
         LocalScreen r;

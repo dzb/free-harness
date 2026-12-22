@@ -24,6 +24,10 @@ _conn_root = None
 _selected_panel_key = None
 _validation_cache: dict[tuple[str, str], str | None] = {}
 
+_REVISION_TABLE = "analytics_source_revision"
+_REVISION_ALIASES = {"trading_calendar": "kline_daily"}
+_OUTPUT_DATASETS = ("factor_panel", "score_cache", "custom_factor_panel", "minute_bars")
+
 
 def reset_cache() -> None:
     """清空校验/面板选择缓存（测试或 manifest 更新后重新校验）。"""
@@ -119,9 +123,9 @@ def _current_output_source_fingerprint(dataset: str):
     return {"rows": str(len(files)), "watermark": latest, "extra": digest}
 
 
-def _current_source_fingerprint(dataset: str):
+def _base_current_source_fingerprint(dataset: str):
     """与 analytics_export.py / Java 读取侧同 SQL：当前 market.db 的源表指纹。"""
-    if dataset in ("factor_panel", "score_cache", "custom_factor_panel", "minute_bars"):
+    if dataset in _OUTPUT_DATASETS:
         return _current_output_source_fingerprint(dataset)
     db = market_db()
     if not db.is_file():
@@ -222,6 +226,43 @@ def _current_source_fingerprint(dataset: str):
         return None
     finally:
         con.close()
+
+
+def _source_revision(dataset: str):
+    """源表 revision（与 exporter/Java 同 schema）；无 revision 表 → None。"""
+    db = market_db()
+    if not db.is_file():
+        return None
+    try:
+        con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                           (_REVISION_TABLE,)).fetchone() is None:
+                return None
+            key = _REVISION_ALIASES.get(dataset, dataset)
+            row = con.execute(
+                "SELECT revision FROM " + _REVISION_TABLE + " WHERE dataset=?", (key,)
+            ).fetchone()
+            return str(row[0]) if row is not None else "0"
+        finally:
+            con.close()
+    except Exception:
+        return None
+
+
+def _current_source_fingerprint(dataset: str):
+    """基础聚合指纹 + 源表 revision（触发器兜底 in-place 写入）。"""
+    if dataset in _OUTPUT_DATASETS:
+        return _current_output_source_fingerprint(dataset)
+    fp = _base_current_source_fingerprint(dataset)
+    if fp is None:
+        return None
+    rev = _source_revision(dataset)
+    if rev is None:
+        return fp
+    out = dict(fp)
+    out["extra"] = ((out.get("extra") or "") + "|rev=" + rev)
+    return out
 
 
 def _sha256_file(path: Path) -> str:

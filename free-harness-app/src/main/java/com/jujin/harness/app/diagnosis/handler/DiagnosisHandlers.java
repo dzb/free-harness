@@ -29,6 +29,58 @@ public final class DiagnosisHandlers {
 
     private DiagnosisHandlers() {}
 
+    /** POST /api/analysis/{code}/cancel — 取消该代码在途诊断（可选 ?mode=light|full|quick）。 */
+    public static final class CancelDiagnosis implements RouteHandler {
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            String code = com.jujin.harness.market.TickerNormalizer.normalize(
+                pathVar(ctx, "code"), Market.CN);
+            if (code.isEmpty()) {
+                ctx.sendJson(400, Map.of("error", "无法识别的股票代码"));
+                return;
+            }
+            String rawMode = queryParam(ctx, "mode");
+            String mode = rawMode == null || rawMode.isBlank() ? null : rawMode.strip().toLowerCase();
+            if (mode != null && !List.of("quick", "light", "full", "pm-loop").contains(mode)) {
+                ctx.sendJson(400, Map.of("error", "mode 只能是 quick|light|full"));
+                return;
+            }
+            var cancelled = com.jujin.harness.diagnosis.DiagnosisProgressRegistry
+                .cancelForCode(code, mode);
+            if (cancelled.isEmpty()) {
+                ctx.sendJson(200, Map.of("state", "not_running", "code", code));
+                return;
+            }
+            var ids = new ArrayList<String>();
+            for (var r : cancelled) ids.add(r.runId());
+            ctx.sendJson(202, Map.of("state", "cancelling", "code", code, "runIds", ids));
+        }
+    }
+
+    /** GET /api/analysis/{code}/progress — 诊断任务进度快照（只读；最近 3 个 run）。 */
+    public static final class GetDiagnosisProgress implements RouteHandler {
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            String code = com.jujin.harness.market.TickerNormalizer.normalize(
+                pathVar(ctx, "code"), Market.CN);
+            if (code.isEmpty()) {
+                ctx.sendJson(400, Map.of("error", "无法识别的股票代码"));
+                return;
+            }
+            var runs = com.jujin.harness.diagnosis.DiagnosisProgressRegistry.runsForCode(code);
+            var list = new ArrayList<Map<String, Object>>();
+            boolean active = false;
+            for (int i = 0; i < runs.size() && i < 3; i++) {
+                var r = runs.get(i);
+                if (r.active()) active = true;
+                list.add(r.snapshot());
+            }
+            var m = new LinkedHashMap<String, Object>();
+            m.put("code", code);
+            m.put("active", active);
+            m.put("runs", list);
+            ctx.sendJson(200, m);
+        }
+    }
+
     public static final class Diagnose implements RouteHandler {
         private final DiagnosisGraph graph;
         private final FundamentalsStore finDataStore;

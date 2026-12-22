@@ -34,13 +34,14 @@ public final class CompletenessGate {
         int degraded = 0;
         for (String key : expected) {
             Object v = ctx.get(key);
-            if (v == null) { missing.add(key); continue; }
+            if (v == null || (v instanceof String str && str.isBlank())) {
+                missing.add(key);
+                continue;
+            }
             // 存在但为占位文案 → "降级"而非"完整"（审计 6：旧实现一次 deepLlm 全挂
             // 仍可报 100% — 占位文本是合法值但代表可用性故障，必须可分辨）
             String sv = String.valueOf(v);
-            if (sv.contains("辩论失败") || sv.contains("评估失败")
-                    || sv.contains("分析失败") || sv.contains("暂不可用")
-                    || "无分析".equals(sv)) {
+            if (DegradedSignals.isDegradedText(sv)) {
                 degraded++;
             }
         }
@@ -49,14 +50,24 @@ public final class CompletenessGate {
         double completeness = expected.isEmpty() ? 100.0
             : present * 100.0 / expected.size();
 
-        String summary = degraded > 0
-            ? String.format("[%s] 管线完整性: %d/%d (%.0f%%, %d 项降级占位)",
-                mode, present, expected.size(), completeness, degraded)
-            : String.format("[%s] 管线完整性: %d/%d (%.0f%%)",
-                mode, present, expected.size(), completeness);
+        StringBuilder summary = new StringBuilder(String.format(
+            "[%s] 管线完整性: %d/%d (%.0f%%)",
+            mode, present, expected.size(), completeness));
+        if (degraded > 0) summary.append("，").append(degraded).append(" 项降级占位");
+        Object qv = ctx.get(DiagnosisKeys.QUALITY_FAILURE_COUNT);
+        if (qv instanceof Number qn && qn.intValue() > 0) {
+            summary.append("；质量门失败 ").append(qn.intValue()).append("/7");
+        }
+        if (!missing.isEmpty()) {
+            // PM 需要知道具体缺什么，而不只是一个数字/百分比。
+            summary.append("；缺失: ").append(String.join(", ",
+                missing.subList(0, Math.min(8, missing.size()))));
+            if (missing.size() > 8) summary.append(" 等").append(missing.size()).append("项");
+        }
         String sentiment = completeness >= 90 ? "bullish"
             : completeness >= 70 ? "neutral" : "bearish";
-        NodeOutput.put(ctx, com.jujin.harness.diagnosis.role.RoleCatalog.NODE_COMPLETENESS, summary, sentiment);
+        NodeOutput.put(ctx, com.jujin.harness.diagnosis.role.RoleCatalog.NODE_COMPLETENESS,
+            summary.toString(), sentiment);
 
         if (!missing.isEmpty()) {
             LOG.warn("[{}] {} 管线信息缺失 {}/{}: {}", code, mode, missing.size(),

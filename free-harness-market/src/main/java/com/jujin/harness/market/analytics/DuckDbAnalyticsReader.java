@@ -83,7 +83,8 @@ public final class DuckDbAnalyticsReader {
         "kline_daily", "kline_index", "factor_daily", "kline_weekly", "kline_monthly",
         "fin_data_versions", "corporate_events", "stock_master", "stock_enrichment",
         "stock_industry_history", "universe_history", "trading_calendar",
-        "factor_panel", "score_cache", "custom_factor_panel", "minute_bars");
+        "factor_panel", "score_cache", "custom_factor_panel", "minute_bars",
+        "macro_series", "research_reports");
     private static final AnalyticsMetrics METRICS = new AnalyticsMetrics();
 
     private static final class DatasetMetrics {
@@ -792,8 +793,18 @@ public final class DuckDbAnalyticsReader {
         }
     }
 
-    /** 当前源数据指纹（表数据走 market.db SQL；输出型数据集走 outputs 文件清单，与导出器一致）。 */
+    /** 当前源数据指纹：基础聚合 + 源表修订号（触发器维护，能发现聚合看不出的 in-place 写入）。 */
     private Fp currentSourceFingerprint(String dataset) {
+        Fp fp = baseSourceFingerprint(dataset);
+        if (fp == null || isOutputDataset(dataset)) return fp;
+        String rev = AnalyticsSourceRevision.revision(sourceDb, dataset);
+        if (rev == null) return fp;   // 旧库/测试未安装 revision 表：保持旧指纹
+        return new Fp(fp.rows(), fp.watermark(),
+            AnalyticsSourceRevision.appendToExtra(fp.extra(), rev));
+    }
+
+    /** 当前源数据基础指纹（表数据走 market.db SQL；输出型数据集走 outputs 文件清单）。 */
+    private Fp baseSourceFingerprint(String dataset) {
         if (isOutputDataset(dataset)) {
             return currentOutputFingerprint(dataset);
         }

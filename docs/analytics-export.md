@@ -322,6 +322,18 @@ Parquet（写接口、账本、运维元数据仍走 SQLite；读取失败自动
     `watermark`=最新日期、`extra`=按相对路径排序的 `rel|size|mtime_ns` 的 SHA-256）；
     输出/源目录缺失时视为无法校验（保持可用），
     目录存在但文件增删改则判定 stale。Java/Python 使用同一算法。
+- **源表修订号（revision，补聚合指纹盲区）**：`market.db` 新增
+  `analytics_source_revision(dataset PRIMARY KEY, revision INTEGER)`，由
+  `AnalyticsSourceRevision.ensure(db)` / exporter 的 `_ensure_revision_tracking(db)`
+  幂等安装。对 13 张源表（kline_daily / kline_weekly / kline_monthly / kline_index /
+  factor_daily / fin_data_versions / corporate_events / stock_master / stock_enrichment /
+  stock_industry_history / universe_history / macro_series / research_reports）各装
+  INSERT/UPDATE/DELETE 触发器；任何写入都会把该 dataset 的 revision +1（同日期改
+  `universe_history.name/is_st` 这类聚合指纹看不出的 in-place 写入也会被发现）。
+  读取/导出侧在 `sourceFingerprint.extra` 末尾追加 `|rev=<n>`（`trading_calendar`
+  复用 `kline_daily` 的 revision）；输出型数据集不追加（仍用文件清单 size/mtime 指纹）。
+  旧 manifest 无 `|rev=` 时与当前指纹不相等 → auto 判 stale 一次；
+  revision 表不存在（旧库/未装触发器的单测夹具）时不追加，保持旧行为。
 - 读取侧（Java `DuckDbAnalyticsReader` 经 Store 传入 `Database`；Python `analytics_read.py`）
   在 manifest 校验后比较当前 `market.db` 指纹：
   - `analytics.duckdb.enabled=auto`（默认）：指纹不一致 → 数据集判定 stale，记录 WARN
@@ -491,3 +503,52 @@ python scripts/analytics_export.py --full                  # 强制全量重建
 ```
 
 真实库（2.1 GB）`kline_daily + factor_daily` 实测：首次全量 22.2s → 无变化增量 2.0s（全部 skip）→ 追加 2026-12-07 一条 K 线后仅重导 `year=2026` 分区 8.6s。
+
+## 按需预热与 Python 运行时自举（2026-12-22）
+
+不做每日调度任务、不做启动预热、不做定时 watchdog；只在重计算入口真正用到分析层时检查一次。
+
+### 入口
+
+以下入口调用 `AnalyticsWarmup.request(reason)`（app 装配时经 OpsModule RuntimeHook 注册的回调
+转给 `AnalyticsExportService.ensureAnalyticsReady`）：
+
+- 回测：`BacktestRunService.executePinned`（同步回测 / 回测 job / 多策略共用路径）
+- 批量评分：`BatchDiagnosisService.run`
+- 因子运行：`MarketFactorDataProvider.prefetch`（仅达到 `factor.run.prefetchMinCodes` 阈值的大批量预取）
+- 全市场筛选：`ScreenAbility.screenJson`（`/api/screen` 与 screen 工具共用）
+
+未走这些入口的读取（如普通行情查询）不会主动触发预热；没有 manifest 时照旧回退 SQLite。
+
+### 检查与触发
+
+- `ensureAnalyticsReady(reason)`：manifest 缺失/无效 → 触发全量导出；manifest 有效但
+  `freshnessReport()` 有 `state=stale` 的数据集 → 只触发这些数据集（`--datasets`）。
+- 触发后立即返回，本次请求走 SQLite 不等待。导出完成后 reader 自动 reload manifest，
+  后续读取（无需重启）走 Parquet。
+- 检查结果有 `analytics.automation.checkTtlSeconds`（默认 30s）TTL；导出失败后
+  `analytics.automation.failureBackoffSeconds`（默认 300s）内不重复启动；同一时刻单飞。
+- `analytics.automation.enabled` 默认 true，设 false/0/off 关闭。
+- 导出仍复用原有单飞（运行中重复触发 409）、`MaintenanceGuard.withLease`、超时/退出码处理。
+- 状态：`GET /api/analytics/status` 的 `automation` 节点（lastEnsureAt/lastEnsureReason/
+  lastEnsureOutcome/lastTriggerAt/lastSuccessAt/lastFailureAt 等）与 `pythonRuntime` 节点。
+- **边界**：聚合指纹的 in-place 盲区已由 `analytics_source_revision` 触发器 + `|rev=`
+  兜底（含 `universe_history` 同日覆盖）；源库/源表缺失时仍按既有契约保持“无法比对→可用”
+  （支持仅保留分析层的拷贝场景），未改为 fail-closed。
+
+### Python 运行时自举
+
+用户只需要装 Python 3（不需要手动 pip install）：
+
+1. 依次探测配置的 `analytics.export.python`（或 `ANALYTICS_EXPORT_PYTHON`）→ 平台默认
+   `python3` / `python` / `py`；已能 `import duckdb` 就直接用。
+2. 缺 duckdb 时在 `<appDataDir>/analytics/venv` 建 venv，并
+   `<venv>/bin/python -m pip install -r scripts/requirements-analytics.txt`（缺文件则装
+   `duckdb>=2.0,<3`）；已有可用 venv 优先复用。
+3. 离线：`-Danalytics.export.wheelhouse=<dir>` 或 `ANALYTICS_EXPORT_WHEELHOUSE`，或把 wheel
+   放在 requirements 同目录的 `wheels/` / analytics 同级 `wheels/`，会自动改用
+   `--no-index --find-links`。
+4. 失败（无 Python、pip/venv 失败、无网络）：后台 job 记录 failed + 原因，自动退避，
+   主流程继续 SQLite，不阻塞请求。状态见 `/api/analytics/status` 的 `pythonRuntime`。
+
+自举只作用于导出进程，不需要修改用户全局 Python 环境。

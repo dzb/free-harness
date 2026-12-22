@@ -151,8 +151,10 @@ SSE 进度事件照旧（`ResearchOrchestrationAbility` 合成事件模式）。
 
 | 工具 | 所在能力组 | 用途 | 谁的工具面里有 |
 |---|---|---|---|
-| `get_latest_diagnosis` | diagnosis-history | 读**已缓存**的诊断（不发起新诊断）；该代码有诊断在跑时返回 `{state:"running", startedAt, elapsedMs}` | chat / 诊断内部 |
-| `run_diagnosis` | diagnosis-run | **发起新诊断**（`{code?, name?, depth?: quick\|light\|full, waitSeconds?: 0–60}`）。**异步优先：发起后立即返回 `{state:"running", …}`**（light 实测 2–5 分钟）；`waitSeconds>0` 时最多等这么多秒，拿到就返回精简结果 + `report_url`；同码在跑直接返回「进行中」不重复发起；完成后经 `diagnosis.done` 事件通知（TUI 下一轮输入前打印一行，WebUI 走 SSE） | **仅 chat** |
+| `get_latest_diagnosis` | diagnosis-history | 读**已缓存**的诊断（不发起新诊断）；该代码有诊断在跑时返回 `{state:"running", progress:[…], previous?}`（进度 + 上一次可用结论）；最近一次尝试 failed/cancelled（60 分钟内）时返回 `lastAttempt` + `previous` | chat / 诊断内部 |
+| `get_diagnosis_progress` | diagnosis-history | 只读查诊断任务进度：`runs[].currentNode / completedNodes / nodeCount / nodes[].elapsedMs / percent / timeoutMs / remainingMs / cancelRequested / error`（进程内快照，只保留最近 3 个 run；当前节点来自 DAG 的 `DiagnosisInterceptor` 事件） | chat |
+| `run_diagnosis` | diagnosis-run | **发起新诊断**（`{code?, name?, depth?: quick\|light\|full, waitSeconds?: 0–60}`）。**异步优先：发起后立即返回 `{state:"running", timeoutMs:…}`**（full 通常更慢；硬预算 `DIAGNOSIS_TIMEOUT_MINUTES` 默认 25 分钟）；`waitSeconds>0` 时最多等这么多秒，拿到就返回精简结果 + `report_url`；返回 running 后 DAG 成功/失败会自动在发起会话追加一条助手消息（`DiagnosisChatNotifier`，同步拿到结果不重复；会话正忙短暂等待后写入）；同 (code,style,mode) 在跑返回 `state:running` + `inFlight[]` 实际 mode/style（不同 depth 可并行）；进度用 `get_diagnosis_progress`，取消用 `cancel_diagnosis`；完成后经 `diagnosis.done` 事件通知（TUI 下一轮输入前打印一行，WebUI 走 SSE） | **仅 chat** |
+| `cancel_diagnosis` | diagnosis-run | 取消该代码在途诊断（`{code, mode?}`）；置 cancel → 中断 run 线程 → DAG 节点边界 stop；异步生效，随后状态见 `get_diagnosis_progress.cancelRequested/state`。HTTP 对应 `POST /api/analysis/{code}/cancel?mode=` | chat |
 | `ask_analyst` | orchestration | 诊断内部向 7 位分析师追问 | 诊断内部 |
 | `screen_stocks` | screen | 全市场筛选（`{criteria?=maGoldenCross, market?=CN, limit?=10(≤20)}`）。**全市场快照，单次 2–5 秒**；结果进程内缓存 60s；只返回命中前 limit 只。**`source`**：`live`（实时快照）/ `local`（实时为空时回退本地 `kline_daily` 最近 30 个交易日自算 MA 金叉，缓存 30s，文本注明「基于本地最近收盘（YYYY-MM-DD）」） | chat |
 | `get_sentiment` | portfolio-sentiment | 自选股情绪（`{market?=CN, account?=default}`）：偏多/偏空/中性 + `missingDiag`（未诊断只数）。**基于已有诊断，不触发新诊断** | chat |

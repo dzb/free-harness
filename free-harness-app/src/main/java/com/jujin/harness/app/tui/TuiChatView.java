@@ -6,6 +6,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
+import java.util.List;
 
 import org.jline.terminal.Terminal;
 import org.jline.utils.AttributedStringBuilder;
@@ -358,8 +359,8 @@ final class TuiChatView {
                             // 只有 result 正文与已流式输出完全一致才跳过重渲：
                             // 不一致（例如正文只在 result 里给）宁可重复一次，也不能把答案吞掉
                             String finalText = TuiJson.str(data, "text").strip();
-                            boolean alreadyShown = textStreamed && !finalText.isEmpty()
-                                && finalText.equals(streamedAll.toString().strip());
+                            boolean alreadyShown = textStreamed
+                                && alreadyStreamed(finalText, streamedAll.toString());
                             resultHandler.handle(data, terminal, alreadyShown);
                             if (deferApprovalResult) state.setDecisionStreamRendered(true);
                         }
@@ -387,6 +388,25 @@ final class TuiChatView {
         }
         if (deltaPrinted) TuiTerminal.println(terminal, TuiMain.R);   // 流未以 result 结束也要收口
         return finalData;
+    }
+
+    /**
+     * 最终正文是否已经完全由 TEXT_DELTA 渲过。
+     *
+     * <p>HITL 审批续跑的最终 response 会在模型原文前加
+     * {@code 📝 已按你的批准执行。} / {@code ⏭ 已按你的决定跳过本次工具调用。} 状态前缀，
+     * 而续流 delta 只有模型原文——不能直接 equals，否则会把整段回答再渲染一遍。
+     */
+    static boolean alreadyStreamed(String finalText, String streamedText) {
+        String f = finalText == null ? "" : finalText.strip();
+        String s = streamedText == null ? "" : streamedText.strip();
+        if (f.isEmpty() || s.isEmpty()) return false;
+        if (f.equals(s)) return true;
+        for (String prefix : List.of(
+                "📝 已按你的批准执行。\n\n", "⏭ 已按你的决定跳过本次工具调用。\n\n")) {
+            if (f.equals((prefix + s).strip())) return true;
+        }
+        return false;
     }
 
 

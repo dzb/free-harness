@@ -300,6 +300,35 @@ class DiagnosisPipelineContractTest {
             PipelineContract.clampDebateRounds(99));
     }
 
+    /**
+     * Exclusive gateway picks the first matching link in JSON order. light 在全局
+     * debate_rounds>0 时仍有两条条件为真的出边（light→observer 与 debate_rounds>=1），
+     * 当前正确性依赖 light 那条排在前面。这个顺序不能被无意改掉。
+     */
+    @Test
+    void exclusiveModeGatewayFirstMatchKeepsLightOutOfDebate() throws Exception {
+        JsonObject root = JsonUtils.parseObject(readGraphText());
+        var links = root.getArray("links");
+        for (var probe : List.<Object[]>of(
+                new Object[]{"light", 2, "observer"},
+                new Object[]{"full", 2, "debate_bull_0"})) {
+            String mode = (String) probe[0];
+            int rounds = (Integer) probe[1];
+            String first = null;
+            for (int i = 0; i < links.size(); i++) {
+                var link = links.getObject(i);
+                if (!"mode_gate_1".equals(link.getString("from"))) continue;
+                String when = link.getString("when");
+                if (when == null || conditionSatisfied(when, mode, rounds)) {
+                    first = link.getString("to");
+                    break;
+                }
+            }
+            assertEquals(probe[2], first,
+                "mode_gate_1 first matching link for " + mode + "/" + rounds);
+        }
+    }
+
     @Test
     void completenessExpectationsFollowTheConfiguredRounds() {
         // A 2-round run must not be asked for round-3/4 keys.

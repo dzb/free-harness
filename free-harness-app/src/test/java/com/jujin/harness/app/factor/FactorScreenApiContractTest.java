@@ -196,7 +196,7 @@ class FactorScreenApiContractTest {
                 .resolve(com.jujin.harness.app.chat.ChatAgent.SPEC,
                     Ability.Bindings.of(Map.of("market", com.jujin.harness.market.Market.CN,
                         "account", "default", "userId", "e3-face")));
-            assertEquals(89, face.tools().size());
+            assertEquals(91, face.tools().size());
         } finally {
             if (app != null) app.close();
             if (dbs != null) dbs.close();
@@ -407,7 +407,7 @@ class FactorScreenApiContractTest {
                 .resolve(com.jujin.harness.app.chat.ChatAgent.SPEC,
                     Ability.Bindings.of(Map.of("market", com.jujin.harness.market.Market.CN,
                         "account", "default", "userId", "e3-face")));
-            assertEquals(89, face.tools().size());
+            assertEquals(91, face.tools().size());
         } finally {
             if (app != null) app.close();
             if (dbs != null) dbs.close();

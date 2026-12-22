@@ -145,6 +145,8 @@ public final class MarketFactorDataProvider implements FactorDataProvider {
     public void prefetch(List<String> codes) {
         if (codes == null || codes.size() < prefetchMinCodes()
                 || rangeStart == null || rangeEnd == null) return;
+        // 分析层按需预热：只有进入大批量预取的因子运行才触发（小样本继续逐码懒加载）。
+        com.jujin.harness.market.analytics.AnalyticsWarmup.request("factor-run");
         var wanted = new LinkedHashSet<String>(codes);
         LocalDate from = rangeStart.minusDays(lookbackDays);
         LocalDate to = rangeEnd;

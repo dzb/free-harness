@@ -80,6 +80,7 @@ public final class BatchDiagnosisService {
                 : new BatchRunStatus(com.jujin.harness.market.TimeUtils.nowCn(), "idle", 0, 0, List.of(), Map.of());
         }
         cancelled = false;
+        com.jujin.harness.market.analytics.AnalyticsWarmup.request("batch-score");
         try {
             return com.jujin.harness.app.ops.MaintenanceGuard.withLease("batch-score", this::executeRun);
         } catch (com.jujin.harness.app.ops.MaintenanceGuard.MaintenanceRejectedException e) {

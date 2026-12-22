@@ -81,6 +81,7 @@ cd free-harness-app && jeno run
 | `DIAGNOSIS_DEBATE_COMPRESS` | 辩论压缩开关(也可写 config.json 嵌套 `diagnosis.debateCompress`) | `false` |
 | `DIAGNOSIS_DEBATE_ROUNDS` | 多空辩论轮数 (0-4；0=辩论与中立裁判整段关闭，图中已定义全部轮次并按此路由；observer/风险轮不受影响) | `0` |
 | `DIAGNOSIS_TOKEN_BUDGET` | 单次诊断 token 预算上限（0=不限；超限终止当前 run 不落缓存。agent 模式必设） | `0` |
+| `DIAGNOSIS_QUALITY_ABORT_FAILURES` | `quality_gate` 硬检查失败的报告数达到该值即中止整跑（`ctx.stop()` + `error_quality_gate` → fatalError）；1–7，越界钳制 | `4` |
 | `DIAGNOSIS_MODE`（仅 `-D`/环境变量生效——裸 sysprop 读取，不经 config.json/application.*） | 诊股模式：`light`/`full`（固定 DAG）/ `agent`（自由循环 opt-in——manager 节点切 TaskContract 驱动 + maxTurns=8；DAG 骨架仍跑） | `light` |
 | `WEB_TOOLS_ENABLED` | web_search/web_fetch 工具总开关。**三态**：显式 `true`/`false` 优先（尊重已有实例的显式意图，如显式 `false` 不会被配 key 覆盖）；**从没设过** → 跟随是否有 `SEARCH_API_KEY`：有 key = 开、无 key = 关。`GET /api/setup` 的 `webTools.source` 回 `explicit`（显式）/ `auto-key`（跟随 key） | 未设置（跟随 key） |
 | `WEB_SEARCH_BACKENDS` | 搜索后端链（逗号序）：`deepseek`,`ddg`，凭据缺失自动跳过 | `deepseek,ddg` |

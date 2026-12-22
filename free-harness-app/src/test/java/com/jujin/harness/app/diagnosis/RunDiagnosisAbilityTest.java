@@ -1,6 +1,8 @@
 package com.jujin.harness.app.diagnosis;
 
+import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.diagnosis.DiagnosisInFlight;
+import com.jujin.harness.diagnosis.DiagnosisProgressRegistry;
 import com.jujin.harness.diagnosis.DiagnosisResult;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockIdentity;
@@ -162,6 +164,62 @@ class RunDiagnosisAbilityTest {
     }
 
     @Test
+    void inFlightPayloadReportsActualRunningModeNotRequestedMode() {
+        var a = ability(null);
+        DiagnosisInFlight.begin("CN", "600519", "momentum", "full");
+        try {
+            var json = a.inFlightPayload("600519", "贵州茅台", "light");
+            var o = JsonUtils.parseObject(json);
+            assertEquals("light", o.getString("requestedMode"));
+            var list = o.getArray("inFlight");
+            assertEquals(1, list.size());
+            assertEquals("full", list.getObject(0).getString("mode"));
+            assertEquals("momentum", list.getObject(0).getString("style"));
+            assertTrue(o.getLong("timeoutMs") > 0);
+        } finally {
+            DiagnosisInFlight.end("CN", "600519", "momentum", "full");
+        }
+    }
+
+    @Test
+    void differentDepthIsNotBlockedByTheFastPrecheck() {
+        DiagnosisInFlight.begin("CN", "600519", "momentum", "full");
+        try {
+            assertFalse(RunDiagnosisAbility.sameKeyActive("600519", "light"),
+                "full 在途时 light 应允许启动（与 DiagnosisRunService 的 key 合同一致）");
+            assertTrue(RunDiagnosisAbility.sameKeyActive("600519", "full"),
+                "同 (style,mode) 的重复提交才应被快速挡回");
+        } finally {
+            DiagnosisInFlight.end("CN", "600519", "momentum", "full");
+        }
+    }
+
+    @Test
+    void runningPayloadCarriesBudgetAndProgressHint() {
+        var a = ability(null);
+        var o = JsonUtils.parseObject(a.runningPayload("600519", "贵州茅台", "full", null));
+        assertEquals("running", o.getString("state"));
+        assertTrue(o.getLong("timeoutMs") > 0);
+        assertTrue(o.getString("hint").contains("get_diagnosis_progress"));
+    }
+
+    @Test
+    void cancelDiagnosisToolRequestsCancelForActiveRun() throws Exception {
+        var a = ability(null);
+        var run = DiagnosisProgressRegistry.begin("CN", "600519", "momentum", "full", 60_000L);
+        try {
+            var def = a.tools(null).stream()
+                .filter(d -> d.name().equals("cancel_diagnosis")).findFirst().orElseThrow();
+            var out = def.execute(JsonUtils.parseObject("{\"code\":\"600519\"}"));
+            assertTrue(out.contains("cancelling"), out);
+            assertEquals("cancelling", run.state());
+            assertTrue(run.cancelRequested());
+        } finally {
+            DiagnosisProgressRegistry.resetForTests();
+        }
+    }
+
+    @Test
     void inFlightRegistryTracksPerCode() {
         assertFalse(DiagnosisInFlight.inFlightFor("CN", "000001"));
         assertTrue(DiagnosisInFlight.begin("CN", "000001", "trend", "light"));
@@ -184,5 +242,42 @@ class RunDiagnosisAbilityTest {
         assertTrue(run.inputSchema().contains("\"depth\""), "depth 参数要暴露");
         assertTrue(run.inputSchema().contains("\"name\""), "name 参数要暴露");
         assertTrue(run.inputSchema().contains("\"waitSeconds\""), "waitSeconds 参数要暴露");
+    }
+
+    @Test
+    void completionMessageShowsSuccessAndFailure() {
+        var success = result(DiagnosisResult.Decision.HOLD, new BigDecimal("0.72"),
+            new BigDecimal("15"), "估值合理，等待信号", "现金流稳", "跌破支撑则失效");
+        var ok = RunDiagnosisAbility.completionMessage("600519", "贵州茅台", "full", 12345,
+            new DiagnosisRunService.Outcome(java.util.Optional.empty(), success), null);
+        assertTrue(ok.contains("后台诊断完成"), ok);
+        assertTrue(ok.contains("full"), ok);
+        assertTrue(ok.contains("HOLD"), ok);
+        assertTrue(ok.contains("600519"), ok);
+        String fail = RunDiagnosisAbility.completionMessage("600519", "贵州茅台", "full", 12345,
+            null, new java.io.IOException("request timed out"));
+        assertTrue(fail.contains("后台诊断失败"), fail);
+        assertTrue(fail.contains("request timed out"), fail);
+    }
+
+    @Test
+    void completionNoticeIsPostedAfterAsyncFutureCompletes() {
+        var captured = new java.util.concurrent.atomic.AtomicReference<String>();
+        DiagnosisChatNotifier notifier = (sessionId, text) -> {
+            captured.set(sessionId + "\n" + text);
+            return true;
+        };
+        var a = new RunDiagnosisAbility(null, null, new DiagnosisEventFeed(), null, null, null, notifier);
+        var f = new java.util.concurrent.CompletableFuture<DiagnosisRunService.Outcome>();
+        a.notifyCompletionWhenDone(f, "sess-1", "600519", "贵州茅台", "full",
+            System.currentTimeMillis() - 2000);
+        assertNull(captured.get(), "未完成前不得提前写助手消息");
+        var r = result(DiagnosisResult.Decision.BUY, new BigDecimal("0.8"),
+            new BigDecimal("30"), "趋势确认", "量价", "破位失效");
+        f.complete(new DiagnosisRunService.Outcome(java.util.Optional.empty(), r));
+        assertNotNull(captured.get());
+        assertTrue(captured.get().startsWith("sess-1\n"), captured.get());
+        assertTrue(captured.get().contains("后台诊断完成"), captured.get());
+        assertTrue(captured.get().contains("BUY"), captured.get());
     }
 }

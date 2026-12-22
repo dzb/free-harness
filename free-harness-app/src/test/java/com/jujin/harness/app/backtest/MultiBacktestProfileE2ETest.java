@@ -1111,7 +1111,7 @@ class MultiBacktestProfileE2ETest {
                 .resolve(com.jujin.harness.app.chat.ChatAgent.SPEC,
                     com.jujin.harness.agent.ability.Ability.Bindings.of(Map.of(
                         "market", Market.CN, "account", "default", "userId", "e5c4-face")));
-            assertEquals(89, face.tools().size(), "chat 工具面仍应 89");
+            assertEquals(91, face.tools().size(), "chat 工具面仍应 91");
         } finally {
             if (app != null) app.close();
             if (dbs != null) dbs.close();

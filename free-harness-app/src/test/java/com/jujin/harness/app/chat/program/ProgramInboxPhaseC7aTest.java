@@ -329,7 +329,7 @@ class ProgramInboxPhaseC7aTest {
             var abilities = app.get(AbilityRegistry.class);
             var face = abilities.resolve(ChatAgent.SPEC, Ability.Bindings.of(Map.of(
                 "sessionId", sid, "account", "default")));
-            assertEquals(89, face.tools().size(), "C7a 基线工具面（E1 后为 85）");
+            assertEquals(91, face.tools().size(), "C7a 基线工具面（E1 后为 85）");
         } finally {
             if (app != null) app.close();
             if (appDbs != null) appDbs.close();

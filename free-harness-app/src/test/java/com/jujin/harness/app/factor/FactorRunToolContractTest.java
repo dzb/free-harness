@@ -213,7 +213,7 @@ class FactorRunToolContractTest {
                     Ability.Bindings.of(Map.of("market", com.jujin.harness.market.Market.CN,
                         "account", "default", "userId", "e2-face")));
             var names = face.tools().stream().map(ToolDef::name).toList();
-            assertEquals(89, names.size(), "chat 工具面变化: " + names);
+            assertEquals(91, names.size(), "chat 工具面变化: " + names);
             assertTrue(names.containsAll(List.of("factor_run", "factor_run_status",
                 "factor_run_cancel", "screen_factor")), names.toString());
         } finally {

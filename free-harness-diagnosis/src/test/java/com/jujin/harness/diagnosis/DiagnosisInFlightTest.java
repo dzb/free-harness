@@ -48,4 +48,21 @@ class DiagnosisInFlightTest {
         assertEquals(1, winners.get(), "同 key 并发 begin 只能有一个成功");
         DiagnosisInFlight.end(key);
     }
+
+    @Test
+    void activeForShowsEachModeAndItsOwnStartTime() {
+        assertTrue(DiagnosisInFlight.begin("CN", "300750", "momentum", "full"));
+        assertTrue(DiagnosisInFlight.begin("CN", "300750", "momentum", "light"));
+        try {
+            var active = DiagnosisInFlight.activeFor("CN", "300750");
+            assertEquals(2, active.size(), "同码不同 mode 应各自在途");
+            assertEquals(java.util.Set.of("full", "light"),
+                active.stream().map(DiagnosisInFlight.Active::mode)
+                    .collect(java.util.stream.Collectors.toSet()));
+            assertTrue(active.stream().allMatch(a -> a.startedAtMs() > 0));
+        } finally {
+            DiagnosisInFlight.end("CN", "300750", "momentum", "full");
+            DiagnosisInFlight.end("CN", "300750", "momentum", "light");
+        }
+    }
 }

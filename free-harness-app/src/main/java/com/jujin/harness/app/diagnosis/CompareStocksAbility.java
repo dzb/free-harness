@@ -192,7 +192,7 @@ public final class CompareStocksAbility implements Ability {
         if (!missing.isEmpty()) {
             sb.append(",\"hint\":\"").append(fresh
                 ? "compare_diagnoses 只读、不发起诊断——请对上面 running 里的股票逐只调用 run_diagnosis"
-                    + "（异步约 2–5 分钟，不阻塞），完成后用 get_latest_diagnosis 查"
+                    + "（异步、通常数分钟，full 可能更久，不阻塞），完成后用 get_latest_diagnosis 查"
                 : "有 " + missing.size() + " 只没有历史诊断，可用 run_diagnosis 补")
               .append('"');
         }

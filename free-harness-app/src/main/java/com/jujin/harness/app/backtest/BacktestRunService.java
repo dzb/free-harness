@@ -315,6 +315,8 @@ public final class BacktestRunService {
 
     /** 包可见：供多策略复用已 pin 的画像快照；usage 由调用方在结果落盘成功后登记。 */
     BacktestResult executePinned(Map<String, Object> p, PinnedProfile pinned) throws Exception {
+        // 分析层按需预热：重计算入口才检查/触发（无定时任务）；本次先走 SQLite，不等待。
+        com.jujin.harness.market.analytics.AnalyticsWarmup.request("backtest");
         if (p != null && str(p, "strategySpecId", null) != null) {
             if (pinned != null) {
                 throw new IllegalArgumentException("strategySpecId 不能与已解析 profile 同时使用");

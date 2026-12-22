@@ -420,6 +420,40 @@ class AnalyticsExportTest(unittest.TestCase):
         self.assertNotIn("unchanged", p6.stdout)
         self.assertNotEqual(before_full, k23.stat().st_mtime_ns, "--full 应重写分区")
 
+    def test_same_day_universe_overwrite_detected_by_source_revision(self):
+        """UPDATE 同一行（行数/最大日期不变）也要被 revision 看见并重导出。"""
+        out = self.root / "analytics_revision"
+        args = ("--out", str(out), "--datasets", "universe_history")
+        p1 = self.run_export(*args)
+        self.assertEqual(p1.returncode, 0, p1.stderr)
+        dm_path = out / "_manifest" / "universe_history.json"
+        m1 = json.loads(dm_path.read_text(encoding="utf-8"))
+        fp1 = m1["sourceFingerprint"]
+        self.assertTrue(fp1["extra"].endswith("|rev=0"), fp1)
+
+        con = sqlite3.connect(self.app / "market.db")
+        con.execute("UPDATE universe_history SET name=? WHERE trade_date=? AND code=?",
+                    ("贵州茅台酒股份有限公司", "2024-01-02", "600519"))
+        con.commit()
+        con.close()
+
+        p2 = self.run_export(*args)
+        self.assertEqual(p2.returncode, 0, p2.stderr)
+        self.assertNotIn("skip universe_history", p2.stdout,
+                         "同日覆盖必须发现（旧指纹 rows/watermark 完全相同）")
+        m2 = json.loads(dm_path.read_text(encoding="utf-8"))
+        fp2 = m2["sourceFingerprint"]
+        self.assertEqual(fp1["rows"], fp2["rows"])
+        self.assertEqual(fp1["watermark"], fp2["watermark"])
+        self.assertNotEqual(fp1["extra"], fp2["extra"])
+        self.assertTrue(fp2["extra"].endswith("|rev=1"), fp2)
+
+        import duckdb
+        parquet = next((out / "universe_history").rglob("*.parquet")).as_posix()
+        names = [r[0] for r in duckdb.connect().execute(
+            f"SELECT name FROM read_parquet('{parquet}')").fetchall()]
+        self.assertIn("贵州茅台酒股份有限公司", names)
+
     def test_output_datasets_freshness_and_exported_nested_columns(self):
         import analytics_read
         import duckdb

@@ -76,6 +76,10 @@ public final class ChatAgent {
     /** 程序通知收件箱（C7a）；可空（测试/嵌入）。clearSession 级联清理。 */
     private final ProgramInboxStore programInbox;
     private final DocumentChunkStore documentChunks;
+
+    /** 可选字段注入（老式单测手工 new ChatAgent 时为 null → 保留 momentum 默认）。 */
+    @com.jujin.freeway.ioc.annotation.Inject
+    private com.jujin.harness.market.store.AccountStore accountStore;
     /** sessions 根（运行旁路日志/附件/块 sidecar 共用；null = 不落盘）。 */
     private final java.nio.file.Path sessionsDir;
     /** 运行旁路 journal 生命周期（B3b 抽出；sessionsDir=null 时全部 no-op）。 */
@@ -100,7 +104,7 @@ public final class ChatAgent {
     private ChatBlockStore blockStore;
 
     /**
-     * Chat = 核心研究面：89 个核心工具（含默认开启的 web_search/web_fetch；开关走
+     * Chat = 核心研究面：91 个核心工具（含默认开启的 web_search/web_fetch；开关走
      * /api/settings/web）+ MCP 元工具。
      *
      * <p>长尾能力（回测标定、数据补采/重建、系统自检、艾古专项、反思/记忆列表）不常驻
@@ -385,6 +389,21 @@ public final class ChatAgent {
                 return response;
             }
 
+            // 2.05 显式「完整/深度诊断」的上下文续句：用户上一句被问“要不要完整诊断”，
+            // 这一句只说“好的，做一次完整的诊断”时没有 code。分类器会因此落
+            // clarification，然后走 LLM+run_diagnosis（默认 light，depth 不保证）。
+            // 若上一轮 assistant 消息恰有一个股票代码，就续上它走正式 DAG 直达路径。
+            if (classification.needsClarification()
+                    && isDeepDiagnosisRequest(userMessage)) {
+                String contextCode = recentAssistantCode(chatMemory.getMessages(sessionId));
+                if (contextCode != null) {
+                    ChatResponse deep = handleDeepDiagnosis(contextCode, determineMarket(contextCode),
+                        sessionId, attachments, account);
+                    rememberAssistant(sessionId, deep);
+                    return deep;
+                }
+            }
+
             // 2.1 批量分析意图（批量分析/批量诊断/全部自选…）→ 普通 agent 循环，
             //     **绝不进 handleRecommendation**：分类器已把它归为 CHAT（在推荐词之前判定），
             //     这里只留日志便于真机核对"确实走的是工具循环"。
@@ -408,7 +427,7 @@ public final class ChatAgent {
                     && classification.intent() == IntentClassifier.Intent.DIAGNOSIS) {
                 String code = (String) classification.entities().get("code");
                 if (code != null && !code.isBlank()) {
-                    ChatResponse deep = handleDeepDiagnosis(code, determineMarket(code), sessionId, attachments);
+                    ChatResponse deep = handleDeepDiagnosis(code, determineMarket(code), sessionId, attachments, account);
                     rememberAssistant(sessionId, deep);
                     return deep;
                 }
@@ -581,6 +600,31 @@ public final class ChatAgent {
             || message.contains("投资计划") || message.contains("仓位建议");
     }
 
+    private static final java.util.regex.Pattern SIX_DIGIT_CODE =
+        java.util.regex.Pattern.compile("(?<!\\d)\\d{6}(?!\\d)");
+
+    /**
+     * 紧邻上一轮 assistant 文本中的唯一 6 位代码；有多个则视为不确定返回 null。
+     * 用于省略主语的“完整诊断”续句，不得从多只股票的对比回答里随便挑一只。
+     */
+    static String recentAssistantCode(List<ChatMessage> messages) {
+        if (messages == null) return null;
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            ChatMessage m = messages.get(i);
+            if (m.role() != ChatMessage.Role.ASSISTANT) continue;
+            String text = m.content();
+            if (text == null || text.isBlank()) return null;
+            var codes = new java.util.LinkedHashSet<String>();
+            var matcher = SIX_DIGIT_CODE.matcher(text);
+            while (matcher.find()) {
+                String code = TickerNormalizer.normalize(matcher.group(), Market.CN);
+                if (!code.isEmpty()) codes.add(code);
+            }
+            return codes.size() == 1 ? codes.iterator().next() : null;
+        }
+        return null;
+    }
+
     // intentStyleContext 已删（审计 2026-11-18 P0-2：quick 收口后画像风格经
     // InvestStyleProfile 直接进 Request，该方法再无调用方）
 
@@ -606,9 +650,15 @@ public final class ChatAgent {
 
     /** 显式「深度诊断」意图 → 正式 DAG 诊断（落账本、有投资计划与仓位）。 */
     private ChatResponse handleDeepDiagnosis(String code, Market market, String sessionId,
-                                            java.util.List<ChatAttachments.Attachment> attachments) {
+                                            java.util.List<ChatAttachments.Attachment> attachments,
+                                            String accountId) {
+        String styleId = chatInvestStyle(accountId);
         String streamUrl = "/api/analysis/%s/stream?mode=full&investStyle=%s"
-            .formatted(code, DEEP_DIAGNOSIS_STYLE);
+            .formatted(code, java.net.URLEncoder.encode(styleId, java.nio.charset.StandardCharsets.UTF_8));
+        if (accountId != null && !accountId.isBlank()) {
+            streamUrl += "&account=" + java.net.URLEncoder.encode(
+                accountId, java.nio.charset.StandardCharsets.UTF_8);
+        }
         // 附件随深度诊断进 DAG：文本暂存 + streamUrl 带 key（SSE 端点取回注入管线）。
         // 图片在 DAG 路径暂不支持（23 节点多为文本节点，无多模态消费面）——显式告知。
         if (attachments != null && !attachments.isEmpty()) {
@@ -631,6 +681,21 @@ public final class ChatAgent {
         return ChatResponse.diagnosisStreaming(
             "正在做完整诊断 " + code + "（含投资计划/仓位/复盘跟踪），请稍候...",
             code, market, streamUrl, sessionId);
+    }
+
+    /** chat DAG 直达路径沿用当前账户的 investStyle；无账户/读不到时保留旧 momentum default。 */
+    private String chatInvestStyle(String accountId) {
+        try {
+            if (accountStore != null && accountId != null && !accountId.isBlank()) {
+                var a = accountStore.account(accountId);
+                if (a != null && a.investStyle() != null && !a.investStyle().isBlank()) {
+                    return com.jujin.harness.diagnosis.InvestStyleProfile.of(a.investStyle()).id();
+                }
+            }
+        } catch (Exception ignored) {
+            // fall through to legacy default
+        }
+        return DEEP_DIAGNOSIS_STYLE;
     }
 
     /**
@@ -677,6 +742,41 @@ public final class ChatAgent {
         } finally {
             run.close();
         }
+    }
+
+    /**
+     * 后台 DAG 诊断完成/失败后，把一条助手消息写回发起会话（第 8 项审计修复）。
+     *
+     * <p>调用发生在未来完成线程：会话可能仍在跑生成最终回复的 chat run（同会话
+     * 单飞）。此时短暂等待空闲后再写，避免和 run 的 history/journal 写入并发；
+     * 会话已删除则放弃。返回 false 时调用方只记日志，仍可从诊断账本读结果。
+     */
+    public boolean appendAsyncDiagnosisMessage(String sessionId, String text) {
+        if (sessionId == null || sessionId.isBlank() || text == null || text.isBlank()) return false;
+        for (int attempt = 0; attempt < 25; attempt++) {
+            if (chatMemory.userIdOf(sessionId) == null
+                    && chatMemory.getMessages(sessionId).isEmpty()) {
+                LOG.info("后台诊断通知跳过：会话不存在或已清空 session={}", sessionId);
+                return false;
+            }
+            var run = coordinator.tryAcquire(sessionId);
+            if (run != null) {
+                try {
+                    appendMessage(sessionId, ChatMessage.assistant(text));
+                    return true;
+                } finally {
+                    run.close();
+                }
+            }
+            try {
+                Thread.sleep(200);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        LOG.info("后台诊断通知跳过：会话仍在运行 session={}", sessionId);
+        return false;
     }
 
     /**
@@ -938,7 +1038,7 @@ public final class ChatAgent {
     /** chat 的自由循环执行器 — 预算 {@link #CHAT_MAX_TURNS} 轮、复核关（快进快出）、可挂起。
      *  墙钟 deadline 15 分钟（2026-11-22 随轮数一起放宽）：审计 2026-11-18 P1-4 引入 wall-clock
      *  兜底的初衷不变——防流式 LLM 挂死时请求无限悬置并占住并发闸门；15 分钟要装得下
-     *  "诊断异步跑 2–5 分钟 + 两次查结果"这种真实链路。
+     *  "诊断异步跑数分钟 + 两次查结果"这种真实链路。
      *  最后一轮由 runner 注入收尾指令并给空工具面，强制提前收敛。 */
     private com.jujin.harness.agent.runner.AgentRunner chatRunner() {
         return chatRunner(new com.jujin.harness.agent.runner.AgentRunner.RunBudget(
@@ -1828,7 +1928,7 @@ public final class ChatAgent {
             if (o == null) return truncate(toolArgsJson, 180);
             var keys = List.of("code", "codes", "name", "id", "tool", "type", "key",
                 "title", "strategy", "start", "end", "since", "all", "note", "command",
-                "target", "instrument");
+                "target", "instrument", "depth", "waitSeconds");
             var parts = new ArrayList<String>();
             for (String k : keys) {
                 Object v = o.get(k);
@@ -1895,6 +1995,9 @@ public final class ChatAgent {
         sb.append("\n## 工具选择（优先用专用工具）\n");
         sb.append("- 单只股票\"现在怎么样/上次诊断说什么\" → `get_pulse`（行情+最近诊断一次拿全）；"
             + "要新结论用 `run_diagnosis`；查历史用 `get_latest_diagnosis`/`get_diagnosis_trend`（不触发新诊断）。\n");
+        sb.append("- 诊断任务在跑（状态 running）时，用 `get_diagnosis_progress` 查当前节点/已完成节点/耗时/预算；"
+            + "需要中止用 `cancel_diagnosis`（可按 mode）。不要只凭耗时猜卡死；"
+            + "不要在工具清单之外声称某个工具存在（工具是否存在以实际 tools/tool_search 回包为准）。\n");
         sb.append("- 多只股票横向对比（\"A 和 B 哪个更值得买\"）→ 用 `compare_diagnoses`；"
             + "不要自己拼 get_quote/get_valuation_history/get_indicator 逐只查。\n");
         sb.append("- 全市场筛选（金叉/连涨/新高/涨幅区间/放量）→ 用 `screen_stocks`；"

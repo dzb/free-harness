@@ -3,6 +3,28 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## Unreleased — DAG 诊股完整性审计修复
+
+- 超时真正止损：新增 `DiagnosisRunGuard`（按 diagId 的整跑墙钟闸门），`evalWithBudget` 超时/中断时置 cancelled；`HttpLlmClient` 的 request timeout 取 `min(120s, 剩余预算)`，重试循环与退避 sleep 在超时后立即退出（修复真实事故：25 分钟超时后旧线程又跑了 5 分钟）。`DiagnosisRunGuard` 由 eval 线程结束时清理，非诊断 LLM 调用不受影响。
+- 质量门不再是摆设：`QualityGateService.ABORT_THRESHOLD=4`（可用 `DIAGNOSIS_QUALITY_ABORT_FAILURES` 配 1–7），`quality_gate` 硬失败达到阈值或自身异常时 `ctx.stop()` 并写 `error_quality_gate`，`fatalError` 将其判为致命（不再从 0/7 继续 manager→…→25 分钟超时）。
+- 降级判定统一：新增 `DegradedSignals`（`CompletenessGate` 与 `DiagnosisGraph.checkDegraded` 共用）；补 `无分析`、`风险辩论 R1 失败` 判据；`DebateRisk` 失败写 `error_risk_round_N`，full 两轮 risk 全挂也会进 `failedNodes/degraded`。`CompletenessGate` 把空白值当缺失、summary 写明具体缺失键与质量门失败数。
+- Chat「完整诊断」续句：分类器因没有 code 落 clarification 时，若上一条 assistant 消息恰有唯一 6 位代码，就复用该 code 走正式 DAG 直达路径（不再只能走 LLM `run_diagnosis` 默认 light）；`run_diagnosis` 与 chat 直达路径改用账户 `investStyle`（缺省回落 graph default），并传 `account`；`approvalSummary` 新增展示 `depth`/`waitSeconds`。
+- 后台诊断完成自动回到会话：`run_diagnosis` 返回 running 时挂完成回调（`DiagnosisChatNotifier` → `ChatAgent.appendAsyncDiagnosisMessage`），DAG 成功/失败后把一条助手消息写进发起会话（成功含结果摘要与报告入口，失败含原因）；不经过 LLM。同会话 chat run 正忙时短暂等待空闲（最多约 5s）再写，会话已删除则放弃；同步 `waitSeconds` 已拿到结果的分支不挂回调，避免重复消息。诊断完成事件照旧广播。
+- 新增回归：`DiagnosisRunGuardTest`、`QualityGateAbortTest`、`DegradedRiskFailureTest`、`ChatDeepDiagnosisContextTest`、`ChatApprovalViewTest` depth 断言、`DiagnosisPipelineContractTest` exclusive 网关 first-match/light 不入辩论测试。
+- app 测试默认通过 JUnit 自动扩展关闭 `analytics.automation.enabled`：容器测试里的 backtest 会启动真实 Python 导出/尝试 pip install duckdb，在失败前占用 `MaintenanceGuard` lease 数分钟，导致相邻 ops 测试出现排空超时 flake；预热测试自身显式开启并恢复。
+
+## Unreleased — 诊断任务进度、取消与单飞一致性
+
+- 新增 `DiagnosisProgressRegistry`（进程内，按 runId/code）：把 `DiagnosisInterceptor` 的节点 start/done/error/skipped 事件聚合为快照（当前节点、已完成节点、各节点耗时、percent、timeoutMs/remainingMs、cancelRequested/error）；`DiagnosisRunService` 统一把进度 listener 接入所有诊断入口（chat run_diagnosis 此前 listener=null 丢失进度）。
+- chat 工具新增 `get_diagnosis_progress`（只读）与 `cancel_diagnosis`（按 code + 可选 mode）；HTTP 新增 `POST /api/analysis/{code}/cancel`（`?mode=`）。`get_latest_diagnosis` 在途时返回进度 + 上一次可用结论，最近一次失败/取消（60 分钟内）返回 `lastAttempt` + `previous`。
+- 单飞统一为 `DiagnosisInFlight` 的 (market,code,style,mode) key：移除 `RunDiagnosisAbility` 中不分 mode 的 `inFlightFor` 预检与重复的 "trend" 守卫；修复 `inFlightPayload` 把请求 depth 当实际 mode 的问题，返回 `requestedMode` + `inFlight[]` 真实 mode/style；`STARTED` 改按完整 key 记录，同码多 mode 并行不再互相覆盖 elapsed。
+- 预算文案动态化：`run_diagnosis`/`get_latest_diagnosis`/`get_diagnosis_progress` 返回 `timeoutMs` 并在 running payload 给出；去除“2–5 分钟”硬编码 SLA（`DIAGNOSIS_TIMEOUT_MINUTES` 默认 25 分钟）；对应工具提示同步改为 `get_diagnosis_progress`。
+- 修复 HITL 审批续流重复渲染：TUI 的 `alreadyStreamed` 现在识别 approval 状态前缀（`📝 已按你的批准执行。` / `⏭ 已按你的决定跳过本次工具调用。`），不再把同一回答渲染两遍。
+- chat 核心工具面 89 → 91；结构门禁与相关测试计数同步。
+- 补 stale 指纹盲区：`analytics_source_revision`（源表 INSERT/UPDATE/DELETE 触发器）+
+  sourceFingerprint.extra 追加 `|rev=<n>`（Java 读取 / Python 导出+读取 / 测试同约定）；
+  `universe_history` 同日覆盖等“行数/最大日期/MAX(updated_at) 不变”的 in-place 写入也能判定 stale。
+
 ## Unreleased — DuckDB 分析层与 Parquet 读取切换
 
 - 新增只读 DuckDB 分析层：`scripts/analytics_export.py` 将 SQLite/outputs/store 文件导出为 Parquet 分区 + JSON manifest（18 个数据集：K线/指数/因子/周月线/财务版本/事件/主数据/富化/行业历史/宇宙/交易日历/因子面板/评分缓存/自定义面板/分钟线/宏观/研报），原子替换、sha256/manifest 校验、源指纹/输出清单新鲜度、默认增量导出（数据集跳过 + 未变化分区/组合复用，`--full` 强制全量）与运维接口（`GET /api/analytics/status`、`POST /api/admin/analytics/export`）。

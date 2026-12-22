@@ -248,6 +248,15 @@ DATASETS: dict[str, dict] = {
 OUTPUT_DATASETS = ["factor_panel", "score_cache", "custom_factor_panel", "minute_bars"]
 DEFAULT_DATASETS = list(DATASETS.keys()) + OUTPUT_DATASETS
 
+# 源表修订号（见 _ensure_revision_tracking）：聚合指纹看不出的 in-place 写入靠它兜底。
+REVISION_TABLE = "analytics_source_revision"
+REVISION_TABLES = [
+    "kline_daily", "kline_weekly", "kline_monthly", "kline_index", "factor_daily",
+    "fin_data_versions", "corporate_events", "stock_master", "stock_enrichment",
+    "stock_industry_history", "universe_history", "macro_series", "research_reports",
+]
+REVISION_ALIASES = {"trading_calendar": "kline_daily"}
+
 
 def _iso_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -284,6 +293,45 @@ def _source_tables(db: Path) -> set[str]:
         return {r[0] for r in rows}
     finally:
         con.close()
+
+
+def _ensure_revision_tracking(db: Path) -> None:
+    """幂等安装源表 revision 表 + INSERT/UPDATE/DELETE 触发器（与 Java 侧同 schema）。"""
+    try:
+        con = sqlite3.connect(str(db), timeout=30)
+        try:
+            con.execute(
+                "CREATE TABLE IF NOT EXISTS " + REVISION_TABLE + " ("
+                "dataset TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 0)")
+            for table in REVISION_TABLES:
+                exists = con.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                    (table,)).fetchone() is not None
+                if not exists:
+                    continue
+                for suffix, op in (("ai", "INSERT"), ("au", "UPDATE"), ("ad", "DELETE")):
+                    name = f"trg_analytics_rev_{table}_{suffix}"
+                    con.execute(
+                        f"CREATE TRIGGER IF NOT EXISTS {name} AFTER {op} ON {table} BEGIN "
+                        f"INSERT INTO {REVISION_TABLE}(dataset, revision) VALUES ('{table}', 1) "
+                        "ON CONFLICT(dataset) DO UPDATE SET revision = revision + 1; END")
+            con.commit()
+        finally:
+            con.close()
+    except sqlite3.Error as e:
+        print(f"[analytics-export] 源表 revision 追踪未安装（继续旧指纹逻辑）: {e}",
+              file=sys.stderr)
+
+
+def _source_revision(con: sqlite3.Connection, dataset: str) -> str | None:
+    """该 dataset 当前 revision；无 revision 表（旧库）→ None。"""
+    key = REVISION_ALIASES.get(dataset, dataset)
+    if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                   (REVISION_TABLE,)).fetchone() is None:
+        return None
+    row = con.execute(
+        "SELECT revision FROM " + REVISION_TABLE + " WHERE dataset=?", (key,)).fetchone()
+    return str(row[0]) if row is not None else "0"
 
 
 def _source_signals(db: Path, tables: set[str]) -> dict:
@@ -433,6 +481,11 @@ def _source_fingerprints(db: Path) -> dict[str, dict]:
         for ds in DATASETS:
             fp = _current_source_fingerprint(con, ds)
             if fp is not None:
+                if ds not in OUTPUT_DATASETS:
+                    rev = _source_revision(con, ds)
+                    if rev is not None:
+                        fp = dict(fp)
+                        fp["extra"] = ((fp.get("extra") or "") + "|rev=" + rev)
                 out[ds] = fp
         return out
     finally:
@@ -1302,6 +1355,7 @@ def export(db: Path, out: Path, datasets: list[str] | None = None,
     if unknown:
         raise ValueError(f"未知数据集: {', '.join(unknown)}")
     out.mkdir(parents=True, exist_ok=True)
+    _ensure_revision_tracking(db)
     tables = _source_tables(db)
     kline_dependent = {"kline_daily", "kline_weekly", "kline_monthly", "trading_calendar"}
     if any(name in kline_dependent for name in selected):
