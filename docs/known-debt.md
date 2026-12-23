@@ -6,13 +6,21 @@
 
 详见 [全仓架构审计与收敛（2026-12-23）](architecture-audit-2026-12-23.md) §3。
 
-## 未决
+## 未决（2026-12-23 收尾后）
 
-- **诊断直调路径与运行生命周期**：batch/compare/report refresh 已带 evidencePack 但仍无 fingerprint/InFlight/Progress/统一账本；DiagnosisInFlight/ProgressRegistry/RunState 三套生命周期。触发：把诊断扩大到更多入口/并发。
-- **ToolRuntime run 级状态为进程静态**：ABANDONED + resetRun 会影响并发 run，入口需手动 reset。触发：多会话/多入口共享 ToolRuntime。
-- **策略装配/评分口径重复**：StrategyPlugin.create 死接缝，宿主按 id 猜参数，gates 在串行/批量/引擎硬编码；StockScore DTO 映射 4 处。触发：加第 6 个策略插件或评分字段前。
-- **巨型类与鉴权**：ChatAgent / SchedulerModule / ScoringSignalProvider 等；auth 在 handler 手写 3 种语义。触发：在这些文件加功能前先抽一个协作者；权限语义变更前做 Route 级 auth metadata。
-- **低优先清理**：CollectSettings 在 kernel、版本/toolchain 多份字面量、文档 API 路径门禁。
+编号只用于追踪，不是执行顺序；每项按触发条件决定是否进入下一轮。
+
+- **KD-01 (P1) 诊断直调路径与运行生命周期** — batch / compare / report refresh 已带 evidencePack，但仍无统一 fingerprint / InFlight / Progress / 账本；DiagnosisInFlight、ProgressRegistry、RunState 三套生命周期。触发：把诊断扩大到更多入口或要求并发一致性。退出：三类入口统一经 DiagnosisRunService，并有缓存/在途/落账/result 事件回归。
+- **KD-02 (P1) ToolRuntime run 级状态为进程静态** — ABANDONED 为静态集合，resetRun 会影响并发 run，入口必须手动 reset。触发：多会话/多入口共享 ToolRuntime。退出：RunScope 实例化，runner 自动 begin/close，入口删除手动 reset。
+- **KD-03 (P1) AgentRunner 依赖中文业务文案判成败** — 成功/失败分类含中文业务错误分支，工具描述/提示含诊断/回测等业务词。触发：新 AgentSpec/新业务工具接入前。退出：ToolReply 结构化 outcome + ToolDef 声明 metadata；文案分支只留 legacy fallback。
+- **KD-04 (P2) 策略装配/评分门禁重复** — StrategyPlugin.create 死接缝，三个宿主按 id 猜参数，gates/asset class 在串行、批量、引擎各硬编码一份。触发：新增第 6 个策略插件或修改评分能力位前。退出：唯一 StrategyScoringPolicy/Assembly 构建入口。
+- **KD-05 (P2) StockScore DTO 与未知策略语义** — 手工字段映射 4 处，JSONL 严格/Parquet 宽松不一致；compositeFor 对未知 id 回落 VALUE。触发：新增评分字段或接分析层 schema 前。退出：StockScoreCodec 单一字段清单 + 严格策略 profile 解析。
+- **KD-06 (P2) 巨型类拆分** — ChatAgent / SchedulerModule / ScoringSignalProvider 等；多职责和长构造器让接缝随依赖增长。触发：在这些文件加功能前先抽一个可单测协作者（ScoreCacheStore / ChatDiagnosisCommands / SchedulerTasks 等），不做为拆而拆的全量重构。
+- **KD-07 (P2) 鉴权未路由级声明** — auth 在 handler 手写 3 种语义，全局 ApiAuthFilter 仍兜底。触发：权限语义/路由前缀变更前。退出：Route 级 auth metadata + 单 filter 统一执行，覆盖所有写路由测试。
+- **KD-08 (P2) kernel/market 配置单源** — CollectSettings 仍在 kernel；@Symbol 默认值与常量两份；LLM 默认模型与版本/toolchain 标记多处字面量。触发：增采集源或改默认值时。退出：配置常量与注入默认单源，版本 bump 用脚本。
+- **KD-09 (P3) 文档/版本门禁** — 跨语言 doc API 路径和历史计数没有自动对拍；版本 marker 未全部纳入版本 bump 门禁。触发：新审计/发布前。
+- **KD-10 (P3) MCP >100 代理的逐工具 ASK 边界** — `permissions.json` 对真实工具名的 DENY 会阻断代理，但 ASK 规则在代理内层只能 fail-closed 返回待审批文本，不能生成嵌套 HITL 卡。触发：需要为 >100 MCP 工具配置逐工具 ASK 时。退出：设计可恢复的嵌套审批（外层已批准与真实工具审批上下文打通）。
+
 
 ## 已清记录（2026-12-23 收尾）
 
