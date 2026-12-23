@@ -21,6 +21,15 @@ public final class PortfolioModule implements ModuleEx {
     @Override
     public void bind(Binder b) {
         b.bind(AccountTradingService.class).to(AccountTradingService.class);
+        // BatchScoreEngine lives in BacktestModule; minimum app subsets may omit it.
+        // Then the endpoint explicitly reports unscored holdings instead of failing startup.
+        b.bind(PortfolioFactorAttributionService.class).to(c -> {
+            com.jujin.harness.strategy.BatchScoreEngine scorer = null;
+            try { scorer = c.get(com.jujin.harness.strategy.BatchScoreEngine.class); }
+            catch (RuntimeException missingScorer) { /* handled as no-scored-holdings below */ }
+            return new PortfolioFactorAttributionService(c.get(AccountTradingService.class),
+                c.get(com.jujin.harness.market.store.AccountStore.class), scorer);
+        });
 
         var routes = b.contribute(Route.class);
 
@@ -33,6 +42,7 @@ public final class PortfolioModule implements ModuleEx {
 
         // 组合状态 / 成交流水（execute 需 DiagnosisGraph 产交易计划，依赖诊断模块绑定，容器解析）
         routes.add(Route.get("/api/portfolio", PortfolioHandlers.PortfolioState.class));
+        routes.add(Route.get("/api/portfolio/factor-exposure", PortfolioHandlers.PortfolioFactorExposure.class));
         routes.add(Route.post("/api/portfolio/execute", PortfolioHandlers.PortfolioExecute.class));
 
         // 市场面聚合

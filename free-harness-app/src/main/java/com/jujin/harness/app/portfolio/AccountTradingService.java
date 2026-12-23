@@ -85,7 +85,13 @@ public final class AccountTradingService {
         }
     }
 
-    public record Holding(String code, String name, int shares, BigDecimal costBasis) {}
+    public record Holding(String code, String name, int shares, BigDecimal costBasis,
+                          BigDecimal marketValue) {
+        /** 兼容旧构造：没有市价估值时 marketValue 为 null。 */
+        public Holding(String code, String name, int shares, BigDecimal costBasis) {
+            this(code, name, shares, costBasis, null);
+        }
+    }
 
     public record PortfolioState(BigDecimal cash, List<Trade> trades, List<Holding> holdings,
                                   BigDecimal totalValue, BigDecimal pnl, double pnlPct) {}
@@ -242,9 +248,10 @@ public final class AccountTradingService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .divide(BigDecimal.valueOf(Math.max(totalShares, 1)), 2, RoundingMode.HALF_UP);
             BigDecimal price = mark != null && mark.signum() > 0 ? mark : weightedCost;
-            holdingsValue = holdingsValue.add(price.multiply(BigDecimal.valueOf(totalShares)));
+            BigDecimal marketValue = price.multiply(BigDecimal.valueOf(totalShares));
+            holdingsValue = holdingsValue.add(marketValue);
             flat.add(new Holding(entry.getKey(), entry.getValue().get(0).name(),
-                totalShares, weightedCost));
+                totalShares, weightedCost, marketValue));
         }
         BigDecimal totalValue = cash.add(holdingsValue);
         BigDecimal pnl = totalValue.subtract(initial);

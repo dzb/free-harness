@@ -411,7 +411,7 @@ public final class AnalysisEvidenceService {
     }
 
     /** Diagnosis style -> scoring profile id (quant uses the AIGU quantitative profile). */
-    static String normalizeStyle(String styleId) {
+    public static String normalizeStyle(String styleId) {
         String s = styleId == null ? "" : styleId.strip().toLowerCase(java.util.Locale.ROOT);
         return switch (s) {
             case "momentum", "trend" -> "momentum";
