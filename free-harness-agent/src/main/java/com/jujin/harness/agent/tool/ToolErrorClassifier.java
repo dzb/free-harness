@@ -87,6 +87,20 @@ public final class ToolErrorClassifier {
     }
 
     /**
+     * Legacy string outcomes only (new tools should return ToolReply). Kept here,
+     * not in AgentRunner: explicit ToolReply status is authoritative, text guessing
+     * is a migration fallback. Business-specific error producers use ToolReply too.
+     */
+    public static boolean legacyOutcomeFailed(String output) {
+        if (output == null || output.isBlank()) return false;
+        String o = output.strip();
+        return o.startsWith("Error:") || o.startsWith("Unknown tool") || o.startsWith("参数缺失")
+            || o.contains("参数缺失或非法")
+            || o.contains("不可用") || o.startsWith("无数据")
+            || o.startsWith("无匹配");
+    }
+
+    /**
      * 旧字符串工具的保守分类：只把明确的错误前缀算契约错误，
      * 避免把成功载荷里的“不可用/无数据”说明误判成失败。
      */

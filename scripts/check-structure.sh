@@ -109,6 +109,16 @@ doc_bad=$(grep -rnE "$STALE" README.md AGENTS.md STORAGE.md docs/*.md \
     | grep -v "naming-conventions\|CHANGELOG" || true)
 if [ -n "$doc_bad" ]; then bad "文档/POM/配置仍引用旧类名:"; printf '%s\n' "$doc_bad"; else ok "无旧类名"; fi
 
+say "== 4b. AgentRunner 保持域无关（KD-03）=="
+# 通用 runner 不得硬编码业务工具名/业务错误文案/业务 prompt 例子；
+# 新的业务错误必须走 ToolReply.error(..., ToolErrorKind)，领域提示由消费者提供。
+agent_bad=$(grep -nE '实时行情|公司事件|回测|数据补采|运维|艾古|画像|分析师报告|未知分析师|question 参数缺失|code 与 name|请基于已有信息' \
+    free-harness-agent/src/main/java/com/jujin/harness/agent/runner/AgentRunner.java 2>/dev/null || true)
+if [ -n "$agent_bad" ]; then
+  bad "AgentRunner 出现业务域文案（应由 Ability/Options 提供，错误用 ToolReply 结构化）:"
+  printf '%s\n' "$agent_bad"
+else ok "AgentRunner 域无关文案检查通过"; fi
+
 say "== 5. 业务日期时区（全部模块主源，审计 2026-11-18-R2 A7）=="
 tz_bad=$(grep -rn "LocalDate\.now()\|LocalDateTime\.now()" --include="*.java" \
     free-harness-*/src/main 2>/dev/null \

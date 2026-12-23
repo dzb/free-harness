@@ -23,6 +23,7 @@ import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.market.cache.SectorCache;
 import com.jujin.harness.market.indicator.IndicatorService;
 import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.agent.tool.ToolErrorKind;
 import com.jujin.harness.agent.tool.ToolReply;
 import com.jujin.harness.market.DataUtils;
 import java.time.LocalDate;
@@ -282,8 +283,10 @@ public final class QuotesAbility implements Ability {
                 if (klineStore == null) return "K线存储不可用";
                 String code = DataUtils.codeArg(args);
                 String name = args != null ? args.getString("name") : null;
-                if (code == null || name == null || name.isBlank())
-                    return "code 与 name 参数均必需";
+                if (code == null || name == null || name.isBlank()) {
+                    return ToolReply.error("code 与 name 参数均必需",
+                        ToolErrorKind.MISSING_ARGUMENT);
+                }
                 java.util.List<KLineBar> bars;
                 try {
                     bars = klineStore.query(code,

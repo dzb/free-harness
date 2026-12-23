@@ -10,9 +10,6 @@
 
 编号只用于追踪，不是执行顺序；每项按触发条件决定是否进入下一轮。
 
-- **KD-01 (P1) 诊断直调路径与运行生命周期** — batch / compare / report refresh 已带 evidencePack，但仍无统一 fingerprint / InFlight / Progress / 账本；DiagnosisInFlight、ProgressRegistry、RunState 三套生命周期。触发：把诊断扩大到更多入口或要求并发一致性。退出：三类入口统一经 DiagnosisRunService，并有缓存/在途/落账/result 事件回归。
-- **KD-02 (P1) ToolRuntime run 级状态为进程静态** — ABANDONED 为静态集合，resetRun 会影响并发 run，入口必须手动 reset。触发：多会话/多入口共享 ToolRuntime。退出：RunScope 实例化，runner 自动 begin/close，入口删除手动 reset。
-- **KD-03 (P1) AgentRunner 依赖中文业务文案判成败** — 成功/失败分类含中文业务错误分支，工具描述/提示含诊断/回测等业务词。触发：新 AgentSpec/新业务工具接入前。退出：ToolReply 结构化 outcome + ToolDef 声明 metadata；文案分支只留 legacy fallback。
 - **KD-04 (P2) 策略装配/评分门禁重复** — StrategyPlugin.create 死接缝，三个宿主按 id 猜参数，gates/asset class 在串行、批量、引擎各硬编码一份。触发：新增第 6 个策略插件或修改评分能力位前。退出：唯一 StrategyScoringPolicy/Assembly 构建入口。
 - **KD-05 (P2) StockScore DTO 与未知策略语义** — 手工字段映射 4 处，JSONL 严格/Parquet 宽松不一致；compositeFor 对未知 id 回落 VALUE。触发：新增评分字段或接分析层 schema 前。退出：StockScoreCodec 单一字段清单 + 严格策略 profile 解析。
 - **KD-06 (P2) 巨型类拆分** — ChatAgent / SchedulerModule / ScoringSignalProvider 等；多职责和长构造器让接缝随依赖增长。触发：在这些文件加功能前先抽一个可单测协作者（ScoreCacheStore / ChatDiagnosisCommands / SchedulerTasks 等），不做为拆而拆的全量重构。
@@ -21,6 +18,12 @@
 - **KD-09 (P3) 文档/版本门禁** — 跨语言 doc API 路径和历史计数没有自动对拍；版本 marker 未全部纳入版本 bump 门禁。触发：新审计/发布前。
 - **KD-10 (P3) MCP >100 代理的逐工具 ASK 边界** — `permissions.json` 对真实工具名的 DENY 会阻断代理，但 ASK 规则在代理内层只能 fail-closed 返回待审批文本，不能生成嵌套 HITL 卡。触发：需要为 >100 MCP 工具配置逐工具 ASK 时。退出：设计可恢复的嵌套审批（外层已批准与真实工具审批上下文打通）。
 
+
+## 已清记录（2026-12-23 P1 收尾）
+
+- **KD-01 诊断直调路径与运行生命周期**：batch/compare/report refresh 统一 `DiagnosisRunService.runFresh`；批量 skip 走 `DiagnosisTodayPolicy`，HTTP/Tool 同口径且 canonical mode；`DiagnosisProgressRegistry.tryBegin` 成为唯一 single-flight+progress run 状态，`DiagnosisInFlight` 为兼容 facade；service 是唯一 lease 所有者，quick/DAG 成功统一发一次 result 事件；三个 fresh 入口均落账本。
+- **KD-02 ToolRuntime RunScope**：guard/aborted/abandoned workers 归入每 run 的 `RunState`；删除 static ABANDONED 与所有 resetRun；AgentRunner.run/resume 自动 begin/close；独立 dispatch 入口显式 scope；补跨 scope abandoned worker 隔离测试。
+- **KD-03 outcome 分类**：`AgentRunner` 不再含业务特定错误文案/领域 prompt 例子；业务错误生产者（`ask_analyst`、`get_indicator`）返回 `ToolReply.error(..., ToolErrorKind)`；legacy 文本分类收口到 `ToolErrorClassifier.legacyOutcomeFailed`，非 legacy 只看显式 status/errorKind；新增 AgentRunner 域无关结构门禁。
 
 ## 已清记录（2026-12-23 收尾）
 
