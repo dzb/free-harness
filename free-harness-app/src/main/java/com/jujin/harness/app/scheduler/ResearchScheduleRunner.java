@@ -150,8 +150,10 @@ public final class ResearchScheduleRunner {
         Object params = task.get("params");
         args = params instanceof Map<?, ?> m
             ? JsonUtils.parseObject(JsonUtils.toJson(m)) : JsonUtils.parseObject("{}");
-        toolRuntime.resetRun();
-        ToolReply reply = toolRuntime.dispatchReply(face, BRIEF_TOOL, args);
+        ToolReply reply;
+        try (var runScope = toolRuntime.beginRun()) {
+            reply = toolRuntime.dispatchReply(face, BRIEF_TOOL, args);
+        }
         String text = reply != null ? reply.text() : null;
         if (reply == null || !reply.ok() || text == null || text.isBlank())
             throw new IllegalStateException("简报生成失败"

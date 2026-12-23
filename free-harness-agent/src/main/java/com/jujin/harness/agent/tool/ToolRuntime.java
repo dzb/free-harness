@@ -27,9 +27,10 @@ import org.slf4j.LoggerFactory;
  * {@link Ability#autoAllow} 决定（缺省只读放行、写副作用待审批），本类不做第二次
  * 发明；注入的 {@link PermissionEngine} 是用户规则层（显式 DENY/ASK 压过一切）。
  *
- * <p><b>守卫按线程隔离</b>：{@code ThreadLocal<ToolLoopGuard>} — 诊断各节点与 chat
- * 请求各在自己的虚拟线程上同步跑完工具循环，线程局部 = 天然按 run 隔离，并发 run
- * 互不污染（旧实现进程级单例会被并发 run 串状态）。
+ * <p><b>守卫按 run 隔离</b>：每个工具循环用 {@link #beginRun()} 取得自有
+ * {@code RunState}（guard + abort latch + abandoned workers）；worker/嵌套 MCP 调用继承
+ * 同一状态。关闭 scope 只中断本 run 的 abandoned worker，并发 run 互不污染。旧实现的
+ * 手动 {@code resetRun()} / 全局 static ABANDONED 已删除（审计 P1：KD-02）。
  */
 public final class ToolRuntime {
 
@@ -84,12 +85,60 @@ public final class ToolRuntime {
         "get_diagnosis_progress", "factor_run_status", "task_wait");
 
     private final PermissionEngine userRules;
-    private final ThreadLocal<ToolLoopGuard> guard = ThreadLocal.withInitial(() -> {
-        var g = new ToolLoopGuard();
-        g.excludeTools(POLLING_TOOLS.toArray(String[]::new));
-        return g;
-    });
-    private final ThreadLocal<Boolean> aborted = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
+    /**
+     * One logical tool loop's mutable state. Guard + abort latch + abandoned
+     * workers used to be thread-local/static and reset by every caller. They now
+     * belong to an explicit RunScope: concurrent runs are isolated and closing
+     * one run interrupts only its own abandoned workers.
+     */
+    private static final class RunState {
+        final ToolLoopGuard guard;
+        final java.util.concurrent.atomic.AtomicBoolean aborted =
+            new java.util.concurrent.atomic.AtomicBoolean();
+        final java.util.Set<Thread> abandonedWorkers = java.util.Collections
+            .synchronizedSet(java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>()));
+        final java.util.concurrent.atomic.AtomicInteger abandonedCount =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+        RunState() {
+            guard = new ToolLoopGuard();
+            guard.excludeTools(POLLING_TOOLS.toArray(String[]::new));
+        }
+
+        void close() {
+            for (Thread t : abandonedWorkers.toArray(new Thread[0])) {
+                if (t.isAlive()) t.interrupt();
+                abandonedWorkers.remove(t);
+            }
+            abandonedCount.set(0);
+        }
+    }
+
+    /**
+     * Explicit ownership of one tool loop. Callers wrap an AgentRunner run (or a
+     * single standalone dispatch like /api/tools/invoke) in try-with-resources.
+     * Nested worker threads inherit the same state, so loop guards and nested
+     * MCP dispatch remain inside the same run.
+     */
+    public final class RunScope implements AutoCloseable {
+        private final RunState previous;
+        private final RunState state;
+        private boolean closed;
+
+        private RunScope(RunState previous, RunState state) {
+            this.previous = previous;
+            this.state = state;
+        }
+
+        @Override public void close() {
+            if (closed) return;
+            closed = true;
+            state.close();
+            if (previous == null) runState.remove();
+            else runState.set(previous);
+        }
+    }
 
     /**
      * Bounded context for adapter proxies (e.g. >100-MCP tools): an inner call runs
@@ -98,14 +147,8 @@ public final class ToolRuntime {
      */
     private record InvocationContext(ApprovalScope scope, boolean callerApproved) {}
     private final ThreadLocal<InvocationContext> invocationContext = new ThreadLocal<>();
-    // 轮次 4 修复 #5：超预算弃置的 worker 此前无登记无上限——慢源 + 多并发 run 下
-    // 无界累积（每个持有 MCP/SQLite/限流配额直到自然跑完）。登记后 resetRun 批量
-    // 中断 + 全局上限熔断。
-    private static final java.util.Set<Thread> ABANDONED = java.util.Collections
-        .synchronizedSet(java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>()));
     private static final int ABANDONED_MAX = 32;
-    private final java.util.concurrent.atomic.AtomicInteger abandonedCount =
-        new java.util.concurrent.atomic.AtomicInteger();
+    private final ThreadLocal<RunState> runState = new ThreadLocal<>();
     private final java.util.concurrent.atomic.LongAdder acquiredCount =
         new java.util.concurrent.atomic.LongAdder();
     private final java.util.concurrent.atomic.LongAdder busyCount =
@@ -134,6 +177,27 @@ public final class ToolRuntime {
         long resourceWaitMs) {
         this.userRules = userRules;
         this.resourceWaitMs = Math.max(0L, resourceWaitMs);
+    }
+
+    private RunState state() {
+        var s = runState.get();
+        if (s == null) {
+            s = new RunState();
+            runState.set(s);
+        }
+        return s;
+    }
+
+    /**
+     * Start a fresh tool-loop scope on the calling thread. Must be closed in a
+     * finally/try-with-resources; closing interrupts only this scope's abandoned
+     * workers. Nested calls restore the previous scope.
+     */
+    public RunScope beginRun() {
+        RunState previous = runState.get();
+        RunState next = new RunState();
+        runState.set(next);
+        return new RunScope(previous, next);
     }
 
     /** 绑定当前运行线程的会话（工具调用排队/隔离用）；由 ChatAgent 在 run 开始/结束设置。 */
@@ -378,7 +442,8 @@ public final class ToolRuntime {
     private DispatchResult dispatchCore(ToolFace face, String toolName, JsonObject args,
                                         boolean suspendOnAsk, PermissionEngine.Decision preDecision,
                                         ApprovalScope scope) {
-        if (aborted.get()) {
+        var run = state();
+        if (run.aborted.get()) {
             audit(toolName, face != null ? face.tool(toolName) : null, args,
                 ToolAuditEvent.Status.CANCELLED, null, 0L, null, "guard_aborted");
             return raw("工具循环已被守卫终止（先前触发死循环判定）— 请直接给出结论");
@@ -476,11 +541,11 @@ public final class ToolRuntime {
         }
         auditExecution(toolName, def, args, reply, elapsed);
 
-        var verdict = guard.get().onResult(new ToolLoopGuard.Call(
+        var verdict = run.guard.onResult(new ToolLoopGuard.Call(
             toolName, CanonicalJson.of(argsMap), reply.text(),
             System.currentTimeMillis(), !def.readOnly(), errorCategory));
         if (verdict.kind() == ToolLoopGuard.Kind.HARD) {
-            aborted.set(Boolean.TRUE);
+            run.aborted.set(true);
             LOG.warn("ToolLoopGuard HARD stop: {} — 后续工具调用全部拒绝", verdict.reason());
             throw new AbortedException("工具循环守卫中止: " + verdict.reason());
         }
@@ -584,16 +649,14 @@ public final class ToolRuntime {
         // A tool executor runs on a fresh virtual thread. Nested ToolRuntime calls
         // (MCP adapter proxies) need the same guard/session, otherwise they silently
         // start a new loop guard and lose session resource isolation.
-        var inheritedGuard = guard.get();
-        boolean inheritedAborted = aborted.get();
+        var inheritedRun = state();
         var inheritedSession = sessionId.get();
         var inheritedInvocation = invocationContext.get();
         var raised = new AtomicReference<RuntimeException>();
         Thread worker;
         try {
             worker = Thread.ofVirtual().name("tool-" + def.name()).start(() -> {
-                guard.set(inheritedGuard);
-                aborted.set(inheritedAborted);
+                runState.set(inheritedRun);
                 if (inheritedSession != null) sessionId.set(inheritedSession);
                 if (inheritedInvocation != null) invocationContext.set(inheritedInvocation);
                 try { ref.set(def.executeReply(args)); }
@@ -609,8 +672,7 @@ public final class ToolRuntime {
                     ref.set(ToolReply.error("Error: " + e.getMessage(),
                         ToolErrorClassifier.classify(e)));
                 } finally {
-                    guard.remove();
-                    aborted.remove();
+                    runState.remove();
                     sessionId.remove();
                     invocationContext.remove();
                     permit.release();
@@ -628,8 +690,8 @@ public final class ToolRuntime {
             throw new CancelledException("工具执行被停止: " + def.name());
         }
         if (worker.isAlive()) {
-            if (abandonedCount.incrementAndGet() > ABANDONED_MAX) {
-                abandonedCount.decrementAndGet();
+            if (inheritedRun.abandonedCount.incrementAndGet() > ABANDONED_MAX) {
+                inheritedRun.abandonedCount.decrementAndGet();
                 LOG.error("Tool {} exceeded budget and {} workers already abandoned — circuit-break",
                     def.name(), ABANDONED_MAX);
                 worker.interrupt();
@@ -637,17 +699,17 @@ public final class ToolRuntime {
                     "Error: 工具执行超时且被弃 worker 数达上限（慢源熔断）— 请检查数据源健康",
                     ToolErrorKind.UPSTREAM);
             }
-            ABANDONED.add(worker);
+            inheritedRun.abandonedWorkers.add(worker);
             abandonedTotal.increment();
             LOG.warn("Tool {} exceeded budget {}ms — abandoning worker ({} in flight)",
-                def.name(), budget, abandonedCount.get());
+                def.name(), budget, inheritedRun.abandonedCount.get());
             return ToolReply.error("工具执行超时（" + budget + "ms）— 请改用其他数据源或稍后重试",
                 ToolErrorKind.TIMEOUT);
         }
-        if (!ABANDONED.isEmpty() && ABANDONED.contains(worker)) ABANDONED.remove(worker);
+        inheritedRun.abandonedWorkers.remove(worker);
         RuntimeException failed = raised.get();
         if (failed != null) {
-            if (failed instanceof AbortedException) aborted.set(Boolean.TRUE);
+            if (failed instanceof AbortedException) inheritedRun.aborted.set(true);
             throw failed;
         }
         ToolReply r = ref.get();
@@ -769,21 +831,6 @@ public final class ToolRuntime {
 
     /** 当前线程守卫的调用证据（旧→新）——复核层（ReviewPolicy）消费。 */
     public java.util.List<ToolLoopGuard.Call> evidence() {
-        return guard.get().evidence();
-    }
-
-    /** 新 agent 运行开始时重置当前线程的守卫状态（线程局部 = 按 run 隔离）。 */
-    public void resetRun() {
-        aborted.set(Boolean.FALSE);
-        guard.get().reset();
-        // 轮次 4 修复 #5（续）：run 结束时中断本 run 弃置的 worker 并回收计数。
-        // ThreadLocal 侧无法枚举（worker 是独立线程）——WeakHashMap 登记表全量
-        // 中断即可（跨 run 的少量误中断无害：被弃 worker 的结果本就不消费）。
-        var stale = ABANDONED.toArray(new Thread[0]);
-        for (Thread t : stale) {
-            if (t.isAlive()) t.interrupt();
-            ABANDONED.remove(t);
-        }
-        abandonedCount.set(0);
+        return state().guard.evidence();
     }
 }

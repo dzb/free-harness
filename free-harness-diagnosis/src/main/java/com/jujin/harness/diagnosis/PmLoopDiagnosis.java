@@ -194,7 +194,6 @@ public final class PmLoopDiagnosis {
             LOG.debug("DataFetchSnapshot 建立失败（忽略）: {}", e.getMessage());
         }
 
-        toolRuntime.resetRun();
         var face = abilities.resolve(SPEC, Ability.Bindings.of(run));
         emit(listener, DiagnosisEvent.start("pm_loop", "PM 编排诊断", 5));
 
