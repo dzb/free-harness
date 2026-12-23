@@ -1,10 +1,12 @@
 package com.jujin.harness.app.diagnosis.handler;
 
 import com.jujin.harness.diagnosis.DiagnosisResult;
+import com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -97,6 +99,24 @@ class ReportHandlersTest {
         assertEquals("", d.ticker());
         assertEquals(DiagnosisResult.Decision.HOLD, d.decision());
         assertEquals(0, BigDecimal.ZERO.compareTo(d.confidence()));
+    }
+
+    @Test
+    void restoresEvidencePackFromStoredJson() {
+        var r = fullRecord();
+        var pack = new AnalysisEvidencePack("analysis-evidence-v1", "000858", "2026-11-20",
+            "value", "snap-1", 72.0, 0.9, Map.of("fundamental", 80.0),
+            Map.of("ROE", 2.5), List.of(), "", List.of());
+        r.put("evidencePack", pack.toJsonString());
+        var d = ReportHandlers.fromRecord(r);
+        assertNotNull(d.evidencePack());
+        assertEquals("snap-1", d.evidencePack().snapshotId());
+        assertEquals(2.5, d.evidencePack().factorContributions().get("ROE"));
+    }
+
+    @Test
+    void legacyRecordWithoutEvidencePackStaysNull() {
+        assertNull(ReportHandlers.fromRecord(fullRecord()).evidencePack());
     }
 
     @Test

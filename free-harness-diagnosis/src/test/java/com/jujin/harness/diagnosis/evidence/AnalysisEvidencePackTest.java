@@ -1,0 +1,54 @@
+package com.jujin.harness.diagnosis.evidence;
+
+import org.junit.jupiter.api.Test;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class AnalysisEvidencePackTest {
+
+    private static AnalysisEvidencePack pack() {
+        var dims = new LinkedHashMap<String, Double>();
+        dims.put("fundamental", 81.0);
+        dims.put("technical", 56.5);
+        var contributions = new LinkedHashMap<String, Double>();
+        contributions.put("ROE", 3.2);
+        contributions.put("PB", -1.2);
+        return new AnalysisEvidencePack(AnalysisEvidencePack.SCHEMA_VERSION, "600519",
+            "2026-12-23", "value", "sha-1", 78.5, 0.86, dims, contributions,
+            List.of("PE"), "2026-12-23T01:00:00Z", List.of("low-coverage"));
+    }
+
+    @Test
+    void jsonRoundTripPreservesEvidence() {
+        var p = pack();
+        var back = AnalysisEvidencePack.fromJsonString(p.toJsonString());
+
+        assertEquals(p, back);
+        assertEquals(p.factorContributions().get("ROE"), back.factorContributions().get("ROE"));
+        assertEquals("sha-1", back.snapshotId());
+    }
+
+    @Test
+    void promptTextIsDeterministicAndStatesInvariant() {
+        var text = pack().promptText();
+        assertTrue(text.contains("asOf=2026-12-23"));
+        assertTrue(text.contains("ROE +3.20"), text);
+        assertTrue(text.contains("PB -1.20"), text);
+        assertTrue(text.contains("缺失因子: PE"));
+        assertTrue(text.contains("不得自行重算"), text);
+    }
+
+    @Test
+    void unavailablePackCannotPretendToHaveScore() {
+        var p = AnalysisEvidencePack.unavailable("600519", "2026-12-23", "value",
+            List.of("analytics-manifest-missing"));
+        assertNull(p.compositeScore());
+        assertTrue(p.flags().contains("analytics-manifest-missing"));
+        assertTrue(p.promptText().contains("不可用"));
+        assertNull(AnalysisEvidencePack.fromJsonString("not-json"));
+        assertNull(AnalysisEvidencePack.fromJsonString(null));
+    }
+}

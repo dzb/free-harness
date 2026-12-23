@@ -254,6 +254,7 @@ public final class JsonlDiagnosisStore {
         }
         m.put("degraded", r.degraded() ? "true" : "false");
         m.put("status", r.isFailed() ? "failed" : "ok");
+        if (r.evidencePack() != null) m.put("evidencePack", r.evidencePack().toJsonString());
         if (fingerprint != null) {
             m.put("_fingerprint", fingerprint);
         }
@@ -315,7 +316,7 @@ public final class JsonlDiagnosisStore {
                                       "conceptTags", "analystReports",
                                       "keyFactor", "dissentRuling", "invalidation",
                                       "confidenceBasis", "failedNodes", "degraded",
-                                      "status", "orchestration"}) {
+                                      "status", "orchestration", "evidencePack"}) {
             String v = obj.getString(k);
             if (v != null && !v.isBlank()) m.put(k, v);
         }

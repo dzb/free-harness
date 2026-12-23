@@ -181,6 +181,17 @@ public final class DiagnosisModule implements ModuleEx {
         b.bind(CompletenessGate.class).to(CompletenessGate.class);
 
         b.bind(DiagnosisGraph.class).to(DiagnosisGraph.class);
+        // 诊断前的确定性因子证据包（宿主算数，LLM 只解释）。BatchScoreEngine 在
+        // 不装 BacktestModule 的最小组合（RuntimeHookOrderingTest）里可不出现，缺它
+        // 时降级为带 flag 的空证据包，不让诊断层启动失败。
+        b.bind(com.jujin.harness.app.diagnosis.AnalysisEvidenceService.class).to(c -> {
+            try {
+                return new com.jujin.harness.app.diagnosis.AnalysisEvidenceService(
+                    c.get(com.jujin.harness.strategy.BatchScoreEngine.class));
+            } catch (RuntimeException missingScoreEngine) {
+                return new com.jujin.harness.app.diagnosis.AnalysisEvidenceService(null);
+            }
+        });
         // 诊断执行流水线（指纹→缓存→守卫→分派→落账本 的唯一实现）
         b.bind(com.jujin.harness.app.diagnosis.DiagnosisRunService.class)
             .to(com.jujin.harness.app.diagnosis.DiagnosisRunService.class);

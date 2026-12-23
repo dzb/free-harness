@@ -1,0 +1,61 @@
+# 诊断量化证据包（AnalysisEvidencePack）
+
+> 状态：P0 第一版已接入（2026-12-23）。DuckDB 分析层当前只负责读取加速；本模块把
+> 它和评分因子固化为**宿主计算的证据**，LLM 不负责重算数字。
+
+## 为什么
+
+此前的 `EvidencePrior` 只汇总 7 个分析师的文字情绪与置信度；真实的价格、因子贡献、
+覆盖率与数据快照时点并没有一个统一的可审计载体。Factor DSL / DuckDB 引入后，可以
+把宿主已经能确定计算的数值先固定下来，再交给 PM 与报告层解释。
+
+## 数据契约
+
+`com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack`（schema
+`analysis-evidence-v1`）在每轮诊断开始前生成：
+
+| 字段 | 说明 |
+|---|---|
+| `asOf` / `style` / `code` | 证据时点与诊断风格 |
+| `snapshotId` | 对 code/asOf/style/分数/贡献/覆盖率/数据快照生成的 SHA-256，固定可复现 |
+| `compositeScore` | 当前风格对应评分的综合分（quant → AIGU profile） |
+| `coverage` | 当前评分画像的可用权重占比 |
+| `dimensionScores` | technical / fundamental / sentiment / flow / valuation / value / momentum / garp / aigu / entryTiming |
+| `factorContributions` | 当前风格的因子贡献点（来自 `StockScore.factorContributions()`） |
+| `missingFactors` / `flags` | 缺失因子、low-coverage、score-unavailable、analytics-manifest-* 等 |
+| `analyticsGeneratedAt` | DuckDB manifest 的生成时间，报告可显示数据快照新鲜度 |
+
+`flags` 不是错误：`analytics-manifest-missing` 表示本轮分数来自 SQLite 回退路径，
+`score-engine-unavailable` 表示宿主的评分器没有装配（最小测试容器）。任何证据缺失都
+必须显式标记，不能以 0 分或空白伪装成完整证据。
+
+## 流程
+
+```text
+DiagnosisRunService
+  → AnalysisEvidenceService.build(code, market, styleId)
+      → BatchScoreEngine.scoreStock(...) + DuckDbAnalyticsReader.manifestSummary()
+      → AnalysisEvidencePack（snapshotId 固定）
+  → DiagnosisGraph / PmLoopDiagnosis
+      → FlowContext.ANALYSIS_EVIDENCE → PM 最终 prompt 的「系统因子证据」段
+  → DiagnosisResult.evidencePack
+      → /api/analysis JSON / SSE result.evidencePack
+      → JSONL 历史（evidencePack 字符串，老记录可为空）
+      → ReportGenerator HTML「因子证据包（宿主计算）」
+```
+
+LLM 的引用规则写入 prompt：以上是宿主固定证据，不是最终结论；引用时保留数值，
+不得自行重算或补造未列出的因子。
+
+## 当前边界（下一阶段）
+
+- `percentile/industryPercentile/change20d`：尚未生成；P1 用 DuckDB 做全市场、同行、
+  行业的 PIT 分位。
+- `reports` 的 claim → evidence_id 强制引用、情景表、上一份报告 diff：P0 的下一小步。
+- `factor_validate` 的 IC/分层收益/换手/稳定性报告：P1。
+- 诊断 outcome / calibration：P1。
+- 自定义因子（Factor DSL）进入 `AnalysisEvidencePack`：当前只接入内置评分画像；
+  P1 将读取 `CustomFactorPanelStore` 的 PIT 面板并把 custom ref 加入 factors。
+- `pm-loop`（quick）当前先生成答案后附加 pack，尚未把 pack 注入它的工具循环 prompt。
+- 历史回测 date 直调 `DiagnosisGraph` 的路径不经过 `DiagnosisRunService` 时无 pack；
+  P1 会用诊断时点的 PIT 评分生成（不得拿今天的分数冒充历史）。

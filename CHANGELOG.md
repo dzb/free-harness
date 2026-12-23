@@ -1,5 +1,11 @@
 # 变更日志
 
+## Unreleased — 诊断 AnalysisEvidencePack（P0）
+
+- 新增 `AnalysisEvidencePack`（`analysis-evidence-v1`）：诊断前由宿主固定本轮评分、维度分、因子贡献、覆盖率、缺失项、快照 ID、DuckDB manifest 生成时间与质量 flags。
+- `DiagnosisRunService` 生成证据并注入 DAG 的 PM 最终输入；`DiagnosisResult` 新增可选 `evidencePack`（旧构造兼容），JSON/SSE、JSONL 历史与 HTML 报告都保留/展示。
+- 无评分器/无分析层/低覆盖时降级为带 flag 的空包，不阻断诊断；新增证据包纯函数、序列化与报告回归测试。详见 `docs/analysis-evidence.md`。
+
 ## Unreleased — 腾讯行情 live 测试与分钟入口修复
 
 - `TencentKLineClient` 返回结果按请求的 `[from, to]` 过滤（首屏不带日期，盘中/历史 `to` 曾把窗口后的最新数据交给调用方）；新增范围边界回归。

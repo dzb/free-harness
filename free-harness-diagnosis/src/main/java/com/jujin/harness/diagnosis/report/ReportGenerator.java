@@ -53,6 +53,7 @@ public final class ReportGenerator {
         %s
         %s
         %s
+        <h2>因子证据包（宿主计算）</h2>%s
         <h2>分析师报告</h2>%s
         </body></html>
         """.formatted(
@@ -63,8 +64,16 @@ public final class ReportGenerator {
             section("交易方案", r.tradingPlan()),
             section("风险辩论", r.riskDebateSummary()),
             section("多轮辩论", r.debateSummary()),
-            analystsHtml(r)
+            evidenceHtml(r), analystsHtml(r)
         );
+    }
+
+    private static String evidenceHtml(DiagnosisResult r) {
+        var e = r.evidencePack();
+        if (e == null) return "";
+        var sb = new StringBuilder("<div class=\"detail\"><pre>");
+        sb.append(esc(e.promptText())).append("</pre></div>");
+        return sb.toString();
     }
 
     /** Key factor / dissent ruling / invalidation / confidence basis — the auditable core. */

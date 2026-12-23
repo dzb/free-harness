@@ -1,6 +1,7 @@
 package com.jujin.harness.diagnosis.store;
 
 import com.jujin.harness.diagnosis.DiagnosisResult;
+import com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.TimeUtils;
 import java.math.BigDecimal;
@@ -214,6 +215,20 @@ class JsonlDiagnosisStoreTest {
             "formalOnly=false 必须命中 pm-loop 条目");
         assertTrue(store.findCached(code, Market.CN, "value", "pmfp1", true).isEmpty(),
             "formalOnly=true 必须排除 pm-loop 条目");
+    }
+
+    @Test
+    void evidencePackRoundTripsThroughHistoryStore() throws Exception {
+        var pack = new AnalysisEvidencePack("analysis-evidence-v1", "600519", "2026-12-23",
+            "value", "snap-roundtrip", 77.0, 0.88, java.util.Map.of("fundamental", 80.0),
+            java.util.Map.of("ROE", 3.0), java.util.List.of(), "", java.util.List.of());
+        var r = result("600519", "value").withEvidencePack(pack);
+        store.save(r, Market.CN, "value", "evidence-fp");
+        var loaded = store.loadLatest("600519", Market.CN, "value").orElseThrow();
+        var saved = AnalysisEvidencePack.fromJsonString(String.valueOf(loaded.get("evidencePack")));
+        assertNotNull(saved);
+        assertEquals("snap-roundtrip", saved.snapshotId());
+        assertEquals(77.0, saved.compositeScore());
     }
 
     @Test

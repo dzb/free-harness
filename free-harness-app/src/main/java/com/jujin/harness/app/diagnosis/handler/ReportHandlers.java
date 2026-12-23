@@ -5,6 +5,7 @@ import static com.jujin.harness.market.DataUtils.queryParam;
 
 import com.jujin.harness.diagnosis.DiagnosisGraph;
 import com.jujin.harness.diagnosis.DiagnosisResult;
+import com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack;
 import com.jujin.harness.diagnosis.report.ReportGenerator;
 import com.jujin.harness.diagnosis.store.JsonlDiagnosisStore;
 import com.jujin.harness.market.Market;
@@ -89,7 +90,7 @@ public final class ReportHandlers {
             }
         }
         // 19 参兼容构造：无 orchestration（默认 dag）、无 assumptions、无 analystReports
-        return new DiagnosisResult(
+        DiagnosisResult result = new DiagnosisResult(
             str(r.get("code")),
             str(r.get("name")),
             str(r.get("date")),
@@ -110,6 +111,8 @@ public final class ReportHandlers {
             "",
             List.of(),
             bool(r.get("degraded")));
+        var evidence = AnalysisEvidencePack.fromJsonString(str(r.get("evidencePack")));
+        return evidence == null ? result : result.withEvidencePack(evidence);
     }
 
     private static String str(Object o) {

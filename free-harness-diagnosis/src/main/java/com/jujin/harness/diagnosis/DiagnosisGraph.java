@@ -9,6 +9,7 @@ import com.jujin.harness.diagnosis.role.Analyst;
 import com.jujin.harness.diagnosis.node.AssumptionExtractor;
 import com.jujin.harness.diagnosis.node.CatalystHunter;
 import com.jujin.harness.diagnosis.dag.DiagnosisKeys;
+import com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack;
 import com.jujin.harness.diagnosis.dag.NodeOutput;
 import com.jujin.harness.diagnosis.dag.PipelineContract;
 import com.jujin.harness.diagnosis.debate.DebateBullBear;
@@ -269,11 +270,19 @@ public final class DiagnosisGraph {
                                          DiagnosisEvent.Listener listener,
                                          String investStyleOverride, String accountId,
                                          String attachmentText) {
+        return diagnoseLight(ticker, market, listener, investStyleOverride, accountId,
+            attachmentText, null);
+    }
+
+    public DiagnosisResult diagnoseLight(String ticker, Market market,
+                                         DiagnosisEvent.Listener listener,
+                                         String investStyleOverride, String accountId,
+                                         String attachmentText, AnalysisEvidencePack evidence) {
         String resolved = TickerResolver.resolve(ticker);
         final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
         LOG.info("Starting LIGHT diagnosis for {} ({})", ticker, code);
         return runGraph(code, market, buildGraph(), "light", listener, investStyleOverride,
-            accountId, attachmentText);
+            accountId, attachmentText, evidence);
     }
 
     public DiagnosisResult diagnoseLight(String ticker, Market market,
@@ -367,7 +376,8 @@ public final class DiagnosisGraph {
             ctx.<String>getOrDefault(DiagnosisKeys.PM_INVALIDATION, ""),
             ctx.<String>getOrDefault(DiagnosisKeys.PM_CONFIDENCE_BASIS, ""),
             ctx.<String>getOrDefault(DiagnosisKeys.ASSUMPTIONS, ""),   // assumptions 节点产物
-            failedNodes, false);
+            "dag", failedNodes, false,
+            ctx.<AnalysisEvidencePack>getAs(DiagnosisKeys.ANALYSIS_EVIDENCE));
     }
 
     /**
@@ -574,6 +584,9 @@ public final class DiagnosisGraph {
         String financials = ctx.<String>getAs(DiagnosisKeys.STRUCTURED_FINANCIALS);
         if (financials != null && !financials.isBlank())
             full.append(financials).append('\n');
+        var evidence = ctx.<AnalysisEvidencePack>getAs(DiagnosisKeys.ANALYSIS_EVIDENCE);
+        if (evidence != null)
+            appendSection(full, "系统因子证据(宿主计算, 固定快照)", evidence.promptText());
         appendSection(full, "风险量化指标", ctx.<String>getOrDefault(DiagnosisKeys.VOLATILITY_METRICS, ""));
         // 传输层：PM 看论点摘要（结论+关键证据），完整论证已由 plan 节点吸收；
         // thesis 全文另存 ctx 供审计。此前全文 20k+ 字符每次重传。
@@ -897,6 +910,14 @@ public final class DiagnosisGraph {
     private DiagnosisResult runGraph(String code, Market market, Graph graph, String mode,
                                      DiagnosisEvent.Listener listener, String investStyleOverride,
                                      String accountId, String attachmentText) {
+        return runGraph(code, market, graph, mode, listener, investStyleOverride, accountId,
+            attachmentText, null);
+    }
+
+    private DiagnosisResult runGraph(String code, Market market, Graph graph, String mode,
+                                     DiagnosisEvent.Listener listener, String investStyleOverride,
+                                     String accountId, String attachmentText,
+                                     AnalysisEvidencePack evidence) {
         long t0 = System.nanoTime();
         // Snapshot cumulative token counters so each run can log its own cost —
         // diagnosis spend was previously unobservable, which made "cheaper" claims
@@ -924,6 +945,7 @@ public final class DiagnosisGraph {
             if (accountId != null && !accountId.isBlank()) ctx.put(DiagnosisKeys.ACCOUNT_ID, accountId);
             if (attachmentText != null && !attachmentText.isBlank())
                 ctx.put(DiagnosisKeys.ATTACHMENT_CONTEXT, attachmentText);
+            if (evidence != null) ctx.put(DiagnosisKeys.ANALYSIS_EVIDENCE, evidence);
             // Effective round count drives the DAG's debate_rounds gates.
             ctx.put(PipelineContract.DEBATE_ROUNDS_KEY, effectiveDebateRounds());
 
@@ -1054,13 +1076,21 @@ public final class DiagnosisGraph {
                                      DiagnosisEvent.Listener listener,
                                      String investStyleOverride, String accountId,
                                      String attachmentText) {
+        return diagnose(ticker, market, listener, investStyleOverride, accountId,
+            attachmentText, null);
+    }
+
+    public DiagnosisResult diagnose(String ticker, Market market,
+                                     DiagnosisEvent.Listener listener,
+                                     String investStyleOverride, String accountId,
+                                     String attachmentText, AnalysisEvidencePack evidence) {
         String resolved = TickerResolver.resolve(ticker);
         final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
         LOG.info("Starting diagnosis for {} ({}) style={} attachments={}", ticker, code,
             investStyleOverride != null ? investStyleOverride : investStyle.id(),
             attachmentText != null && !attachmentText.isBlank());
         return runGraph(code, market, buildGraph(), "full", listener, investStyleOverride,
-            accountId, attachmentText);
+            accountId, attachmentText, evidence);
     }
 
     // ═══════════════════════════════════════════════════════════════

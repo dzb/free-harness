@@ -4,6 +4,7 @@ import com.jujin.harness.diagnosis.DiagnosisGraph;
 import com.jujin.harness.diagnosis.DiagnosisEvent;
 import com.jujin.harness.diagnosis.DiagnosisFingerprint;
 import com.jujin.harness.diagnosis.DiagnosisResult;
+import com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack;
 import com.jujin.harness.diagnosis.InvestStyleProfile;
 import com.jujin.harness.diagnosis.dag.PipelineContract;
 import com.jujin.harness.diagnosis.store.JsonlDiagnosisStore;
@@ -32,15 +33,18 @@ public final class DiagnosisRunService {
     private final DiagnosisFingerprint freshness;
 
     private final com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoop;
+    private final AnalysisEvidenceService evidenceService;
 
     @Inject
     public DiagnosisRunService(DiagnosisGraph graph, JsonlDiagnosisStore store,
                                DiagnosisFingerprint freshness,
-                               com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoop) {
+                               com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoop,
+                               AnalysisEvidenceService evidenceService) {
         this.graph = graph;
         this.store = store;
         this.freshness = freshness;
         this.pmLoop = pmLoop;
+        this.evidenceService = evidenceService;
     }
 
     /** 执行结果：命中缓存（cached 非空）或新跑（result 非空）。 */
@@ -116,6 +120,16 @@ public final class DiagnosisRunService {
             if (req.listener() != null) req.listener().onEvent(event);
         };
         try {
+            // 宿主先固定本轮量化证据：LLM 只解释，不重算。失败降级为带 flag 的空包。
+            AnalysisEvidencePack evidence = null;
+            if (evidenceService != null) {
+                try {
+                    evidence = evidenceService.build(req.code(), req.market(), styleId);
+                } catch (Exception e) {
+                    org.slf4j.LoggerFactory.getLogger(DiagnosisRunService.class)
+                        .warn("diagnosis evidence build failed for {}: {}", req.code(), e.getMessage());
+                }
+            }
             // quick（pm-loop）分支（2026-11-17 收口）：此前 DiagnosisHandlers 与
             // ChatAgent 各自直调 pmLoop.diagnose——防重有（InFlight）、但账本落盘
             // 与格式化各写各的（chat 完全不落账本）。统一走本服务。
@@ -127,6 +141,7 @@ public final class DiagnosisRunService {
                 var result = pmLoop.diagnose(req.code(), req.market(),
                     req.style().toContext(), effectiveListener,
                     req.imageDataUrls(), req.attachmentText(), req.toolObserver(), req.account());
+                if (evidence != null) result = result.withEvidencePack(evidence);
                 store.save(result, req.market(), styleId, fingerprint(req).orElse(null));
                 com.jujin.harness.diagnosis.DiagnosisProgressRegistry.finish(
                     progress, "succeeded", null);
@@ -134,9 +149,9 @@ public final class DiagnosisRunService {
             }
             var result = PipelineContract.MODE_LIGHT.equals(req.mode())
                 ? graph.diagnoseLight(req.code(), req.market(), effectiveListener, styleId,
-                    req.account(), req.attachmentText())
+                    req.account(), req.attachmentText(), evidence)
                 : graph.diagnose(req.code(), req.market(), effectiveListener, styleId,
-                    req.account(), req.attachmentText());
+                    req.account(), req.attachmentText(), evidence);
             store.save(result, req.market(), styleId, fingerprint(req).orElse(null));
             // 落账之后再发 result：ChatAgent 的深度诊断补写/客户端刷新依赖账本已可见。
             if (req.listener() != null) req.listener().onEvent(DiagnosisEvent.result(result));
