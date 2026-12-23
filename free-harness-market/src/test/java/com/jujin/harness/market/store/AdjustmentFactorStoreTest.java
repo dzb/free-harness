@@ -255,4 +255,21 @@ class AdjustmentFactorStoreTest {
         assertEquals(0, new BigDecimal("40").compareTo(hfq.get(1).close()), "HFQ: 20×1/0.5");
         assertEquals(KLineStore.ADJUST_HFQ, hfq.get(1).adjust());
     }
+
+    @Test
+    void factorReadsAndAnchorsIgnoreNonPositiveRows() {
+        String code = "ZEROF";
+        var d1 = LocalDate.of(2030, 1, 2);
+        var d2 = LocalDate.of(2030, 1, 3);
+        var d3 = LocalDate.of(2030, 1, 4);
+        factorStore.upsertFactors(code, CN, List.of(
+            new AdjustmentFactorStore.Factor(d1, BigDecimal.ONE),
+            new AdjustmentFactorStore.Factor(d2, BigDecimal.ZERO),
+            new AdjustmentFactorStore.Factor(d3, new BigDecimal("-1"))));
+
+        assertEquals(List.of(new AdjustmentFactorStore.Factor(d1, BigDecimal.ONE)),
+            factorStore.factors(code, CN), "factor<=0 rows must not leak into factors()");
+        assertEquals(0, BigDecimal.ONE.compareTo(klineStore.anchorFactors(CN, d3).get(code)),
+            "latest positive factor must still anchor when a newer invalid row exists");
+    }
 }

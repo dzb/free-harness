@@ -75,7 +75,8 @@ analytics/v1/
   - `datasets`：每个数据集指向 `_manifest/<name>.json`，并附行数/分区数/水位线/时间
 - 原子性：
   - 数据集先写入 `.tmp-<dataset>-<rand>/`，成功后用目录 rename 替换旧目录（旧目录清理；
-    `.old-*` 仅作替换窗口备份）；失败清理临时目录，旧数据与旧 manifest 不受影响；
+    `.old-*` 仅作替换窗口备份）；第二步 rename 失败时回滚 `.old-* → target`，下次导出
+    开始时还会恢复中断留下的 `.old-*`；失败清理临时目录，旧数据与旧 manifest 尽量保持可用；
   - 每次写 manifest 走「临时文件 + `os.replace`」；读取方只信 `status=complete` 的条目；
   - 重导某个数据集时会清理该数据集已不存在的旧分区（如删掉某年数据后的陈旧年分区），
     全局 manifest 中其他数据集的条目保留。
@@ -134,7 +135,8 @@ Java 侧通过 `free-harness-market` 的 `DuckDbAnalyticsReader` 读取分析层
 - 开关：
   - `-Danalytics.duckdb.enabled=auto`（默认）— 分析层存在 `manifest.json` 时启用，否则用 SQLite；
   - `-Danalytics.duckdb.enabled=true|false` — 强制启停；
-  - `-Danalytics.duckdb.dir=<path>` — 覆盖默认 `DataLayout.analyticsDir()`（`<DATA_DIR>/analytics/v1`）。
+  - `-Danalytics.duckdb.dir=<path>` — 覆盖默认 `DataLayout.analyticsDir()`（`<DATA_DIR>/analytics/v1`）；
+    reader、`AnalyticsExportService` 的 `--out`/status/venv 均走同一解析入口（显式 CLI `--out` 仍可覆盖）。
 - 已切换读取入口（其他读取路径保持 SQLite；任一次 DuckDB 读取失败自动回退 SQLite 并 WARN）：
   - `KLineStore.query*`（raw / QFQ / HFQ / PIT asOf）、`batchQuery`、`anchorFactors`
   - `AdjustmentFactorStore.factors`（含 `factors(code, market, from, to)` 区间重载）
@@ -524,7 +526,9 @@ python scripts/analytics_export.py --full                  # 强制全量重建
 ### 检查与触发
 
 - `ensureAnalyticsReady(reason)`：manifest 缺失/无效 → 触发全量导出；manifest 有效但
-  `freshnessReport()` 有 `state=stale` 的数据集 → 只触发这些数据集（`--datasets`）。
+  `freshnessReport()` 有 `state=stale` 的数据集，或有可修复的 `state=unknown`（dataset manifest
+  缺失/损坏）→ 只触发这些数据集（`--datasets`）。“未绑定源数据库 / 源表缺失” 的 unknown
+  不做反复重试。
 - 触发后立即返回，本次请求走 SQLite 不等待。导出完成后 reader 自动 reload manifest，
   后续读取（无需重启）走 Parquet。
 - 检查结果有 `analytics.automation.checkTtlSeconds`（默认 30s）TTL；导出失败后
@@ -533,6 +537,11 @@ python scripts/analytics_export.py --full                  # 强制全量重建
 - 导出仍复用原有单飞（运行中重复触发 409）、`MaintenanceGuard.withLease`、超时/退出码处理。
 - 状态：`GET /api/analytics/status` 的 `automation` 节点（lastEnsureAt/lastEnsureReason/
   lastEnsureOutcome/lastTriggerAt/lastSuccessAt/lastFailureAt 等）与 `pythonRuntime` 节点。
+  预检异常（脚本缺失、python 自举失败等）也记 `lastFailureAt` 并进入 failureBackoff。
+- 后端语义一致：Parquet `queryRaw` 复用 `KLineStore.isValidBar`；`factor_daily` 的
+  `factor>0` 口径在 SQLite 的 factors/factorCoverage/anchorFactors 也统一；`latestFetchedAt`
+  先按 report_date 取最新修订再 MAX(fetched_at)；custom_factor_panel 非法日历日期文件名
+  在 Java 指纹与 Python exporter 两侧都忽略。
 - **边界**：聚合指纹的 in-place 盲区已由 `analytics_source_revision` 触发器 + `|rev=`
   兜底（含 `universe_history` 同日覆盖）；源库/源表缺失时仍按既有契约保持“无法比对→可用”
   （支持仅保留分析层的拷贝场景），未改为 fail-closed。

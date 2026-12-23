@@ -193,7 +193,8 @@ public final class DuckDbAnalyticsReader {
         } while (!holder.compareAndSet(cur, value));
     }
 
-    private static Path configuredRoot() {
+    /** Single root-resolution point shared by reader and export/warmup services. */
+    public static Path configuredRoot() {
         return System.getProperty(DIR_PROP) != null && !System.getProperty(DIR_PROP).isBlank()
             ? Path.of(System.getProperty(DIR_PROP)).toAbsolutePath().normalize()
             : DataLayout.analyticsDir();
@@ -220,6 +221,12 @@ public final class DuckDbAnalyticsReader {
     }
 
     private record OutputFile(String rel, long size, long mtimeNanos, String date) {}
+    private static boolean validDateString(String date) {
+        if (date == null) return false;
+        try { LocalDate.parse(date); return true; }
+        catch (Exception e) { return false; }
+    }
+
 
     private Fp currentOutputFingerprint(String dataset) {
         Path outputs = DataLayout.outputsDir();
@@ -266,6 +273,7 @@ public final class DuckDbAnalyticsReader {
                         if (!KEY_DIR_NAME.matcher(rel.getName(0).toString()).matches()) continue;
                         Matcher dm = CUSTOM_PANEL_DATE.matcher(name);
                         String date = dm.find() ? dm.group(1) : null;
+                        if (!validDateString(date)) continue;
                         files.add(new OutputFile(rel.toString().replace('\\', '/'),
                             Files.size(p), Files.getLastModifiedTime(p).to(TimeUnit.NANOSECONDS),
                             date));
@@ -1184,8 +1192,9 @@ public final class DuckDbAnalyticsReader {
              var rs = ps.executeQuery()) {
             var out = new ArrayList<KLineBar>();
             while (rs.next()) {
-                out.add(new KLineStore.Bar(date(rs, 1), dec(rs, 2), dec(rs, 3), dec(rs, 4),
-                    dec(rs, 5), lng(rs, 6), dec(rs, 7), KLineStore.ADJUST_NONE));
+                var bar = new KLineStore.Bar(date(rs, 1), dec(rs, 2), dec(rs, 3), dec(rs, 4),
+                    dec(rs, 5), lng(rs, 6), dec(rs, 7), KLineStore.ADJUST_NONE);
+                if (KLineStore.isValidBar(bar)) out.add(bar);
             }
             return out;
         } catch (Exception e) {
@@ -1915,9 +1924,16 @@ public final class DuckDbAnalyticsReader {
 
     public Optional<Instant> latestFetchedAt(String code) {
         if (!hasDataset("fin_data_versions")) return null;
-        try (var lease = leaseConnection(); var ps = prepare(lease.connection,
-                "SELECT MAX(fetched_at) FROM read_parquet(?, hive_partitioning=true) "
-                    + "WHERE code = ?", parquetGlob("fin_data_versions"), code);
+        // Must match the SQLite fin_data view: first keep only the latest revision
+        // for each report_date, then take MAX(fetched_at). A superseded revision must
+        // not make the cache look newer than the data actually served.
+        String sql = "SELECT MAX(fetched_at) FROM ("
+            + " SELECT fetched_at, ROW_NUMBER() OVER (PARTITION BY report_date"
+            + " ORDER BY " + FIN_ORDER + ") AS rn"
+            + " FROM read_parquet(?, hive_partitioning=true) WHERE code = ?) q"
+            + " WHERE rn = 1";
+        try (var lease = leaseConnection(); var ps = prepare(lease.connection, sql,
+                parquetGlob("fin_data_versions"), code);
              var rs = ps.executeQuery()) {
             if (!rs.next()) return Optional.empty();
             Object raw = rs.getObject(1);

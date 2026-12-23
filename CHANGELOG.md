@@ -1,5 +1,12 @@
 # 变更日志
 
+## Unreleased — DuckDB 后端一致性、预热自愈与原子发布
+
+- `analytics.duckdb.dir` 成为 reader/exporter/status/venv 共用的目录解析入口（生产构造函数不再硬编码默认目录）。
+- 预热将可修复的 `unknown` dataset manifest 纳入重导目标；预检异常纳入 failure backoff。
+- Parquet/SQLite 语义对齐：queryRaw 过滤 `isValidBar` 无效 bar；SQLite factor reads/coverage/anchor 统一 `factor > 0`；latestFetchedAt 先取每个 report_date 的最新修订；custom_factor_panel 指纹忽略非法日期文件名。
+- 导出原子发布：第二次 rename 失败会回滚 `.old-*`，下次导出开始恢复中断留下的旧目录；补故障注入与孤儿恢复测试。
+
 ## Unreleased — Factor DSL 期全面审计收敛
 
 - 修复 Factor DSL 生命周期断链：新增 AdminAuth 保护的 `POST /api/factors/{id}/validate`，draft 样本校验通过且覆盖率≥60% 才晋升 validated，并记录 validationId；`factor_validate` 保持只读。补测试与文档。
