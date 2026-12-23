@@ -26,6 +26,7 @@
 | `analyticsGeneratedAt` | DuckDB manifest 的生成时间，报告可显示数据快照新鲜度 |
 | `crossSection` | DuckDB 最新 ~30 个交易日的收益横截面：个股 5/20 日收益、全市场及同行业 20 日分位、市场中位/上涨占比/P90-P10、同行业样本数；缺数据时显式 flag |
 | `customFactors` | 已发布/已校验 Factor DSL 因子在 `panelDate`、默认参数（空 params）自定义面板中，该股的 0–100 值及截面分位；带 ref/name/status/sourceHash；读 custom_factor_panel Parquet（失败回退原 JSON） |
+| `conditionalBaseline` | HS300 近 5 年日线的历史条件基准率：当前 20 日收益所处分位（五档）、匹配日样本、未来 20 日收益上涨概率/中位/P25/P75、无条件下同项；带 small-sample / overlapping-windows / multiple-conditions-tested flags |
 
 `flags` 不是错误：`analytics-manifest-missing` 表示本轮分数来自 SQLite 回退路径，
 `score-engine-unavailable` 表示宿主的评分器没有装配（最小测试容器）。任何证据缺失都
@@ -63,6 +64,19 @@ LLM 的引用规则写入 prompt：以上是宿主固定证据，不是最终结
 当前 claim 引用是**快照级**引用（同上证据包），不是对某一条因子数值的细粒度引文；
 `claimsWithEvidence` 目前等于 claim 总数减去空 claim。细粒度 `claim → factor/evidence id`
 和情景表仍是下一阶段。
+
+## 历史条件基准率（P2）
+
+`AnalysisEvidenceService.buildConditionalBaseline` 只读 `kline_index` 的 HS300 近 5 年日线：
+
+- 用过去 20 日收盘收益把历史交易日按分位分成五档；
+- 当前交易日的 20 日收益所在档为条件，统计同档历史日「未来 20 日收益」的
+  上涨概率/中位/P25/P75；
+- 同时给出无条件对比；`conditionTests=5`、`overlapping-windows`、样本 <30 时
+  有 `small-sample` flag。
+- 这是**指数基准率**，不是个股条件概率，也不是因果结论；历史窗口重叠时不要把它
+  当作独立试验数量。数据不足时返回 null 并写 `conditional-baseline-unavailable` flag。
+- `conditionalBaseline` 纳入 snapshotId、prompt、JSON 与报告持久化。
 
 ## 诊断 outcome / 校准账本
 

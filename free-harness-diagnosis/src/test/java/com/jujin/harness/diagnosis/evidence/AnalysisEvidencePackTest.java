@@ -67,6 +67,19 @@ class AnalysisEvidencePackTest {
     }
 
     @Test
+    void conditionalBaselineRoundTripsAndAppearsInPrompt() {
+        var b = new AnalysisEvidencePack.ConditionalBaseline("2026-12-23", "HS300",
+            "trailing_20d_return_quintile=4", 20, 1000, 86, 5,
+            0.04, 0.6, 0.02, -0.03, 0.07, 0.54, 0.01, List.of("overlapping-windows"));
+        var p = new AnalysisEvidencePack(AnalysisEvidencePack.SCHEMA_VERSION, "600519",
+            "2026-12-23", "value", "snap-cb", 71.0, 0.9, Map.of(), Map.of(),
+            List.of(), "", List.of(), null, List.of(), b);
+        var back = AnalysisEvidencePack.fromJsonString(p.toJsonString());
+        assertEquals(p, back);
+        assertTrue(p.promptText().contains("历史条件基准(HS300"), p.promptText());
+    }
+
+    @Test
     void unavailablePackCannotPretendToHaveScore() {
         var p = AnalysisEvidencePack.unavailable("600519", "2026-12-23", "value",
             List.of("analytics-manifest-missing"));

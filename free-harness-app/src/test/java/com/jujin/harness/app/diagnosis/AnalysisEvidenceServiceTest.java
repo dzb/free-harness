@@ -1,8 +1,10 @@
 package com.jujin.harness.app.diagnosis;
 
 import com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack;
+import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.store.KLineStore;
+import com.jujin.harness.market.store.IndexKLineStore;
 import com.jujin.harness.strategy.StockScore;
 import com.jujin.harness.factor.dsl.FactorDslRegistry;
 import com.jujin.harness.factor.panel.CustomFactorPanelStore;
@@ -43,6 +45,28 @@ class AnalysisEvidenceServiceTest {
         assertEquals("published", out.get(0).status());
         assertEquals(80.0, out.get(0).value(), 1e-9);
         assertEquals(75.0, out.get(0).percentile(), 1e-9);
+    }
+
+    @Test
+    void conditionalBaselineUsesHistoricalQuintileAndDisclosesSmallSample() {
+        var start = LocalDate.of(2025, 1, 1);
+        var bars = new ArrayList<KLineBar>();
+        for (int i = 0; i < 70; i++) {
+            var price = java.math.BigDecimal.valueOf(100.0 * Math.pow(1.005, i));
+            bars.add(new IndexKLineStore.Bar(start.plusDays(i), price, price, price, price, 1000));
+        }
+        var b = AnalysisEvidenceService.computeConditionalBaseline(bars, 20);
+        assertNotNull(b);
+        assertEquals("HS300", b.benchmark());
+        assertEquals(20, b.horizonDays());
+        assertEquals(70, b.sessions());
+        assertTrue(b.condition().contains("trailing_20d_return_quintile"));
+        assertTrue(b.upRate() > 0.99, "monotonic rising index has all positive 20d forward returns");
+        assertTrue(b.medianForwardReturn() > 0);
+        assertTrue(b.flags().contains("overlapping-windows"));
+        assertTrue(b.flags().contains("multiple-conditions-tested"));
+        assertNull(AnalysisEvidenceService.computeConditionalBaseline(bars.subList(0, 40), 20),
+            "too little history must not invent a baseline");
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.jujin.harness.app.diagnosis;
 
 import com.jujin.harness.diagnosis.DiagnosisFingerprint;
 import com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack;
+import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.market.TimeUtils;
@@ -86,8 +87,10 @@ public final class AnalysisEvidenceService {
         String panelDate = crossSection != null && crossSection.asOf() != null && !crossSection.asOf().isBlank()
             ? crossSection.asOf() : asOf.toString();
         var customFactors = buildCustomFactors(code, panelDate, flags);
+        var baseline = buildConditionalBaseline(panelDate);
+        if (baseline == null) flags.add("conditional-baseline-unavailable");
         return fromScore(code, asOf, styleId, normalizedStyle, score, generatedAt, flags, crossSection,
-            customFactors);
+            customFactors, baseline);
     }
 
     /** Pure mapping from an already-computed score (also used by tests). */
@@ -110,6 +113,16 @@ public final class AnalysisEvidenceService {
                                           String generatedAt, List<String> initialFlags,
                                           AnalysisEvidencePack.CrossSectionContext crossSection,
                                           List<AnalysisEvidencePack.CustomFactorEvidence> customFactors) {
+        return fromScore(code, asOf, styleId, normalizedStyle, score, generatedAt, initialFlags,
+            crossSection, customFactors, null);
+    }
+
+    static AnalysisEvidencePack fromScore(String code, LocalDate asOf, String styleId,
+                                          String normalizedStyle, StockScore score,
+                                          String generatedAt, List<String> initialFlags,
+                                          AnalysisEvidencePack.CrossSectionContext crossSection,
+                                          List<AnalysisEvidencePack.CustomFactorEvidence> customFactors,
+                                          AnalysisEvidencePack.ConditionalBaseline conditionalBaseline) {
         var flags = new ArrayList<String>(initialFlags == null ? List.of() : initialFlags);
         var dims = new LinkedHashMap<String, Double>();
         dims.put("technical", score.techScore());
@@ -140,12 +153,89 @@ public final class AnalysisEvidenceService {
             + (crossSection == null ? "" : crossSection.snapshotSeed()) + "|"
             + (customFactors == null ? "" : customFactors.stream()
                 .map(AnalysisEvidencePack.CustomFactorEvidence::snapshotSeed)
-                .collect(java.util.stream.Collectors.joining("||")));
+                .collect(java.util.stream.Collectors.joining("||"))) + "|"
+            + (conditionalBaseline == null ? "" : conditionalBaseline.snapshotSeed());
         String snapshot = DiagnosisFingerprint.sha256(seed);
         return new AnalysisEvidencePack(AnalysisEvidencePack.SCHEMA_VERSION, code, asOf.toString(),
             styleId, snapshot, composite, coverage, dims, contributions, missing, generatedAt,
-            List.copyOf(flags), crossSection, customFactors);
+            List.copyOf(flags), crossSection, customFactors, conditionalBaseline);
     }
+
+    /** HS300 5-year daily bars → current 20d return quintile's historical 20d forward-return base rate. */
+    static AnalysisEvidencePack.ConditionalBaseline buildConditionalBaseline(String asOfDate) {
+        try {
+            LocalDate date;
+            try { date = LocalDate.parse(asOfDate); } catch (Exception e) { return null; }
+            var reader = DuckDbAnalyticsReader.fromEnvironment();
+            if (reader == null) return null;
+            List<KLineBar> bars = null;
+            for (String code : List.of("000300", "SH000300", "sh000300")) {
+                bars = reader.queryIndex(code, date.minusYears(5), date);
+                if (bars != null && !bars.isEmpty()) break;
+            }
+            if (bars == null || bars.isEmpty()) return null;
+            return computeConditionalBaseline(bars, 20);
+        } catch (Exception e) {
+            LOG.warn("conditional base-rate evidence unavailable: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    /** Pure conditional base-rate computation (used by tests). */
+    static AnalysisEvidencePack.ConditionalBaseline computeConditionalBaseline(
+            List<? extends KLineBar> bars, int horizonDays) {
+        if (bars == null || bars.size() < 45) return null;
+        var clean = new ArrayList<KLineBar>();
+        for (var b : bars) {
+            if (b != null && b.date() != null && b.close() != null && b.close().signum() > 0) clean.add(b);
+        }
+        clean.sort(java.util.Comparator.comparing(KLineBar::date));
+        int n = clean.size();
+        int lb = 20;
+        if (n < lb + horizonDays + 5) return null;
+        double[] past = new double[n];
+        java.util.Arrays.fill(past, Double.NaN);
+        for (int i = lb; i < n; i++) {
+            double base = clean.get(i - lb).close().doubleValue();
+            if (base > 0) past[i] = clean.get(i).close().doubleValue() / base - 1.0;
+        }
+        var sortedPast = new ArrayList<Double>();
+        for (int i = lb; i < n; i++) if (!Double.isNaN(past[i])) sortedPast.add(past[i]);
+        if (sortedPast.size() < 20 || Double.isNaN(past[n - 1])) return null;
+        java.util.Collections.sort(sortedPast);
+        int currentBucket = quintile(percentileRank(sortedPast, past[n - 1]));
+        var conditional = new ArrayList<Double>();
+        var all = new ArrayList<Double>();
+        for (int i = lb; i < n - horizonDays; i++) {
+            if (Double.isNaN(past[i])) continue;
+            double base = clean.get(i).close().doubleValue();
+            if (base <= 0) continue;
+            double fwd = clean.get(i + horizonDays).close().doubleValue() / base - 1.0;
+            all.add(fwd);
+            if (quintile(percentileRank(sortedPast, past[i])) == currentBucket) conditional.add(fwd);
+        }
+        if (all.isEmpty() || conditional.isEmpty()) return null;
+        var condSorted = new ArrayList<>(conditional);
+        var allSorted = new ArrayList<>(all);
+        java.util.Collections.sort(condSorted);
+        java.util.Collections.sort(allSorted);
+        var flags = new ArrayList<String>();
+        if (conditional.size() < 30) flags.add("small-sample");
+        flags.add("overlapping-windows");
+        flags.add("multiple-conditions-tested");
+        return new AnalysisEvidencePack.ConditionalBaseline(clean.get(n - 1).date().toString(),
+            "HS300", "trailing_20d_return_quintile=" + currentBucket, horizonDays, n,
+            conditional.size(), 5, round4(past[n - 1]), round4(breadth(condSorted)),
+            round4(median(condSorted)), round4(quantile(condSorted, 0.25)),
+            round4(quantile(condSorted, 0.75)), round4(breadth(allSorted)),
+            round4(median(allSorted)), List.copyOf(flags));
+    }
+
+    private static int quintile(double percentileRank) {
+        return Math.min(5, Math.max(1, (int) (percentileRank / 20.0) + 1));
+    }
+
+    private static double round4(double v) { return Math.round(v * 10000.0) / 10000.0; }
 
     /**
      * 已发布/已校验 Factor DSL 因子在 {@code panelDate}、默认参数（空 params）面板里的值。

@@ -30,7 +30,8 @@ public record AnalysisEvidencePack(
     String analyticsGeneratedAt,
     List<String> flags,
     CrossSectionContext crossSection,
-    List<CustomFactorEvidence> customFactors
+    List<CustomFactorEvidence> customFactors,
+    ConditionalBaseline conditionalBaseline
 ) {
     public static final String SCHEMA_VERSION = "analysis-evidence-v1";
 
@@ -70,6 +71,71 @@ public record AnalysisEvidencePack(
         this(schemaVersion, code, asOf, style, snapshotId, compositeScore, coverage,
             dimensionScores, factorContributions, missingFactors, analyticsGeneratedAt, flags,
             crossSection, null);
+    }
+
+    /** 兼容无条件基准率（旧记录/单测）的构造。 */
+    public AnalysisEvidencePack(String schemaVersion, String code, String asOf, String style,
+                                String snapshotId, Double compositeScore, Double coverage,
+                                Map<String, Double> dimensionScores,
+                                Map<String, Double> factorContributions,
+                                List<String> missingFactors, String analyticsGeneratedAt,
+                                List<String> flags, CrossSectionContext crossSection,
+                                List<CustomFactorEvidence> customFactors) {
+        this(schemaVersion, code, asOf, style, snapshotId, compositeScore, coverage,
+            dimensionScores, factorContributions, missingFactors, analyticsGeneratedAt, flags,
+            crossSection, customFactors, null);
+    }
+
+    /** Historical conditional base rate for the current HS300 20d-return quintile. */
+    public record ConditionalBaseline(
+        String asOf,
+        String benchmark,
+        String condition,
+        Integer horizonDays,
+        Integer sessions,
+        Integer samples,
+        Integer conditionTests,
+        Double currentValue,
+        Double upRate,
+        Double medianForwardReturn,
+        Double p25ForwardReturn,
+        Double p75ForwardReturn,
+        Double unconditionalUpRate,
+        Double unconditionalMedianForwardReturn,
+        List<String> flags
+    ) {
+        public ConditionalBaseline {
+            asOf = asOf == null ? "" : asOf;
+            benchmark = benchmark == null ? "" : benchmark;
+            condition = condition == null ? "" : condition;
+            flags = flags == null ? List.of() : List.copyOf(flags);
+        }
+
+        public String snapshotSeed() {
+            return asOf + "|" + benchmark + "|" + condition + "|" + horizonDays + "|" + sessions
+                + "|" + samples + "|" + conditionTests + "|" + currentValue + "|" + upRate + "|"
+                + medianForwardReturn + "|" + p25ForwardReturn + "|" + p75ForwardReturn + "|"
+                + unconditionalUpRate + "|" + unconditionalMedianForwardReturn + "|" + flags;
+        }
+
+        public Map<String, Object> toJson() {
+            var m = new LinkedHashMap<String, Object>();
+            m.put("asOf", asOf); m.put("benchmark", benchmark); m.put("condition", condition);
+            if (horizonDays != null) m.put("horizonDays", horizonDays);
+            if (sessions != null) m.put("sessions", sessions);
+            if (samples != null) m.put("samples", samples);
+            if (conditionTests != null) m.put("conditionTests", conditionTests);
+            if (currentValue != null) m.put("currentValue", currentValue);
+            if (upRate != null) m.put("upRate", upRate);
+            if (medianForwardReturn != null) m.put("medianForwardReturn", medianForwardReturn);
+            if (p25ForwardReturn != null) m.put("p25ForwardReturn", p25ForwardReturn);
+            if (p75ForwardReturn != null) m.put("p75ForwardReturn", p75ForwardReturn);
+            if (unconditionalUpRate != null) m.put("unconditionalUpRate", unconditionalUpRate);
+            if (unconditionalMedianForwardReturn != null)
+                m.put("unconditionalMedianForwardReturn", unconditionalMedianForwardReturn);
+            m.put("flags", flags);
+            return m;
+        }
     }
 
     /** 同市场/同行业的只读横截面参考（DuckDB 聚合；缺数据时全为 null）。 */
@@ -200,6 +266,20 @@ public record AnalysisEvidencePack(
             }
             sb.append('\n');
         }
+        if (conditionalBaseline != null) {
+            var b = conditionalBaseline;
+            sb.append("历史条件基准(").append(b.benchmark()).append(" ").append(b.condition())
+              .append(", horizon=").append(b.horizonDays()).append("d): 样本=").append(b.samples())
+              .append(" | 上涨概率=").append(b.upRate() == null ? "-" : pct(b.upRate()))
+              .append(" | 前瞻收益中位=").append(pct(b.medianForwardReturn()))
+              .append(" | P25=").append(pct(b.p25ForwardReturn()))
+              .append(" | P75=").append(pct(b.p75ForwardReturn()))
+              .append(" | 无条件下上涨概率=").append(pct(b.unconditionalUpRate()))
+              .append(" | 无条件中位=").append(pct(b.unconditionalMedianForwardReturn()));
+            if (b.flags() != null && !b.flags().isEmpty())
+                sb.append("\n基准率标记: ").append(String.join(", ", b.flags()));
+            sb.append('\n');
+        }
         sb.append("规则: 以上为本轮固定证据，不是最终结论；引用时保留数值，不得自行重算或补造未列出的因子。");
         return sb.toString();
     }
@@ -251,6 +331,7 @@ public record AnalysisEvidencePack(
             }
             m.put("customFactors", list);
         }
+        if (conditionalBaseline != null) m.put("conditionalBaseline", conditionalBaseline.toJson());
         return m;
     }
 
@@ -279,7 +360,19 @@ public record AnalysisEvidencePack(
             m.getString("analyticsGeneratedAt"),
             readStrings(m.getArray("flags")),
             readCrossSection(m.getObject("crossSection")),
-            readCustomFactors(m.getArray("customFactors")));
+            readCustomFactors(m.getArray("customFactors")),
+            readConditionalBaseline(m.getObject("conditionalBaseline")));
+    }
+
+    private static ConditionalBaseline readConditionalBaseline(JsonObject b) {
+        if (b == null) return null;
+        return new ConditionalBaseline(b.getString("asOf"), b.getString("benchmark"),
+            b.getString("condition"), b.getInt("horizonDays"), b.getInt("sessions"),
+            b.getInt("samples"), b.getInt("conditionTests"), b.getDouble("currentValue"),
+            b.getDouble("upRate"), b.getDouble("medianForwardReturn"),
+            b.getDouble("p25ForwardReturn"), b.getDouble("p75ForwardReturn"),
+            b.getDouble("unconditionalUpRate"), b.getDouble("unconditionalMedianForwardReturn"),
+            readStrings(b.getArray("flags")));
     }
 
     private static List<CustomFactorEvidence> readCustomFactors(com.jujin.freeway.commons.json.JsonArray a) {
