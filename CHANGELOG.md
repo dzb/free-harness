@@ -1,5 +1,10 @@
 # 变更日志
 
+## Unreleased — factor_validate 前瞻收益研究证据
+
+- `factor_validate` 新可选参数 `horizons`（1..120 交易日）：用 provider 后复权 close 计算未来收益；返回 `research.byHorizon`（截面 RankIC mean/std/ICIR/正占比、5 分层未来收益、top-minus-bottom、单调性、top 桶换手、年度 IC 稳定性、flags），并记录 tests（horizons×7）与样本内/多重检验/成本 caveats。
+- 默认不传 horizons 不改变原描述性 evidence 报告；日期不足的 horizon/日跳过并计数；补合成单调因子（正 IC/正向分层/零换手）测试。
+
 ## Unreleased — 直调诊断入口证据补齐与自定义因子证据收敛
 
 - 批量诊断、`/api/compare`、报告 `?refresh=1` 的直调 DiagnosisGraph 路径统一经 `AnalysisEvidenceService.buildSafe` 生成并传入 evidencePack，保存记录也带 pack；buildSafe 异常返回 null、不阻断诊断。

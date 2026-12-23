@@ -125,7 +125,7 @@ class FactorLabAbilityContractTest {
         String source = SRC.replace("\"", "\\\"");
         var reply = tool(a, "factor_validate").executeReply(JsonUtils.parseObject(
             "{\"source\":\"" + source + "\",\"start\":\"" + DATE
-                + "\",\"end\":\"" + DATE + "\"}"));
+                + "\",\"end\":\"" + DATE + "\",\"horizons\":[5]}"));
         assertTrue(reply.ok(), reply.text());
         var body = JsonUtils.parseObject(reply.text());
         assertTrue(body.getBoolean("ok"));
@@ -141,6 +141,8 @@ class FactorLabAbilityContractTest {
         assertTrue(evidence.getArray("caveats").size() > 0);
         assertFalse(evidence.getBoolean("sufficientForResearch"),
             "one date + 25 codes is insufficient for research conclusions");
+        assertNotNull(body.getObject("research"), "optional horizons returns research block");
+        assertNotNull(body.getObject("research").getObject("byHorizon").getObject("5"));
     }
 
     @Test

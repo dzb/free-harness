@@ -9,6 +9,7 @@ import com.jujin.harness.agent.tool.ToolReply;
 import com.jujin.harness.factor.dsl.DslArtifact;
 import com.jujin.harness.factor.dsl.FactorDslRegistry;
 import com.jujin.harness.factor.dsl.FactorDslValidationService;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -83,7 +84,7 @@ public final class FactorLabAbility implements Ability {
                 .build(),
             ToolDef.builder("factor_validate")
                 .description("在历史样本上校验因子（source 或 factorId 二选一）：解析/类型检查+"
-                    + "样本求值，返回覆盖率/分布/预览。只读，不保存不发布。")
+                    + "样本求值，返回覆盖率/分布/预览；可选 horizons 计算 forward-return 研究证据。只读，不保存不发布。")
                 .param("source", "DSL 源码（与 factorId 二选一）", false)
                 .param("factorId", "已保存 id 或 custom:id@version（与 source 二选一）", false)
                 .param("params", "object", false, "覆盖 DSL 参数默认值")
@@ -92,6 +93,7 @@ public final class FactorLabAbility implements Ability {
                 .param("codes", "array", false, "最多 50 个代码；缺省按流动性抽样")
                 .param("universe", "默认 CN（v1 仅支持）", false)
                 .param("maxRows", "integer", false, "预览/行数上限（默认 20000，上限 50000）")
+                .param("horizons", "array", false, "可选研究验证 forward-return horizons（1..120 交易日，如 [5,20]）")
                 .readOnly()
                 .heavy()
                 .timeoutMs(120_000)
@@ -108,10 +110,20 @@ public final class FactorLabAbility implements Ability {
                             + FactorDslValidationService.MAX_CODES + " 个"));
                     }
                     Map<String, Object> report;
+                    List<Integer> horizons = new ArrayList<>();
+                    if (args.getArray("horizons") != null) {
+                        for (Object h : args.getArray("horizons").toList()) {
+                            if (!(h instanceof Number n) || n.doubleValue() != Math.rint(n.doubleValue())
+                                    || n.doubleValue() < 1 || n.doubleValue() > 120) {
+                                return reply(fail("INVALID_ARGUMENT", "horizons 需为 1..120 的整数数组"));
+                            }
+                            horizons.add(n.intValue());
+                        }
+                    }
                     try {
                         report = validation.validate(str(args, "source"), str(args, "factorId"),
                             params, str(args, "start"), str(args, "end"),
-                            codes, str(args, "universe"), args.getInt("maxRows"));
+                            codes, str(args, "universe"), args.getInt("maxRows"), horizons);
                     } catch (RuntimeException e) {
                         report = fail("OTHER", message(e));
                     }

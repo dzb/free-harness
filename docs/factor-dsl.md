@@ -368,6 +368,7 @@ version   = 从 1 开始的整数
 | `codes` | string[] | 否 | 最多 50 个；缺省按流动性抽样 |
 | `universe` | string | 否 | 默认 `CN`；v1 只支持 `CN` |
 | `maxRows` | int | 否 | 默认 20000，上限 50000；限制 preview 条数并触发 `ROW_LIMIT` warning（统计仍基于全部有效行） |
+| `horizons` | int[] | 否 | 可选研究验证 horizons（1..120 个交易日，如 `[5,20]`）；给出时报告增加 `research.byHorizon` |
 
 `source` 与 `factorId` 恰好提供一个；同时提供返回 `INVALID_ARGUMENT`。
 `factorId` 不带版本时取最新版本。`start`/`end` 最多跨 250 个交易日；
@@ -430,8 +431,18 @@ version   = 从 1 开始的整数
 `evidence` 是只读描述性证据：`yearStability` 按年给出样本/覆盖率/均值/标准差；
 `rankPersistence1d` 是相邻交易日截面的 Spearman 秩相关均值（≥20 个共同代码才计算）。
 `sufficientForResearch` 仅为经验门槛（覆盖率≥60%、≥60 个交易日、≥20 个代码），
-**不等于预测有效**。当前没有计算 forward-return IC、分层收益、换手或样本外验证，
-`caveats` 会明确写出；不要把 `valid=true` 当成立即发布/回测有效的结论。
+**不等于预测有效**；默认不计算前瞻收益，`caveats` 会明确写出；不要把 `valid=true`
+当成立即发布/回测有效的结论。
+
+传入 `horizons` 时，报告增加 `research`：
+- `level=research`、`method=forward_return_rank_ic_quantile_turnover`、`tests`（`horizons.size()*7`）、多重检验/成本/样本内 caveats；
+- `byHorizon["5"]`：`icDays`/`skippedDates`、`rankIcMean`/`rankIcStd`/`icir`、
+  `positiveIcRatio`、`quantileMeanReturns[5]`、`topMinusBottom`、`monotonic`、
+  `turnoverTopQuantile`、`yearStability[]`、`flags`（如 `no-forward-data`/`small-sample`）。
+  IC 是每个交易日截面 Spearman(factor, 未来 h 日收盘收益)，forward 收益用 provider 的
+  后复权 close 计算；future 日期不足的日期跳过并在 skippedDates 计数。
+- 该证据仍是**样本内研究**：没有样本外验证，未计交易成本/涨跌停不可成交，未做多重检验校正，
+  不应把单一高 IC 当作发布依据。
 
 校验失败但已成功执行（例如样本无数据）：
 

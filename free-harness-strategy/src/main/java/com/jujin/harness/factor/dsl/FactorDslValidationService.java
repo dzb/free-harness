@@ -4,7 +4,9 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -95,6 +97,15 @@ public final class FactorDslValidationService {
                                         Map<String, ?> params,
                                         String start, String end,
                                         List<String> codes, String universe, Integer maxRows) {
+        return validate(source, factorId, params, start, end, codes, universe, maxRows, List.of());
+    }
+
+    /** Same report, optionally plus research evidence (RankIC/5-bucket/turnover) for horizons. */
+    public Map<String, Object> validate(String source, String factorId,
+                                        Map<String, ?> params,
+                                        String start, String end,
+                                        List<String> codes, String universe, Integer maxRows,
+                                        List<Integer> researchHorizons) {
         boolean hasSource = source != null && !source.isBlank();
         boolean hasId = factorId != null && !factorId.isBlank();
         if (hasSource == hasId) {
@@ -137,6 +148,13 @@ public final class FactorDslValidationService {
         if (eDate.isBefore(s) || eDate.isAfter(
                 com.jujin.harness.market.TimeUtils.nowCn())) {
             return error("INVALID_DATE_RANGE", "日期范围非法或 end 晚于今天");
+        }
+        var horizons = researchHorizons == null ? List.<Integer>of()
+            : researchHorizons.stream().filter(java.util.Objects::nonNull).distinct().sorted().toList();
+        for (int h : horizons) {
+            if (h < 1 || h > 120) {
+                return error("INVALID_ARGUMENT", "research horizons 需在 1..120 个交易日");
+            }
         }
         if (universe != null && !universe.isBlank() && !universe.equalsIgnoreCase("CN")) {
             return error("INVALID_ARGUMENT", "v1 只支持 universe=CN");
@@ -239,6 +257,10 @@ public final class FactorDslValidationService {
         report.put("summary", summary);
         report.put("stats", stats(all));
         report.put("evidence", evidence(values, dates, validCodes.size(), coverage));
+        if (!horizons.isEmpty()) {
+            report.put("research", researchEvidence(provider, values, dates, validCodes,
+                s, eDate, horizons));
+        }
         flat.sort(Comparator.comparing((Map.Entry<Double, String[]> x) -> x.getValue()[1])
             .thenComparing(x -> x.getValue()[0]));
         var preview = new ArrayList<Map<String, Object>>();
@@ -261,6 +283,146 @@ public final class FactorDslValidationService {
         report.put("errors", List.of());
         // factor_validate 只读：不改变任何注册表状态（validated 由后续显式操作产生）。
         return report;
+    }
+
+    /** Forward-return RankIC, 5-bucket spread, top-bucket turnover and yearly IC stability. */
+    private static Map<String, Object> researchEvidence(
+            FactorDataProvider provider, Map<String, Map<String, Double>> values,
+            List<String> dates, List<String> codes, LocalDate start, LocalDate end,
+            List<Integer> horizons) {
+        var out = new LinkedHashMap<String, Object>();
+        out.put("level", "research");
+        out.put("method", "forward_return_rank_ic_quantile_turnover");
+        out.put("tests", horizons.size() * 7);
+        out.put("caveats", List.of(
+            "样本内研究证据，不构成样本外有效或可交易结论",
+            "每个 horizon 同时看 RankIC、5 分层、换手与年度稳定，tests 为这些变体数；未做多重检验校正",
+            "未计交易成本、涨跌停/停牌不可成交等约束"));
+        int maxH = horizons.stream().mapToInt(Integer::intValue).max().orElse(1);
+        LocalDate extendedEnd = end.plusDays((long) maxH * 3 + 20);
+        var today = com.jujin.harness.market.TimeUtils.nowCn();
+        if (extendedEnd.isAfter(today)) extendedEnd = today;
+        provider.beginRange(start.toString(), extendedEnd.toString());
+        provider.prefetch(codes);
+        var allDates = new ArrayList<>(provider.tradingDates(start.toString(), extendedEnd.toString()));
+        java.util.Collections.sort(allDates);
+        var dateIndex = new HashMap<String, Integer>();
+        for (int i = 0; i < allDates.size(); i++) dateIndex.put(allDates.get(i), i);
+        var byHorizon = new LinkedHashMap<String, Object>();
+        for (int h : horizons) {
+            byHorizon.put(String.valueOf(h), researchHorizon(provider, values, dates,
+                dateIndex, allDates, h));
+        }
+        out.put("byHorizon", byHorizon);
+        return out;
+    }
+
+    private static Map<String, Object> researchHorizon(
+            FactorDataProvider provider, Map<String, Map<String, Double>> values,
+            List<String> dates, Map<String, Integer> dateIndex, List<String> allDates, int h) {
+        var ics = new ArrayList<Double>();
+        var years = new ArrayList<String>();
+        var topSets = new ArrayList<java.util.Set<String>>();
+        double[] bucketSum = new double[5];
+        long[] bucketCount = new long[5];
+        int skipped = 0;
+        for (String date : dates) {
+            var fv = values.get(date);
+            Integer at = dateIndex.get(date);
+            if (fv == null || fv.isEmpty() || at == null || at + h >= allDates.size()) {
+                skipped++;
+                continue;
+            }
+            String futureDate = allDates.get(at + h);
+            var fwd = new LinkedHashMap<String, Double>();
+            for (String code : fv.keySet()) {
+                Double p0 = provider.value(code, date, "close");
+                Double p1 = provider.value(code, futureDate, "close");
+                if (p0 != null && p1 != null && Double.isFinite(p0) && Double.isFinite(p1)
+                        && p0 > 0 && p1 > 0) {
+                    fwd.put(code, p1 / p0 - 1.0);
+                }
+            }
+            if (fwd.size() < 20) { skipped++; continue; }
+            double ic = spearman(fv, fwd);
+            if (!Double.isFinite(ic)) { skipped++; continue; }
+            ics.add(ic);
+            years.add(date.length() >= 4 ? date.substring(0, 4) : "unknown");
+            if (ics.size() >= 1) topSets.add(new LinkedHashSet<>());
+            var codesSorted = new ArrayList<>(fwd.keySet());
+            codesSorted.sort(Comparator.comparingDouble((String c) -> fv.get(c))
+                .thenComparing(c -> c));
+            var top = topSets.get(topSets.size() - 1);
+            for (int i = 0; i < codesSorted.size(); i++) {
+                int bucket = Math.min(4, i * 5 / codesSorted.size());
+                double y = fwd.get(codesSorted.get(i));
+                bucketSum[bucket] += y;
+                bucketCount[bucket]++;
+                if (bucket == 4) top.add(codesSorted.get(i));
+            }
+        }
+        double mean = ics.stream().mapToDouble(Double::doubleValue).average().orElse(0);
+        double std = ics.size() < 2 ? 0 : Math.sqrt(ics.stream()
+            .mapToDouble(v -> (v - mean) * (v - mean)).sum() / (ics.size() - 1));
+        var bucketMeans = new ArrayList<Object>();
+        for (int i = 0; i < 5; i++) bucketMeans.add(bucketCount[i] == 0 ? null
+            : round(bucketSum[i] / bucketCount[i]));
+        Double topMinusBottom = bucketCount[4] > 0 && bucketCount[0] > 0
+            ? round(bucketSum[4] / bucketCount[4] - bucketSum[0] / bucketCount[0]) : null;
+        boolean monotonic = bucketCount[4] > 0 && bucketCount[0] > 0;
+        for (int i = 1; i < 5; i++) {
+            if (bucketCount[i] == 0 || bucketCount[i - 1] == 0) { monotonic = false; break; }
+            if (bucketSum[i] / bucketCount[i] < bucketSum[i - 1] / bucketCount[i - 1] - 1e-12) {
+                monotonic = false; break;
+            }
+        }
+        Double turnover = null;
+        if (topSets.size() >= 2) {
+            double sum = 0;
+            for (int i = 1; i < topSets.size(); i++) {
+                var prev = topSets.get(i - 1);
+                var cur = topSets.get(i);
+                int overlap = 0;
+                for (String c : cur) if (prev.contains(c)) overlap++;
+                sum += 1.0 - (double) overlap / Math.max(1, prev.size());
+            }
+            turnover = round(sum / (topSets.size() - 1));
+        }
+        var yearRows = new ArrayList<Map<String, Object>>();
+        var grouped = new TreeMap<String, List<Double>>();
+        for (int i = 0; i < ics.size(); i++) {
+            grouped.computeIfAbsent(years.get(i), k -> new ArrayList<>()).add(ics.get(i));
+        }
+        for (var e : grouped.entrySet()) {
+            var m = new LinkedHashMap<String, Object>();
+            m.put("year", e.getKey());
+            m.put("days", e.getValue().size());
+            m.put("meanRankIc", round(e.getValue().stream().mapToDouble(Double::doubleValue)
+                .average().orElse(0)));
+            m.put("positiveRatio", round(e.getValue().stream().filter(v -> v > 0).count()
+                * 1.0 / e.getValue().size()));
+            yearRows.add(m);
+        }
+        var flags = new ArrayList<String>();
+        if (ics.isEmpty()) flags.add("no-forward-data");
+        if (ics.size() < 60) flags.add("small-sample");
+        if (topSets.size() < 2) flags.add("no-turnover-sample");
+        var out = new LinkedHashMap<String, Object>();
+        out.put("horizonDays", h);
+        out.put("icDays", ics.size());
+        out.put("skippedDates", skipped);
+        out.put("rankIcMean", ics.isEmpty() ? null : round(mean));
+        out.put("rankIcStd", ics.size() < 2 ? null : round(std));
+        out.put("icir", ics.size() >= 2 && std > 0 ? round(mean / std) : null);
+        out.put("positiveIcRatio", ics.isEmpty() ? null
+            : round(ics.stream().filter(v -> v > 0).count() * 1.0 / ics.size()));
+        out.put("quantileMeanReturns", bucketMeans);
+        out.put("topMinusBottom", topMinusBottom);
+        out.put("monotonic", monotonic);
+        out.put("turnoverTopQuantile", turnover);
+        out.put("yearStability", yearRows);
+        out.put("flags", flags);
+        return out;
     }
 
     /** Descriptive evidence only: yearly stability, cross-sectional rank persistence, explicit caveats. */
