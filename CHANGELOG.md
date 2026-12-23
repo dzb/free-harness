@@ -3,7 +3,7 @@
 ## Unreleased — P2 架构债（进行中）
 
 - KD-05：`StockScoreCodec` 统一 StockScore JSON 字段表与 strict 解码（JSONL / analytics `ScoreCacheEntry` 共用）；`StockScore.toJson/fromJson` 委托 codec；`ScoringProfile.require()`，`StockScore.compositeFor` 与评分入口对未知 profile fail-fast，不再静默回落 VALUE。
-- KD-04（评分 policy 第一步）：新增 `StrategyScoringPolicy`（从 `TradingStrategy` 能力位构造，保留 profile 兼容工厂）；`BatchFactorPipeline` / `BatchScoreEngine` / `ScoringSignalProvider` 批量路径共用；`BatchDiagnosisService` 经插件 registry 取策略 policy。
+- KD-04：新增 `StrategyScoringPolicy`（从 `TradingStrategy` 能力位构造，保留 profile 兼容工厂）；`BatchFactorPipeline` / `BatchScoreEngine` / `ScoringSignalProvider` 共用 policy，删除 profile-specific gate/BSE/标准化分支；新增 `StrategyPlanFactory` 统一策略构造/评分源/组合/override/custom scoring/warmPanels，`BacktestRunService` / `ParameterCalibrationService` / `SchedulerModule` / `StrategyProvider.create` 改走单一装配入口。
 ## Unreleased — P1 架构债收尾
 
 - KD-02：ToolRuntime guard/aborted/abandoned workers 收进显式 `RunScope`；删除 static ABANDONED 与所有手动 resetRun；AgentRunner.run/resume 自动拥有 scope；独立 dispatch 入口显式起 scope。

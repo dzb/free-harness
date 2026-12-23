@@ -14,10 +14,10 @@ class BatchScoreSummaryTest {
 
     @Test
     void bseEligibilityMatchesBatchBacktest() {
-        assertTrue(BatchScoreEngine.excludesBse(ScoringProfile.VALUE));
-        assertTrue(BatchScoreEngine.excludesBse(ScoringProfile.AIGU));
-        assertFalse(BatchScoreEngine.excludesBse(ScoringProfile.MOMENTUM));
-        assertFalse(BatchScoreEngine.excludesBse(ScoringProfile.GARP));
+        assertTrue(StrategyScoringPolicy.forProfile(ScoringProfile.VALUE).excludeBse());
+        assertTrue(StrategyScoringPolicy.forProfile(ScoringProfile.AIGU).excludeBse());
+        assertFalse(StrategyScoringPolicy.forProfile(ScoringProfile.MOMENTUM).excludeBse());
+        assertFalse(StrategyScoringPolicy.forProfile(ScoringProfile.GARP).excludeBse());
     }
 
     @Test
