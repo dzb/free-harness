@@ -122,6 +122,38 @@ class AnalyticsWarmupAutomationTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void terminalJobStateNeverVisibleBeforeSuccessTimestamp() throws Exception {
+        var old = saveProps();
+        try {
+            System.setProperty(DuckDbAnalyticsReader.ENABLED_PROP, "auto");
+            System.setProperty(AnalyticsExportService.AUTOMATION_PROP, "true");
+            System.setProperty(AnalyticsExportService.CHECK_TTL_PROP, "0");
+            for (int i = 0; i < 40; i++) {
+                Path analytics = tmp.resolve("analytics-race-" + i + "/v1");
+                System.setProperty(DuckDbAnalyticsReader.DIR_PROP, analytics.toString());
+                DuckDbAnalyticsReader.resetSharedCache();
+                var started = new CountDownLatch(1);
+                AnalyticsExportService.Runner runner = (cmd, timeout) -> {
+                    started.countDown();
+                    return new AnalyticsExportService.Result(0, "exported", false);
+                };
+                var svc = new AnalyticsExportService(analytics, tmp.resolve("market.db"),
+                    tmp.resolve("outputs"), script(), "python3", 5000, null, runner);
+                svc.ensureAnalyticsReady("race-" + i);
+                assertTrue(started.await(2, TimeUnit.SECONDS), "按需检查应启动导出");
+                var job = awaitJobDone(svc);
+                assertEquals("succeeded", job.get("state"));
+                var automation = (Map<String, Object>) svc.status().get("automation");
+                assertNotNull(automation.get("lastSuccessAt"),
+                    "状态已 succeeded 时必须已经能看到 lastSuccessAt（iteration " + i + "）");
+            }
+        } finally {
+            restoreProps(old);
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void staleDatasetTriggersOnlyThatDataset() throws Exception {
         var old = saveProps();
         Database db = null;

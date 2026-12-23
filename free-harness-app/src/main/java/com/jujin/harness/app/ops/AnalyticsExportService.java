@@ -357,39 +357,49 @@ public final class AnalyticsExportService {
                 LOG.info("分析层导出开始: {} ({})", job.id, String.join(" ", cmd));
                 Result r = runner.run(cmd, timeoutMs);
                 if (r.timedOut()) {
-                    job.fail("导出超时（>" + timeoutMs + "ms），进程已终止", r.exitCode(),
+                    markFailed(job, "导出超时（>" + timeoutMs + "ms），进程已终止", r.exitCode(),
                         r.output());
                     return null;
                 }
                 if (r.exitCode() != 0) {
-                    job.fail("导出失败（exit=" + r.exitCode() + "）: "
+                    markFailed(job, "导出失败（exit=" + r.exitCode() + "）: "
                         + tail(r.output(), 1000), r.exitCode(), r.output());
                     return null;
                 }
-                job.succeed(r.exitCode(), r.output());
+                markSucceeded(job, r.exitCode(), r.output());
                 LOG.info("分析层导出完成: {} -> {}", job.id, analyticsDir);
                 return null;
             });
         } catch (MaintenanceGuard.MaintenanceRejectedException e) {
-            job.fail(e.getMessage(), null, "");
+            markFailed(job, e.getMessage(), null, "");
             LOG.warn("分析层导出被维护窗口拒绝: {} ({})", job.id, e.getMessage());
         } catch (Exception e) {
             String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-            job.fail(msg, null, "");
+            markFailed(job, msg, null, "");
             LOG.warn("分析层导出失败: {}: {}", job.id, msg);
         } finally {
             job.markFinished();
-            if ("failed".equals(job.state())) {
-                lastFailureNanos = System.nanoTime();
-                lastFailureAt = Instant.now().toString();
-            } else if ("succeeded".equals(job.state())) {
-                lastFailureNanos = 0;
-                lastSuccessAt = Instant.now().toString();
-            }
             synchronized (lock) {
                 if (active == job) active = null;
             }
         }
+    }
+
+    /*
+     * Publish the automation timestamps BEFORE exposing the terminal job state.
+     * status() can be read concurrently: seeing state=succeeded while
+     * lastSuccessAt is still null is a torn snapshot (and made CI flaky).
+     */
+    private void markSucceeded(Job job, int exitCode, String output) {
+        lastFailureNanos = 0;
+        lastSuccessAt = Instant.now().toString();
+        job.succeed(exitCode, output);
+    }
+
+    private void markFailed(Job job, String message, Integer exitCode, String output) {
+        lastFailureNanos = System.nanoTime();
+        lastFailureAt = Instant.now().toString();
+        job.fail(message, exitCode, output);
     }
 
     /** 运维状态快照：manifest / 源指纹新鲜度 / 导出器可用性 / 维护状态 / 最近任务。 */
