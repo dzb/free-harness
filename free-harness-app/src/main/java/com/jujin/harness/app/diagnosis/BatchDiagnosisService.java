@@ -36,6 +36,7 @@ public final class BatchDiagnosisService {
     private final BatchScoreEngine scoreEngine;
     private final RecommendationService recommendationService;
     private final Path dataRoot;
+    private final com.jujin.harness.backtest.plugin.StrategyPluginRegistry plugins;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private volatile boolean cancelled;
@@ -51,10 +52,18 @@ public final class BatchDiagnosisService {
 
     @Inject
     public BatchDiagnosisService(@Inject("dataRoot") Path dataRoot, BatchScoreEngine scoreEngine,
-                                  RecommendationService recommendationService) {
+                                  RecommendationService recommendationService,
+                                  com.jujin.harness.backtest.plugin.StrategyPluginRegistry plugins) {
         this.dataRoot = dataRoot;
         this.scoreEngine = scoreEngine;
         this.recommendationService = recommendationService;
+        this.plugins = plugins;
+    }
+
+    /** Compatibility constructor for unit tests/old wiring (profile-only policy fallback). */
+    public BatchDiagnosisService(Path dataRoot, BatchScoreEngine scoreEngine,
+                                  RecommendationService recommendationService) {
+        this(dataRoot, scoreEngine, recommendationService, null);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -182,7 +191,13 @@ public final class BatchDiagnosisService {
         var byStrategy = new LinkedHashMap<String, List<StockScore>>();
         for (String s : SCORING_STRATEGIES) {
             if (cancelled) break;
-            byStrategy.put(s, scoreEngine.scoreAll(0, s, () -> cancelled));
+            var policy = plugins != null
+                ? com.jujin.harness.strategy.StrategyScoringPolicy.of(
+                    ((com.jujin.harness.strategy.plugin.StrategyProvider) plugins.require(s))
+                        .createStrategy())
+                : com.jujin.harness.strategy.StrategyScoringPolicy.forProfile(
+                    com.jujin.harness.strategy.ScoringProfile.require(s));
+            byStrategy.put(s, scoreEngine.scoreAll(0, policy, () -> cancelled));
         }
         if (cancelled) {
             lastStatus = new BatchRunStatus(today, "cancelled",
