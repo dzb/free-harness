@@ -4,6 +4,8 @@ import static com.jujin.harness.market.DataUtils.errorMessage;
 import static com.jujin.harness.market.DataUtils.pathVar;
 import static com.jujin.harness.market.DataUtils.queryParam;
 
+import com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack;
+import com.jujin.harness.app.diagnosis.AnalysisEvidenceService;
 import com.jujin.harness.diagnosis.DiagnosisGraph;
 import com.jujin.harness.diagnosis.store.JsonlDiagnosisStore;
 import com.jujin.harness.market.Market;
@@ -28,10 +30,13 @@ public final class BatchDiagnosisHandlers {
         private final AccountStore accounts;
         private final LlmReadiness llm;
         private final JsonlDiagnosisStore store;
+        private final AnalysisEvidenceService evidence;
         public BatchDiagnose(@Inject DiagnosisGraph graph, @Inject AccountStore accounts,
-                             @Inject JsonlDiagnosisStore store, @Inject LlmReadiness llm) {
+                             @Inject JsonlDiagnosisStore store, @Inject LlmReadiness llm,
+                             @Inject AnalysisEvidenceService evidence) {
             this.llm = llm;
             this.graph = graph; this.accounts = accounts; this.store = store;
+            this.evidence = evidence;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             if (!HandlerSupport.requireLlm(ctx, llm)) return;
@@ -50,9 +55,10 @@ public final class BatchDiagnosisHandlers {
             for (String code : stocks) {
                 if (!force && store.existsToday(code, m, styleId)) { skipped++; continue; }
                 try {
+                    AnalysisEvidencePack pack = evidence.buildSafe(code, m, accountStyle);
                     var r = PipelineContract.MODE_LIGHT.equals(mode)
-                        ? graph.diagnoseLight(code, m, null, accountStyle, account)
-                        : graph.diagnose(code, m, null, accountStyle, account);
+                        ? graph.diagnoseLight(code, m, null, accountStyle, account, null, pack)
+                        : graph.diagnose(code, m, null, accountStyle, account, null, pack);
                     store.save(r, m, accountStyle);
                     results.add(Map.of("code", r.ticker(), "name", r.tickerName(),
                         "decision", r.decision().name(), "confidence", r.confidence(),

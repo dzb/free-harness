@@ -2,6 +2,8 @@ package com.jujin.harness.app.diagnosis.handler;
 import com.jujin.harness.app.web.HandlerSupport;
 import static com.jujin.harness.market.DataUtils.queryParam;
 
+import com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack;
+import com.jujin.harness.app.diagnosis.AnalysisEvidenceService;
 import com.jujin.harness.diagnosis.DiagnosisGraph;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.diagnosis.LlmReadiness;
@@ -23,7 +25,11 @@ public final class CompareHandlers {
     public static final class Compare implements RouteHandler {
         private final DiagnosisGraph graph;
         private final LlmReadiness llm;
-        public Compare(@Inject DiagnosisGraph graph, @Inject LlmReadiness llm) { this.llm = llm; this.graph = graph; }
+        private final AnalysisEvidenceService evidence;
+        public Compare(@Inject DiagnosisGraph graph, @Inject LlmReadiness llm,
+                       @Inject AnalysisEvidenceService evidence) {
+            this.llm = llm; this.graph = graph; this.evidence = evidence;
+        }
         @Override public void handle(HttpExchange ctx) throws Exception {
             if (!HandlerSupport.requireLlm(ctx, llm)) return;
             String raw = queryParam(ctx, "codes");
@@ -35,7 +41,9 @@ public final class CompareHandlers {
             var results = new ArrayList<Map<String, Object>>();
             for (String code : codes) {
                 try {
-                    var r = graph.diagnose(code.trim(), mkt);
+                    String ticker = code.trim();
+                    AnalysisEvidencePack pack = evidence.buildSafe(ticker, mkt, graph.defaultStyleId());
+                    var r = graph.diagnose(ticker, mkt, null, graph.defaultStyleId(), null, null, pack);
                     results.add(Map.of("code", r.ticker(), "name", r.tickerName(),
                         "decision", r.decision().name(), "confidence", r.confidence(),
                         "position", r.position()));

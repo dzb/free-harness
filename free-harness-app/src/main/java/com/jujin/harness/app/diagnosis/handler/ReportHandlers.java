@@ -3,6 +3,7 @@ import com.jujin.harness.app.web.HandlerSupport;
 import static com.jujin.harness.market.DataUtils.pathVar;
 import static com.jujin.harness.market.DataUtils.queryParam;
 
+import com.jujin.harness.app.diagnosis.AnalysisEvidenceService;
 import com.jujin.harness.diagnosis.DiagnosisGraph;
 import com.jujin.harness.diagnosis.DiagnosisResult;
 import com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack;
@@ -37,12 +38,15 @@ public final class ReportHandlers {
         private final DiagnosisGraph graph;
         private final LlmReadiness llm;
         private final JsonlDiagnosisStore store;
+        private final AnalysisEvidenceService evidence;
 
         public Report(@Inject DiagnosisGraph graph, @Inject LlmReadiness llm,
-                      @Inject JsonlDiagnosisStore store) {
+                      @Inject JsonlDiagnosisStore store,
+                      @Inject AnalysisEvidenceService evidence) {
             this.llm = llm;
             this.graph = graph;
             this.store = store;
+            this.evidence = evidence;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
@@ -50,8 +54,10 @@ public final class ReportHandlers {
             if (refreshRequested(queryParam(ctx, "refresh"))) {
                 // 旧行为：现场重跑（需要 LLM）
                 if (!HandlerSupport.requireLlm(ctx, llm)) return;
-                ctx.sendJson(200, Map.of("html",
-                    ReportGenerator.toHtml(graph.diagnose(code, Market.CN))));
+                var pack = evidence.buildSafe(code, Market.CN, graph.defaultStyleId());
+                var refreshed = graph.diagnose(code, Market.CN, null, graph.defaultStyleId(),
+                    null, null, pack);
+                ctx.sendJson(200, Map.of("html", ReportGenerator.toHtml(refreshed)));
                 return;
             }
             var recent = store.loadRecent(code, Market.CN, 1);
