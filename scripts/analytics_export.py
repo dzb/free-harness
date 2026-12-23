@@ -35,7 +35,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from harness_layout import app_data_dir, data_root, factors_dir, market_db, outputs_dir  # noqa: E402
+from harness_layout import app_data_dir, data_root, factors_dir, home_dir, market_db, outputs_dir  # noqa: E402
 
 GENERATOR_VERSION = "analytics-export-v1"
 LAYER_VERSION = 1
@@ -245,7 +245,8 @@ DATASETS: dict[str, dict] = {
     },
 }
 
-OUTPUT_DATASETS = ["factor_panel", "score_cache", "custom_factor_panel", "minute_bars"]
+OUTPUT_DATASETS = ["factor_panel", "score_cache", "custom_factor_panel", "minute_bars",
+                   "diagnosis_outcomes"]
 DEFAULT_DATASETS = list(DATASETS.keys()) + OUTPUT_DATASETS
 
 # 源表修订号（见 _ensure_revision_tracking）：聚合指纹看不出的 in-place 写入靠它兜底。
@@ -1222,6 +1223,124 @@ def _export_custom_factor_panel(con, factors_root: Path, out: Path,
             incremental=incremental)
 
 
+def _diagnosis_memory_files(memory_root: Path) -> list[Path]:
+    """诊断复盘记忆源文件：memory/*.json（当前每票每风格条目）+ calibration-history.jsonl。"""
+    if not memory_root.is_dir():
+        return []
+    out = []
+    try:
+        for p in memory_root.iterdir():
+            if not p.is_file() or p.name.startswith("."):
+                continue
+            if p.suffix == ".json" or p.name == "calibration-history.jsonl":
+                out.append(p)
+    except OSError:
+        return []
+    return sorted(out)
+
+
+def _pct_value(raw) -> float | None:
+    if raw is None:
+        return None
+    try:
+        text = str(raw).strip().replace("%", "").replace("+", "")
+        value = float(text)
+        return value if math.isfinite(value) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _export_diagnosis_outcomes(con, out: Path, files: list[Path] | None = None,
+                               previous_manifest: dict | None = None,
+                               source_fingerprint: dict | None = None,
+                               incremental: bool = True) -> dict | None:
+    """导出 resolved 的诊断 outcome 账本（校准用）；pending 不进入 outcome。"""
+    files = files if files is not None else _diagnosis_memory_files(home_dir() / "diagnosis" / "memory")
+    if not files:
+        return None
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="diagnosis-outcomes-export-") as tmp:
+        ndjson = Path(tmp) / "rows.jsonl"
+        seen = set()
+        n = 0
+        with ndjson.open("w", encoding="utf-8") as fh:
+            for p in files:
+                try:
+                    if p.name == "calibration-history.jsonl":
+                        raws = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()]
+                    else:
+                        obj = json.loads(p.read_text(encoding="utf-8"))
+                        raws = [obj] if isinstance(obj, dict) else []
+                except Exception as e:
+                    print(f"[analytics-export] skip bad diagnosis memory {p}: {e}", file=sys.stderr)
+                    continue
+                for r in raws:
+                    if not isinstance(r, dict) or r.get("pending") is True:
+                        continue
+                    ticker = r.get("ticker")
+                    date = r.get("date")
+                    if not isinstance(ticker, str) or not isinstance(date, str):
+                        continue
+                    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+                        continue
+                    style = r.get("investStyle") or ""
+                    decision = str(r.get("decision") or "").upper()
+                    raw_return = r.get("rawReturn")
+                    key = (ticker, style, date, decision, raw_return)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    raw_pct = _pct_value(raw_return)
+                    alpha_pct = _pct_value(r.get("alphaReturn"))
+                    direction = "long" if decision in ("BUY", "OVERWEIGHT") else (
+                        "short" if decision in ("SELL", "UNDERWEIGHT") else "hold")
+                    hit = None
+                    if raw_pct is not None and direction == "long":
+                        hit = raw_pct > 0
+                    elif raw_pct is not None and direction == "short":
+                        hit = raw_pct < 0
+                    days_m = re.search(r"\d+", str(r.get("holdingDays") or ""))
+                    fh.write(json.dumps({
+                        "ticker": ticker, "invest_style": style,
+                        "market": r.get("market"), "date": date,
+                        "year": int(date[:4]), "decision": decision,
+                        "direction": direction,
+                        "confidence": r.get("confidence"), "position": r.get("position"),
+                        "raw_return_pct": raw_pct, "alpha_return_pct": alpha_pct,
+                        "direction_hit": hit,
+                        "holding_days": int(days_m.group()) if days_m else None,
+                    }, ensure_ascii=False) + "\n")
+                    n += 1
+        if n == 0:
+            return None
+        literal = _sql_literal(ndjson.resolve().as_posix())
+        select_sql = (
+            "SELECT CAST(ticker AS VARCHAR) AS ticker,"
+            " CAST(invest_style AS VARCHAR) AS invest_style,"
+            " CAST(market AS VARCHAR) AS market, CAST(date AS DATE) AS date,"
+            " CAST(year AS INTEGER) AS year, CAST(decision AS VARCHAR) AS decision,"
+            " CAST(direction AS VARCHAR) AS direction,"
+            " TRY_CAST(confidence AS INTEGER) AS confidence,"
+            " TRY_CAST(position AS INTEGER) AS position,"
+            " TRY_CAST(raw_return_pct AS DOUBLE) AS raw_return_pct,"
+            " TRY_CAST(alpha_return_pct AS DOUBLE) AS alpha_return_pct,"
+            " TRY_CAST(direction_hit AS BOOLEAN) AS direction_hit,"
+            " TRY_CAST(holding_days AS INTEGER) AS holding_days"
+            f" FROM read_json_auto({literal}, format='newline_delimited')"
+        )
+        wm_sql = (
+            "SELECT MAX(CAST(date AS DATE))"
+            f" FROM read_json_auto({literal}, format='newline_delimited')"
+        )
+        return _parquet_partitions_manifest(
+            con, out, "diagnosis_outcomes", select_sql, ["year"],
+            watermark_sql=wm_sql, source_files=len(files),
+            source_fingerprint=source_fingerprint,
+            previous_manifest=previous_manifest,
+            incremental=incremental)
+
+
+MINUTE_PERIODS = {"m1", "m5", "m15", "m30", "m60"}
 MINUTE_PERIODS = {"m1", "m5", "m15", "m30", "m60"}
 
 
@@ -1399,6 +1518,11 @@ def export(db: Path, out: Path, datasets: list[str] | None = None,
                     files = _custom_panel_files(factors_root)
                     base = factors_root / "values" / "panels"
                     date_re = re.compile(r"(\d{4}-\d{2}-\d{2})[.]json$")
+                elif name == "diagnosis_outcomes":
+                    memory_root = home_dir() / "diagnosis" / "memory"
+                    files = _diagnosis_memory_files(memory_root)
+                    base = memory_root
+                    date_re = re.compile(r"(?!x)x")
                 else:
                     minute_root = data_root() / "store" / "minute"
                     files = _minute_files(minute_root)
@@ -1425,6 +1549,10 @@ def export(db: Path, out: Path, datasets: list[str] | None = None,
                 elif name == "custom_factor_panel":
                     ds_manifest = _export_custom_factor_panel(
                         con, factors_root, out, files=files, previous_manifest=prev_manifest,
+                        source_fingerprint=current_fp, incremental=incremental)
+                elif name == "diagnosis_outcomes":
+                    ds_manifest = _export_diagnosis_outcomes(
+                        con, out, files=files, previous_manifest=prev_manifest,
                         source_fingerprint=current_fp, incremental=incremental)
                 else:
                     ds_manifest = _export_minute_bars(

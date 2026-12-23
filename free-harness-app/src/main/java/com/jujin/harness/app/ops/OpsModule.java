@@ -126,6 +126,7 @@ public final class OpsModule implements ModuleEx {
         // ── 记忆（读/删/反思）──────────────────────────────────
         routes.add(Route.get("/api/memory", MemoryHandlers.MemoryList.class));
         routes.add(Route.get("/api/memory/stats", MemoryHandlers.MemoryStoreStats.class));
+        routes.add(Route.get("/api/memory/calibration", MemoryHandlers.MemoryCalibration.class));
         routes.add(Route.get("/api/memory/{code}", MemoryHandlers.MemoryGet.class));
         routes.add(Route.delete("/api/memory/{code}", MemoryHandlers.MemoryDelete.class));
         routes.add(Route.post("/api/memory/{code}/reflect", MemoryHandlers.MemoryReflect.class));

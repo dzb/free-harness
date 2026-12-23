@@ -9,6 +9,7 @@
 - P1 横截面（首项）：`AnalysisEvidencePack.crossSection` 用 DuckDB 的最近 30 交易日收盘价 + PIT 行业快照，计算个股 5/20 日收益、全市场/同行业 20 日收益分位、市态中位数/上涨占比/P90-P10；样本不足显式 flag，不伪造分位。
 - P1 因子校验证据：`factor_validate` 报告新增 `evidence`（descriptive）：按年稳定性、相邻日 rank persistence（Spearman）、research 充分性经验判断与「尚无 forward-return IC/分层收益/样本外验证」caveats，避免把 `valid=true` 当成预测有效。
 - P1 自定义因子进入证据包：`AnalysisEvidencePack.customFactors` 枚举 published/validated Factor DSL 因子，读取默认参数 PIT 自定义面板的当日值与截面分位；缺失/非默认参数面板不入、不虚构；纳入 snapshotId 与 prompt/JSON。
+- P1 诊断 outcome/校准账本：`DiagnosisMemory.calibrationLedger` 全局汇总已复盘条目的方向命中率、平均置信度、calibrationError、Brier score、置信度分档、byStyle 与 caveats；`GET /api/memory/calibration` 可读。DuckDB `diagnosis_outcomes` 输出数据集从 memory JSON/JSONL 导出（排除 pending、去重、按年分区）。
 
 ## Unreleased — 腾讯行情 live 测试与分钟入口修复
 

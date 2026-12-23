@@ -770,5 +770,63 @@ class AnalyticsExportTest(unittest.TestCase):
             analytics_read.reset_cache()
 
 
+    def test_diagnosis_outcomes_export_dedupes_and_skips_pending(self):
+        import duckdb
+        memory = self.root / "diagnosis" / "memory"
+        memory.mkdir(parents=True)
+        (memory / "600001_value.json").write_text(json.dumps({
+            "ticker": "600001", "investStyle": "value", "market": "CN",
+            "date": "2026-11-01", "decision": "BUY", "confidence": 80,
+            "position": 10, "pending": False, "rawReturn": "+5.0%",
+            "alphaReturn": "+2.0%", "holdingDays": "20d",
+        }, ensure_ascii=False), encoding="utf-8")
+        (memory / "600002_value.json").write_text(json.dumps({
+            "ticker": "600002", "investStyle": "value", "market": "CN",
+            "date": "2026-11-02", "decision": "SELL", "confidence": 70,
+            "position": 10, "pending": False, "rawReturn": "-3.0%",
+            "alphaReturn": "-1.0%", "holdingDays": "20d",
+        }, ensure_ascii=False), encoding="utf-8")
+        (memory / "600003_value.json").write_text(json.dumps({
+            "ticker": "600003", "investStyle": "value", "market": "CN",
+            "date": "2026-11-03", "decision": "BUY", "confidence": 60,
+            "pending": True,
+        }, ensure_ascii=False), encoding="utf-8")
+        (memory / "calibration-history.jsonl").write_text(
+            json.dumps({"ticker": "600001", "investStyle": "value", "market": "CN",
+                        "date": "2026-11-01", "decision": "BUY", "confidence": 80,
+                        "pending": False, "rawReturn": "+5.0%"}) + "\n",
+            encoding="utf-8")
+        out = self.root / "analytics_outcomes"
+        env = {**os.environ, "HARNESS_DATA_DIR": str(self.app),
+               "HARNESS_HOME": str(self.root), "HARNESS_ANALYTICS_DIR": str(out)}
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPTS / "analytics_export.py"),
+             "--out", str(out), "--datasets", "diagnosis_outcomes"],
+            env=env, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(2, manifest["datasets"]["diagnosis_outcomes"]["rowCount"],
+                         "pending 排除；归档与当前条目按 ticker/style/date/decision/rawReturn 去重")
+        self.assertEqual("2026-11-02", manifest["datasets"]["diagnosis_outcomes"]["watermark"])
+        con = duckdb.connect()
+        try:
+            rows = con.execute(
+                "SELECT ticker, decision, direction, confidence, raw_return_pct,"
+                " direction_hit, holding_days FROM read_parquet(?, hive_partitioning=true)"
+                " ORDER BY ticker", [str((out / "diagnosis_outcomes" / "**" / "*.parquet").as_posix())]
+            ).fetchall()
+        finally:
+            con.close()
+        self.assertEqual([("600001", "BUY", "long", 80, 5.0, True, 20),
+                          ("600002", "SELL", "short", 70, -3.0, True, 20)], rows)
+
+        proc2 = subprocess.run(
+            [sys.executable, str(SCRIPTS / "analytics_export.py"),
+             "--out", str(out), "--datasets", "diagnosis_outcomes"],
+            env=env, capture_output=True, text=True)
+        self.assertEqual(proc2.returncode, 0, proc2.stderr)
+        self.assertIn("skip diagnosis_outcomes: unchanged", proc2.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

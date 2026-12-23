@@ -64,6 +64,28 @@ LLM 的引用规则写入 prompt：以上是宿主固定证据，不是最终结
 `claimsWithEvidence` 目前等于 claim 总数减去空 claim。细粒度 `claim → factor/evidence id`
 和情景表仍是下一阶段。
 
+## 诊断 outcome / 校准账本
+
+`DiagnosisMemory.calibrationLedger(limit)` 汇总当前 memory 与归档
+`calibration-history.jsonl` 的已复盘（resolved）条目（按 ticker/style/date/decision/rawReturn
+去重）：
+
+- `sampleSize` / `validReturns` / `directional` / `wins` / `losses` / `holdCount`
+- `accuracy`（BUY/SELL 方向命中率）、`avgConfidence`（0–100）、`calibrationError`（两者差的绝对值）
+- `brierScore`：把 confidence/100 当方向上涨概率的方向 Brier 分数
+- `confidenceBuckets[]`：按置信度分档的样本、胜负数、命中率、平均置信度
+- `byStyle`：同结构按 investStyle 分组
+- `recentOutcomes[]`（最多 500）：含 ticker/date/decision/confidence/rawReturn/alphaReturn/holdingDays/directionHit
+- `caveats`：样本非随机、holdingDays 不固定、HOLD 不计方向胜负
+
+HTTP: `GET /api/memory/calibration?limit=100`。返回字段 `accuracy`/`calibrationError`/
+`brierScore` 为 0–1 小数，`avgConfidence` 为 0–100；空样本对应字段为 null。
+
+DuckDB：`scripts/analytics_export.py` 的 `diagnosis_outcomes` 输出数据集从
+`HOME/diagnosis/memory/*.json` + `calibration-history.jsonl` 读取，**排除 pending**、去重，
+按 `year` 分区；字段含 ticker/invest_style/market/date/decision/direction/confidence/position/
+raw_return_pct/alpha_return_pct/direction_hit/holding_days。原文件仍是真源。
+
 ## 当前边界（下一阶段）
 
 - ~~`percentile/industryPercentile/change20d`~~ **已完成（价格维度，2026-12-23）**：
