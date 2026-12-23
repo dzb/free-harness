@@ -39,6 +39,7 @@ class BatchTodayDoneTest {
         var done = BatchAnalyzeAbility.todayDoneOf(new JsonlDiagnosisStore(dir, null));
 
         assertTrue(done.test("600519", "quick"), "quick 批次：今日 pm-loop 条目算已诊");
+        assertTrue(done.test("600519", "pm-loop"), "canonical pm-loop mode shares quick policy");
         assertFalse(done.test("600519", "light"), "light/full：pm-loop 不算正式诊断");
         assertFalse(done.test("600519", "full"));
     }

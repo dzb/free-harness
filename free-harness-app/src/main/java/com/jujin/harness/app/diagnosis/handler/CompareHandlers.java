@@ -2,11 +2,10 @@ package com.jujin.harness.app.diagnosis.handler;
 import com.jujin.harness.app.web.HandlerSupport;
 import static com.jujin.harness.market.DataUtils.queryParam;
 
-import com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack;
-import com.jujin.harness.app.diagnosis.AnalysisEvidenceService;
-import com.jujin.harness.diagnosis.DiagnosisGraph;
-import com.jujin.harness.market.Market;
+import com.jujin.harness.app.diagnosis.DiagnosisRunService;
+import com.jujin.harness.diagnosis.InvestStyleProfile;
 import com.jujin.harness.diagnosis.LlmReadiness;
+import com.jujin.harness.market.Market;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -23,12 +22,10 @@ public final class CompareHandlers {
     private CompareHandlers() {}
 
     public static final class Compare implements RouteHandler {
-        private final DiagnosisGraph graph;
+        private final DiagnosisRunService runs;
         private final LlmReadiness llm;
-        private final AnalysisEvidenceService evidence;
-        public Compare(@Inject DiagnosisGraph graph, @Inject LlmReadiness llm,
-                       @Inject AnalysisEvidenceService evidence) {
-            this.llm = llm; this.graph = graph; this.evidence = evidence;
+        public Compare(@Inject DiagnosisRunService runs, @Inject LlmReadiness llm) {
+            this.llm = llm; this.runs = runs;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             if (!HandlerSupport.requireLlm(ctx, llm)) return;
@@ -39,11 +36,18 @@ public final class CompareHandlers {
             String[] codes = raw.split(",");
             Market mkt = Market.detect(codes[0].trim());
             var results = new ArrayList<Map<String, Object>>();
+            String style = runs.defaultStyleId();
             for (String code : codes) {
                 try {
                     String ticker = code.trim();
-                    AnalysisEvidencePack pack = evidence.buildSafe(ticker, mkt, graph.defaultStyleId());
-                    var r = graph.diagnose(ticker, mkt, null, graph.defaultStyleId(), null, null, pack);
+                    var outcome = runs.runFresh(new DiagnosisRunService.Request(
+                        mkt, ticker, InvestStyleProfile.of(style), "full", null,
+                        null, null, false));
+                    var r = outcome.result();
+                    if (r == null) {
+                        results.add(Map.of("code", ticker, "error", "诊断未返回结果"));
+                        continue;
+                    }
                     results.add(Map.of("code", r.ticker(), "name", r.tickerName(),
                         "decision", r.decision().name(), "confidence", r.confidence(),
                         "position", r.position()));

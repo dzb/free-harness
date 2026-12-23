@@ -94,6 +94,12 @@ public final class DiagnosisRunService {
             this(market, code, style, mode, account, listener, attachmentText, useCache,
                 null, toolObserver);
         }
+
+        /** Copy with cache lookup disabled; all other fields preserved. */
+        public Request withoutCache() {
+            return new Request(market, code, style, mode, account, listener, attachmentText, false,
+                imageDataUrls, toolObserver);
+        }
     }
 
     /**
@@ -114,6 +120,14 @@ public final class DiagnosisRunService {
             throw new IllegalStateException("诊断执行失败: " + e.getMessage(), e);
         }
     }
+
+    /** Force a fresh run: skip cache lookup, but still take InFlight/Progress and persist. */
+    public Outcome runFresh(Request req) {
+        return run(req.withoutCache());
+    }
+
+    /** Default diagnosis style from the graph (same source as graph diagnostics). */
+    public String defaultStyleId() { return graph.defaultStyleId(); }
 
     private Outcome runUnderLease(Request req) {
         String styleId = req.style().id();

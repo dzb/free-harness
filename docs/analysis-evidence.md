@@ -122,8 +122,10 @@ raw_return_pct/alpha_return_pct/direction_hit/holding_days。原文件仍是真�
   证据最多保留 30 条（published 优先），超过时 flags 加 `custom-factors-truncated:<total>`；
   单因子读取异常加 `custom-factor-error:<ref>`，不影响其它因子。
 - `pm-loop`（quick）当前先生成答案后附加 pack，尚未把 pack 注入它的工具循环 prompt。
-- 批量诊断 `/api/analysis/batch`、`/api/compare`、报告 `?refresh=1` 已统一调用
-  `AnalysisEvidenceService.buildSafe` 并把 pack 传入 DiagnosisGraph（保存时 also 带 pack）；
-  `buildSafe` 异常时返回 null（不中断诊断，记录 no-evidence-pack）。
+- 批量诊断 `/api/analysis/batch`、`/api/compare`、报告 `?refresh=1` 统一经
+  `DiagnosisRunService.runFresh`：由 service 构建 evidencePack、做 InFlight/Progress/指纹、落账本；
+  `buildSafe` 异常时返回 null（不中断诊断，记录 no-evidence-pack）。这三个 fresh 入口现在
+  都会写入诊断账本（compare/report refresh 的行为变化）；batch 今日跳过口径与工具 batch 共用
+  `DiagnosisTodayPolicy`（quick 只认 pm-loop，正式只看 FORMAL，任意风格，失败不算）。
 - 仅剩**历史回测 date 直调 `DiagnosisGraph`** 的路径没有本轮 PIT evidencePack（不会把今天
   的分数冒充历史）；后续用诊断时点的 PIT 评分生成。

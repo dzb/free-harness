@@ -3,10 +3,10 @@ import com.jujin.harness.app.web.HandlerSupport;
 import static com.jujin.harness.market.DataUtils.pathVar;
 import static com.jujin.harness.market.DataUtils.queryParam;
 
-import com.jujin.harness.app.diagnosis.AnalysisEvidenceService;
-import com.jujin.harness.diagnosis.DiagnosisGraph;
+import com.jujin.harness.app.diagnosis.DiagnosisRunService;
 import com.jujin.harness.diagnosis.DiagnosisResult;
 import com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack;
+import com.jujin.harness.diagnosis.InvestStyleProfile;
 import com.jujin.harness.diagnosis.report.DiagnosisReportV2;
 import com.jujin.harness.diagnosis.report.ReportGenerator;
 import com.jujin.harness.diagnosis.store.JsonlDiagnosisStore;
@@ -35,18 +35,15 @@ public final class ReportHandlers {
     private ReportHandlers() {}
 
     public static final class Report implements RouteHandler {
-        private final DiagnosisGraph graph;
+        private final DiagnosisRunService runs;
         private final LlmReadiness llm;
         private final JsonlDiagnosisStore store;
-        private final AnalysisEvidenceService evidence;
 
-        public Report(@Inject DiagnosisGraph graph, @Inject LlmReadiness llm,
-                      @Inject JsonlDiagnosisStore store,
-                      @Inject AnalysisEvidenceService evidence) {
+        public Report(@Inject DiagnosisRunService runs, @Inject LlmReadiness llm,
+                      @Inject JsonlDiagnosisStore store) {
             this.llm = llm;
-            this.graph = graph;
+            this.runs = runs;
             this.store = store;
-            this.evidence = evidence;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
@@ -54,9 +51,14 @@ public final class ReportHandlers {
             if (refreshRequested(queryParam(ctx, "refresh"))) {
                 // 旧行为：现场重跑（需要 LLM）
                 if (!HandlerSupport.requireLlm(ctx, llm)) return;
-                var pack = evidence.buildSafe(code, Market.CN, graph.defaultStyleId());
-                var refreshed = graph.diagnose(code, Market.CN, null, graph.defaultStyleId(),
-                    null, null, pack);
+                var outcome = runs.runFresh(new DiagnosisRunService.Request(
+                    Market.CN, code, InvestStyleProfile.of(runs.defaultStyleId()), "full",
+                    null, null, null, false));
+                var refreshed = outcome.result();
+                if (refreshed == null) {
+                    ctx.sendJson(500, Map.of("error", "诊断未返回结果"));
+                    return;
+                }
                 ctx.sendJson(200, Map.of("html", ReportGenerator.toHtml(refreshed)));
                 return;
             }
