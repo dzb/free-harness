@@ -1,5 +1,8 @@
 # 变更日志
 
+## Unreleased — P2 架构债（进行中）
+
+- KD-05：`StockScoreCodec` 统一 StockScore JSON 字段表与 strict 解码（JSONL / analytics `ScoreCacheEntry` 共用）；`StockScore.toJson/fromJson` 委托 codec；`ScoringProfile.require()`，`StockScore.compositeFor` 与评分入口对未知 profile fail-fast，不再静默回落 VALUE。
 ## Unreleased — P1 架构债收尾
 
 - KD-02：ToolRuntime guard/aborted/abandoned workers 收进显式 `RunScope`；删除 static ABANDONED 与所有手动 resetRun；AgentRunner.run/resume 自动拥有 scope；独立 dispatch 入口显式起 scope。
