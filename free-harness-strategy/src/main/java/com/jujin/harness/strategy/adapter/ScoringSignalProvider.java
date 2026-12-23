@@ -97,84 +97,6 @@ public final class ScoringSignalProvider implements SignalProvider {
     /** 批量管道最低可信覆盖数 — 低于此值视为基本面数据退化, 回退全市场序列评分。 */
     private static final int MIN_BATCH_COVERAGE = 400;
 
-    /** 评分缓存根目录 — 每次使用按当前 DataLayout 动态解析（避免类先加载后模块级沙箱切换冲突）。 */
-    private static Path scoreCacheDir() {
-        return com.jujin.harness.kernel.DataLayout.outputsDir().resolve("score-cache");
-    }
-    /** 因子/排序逻辑变更时隔离旧缓存，避免回测悄悄继续使用旧权重。 */
-    // v19：QFQ 改 asOf 锚定 + 评分缓存键纳入标定/宇宙/分类与瞬时数据指纹。
-    private static final String SCORE_CACHE_VERSION = "v19";
-
-    /**
-     * 清理已被当前版本淘汰的缓存文件（版本 < SCORE_CACHE_VERSION 且不在 legacy 迁移白名单）。
-     * 旧版本文件永不再被读取 — 版本号内嵌文件名，读取侧只认当前版本；
-     * legacy 前缀是仅有的合法降级读取路径（见 {@link #computeScoresAsOf}）。
-     *
-     * <p>由调度器每日 cleanup 调用；幂等，可安全重复执行。
-     *
-     * @return 删除的文件数
-     */
-    public static int cleanupStaleScoreCaches() {
-        int deleted = 0;
-        try {
-            Path cacheRoot = scoreCacheDir();
-            if (!Files.exists(cacheRoot)) return 0;
-            try (var files = Files.list(cacheRoot)) {
-                for (var f : (Iterable<Path>) files::iterator) {
-                    String name = f.getFileName().toString();
-                    if (!name.endsWith(".jsonl")) continue;
-                    int us = name.indexOf('_');
-                    if (us <= 0) continue;
-                    String sid = name.substring(0, us);
-                    String version = name.substring(us + 1);
-                    int us2 = version.indexOf('_');
-                    if (us2 > 0) version = version.substring(0, us2);
-                    if (version.startsWith("v")) {
-                        // 当前版本保留；旧版本仅在 legacy 迁移白名单内保留（v6 缺失时经迁移路径复用）
-                        if (version.equals(SCORE_CACHE_VERSION)) continue;
-                        if (version.compareTo(SCORE_CACHE_VERSION) < 0 && isLegacyPrefix(sid)) continue;
-                    } else {
-                        // 无版本号旧命名（{sid}_{date}.jsonl）— 读取侧只认 legacy 白名单前缀
-                        if (isLegacyPrefix(sid)) continue;
-                    }
-                    try {
-                        Files.deleteIfExists(f);
-                        deleted++;
-                    } catch (IOException ignored) {}
-                }
-            }
-            // 自定义画像缓存：文件名必须为 {SCORE_CACHE_VERSION}_{sha256}.jsonl；
-            // 版本前缀不匹配或缺失的旧文件一律清理。
-            Path customDir = cacheRoot.resolve("custom");
-            if (Files.isDirectory(customDir)) {
-                try (var files = Files.list(customDir)) {
-                    for (var f : (Iterable<Path>) files::iterator) {
-                        String name = f.getFileName().toString();
-                        if (!name.endsWith(".jsonl")) continue;
-                        int us = name.indexOf('_');
-                        String version = us > 0 ? name.substring(0, us) : "";
-                        if (version.equals(SCORE_CACHE_VERSION)) continue;
-                        try {
-                            Files.deleteIfExists(f);
-                            deleted++;
-                        } catch (IOException ignored) {}
-                    }
-                }
-            }
-        } catch (IOException e) {
-            LOG.warn("Score-cache cleanup failed: {}", e.getMessage());
-        }
-        return deleted;
-    }
-
-    /** legacy 迁移白名单 — 命中前缀的旧版本文件保留（v6 缺失时迁移复用）。 */
-    private static boolean isLegacyPrefix(String sid) {
-        return switch (sid) {
-            case "value" -> true;
-            default -> false;
-        };
-    }
-
     public ScoringSignalProvider(TradingStrategy strategy, StockInfoIndex stockInfoIndex,
                                   FactorEngine factorEngine,
                                   KLineStore klineStore,
@@ -536,18 +458,18 @@ public final class ScoringSignalProvider implements SignalProvider {
         var universeCodes = stockInfoIndex.allCnCodes(asOf);
         String universeFp = stockInfoIndex.universeFingerprint(asOf);
         String taxFp = taxonomyFingerprint(asOf);
-        Path cacheFile = scoreCacheDir().resolve(
-            sid + "_" + SCORE_CACHE_VERSION + "_" + profileFp + "_" + calFp + "_" + dataRev
+        Path cacheFile = ScoreCacheStore.dir().resolve(
+            sid + "_" + ScoreCacheStore.VERSION + "_" + profileFp + "_" + calFp + "_" + dataRev
                 + "_u" + universeFp + "_tax" + taxFp + "_lag" + publishLagDays + "_" + asOf
                 + ".jsonl");
         String cacheVariant = calFp + "_" + dataRev + "_u" + universeFp
             + "_tax" + taxFp + "_lag" + publishLagDays;
 
         // 1. 持久化缓存优先: 分析层 Parquet（输出数据集新鲜度通过时）→ JSONL 文件回退
-        var cached = loadScoreCacheFromAnalytics(sid, SCORE_CACHE_VERSION, profileFp,
+        var cached = ScoreCacheStore.loadFromAnalytics(sid, ScoreCacheStore.VERSION, profileFp,
             cacheVariant, asOf);
         if (cached == null || cached.isEmpty()) {
-            cached = Files.exists(cacheFile) ? loadScoreCache(cacheFile) : List.of();
+            cached = Files.exists(cacheFile) ? ScoreCacheStore.load(cacheFile) : List.of();
         }
         if (!cached.isEmpty()) {
             // Cache JSONL preserves generation order, but Parquet rows have no SQL ORDER BY.
@@ -583,7 +505,7 @@ public final class ScoringSignalProvider implements SignalProvider {
                 LOG.info("BatchFactor: {} stocks scored via batch pipeline", scored.size());
                 var result = scored.stream().map(Map.Entry::getKey).toList();
                 // 持久化到磁盘缓存
-                saveScoreCache(cacheFile, result);
+                ScoreCacheStore.save(cacheFile, result);
                 return result;
             }
             LOG.warn("BatchFactor: only {} results ({} gate-passed, <{}), falling back to sequential — fundamentals coverage degraded?",
@@ -666,7 +588,7 @@ public final class ScoringSignalProvider implements SignalProvider {
         var result = scored.stream().map(Map.Entry::getKey).toList();
 
         // 4. 写入持久化缓存 — 旧日期永不变化, 后续回测直接复用
-        saveScoreCache(cacheFile, result);
+        ScoreCacheStore.save(cacheFile, result);
 
         return result;
     }
@@ -693,17 +615,17 @@ public final class ScoringSignalProvider implements SignalProvider {
             .fingerprint("value.", "aigu.", "collect.");
         String cacheKey = CustomBacktestScoreService.cacheKey(
             customProfile, fps, customRefParams, "CN", codes, 0, asOf, dataRev)
-            + "|v=" + SCORE_CACHE_VERSION + "|cal=" + calFp
+            + "|v=" + ScoreCacheStore.VERSION + "|cal=" + calFp
             + "|u=" + stockInfoIndex.universeFingerprint(asOf)
             + "|tax=" + taxonomyFingerprint(asOf)
             + "|lag=" + publishLagDays
             // excludeBse is strategy-specific (value=true vs momentum=false): the
             // same profile+universe must not share a cache across strategies.
             + "|sid=" + sid;
-        Path cacheFile = scoreCacheDir().resolve("custom")
-            .resolve(SCORE_CACHE_VERSION + "_" + sha256Hex(cacheKey) + ".jsonl");
+        Path cacheFile = ScoreCacheStore.dir().resolve("custom")
+            .resolve(ScoreCacheStore.VERSION + "_" + sha256Hex(cacheKey) + ".jsonl");
         if (Files.exists(cacheFile)) {
-            var cached = loadScoreCache(cacheFile);
+            var cached = ScoreCacheStore.load(cacheFile);
             if (!cached.isEmpty()) {
                 LOG.debug("Custom score cache hit: {} stocks for {}@{}", cached.size(), sid, asOf);
                 return cached;
@@ -742,7 +664,7 @@ public final class ScoringSignalProvider implements SignalProvider {
                 Map.of(sid, r.coverage()),
                 Map.of(sid, r.missing()), Map.of());
         }).toList();
-        saveScoreCache(cacheFile, result);
+        ScoreCacheStore.save(cacheFile, result);
         LOG.info("CustomScore: {} stocks scored for {}@{}", result.size(), sid, asOf);
         return result;
     }
@@ -781,66 +703,6 @@ public final class ScoringSignalProvider implements SignalProvider {
             return sb.toString();
         } catch (Exception e) {
             return Integer.toHexString(text.hashCode());
-        }
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    // 分数缓存 I/O
-    // ═══════════════════════════════════════════════════════════════
-
-    /** 从分析层 score_cache Parquet 读取评分缓存；数据集不可用/无行返回 null（调用方回退 JSONL）。 */
-    static List<StockScore> loadScoreCacheFromAnalytics(String strategyId, String cacheVersion,
-                                                        String profileFp, String cacheVariant,
-                                                        LocalDate asOf) {
-        var reader = DuckDbAnalyticsReader.fromEnvironment();
-        if (reader == null) return null;
-        try {
-            var rows = reader.scoreCacheRows(strategyId, cacheVersion, profileFp,
-                cacheVariant, asOf);
-            if (rows == null || rows.isEmpty()) return null;
-            var out = new ArrayList<StockScore>(rows.size());
-            for (var r : rows) {
-                var obj = JsonUtils.parseObject(JsonUtils.toJson(r));
-                var score = StockScoreCodec.fromJson(obj, true);
-                if (score == null) throw new IllegalArgumentException("ScoreCacheEntry 解析为空");
-                out.add(score);
-            }
-            return out;
-        } catch (Exception e) {
-            LOG.warn("Failed to load analytics score cache {}@{}: {}", strategyId, asOf,
-                e.getMessage());
-            return null;
-        }
-    }
-
-    private static List<StockScore> loadScoreCache(Path file) {
-        try {
-            var scores = new ArrayList<StockScore>();
-            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-                if (line.isBlank()) continue;
-                var o = JsonUtils.parseObject(line);
-                if (o == null) throw new IllegalArgumentException("空 JSON");
-                var ss = StockScoreCodec.fromJson(o, true);
-                if (ss == null) throw new IllegalArgumentException("code 缺失或 StockScore 解析为空");
-                scores.add(ss);
-            }
-            return scores;
-        } catch (IOException | RuntimeException e) {
-            LOG.warn("Failed to load score cache {}: {}", file, e.getMessage());
-            return List.of();
-        }
-    }
-
-    private static void saveScoreCache(Path file, List<StockScore> scores) {
-        try {
-            Files.createDirectories(file.getParent());
-            var sb = new StringBuilder();
-            for (var s : scores) {
-                sb.append(JsonUtils.toJson(s.toJson())).append('\n');
-            }
-            com.jujin.harness.kernel.AtomicWrite.write(file, sb.toString());
-        } catch (IOException e) {
-            LOG.warn("Failed to save score cache {}: {}", file, e.getMessage());
         }
     }
 

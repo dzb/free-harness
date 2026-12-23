@@ -2,8 +2,6 @@ package com.jujin.harness.app.chat;
 
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Method;
-
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -12,10 +10,8 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class ToolGuidanceTest {
 
-    private static String prompt() throws Exception {
-        Method m = ChatAgent.class.getDeclaredMethod("chatPrompt");
-        m.setAccessible(true);
-        return (String) m.invoke(null);
+    private static String prompt() {
+        return ChatPrompts.systemPrompt();
     }
 
     @Test
