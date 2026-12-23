@@ -42,6 +42,19 @@ class AnalysisEvidencePackTest {
     }
 
     @Test
+    void crossSectionContextRoundTripsJson() {
+        var c = new AnalysisEvidencePack.CrossSectionContext("2026-12-23", "白酒", 5000, 20,
+            0.02, 0.08, 73.5, 60.0, 0.01, 0.55, 0.09, 0.03, 0.6, List.of());
+        var p = new AnalysisEvidencePack(AnalysisEvidencePack.SCHEMA_VERSION, "600519",
+            "2026-12-23", "value", "sha-cs", 71.0, 0.9, Map.of("fundamental", 80.0),
+            Map.of("ROE", 3.0), List.of(), "", List.of(), c);
+        var back = AnalysisEvidencePack.fromJsonString(p.toJsonString());
+        assertEquals(p, back);
+        assertEquals(73.5, back.crossSection().marketPercentile20d());
+        assertTrue(p.promptText().contains("全市场分位=73.50"), p.promptText());
+    }
+
+    @Test
     void unavailablePackCannotPretendToHaveScore() {
         var p = AnalysisEvidencePack.unavailable("600519", "2026-12-23", "value",
             List.of("analytics-manifest-missing"));

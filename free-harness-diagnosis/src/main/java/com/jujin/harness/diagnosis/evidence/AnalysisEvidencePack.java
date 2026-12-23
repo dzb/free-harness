@@ -28,7 +28,8 @@ public record AnalysisEvidencePack(
     Map<String, Double> factorContributions,
     List<String> missingFactors,
     String analyticsGeneratedAt,
-    List<String> flags
+    List<String> flags,
+    CrossSectionContext crossSection
 ) {
     public static final String SCHEMA_VERSION = "analysis-evidence-v1";
 
@@ -44,6 +45,48 @@ public record AnalysisEvidencePack(
         style = style == null ? "" : style;
         snapshotId = snapshotId == null ? "" : snapshotId;
         analyticsGeneratedAt = analyticsGeneratedAt == null ? "" : analyticsGeneratedAt;
+    }
+
+    /** 兼容无横截面上下文（旧记录/单测）的构造。 */
+    public AnalysisEvidencePack(String schemaVersion, String code, String asOf, String style,
+                                String snapshotId, Double compositeScore, Double coverage,
+                                Map<String, Double> dimensionScores,
+                                Map<String, Double> factorContributions,
+                                List<String> missingFactors, String analyticsGeneratedAt,
+                                List<String> flags) {
+        this(schemaVersion, code, asOf, style, snapshotId, compositeScore, coverage,
+            dimensionScores, factorContributions, missingFactors, analyticsGeneratedAt, flags, null);
+    }
+
+    /** 同市场/同行业的只读横截面参考（DuckDB 聚合；缺数据时全为 null）。 */
+    public record CrossSectionContext(
+        String asOf,
+        String industry,
+        Integer sampleSize,
+        Integer industrySampleSize,
+        Double return5d,
+        Double return20d,
+        Double marketPercentile20d,
+        Double industryPercentile20d,
+        Double marketMedian20d,
+        Double marketBreadth20d,
+        Double marketDispersion20d,
+        Double industryMedian20d,
+        Double industryBreadth20d,
+        List<String> flags
+    ) {
+        public CrossSectionContext {
+            asOf = asOf == null ? "" : asOf;
+            industry = industry == null ? "" : industry;
+            flags = flags == null ? List.of() : List.copyOf(flags);
+        }
+
+        public String snapshotSeed() {
+            return asOf + "|" + industry + "|" + sampleSize + "|" + industrySampleSize + "|"
+                + return5d + "|" + return20d + "|" + marketPercentile20d + "|"
+                + industryPercentile20d + "|" + marketMedian20d + "|" + marketBreadth20d + "|"
+                + marketDispersion20d + "|" + industryMedian20d + "|" + industryBreadth20d + "|" + flags;
+        }
     }
 
     /** 无评分时的可用空包；用 flags 明示原因，不能静默冒充完整证据。 */
@@ -88,6 +131,25 @@ public record AnalysisEvidencePack(
         }
         if (!missingFactors.isEmpty()) sb.append("缺失因子: ").append(String.join(", ", missingFactors)).append('\n');
         if (!flags.isEmpty()) sb.append("证据质量标记: ").append(String.join(", ", flags)).append('\n');
+        if (crossSection != null) {
+            var c = crossSection;
+            sb.append("横截面参考(asOf=").append(c.asOf()).append("): ");
+            sb.append("20日收益=").append(pct(c.return20d()));
+            if (c.marketPercentile20d() != null)
+                sb.append(" | 全市场分位=").append(fmt(c.marketPercentile20d()));
+            if (c.industry() != null && !c.industry().isBlank())
+                sb.append(" | 行业=").append(c.industry())
+                  .append(" 分位=").append(c.industryPercentile20d() == null ? "-" : fmt(c.industryPercentile20d()))
+                  .append("(n=").append(c.industrySampleSize() == null ? "-" : c.industrySampleSize()).append(")");
+            if (c.marketMedian20d() != null) {
+                sb.append("\n市态: 20日收益中位=").append(pct(c.marketMedian20d()))
+                  .append(" | 上涨占比=").append(pct(c.marketBreadth20d()))
+                  .append(" | P90-P10=").append(pct(c.marketDispersion20d()))
+                  .append(" | 样本=").append(c.sampleSize() == null ? "-" : c.sampleSize());
+            }
+            if (!c.flags().isEmpty()) sb.append("\n横截面标记: ").append(String.join(", ", c.flags()));
+            sb.append('\n');
+        }
         sb.append("规则: 以上为本轮固定证据，不是最终结论；引用时保留数值，不得自行重算或补造未列出的因子。");
         return sb.toString();
     }
@@ -106,6 +168,24 @@ public record AnalysisEvidencePack(
         m.put("missingFactors", missingFactors);
         if (!analyticsGeneratedAt.isBlank()) m.put("analyticsGeneratedAt", analyticsGeneratedAt);
         m.put("flags", flags);
+        if (crossSection != null) {
+            var c = new LinkedHashMap<String, Object>();
+            c.put("asOf", crossSection.asOf());
+            c.put("industry", crossSection.industry());
+            if (crossSection.sampleSize() != null) c.put("sampleSize", crossSection.sampleSize());
+            if (crossSection.industrySampleSize() != null) c.put("industrySampleSize", crossSection.industrySampleSize());
+            if (crossSection.return5d() != null) c.put("return5d", crossSection.return5d());
+            if (crossSection.return20d() != null) c.put("return20d", crossSection.return20d());
+            if (crossSection.marketPercentile20d() != null) c.put("marketPercentile20d", crossSection.marketPercentile20d());
+            if (crossSection.industryPercentile20d() != null) c.put("industryPercentile20d", crossSection.industryPercentile20d());
+            if (crossSection.marketMedian20d() != null) c.put("marketMedian20d", crossSection.marketMedian20d());
+            if (crossSection.marketBreadth20d() != null) c.put("marketBreadth20d", crossSection.marketBreadth20d());
+            if (crossSection.marketDispersion20d() != null) c.put("marketDispersion20d", crossSection.marketDispersion20d());
+            if (crossSection.industryMedian20d() != null) c.put("industryMedian20d", crossSection.industryMedian20d());
+            if (crossSection.industryBreadth20d() != null) c.put("industryBreadth20d", crossSection.industryBreadth20d());
+            c.put("flags", crossSection.flags());
+            m.put("crossSection", c);
+        }
         return m;
     }
 
@@ -132,7 +212,19 @@ public record AnalysisEvidencePack(
             readMap(m.getObject("factorContributions")),
             readStrings(m.getArray("missingFactors")),
             m.getString("analyticsGeneratedAt"),
-            readStrings(m.getArray("flags")));
+            readStrings(m.getArray("flags")),
+            readCrossSection(m.getObject("crossSection")));
+    }
+
+    private static CrossSectionContext readCrossSection(JsonObject c) {
+        if (c == null) return null;
+        return new CrossSectionContext(c.getString("asOf"), c.getString("industry"),
+            c.getInt("sampleSize"), c.getInt("industrySampleSize"),
+            c.getDouble("return5d"), c.getDouble("return20d"),
+            c.getDouble("marketPercentile20d"), c.getDouble("industryPercentile20d"),
+            c.getDouble("marketMedian20d"), c.getDouble("marketBreadth20d"),
+            c.getDouble("marketDispersion20d"), c.getDouble("industryMedian20d"),
+            c.getDouble("industryBreadth20d"), readStrings(c.getArray("flags")));
     }
 
     private static Map<String, Double> readMap(JsonObject o) {
@@ -158,6 +250,11 @@ public record AnalysisEvidencePack(
     private static String fmt(double v) {
         if (Double.isNaN(v) || Double.isInfinite(v)) return "-";
         return String.format(java.util.Locale.ROOT, "%.2f", v);
+    }
+
+    private static String pct(Double v) {
+        if (v == null || Double.isNaN(v) || Double.isInfinite(v)) return "-";
+        return String.format(java.util.Locale.ROOT, "%+.2f%%", v * 100.0);
     }
 
     private static String signed(Double v) {

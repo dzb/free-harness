@@ -6,6 +6,7 @@
 - `DiagnosisRunService` 生成证据并注入 DAG 的 PM 最终输入；`DiagnosisResult` 新增可选 `evidencePack`（旧构造兼容），JSON/SSE、JSONL 历史与 HTML 报告都保留/展示。
 - 无评分器/无分析层/低覆盖时降级为带 flag 的空包，不阻断诊断；新增证据包纯函数、序列化与报告回归测试。详见 `docs/analysis-evidence.md`。
 - 新增 `DiagnosisReportV2`（`diagnosis-report-v2`）：把 key_factor/invalidation/confidence_basis/assumptions 作为 `claims[]` 绑定 `evidence:<snapshotId>`，附 dataQuality 计数；`GET /api/analysis/{code}/report?format=json|v2` 可返回结构化档案。当前为快照级引用。
+- P1 横截面（首项）：`AnalysisEvidencePack.crossSection` 用 DuckDB 的最近 30 交易日收盘价 + PIT 行业快照，计算个股 5/20 日收益、全市场/同行业 20 日收益分位、市态中位数/上涨占比/P90-P10；样本不足显式 flag，不伪造分位。
 
 ## Unreleased — 腾讯行情 live 测试与分钟入口修复
 

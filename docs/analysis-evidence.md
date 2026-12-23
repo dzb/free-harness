@@ -24,6 +24,7 @@
 | `factorContributions` | 当前风格的因子贡献点（来自 `StockScore.factorContributions()`） |
 | `missingFactors` / `flags` | 缺失因子、low-coverage、score-unavailable、analytics-manifest-* 等 |
 | `analyticsGeneratedAt` | DuckDB manifest 的生成时间，报告可显示数据快照新鲜度 |
+| `crossSection` | DuckDB 最新 ~30 个交易日的收益横截面：个股 5/20 日收益、全市场及同行业 20 日分位、市场中位/上涨占比/P90-P10、同行业样本数；缺数据时显式 flag |
 
 `flags` 不是错误：`analytics-manifest-missing` 表示本轮分数来自 SQLite 回退路径，
 `score-engine-unavailable` 表示宿主的评分器没有装配（最小测试容器）。任何证据缺失都
@@ -64,8 +65,11 @@ LLM 的引用规则写入 prompt：以上是宿主固定证据，不是最终结
 
 ## 当前边界（下一阶段）
 
-- `percentile/industryPercentile/change20d`：尚未生成；P1 用 DuckDB 做全市场、同行、
-  行业的 PIT 分位。
+- ~~`percentile/industryPercentile/change20d`~~ **已完成（价格维度，2026-12-23）**：
+  `AnalysisEvidenceService` 经 `DuckDbAnalyticsReader.recentDailyCloses(30)` +
+  `industrySnapshotAt(asOf)` 计算 20 日收益的全市场/同行业百分位与市态（中位、上涨占比、
+  P90-P10）；样本 <20（行业 <5）时不造假分位并写 flag。尚缺因子维度（如 ROE/估值）
+  的全市场分位与 20 日分位变化（`change20d`）。
 - 细粒度 claim → 因子/evidence_id 引用、情景表、上一份报告 diff：下一小步。
 - `factor_validate` 的 IC/分层收益/换手/稳定性报告：P1。
 - 诊断 outcome / calibration：P1。

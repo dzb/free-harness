@@ -2,10 +2,13 @@ package com.jujin.harness.app.diagnosis;
 
 import com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack;
 import com.jujin.harness.market.Market;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.strategy.StockScore;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +50,47 @@ class AnalysisEvidenceServiceTest {
         assertTrue(a.flags().contains("missing-factors"));
         assertTrue(a.flags().contains("analytics-manifest-missing"));
         assertTrue(a.promptText().contains("ROE +3.20"));
+    }
+
+    @Test
+    void crossSectionComputesMarketAndIndustryPercentiles() {
+        var rows = new ArrayList<KLineStore.CodeClose>();
+        var industries = new HashMap<String, String>();
+        var start = LocalDate.of(2026, 11, 1);
+        for (int i = 0; i < 25; i++) {
+            String c = String.format("%06d", 600000 + i);
+            industries.put(c, i % 2 == 0 ? "行业A" : "行业B");
+            double p0 = 10.0 + i;
+            double p1 = p0 * (1.0 + i * 0.01);
+            rows.add(new KLineStore.CodeClose(c, start, java.math.BigDecimal.valueOf(p0)));
+            for (int d = 1; d < 20; d++)
+                rows.add(new KLineStore.CodeClose(c, start.plusDays(d), java.math.BigDecimal.valueOf(p0)));
+            rows.add(new KLineStore.CodeClose(c, start.plusDays(20), java.math.BigDecimal.valueOf(p1)));
+        }
+        var ctx = AnalysisEvidenceService.computeCrossSection("600005", start.plusDays(20),
+            rows, industries);
+        assertEquals(25, ctx.sampleSize());
+        assertEquals("行业B", ctx.industry());
+        assertEquals(12, ctx.industrySampleSize());
+        assertEquals(0.05, ctx.return20d(), 1e-9);
+        assertEquals(22.0, ctx.marketPercentile20d(), 1e-9);
+        assertEquals(0.12, ctx.marketMedian20d(), 1e-9);
+        assertEquals(0.96, ctx.marketBreadth20d(), 1e-9);
+        assertNotNull(ctx.industryPercentile20d());
+        assertTrue(ctx.flags().isEmpty(), ctx.flags().toString());
+    }
+
+    @Test
+    void crossSectionFlagsSmallSampleInsteadOfInventingPercentile() {
+        var rows = List.of(
+            new KLineStore.CodeClose("600000", LocalDate.of(2026, 11, 1),
+                java.math.BigDecimal.TEN),
+            new KLineStore.CodeClose("600000", LocalDate.of(2026, 12, 1),
+                java.math.BigDecimal.valueOf(10.5)));
+        var ctx = AnalysisEvidenceService.computeCrossSection("600000",
+            LocalDate.of(2026, 12, 1), rows, Map.of());
+        assertTrue(ctx.flags().contains("cross-section-sample-small"));
+        assertNull(ctx.marketPercentile20d());
     }
 
     @Test

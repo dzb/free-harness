@@ -5,12 +5,14 @@ import com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.market.TimeUtils;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import com.jujin.harness.strategy.BatchScoreEngine;
 import com.jujin.harness.strategy.StockScore;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -77,13 +79,21 @@ public final class AnalysisEvidenceService {
             return unavailable(code, asOf, styleId, generatedAt, flags);
         }
 
-        return fromScore(code, asOf, styleId, normalizedStyle, score, generatedAt, flags);
+        var crossSection = buildCrossSection(code, market, asOf);
+        return fromScore(code, asOf, styleId, normalizedStyle, score, generatedAt, flags, crossSection);
     }
 
     /** Pure mapping from an already-computed score (also used by tests). */
     static AnalysisEvidencePack fromScore(String code, LocalDate asOf, String styleId,
                                           String normalizedStyle, StockScore score,
                                           String generatedAt, List<String> initialFlags) {
+        return fromScore(code, asOf, styleId, normalizedStyle, score, generatedAt, initialFlags, null);
+    }
+
+    static AnalysisEvidencePack fromScore(String code, LocalDate asOf, String styleId,
+                                          String normalizedStyle, StockScore score,
+                                          String generatedAt, List<String> initialFlags,
+                                          AnalysisEvidencePack.CrossSectionContext crossSection) {
         var flags = new ArrayList<String>(initialFlags == null ? List.of() : initialFlags);
         var dims = new LinkedHashMap<String, Double>();
         dims.put("technical", score.techScore());
@@ -110,11 +120,126 @@ public final class AnalysisEvidenceService {
 
         String seed = code + "|" + asOf + "|" + styleId + "|" + normalizedStyle + "|"
             + composite + "|" + coverage + "|" + generatedAt + "|" + sorted(contributions)
-            + "|" + sorted(dims) + "|" + missing;
+            + "|" + sorted(dims) + "|" + missing + "|"
+            + (crossSection == null ? "" : crossSection.snapshotSeed());
         String snapshot = DiagnosisFingerprint.sha256(seed);
         return new AnalysisEvidencePack(AnalysisEvidencePack.SCHEMA_VERSION, code, asOf.toString(),
             styleId, snapshot, composite, coverage, dims, contributions, missing, generatedAt,
+            List.copyOf(flags), crossSection);
+    }
+
+    /** Load 30 latest A-share closes and industry snapshot through DuckDB, then compute context.
+     * Any unavailable data yields a flagged, partially-empty context (never an exception). */
+    private static AnalysisEvidencePack.CrossSectionContext buildCrossSection(
+            String code, Market market, LocalDate asOf) {
+        if (market != Market.CN) return null;
+        try {
+            var reader = DuckDbAnalyticsReader.fromEnvironment();
+            if (reader == null) return crossSectionUnavailable(asOf, "cross-section-engine-unavailable");
+            var rows = reader.recentDailyCloses(Market.CN, KLineStore.Period.DAILY, 30);
+            if (rows == null || rows.isEmpty()) return crossSectionUnavailable(asOf, "cross-section-unavailable");
+            Map<String, String> industries = null;
+            try {
+                industries = reader.industrySnapshotAt(asOf);
+            } catch (Exception e) {
+                LOG.debug("cross-section industry snapshot failed: {}", e.getMessage());
+            }
+            return computeCrossSection(code, asOf, rows, industries);
+        } catch (Exception e) {
+            LOG.warn("cross-section evidence failed for {}: {}", code, e.getMessage());
+            return crossSectionUnavailable(asOf, "cross-section-error");
+        }
+    }
+
+    static AnalysisEvidencePack.CrossSectionContext crossSectionUnavailable(
+            LocalDate asOf, String flag) {
+        return new AnalysisEvidencePack.CrossSectionContext(asOf.toString(), "", null, null,
+            null, null, null, null, null, null, null, null, null, List.of(flag));
+    }
+
+    /** Pure computation used by tests and production once the bulk rows are loaded. */
+    static AnalysisEvidencePack.CrossSectionContext computeCrossSection(
+            String code, LocalDate asOf, List<KLineStore.CodeClose> rows,
+            Map<String, String> industries) {
+        var byCode = new HashMap<String, List<KLineStore.CodeClose>>();
+        LocalDate latest = null;
+        for (var r : rows) {
+            if (r.code() == null || r.date() == null || r.close() == null) continue;
+            byCode.computeIfAbsent(r.code(), k -> new ArrayList<>()).add(r);
+            if (latest == null || r.date().isAfter(latest)) latest = r.date();
+        }
+        var ret5 = new HashMap<String, Double>();
+        var ret20 = new HashMap<String, Double>();
+        for (var e : byCode.entrySet()) {
+            var list = e.getValue();
+            list.sort(java.util.Comparator.comparing(KLineStore.CodeClose::date));
+            int n = list.size();
+            if (n >= 6 && list.get(n - 6).close().signum() > 0) {
+                ret5.put(e.getKey(), list.get(n - 1).close().doubleValue()
+                    / list.get(n - 6).close().doubleValue() - 1.0);
+            }
+            if (n >= 21 && list.get(n - 21).close().signum() > 0) {
+                ret20.put(e.getKey(), list.get(n - 1).close().doubleValue()
+                    / list.get(n - 21).close().doubleValue() - 1.0);
+            }
+        }
+        var vals = new ArrayList<Double>(ret20.values());
+        java.util.Collections.sort(vals);
+        var flags = new ArrayList<String>();
+        boolean industryMapMissing = industries == null || industries.isEmpty();
+        if (industryMapMissing) flags.add("industry-unavailable");
+        if (vals.size() < 20) flags.add("cross-section-sample-small");
+        String industry = industries == null ? null : industries.get(code);
+        if (industry == null || industry.isBlank()) flags.add("industry-missing");
+
+        var industryVals = new ArrayList<Double>();
+        if (industry != null && !industry.isBlank()) {
+            for (var e : ret20.entrySet()) {
+                if (industry.equals(industries == null ? null : industries.get(e.getKey()))) {
+                    industryVals.add(e.getValue());
+                }
+            }
+            java.util.Collections.sort(industryVals);
+            if (industryVals.size() < 5) flags.add("industry-sample-small");
+        }
+        Double r5 = ret5.get(code), r20 = ret20.get(code);
+        if (r20 == null) flags.add("cross-section-stock-missing");
+        Double mp = vals.size() >= 20 && r20 != null ? percentileRank(vals, r20) : null;
+        Double ip = industryVals.size() >= 5 && r20 != null ? percentileRank(industryVals, r20) : null;
+        return new AnalysisEvidencePack.CrossSectionContext(
+            (latest == null ? asOf : latest).toString(), industry == null ? "" : industry,
+            vals.size(), industryVals.isEmpty() ? null : industryVals.size(), r5, r20,
+            mp, ip,
+            vals.size() >= 20 ? median(vals) : null,
+            vals.size() >= 20 ? breadth(vals) : null,
+            vals.size() >= 20 ? quantile(vals, 0.9) - quantile(vals, 0.1) : null,
+            industryVals.size() >= 5 ? median(industryVals) : null,
+            industryVals.size() >= 5 ? breadth(industryVals) : null,
             List.copyOf(flags));
+    }
+
+    private static double percentileRank(List<Double> sorted, double x) {
+        int less = 0, equal = 0;
+        for (double v : sorted) {
+            if (v < x) less++;
+            else if (v == x) equal++;
+        }
+        return (less + 0.5 * equal) * 100.0 / sorted.size();
+    }
+
+    private static double median(List<Double> sorted) { return quantile(sorted, 0.5); }
+
+    private static double breadth(List<Double> sorted) {
+        int up = 0;
+        for (double v : sorted) if (v > 0) up++;
+        return up * 1.0 / sorted.size();
+    }
+
+    private static double quantile(List<Double> sorted, double q) {
+        if (sorted.isEmpty()) return 0;
+        double p = Math.max(0, Math.min(1, q)) * (sorted.size() - 1);
+        int lo = (int) Math.floor(p), hi = (int) Math.ceil(p);
+        return sorted.get(lo) + (sorted.get(hi) - sorted.get(lo)) * (p - lo);
     }
 
     private static AnalysisEvidencePack unavailable(String code, LocalDate asOf, String styleId,
