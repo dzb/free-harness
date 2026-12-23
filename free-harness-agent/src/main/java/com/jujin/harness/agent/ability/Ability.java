@@ -58,6 +58,16 @@ public interface Ability {
     }
 
     /**
+     * Narrow explicit opt-in for HEAVY tools, for owners whose own user-facing
+     * configuration explicitly says so (currently MCP_APPROVAL=allow only).
+     * This is not the generic autoAllow: AUTO mode, remembered approvals and
+     * default owner policies still cannot bypass the HEAVY gate.
+     */
+    default boolean autoAllowHeavy(String toolName, boolean readOnly) {
+        return false;
+    }
+
+    /**
      * 运行绑定 — 一次 agent 运行的上下文值（股票代码、市场、DataFetchSnapshot 等）。
      * 不可变；{@link #NONE} 为无绑定缺省。
      */

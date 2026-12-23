@@ -83,17 +83,23 @@ public final class SubagentTaskManager {
     private final Object emitLock = new Object();
     private final Map<String, Semaphore> permits = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> activeCounts = new ConcurrentHashMap<>();
-    private final java.util.concurrent.ExecutorService executor =
-        java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
+    private final java.util.concurrent.ExecutorService executor;
 
     public SubagentTaskManager(SubagentRunner runner) {
         this(runner, null);
     }
 
-    @com.jujin.freeway.ioc.annotation.Inject
     public SubagentTaskManager(SubagentRunner runner, ProgramNoticeSink noticeSink) {
+        this(runner, noticeSink, null);
+    }
+
+    @com.jujin.freeway.ioc.annotation.Inject
+    public SubagentTaskManager(SubagentRunner runner, ProgramNoticeSink noticeSink,
+                               com.jujin.harness.app.BackgroundExecutor background) {
         this.runner = Objects.requireNonNull(runner, "runner");
         this.noticeSink = noticeSink;
+        this.executor = background != null
+            ? background : new com.jujin.harness.app.BackgroundExecutor();
     }
 
     /** 登记并异步启动；每会话上限内立即返回 queued。 */

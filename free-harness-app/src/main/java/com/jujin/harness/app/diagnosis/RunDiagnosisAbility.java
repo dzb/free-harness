@@ -49,12 +49,14 @@ public final class RunDiagnosisAbility implements Ability {
     private final com.jujin.harness.market.store.AccountStore accounts;
     private final DiagnosisGraph graph;
     private final DiagnosisChatNotifier chatNotifier;
+    private final java.util.concurrent.ExecutorService background;
 
     @Inject
     public RunDiagnosisAbility(DiagnosisRunService runs, StockInfoIndex index,
                                DiagnosisEventFeed events, CompareStocksAbility compare,
                                com.jujin.harness.market.store.AccountStore accounts,
-                               DiagnosisGraph graph, DiagnosisChatNotifier chatNotifier) {
+                               DiagnosisGraph graph, DiagnosisChatNotifier chatNotifier,
+                               com.jujin.harness.app.BackgroundExecutor background) {
         this.runs = runs;
         this.index = index;
         this.events = events;
@@ -62,6 +64,16 @@ public final class RunDiagnosisAbility implements Ability {
         this.accounts = accounts;
         this.graph = graph;
         this.chatNotifier = chatNotifier;
+        this.background = background;
+    }
+
+    /** Compatibility constructor for unit tests/old wiring; owns a private executor. */
+    public RunDiagnosisAbility(DiagnosisRunService runs, StockInfoIndex index,
+                               DiagnosisEventFeed events, CompareStocksAbility compare,
+                               com.jujin.harness.market.store.AccountStore accounts,
+                               DiagnosisGraph graph, DiagnosisChatNotifier chatNotifier) {
+        this(runs, index, events, compare, accounts, graph, chatNotifier,
+            new com.jujin.harness.app.BackgroundExecutor());
     }
 
     /** 兼容构造（无账户/图依赖——单测/旧装配）。 */
@@ -137,8 +149,7 @@ public final class RunDiagnosisAbility implements Ability {
                 }
 
                 var future = java.util.concurrent.CompletableFuture.supplyAsync(
-                    () -> runBlocking(code, depth, styleId, account),
-                    java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
+                    () -> runBlocking(code, depth, styleId, account), background);
                 future.whenComplete((r, err) -> {
                     if (err != null) {
                         if (inFlightCause(err) != null) return; // 同 key 竞争失败：已有在跑，不发失败事件

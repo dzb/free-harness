@@ -1,5 +1,10 @@
 # 变更日志
 
+## Unreleased — 架构审计收尾（MCP 审批 / Executor 生命周期 / 知识层清理）
+
+- MCP：新增 `Ability.autoAllowHeavy` 给 `MCP_APPROVAL=allow` 的显式 opt-in；HEAVY 默认仍 ASK。>100 工具时 `mcp_call_tool` 标 HEAVY，内层真实工具经 `ToolRuntime.dispatchNested` 走同一 preflight/守卫/审计（共享会话/guard 上下文），AUTO 不能绕过代理，per-tool DENY 仍阻断；补 4 条回归。
+- Executor：新增容器拥有的 `BackgroundExecutor`，AppModule stop hook 关闭；`RunDiagnosisAbility` 和 `SubagentTaskManager` 注入共享执行器，不再每次 newVirtualThreadPerTaskExecutor/无托管。
+- 清理：删 `DocumentKnowledgeIndex.search`、`documents_fts` 维护（检索唯一真源=knowledge_chunks_fts）；WebToolsService 直接返回 ToolDef，删 LlmTool DTO/fromLegacy 桥；补文档（rag/STORAGE/approval-v2/tool-governance/configuration）。
 ## Unreleased — 全仓架构审计与收敛（2026-12-23）
 
 - 新增全仓模块审计报告 `docs/architecture-audit-2026-12-23.md`；按模块记录已修/健康面/按触发条件的剩余项，并回填 `docs/known-debt.md`。

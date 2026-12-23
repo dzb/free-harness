@@ -151,7 +151,7 @@ curl -s http://127.0.0.1:$(cat ~/.free-harness/runtime/http.port)/api/boot/statu
 | `data_coverage` | K 线覆盖账本（market/code/period → first/last/bars；DataCollector/readiness/CoverageService 消费） | PK `(market, code, period)` |
 | `factor_coverage` | 因子覆盖账本（日频：first_date/last_date/factor_version 水印；从 data_coverage 拆出） | PK `(market, code)` |
 | `memories` | agent 长期记忆（memory-design.md：五类型 TTL、principal 身份域 user/feedback per-account、hits 召回强化；FTS 派生索引 `memory_fts` 可重建；`memory/` md shard 是人可读导出非真源） | PK `key` |
-| `documents` / `documents_fts` | web 检索沉淀知识层（DocumentKnowledgeIndex 建在注入主库=market.db） | PK `id` / FTS |
+| `documents` | 网页全文归档（DocumentKnowledgeIndex；非检索面，检索走 knowledge_chunks_fts） | PK `url_hash` |
 | `knowledge_documents` / `knowledge_chunks` / `knowledge_chunks_fts` | 文档 RAG 片段层（网页/上传附件/API 笔记；owner 隔离） | doc_id / chunk_id / FTS |
 
 **复权口径**：库内只存 raw（NONE）；读取侧 `KLineStore.query(..., adjust)` 用 factor_daily 本地计算 QFQ/HFQ（HFQ = raw×factor(t)/factor(t₀)）。新日期无因子行时降级 factor=1，由 `forceSyncFromRatio`/`syncFromEvents` 自愈。两条评分/回测入口的口径一致性由 `KlineAdjustConsistencyTest` 钉死（QFQ ≤ raw）。

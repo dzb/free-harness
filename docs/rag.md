@@ -9,7 +9,7 @@
 
 ```mermaid
 flowchart LR
-  A[web_fetch 网页] --> C[DocumentKnowledgeIndex 全文真源]
+  A[web_fetch 网页] --> C[DocumentKnowledgeIndex 网页全文归档]
   B[chat 上传文档] --> D[ChatAttachments 抽取]
   C --> E[DocumentChunkStore 分块]
   D --> E
@@ -63,8 +63,10 @@ flowchart LR
 
 ### 1. web_fetch
 
-`DocumentKnowledgeIndex.index` 在原有全文落库后调用 `DocumentChunkStore.indexWeb`；
-网页全文仍可在 `documents` 表按 URL 刷新。
+`DocumentKnowledgeIndex.index` 在 `documents` 表落网页全文归档后调用
+`DocumentChunkStore.indexWeb`；网页全文仍可在 `documents` 表按 URL 刷新。
+`documents_fts` 已删除，`documents` 不是检索面——所有搜索/列表/API 统一走
+`knowledge_chunks` + `knowledge_chunks_fts`（唯一 FTS 真源）。
 
 ### 2. chat 附件
 

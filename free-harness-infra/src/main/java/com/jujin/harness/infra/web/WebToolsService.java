@@ -1,6 +1,7 @@
 package com.jujin.harness.infra.web;
 
 import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.harness.agent.tool.ToolDef;
 import com.jujin.harness.market.http.HttpClientFacade;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.ArrayList;
@@ -127,35 +128,31 @@ public final class WebToolsService {
         return fetchService;
     }
 
-    // ── ghost 网关工具声明（LlmClient.Tool 兼容形状）──────────
+    // ── ToolDef 工具声明（唯一工具形状；不再有 LlmTool 第二 DTO）──────────
 
     /**
      * 工具声明<b>不随开关消失</b>：关闭联网时仍要能被调用，由 {@link #execute} 直接回
      * 「联网已关闭」——否则模型连"打开联网"这个入口都看不到。
      */
-    public List<LlmTool> tools() {
+    public List<ToolDef> tools() {
         return List.of(
-            new LlmTool(TOOL_WEB_SEARCH,
-                "联网搜索。用于核验财经信息的可核验性：政策原文（site:csrc.gov.cn）、公司公告、"
-                    + "行业数据、时效过滤（after:2026-09-01）。返回标题/URL/摘要/权威度。",
-                Map.of("type", "object",
-                    "properties", Map.of(
-                        "query", Map.of("type", "string",
-                            "description", "搜索词；支持 site:/-site:/lang:/after:/before:/\"...\" 操作符"),
-                        "count", Map.of("type", "integer",
-                            "description", "返回条数 1-20，缺省 8")),
-                    "required", List.of("query"))),
-            new LlmTool(TOOL_WEB_FETCH,
-                "抓取单个 URL 的网页正文（文本/markdown）。用于阅读搜索结果原文、"
-                    + "政策全文、公告页。内网地址会被拒绝。",
-                Map.of("type", "object",
-                    "properties", Map.of(
-                        "url", Map.of("type", "string", "description", "完整 URL（http/https）")),
-                    "required", List.of("url"))));
+            ToolDef.builder(TOOL_WEB_SEARCH)
+                .description("联网搜索。用于核验财经信息的可核验性：政策原文（site:csrc.gov.cn）、"
+                    + "公司公告、行业数据、时效过滤（after:2026-09-01）。返回标题/URL/摘要/权威度。")
+                .network().readOnly()
+                .param("query", "string", true,
+                    "搜索词；支持 site:/-site:/lang:/after:/before:/\"...\" 操作符")
+                .param("count", "integer", false, "返回条数 1-20，缺省 8")
+                .executor(args -> execute(TOOL_WEB_SEARCH, args))
+                .build(),
+            ToolDef.builder(TOOL_WEB_FETCH)
+                .description("抓取单个 URL 的网页正文（文本/markdown）。用于阅读搜索结果原文、"
+                    + "政策全文、公告页。内网地址会被拒绝。")
+                .network().readOnly()
+                .param("url", "string", true, "完整 URL（http/https）")
+                .executor(args -> execute(TOOL_WEB_FETCH, args))
+                .build());
     }
-
-    /** LlmClient.Tool 形状的最小载体 — 统一工具形状前的兼容桥——调用方一律经 ToolDef.fromLegacy 转换。 */
-    public record LlmTool(String name, String description, Map<String, Object> parameters) {}
 
     // ── 执行（ghost 网关的 tool_call 分发目标）──────────────
 

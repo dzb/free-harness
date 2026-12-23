@@ -92,7 +92,7 @@ cd free-harness-app && jeno run
 | `MCP_CONFIG_FILE` | mcp.json 路径（空=缺省 `DataLayout.mcpJson()`：`~/.free-harness/mcp.json`） | 空 |
 | `MCP_SERVERS` | 内联 MCP 配置 JSON（容器化部署；非空则忽略文件） | 空 |
 | `MCP_MAX_TOOLS` | MCP 工具数安全天花板（防失控；细粒度降级自动进行） | `200` |
-| `MCP_APPROVAL` | MCP 外部工具审批：`ask`（缺省，fail-closed，全部待审批）/ `allow`（显式放行只读与写入） | `ask` |
+| `MCP_APPROVAL` | MCP 外部工具审批：`ask`（缺省，fail-closed，全部待审批）/ `allow`（显式放行只读与写入，含 HEAVY 写工具；>100 代理内层仍逐工具 preflight） | `ask` |
 | `freeway.data.universe.autoseed`（sysprop-only） | 启动时按 90% 覆盖率自愈采集域 universe（只增不删） | `true` |
 | `freeway.data.firstboot.skip`（sysprop-only） | 跳过首次启动自举（空库自动补基本面/新闻/资金流/公告） | `false` |
 | `MEMORY_MAX_ENTRIES` | 记忆最大条目数 | `50` |
