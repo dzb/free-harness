@@ -45,11 +45,11 @@ public final class DataCollector {
      * CN 日线历史起点（地板）— 读 {@code collect.kline.earliest}（默认 2015-01-01）。
      *
      * <p>这里是<b>内部增量拉取的起点</b>（库内无数据时用到）；用户显式请求的起点早于
-     * 地板由调用方明确拒绝（{@link com.jujin.harness.kernel.CollectSettings#beforeFloor}），
+     * 地板由调用方明确拒绝（{@link com.jujin.harness.market.collect.CollectSettings#beforeFloor}），
      * 本方法不做静默钳制以外的决策。
      */
     public static LocalDate klineHistorySince() {
-        return com.jujin.harness.kernel.CollectSettings.klineEarliest();
+        return com.jujin.harness.market.collect.CollectSettings.klineEarliest();
     }
 
     /** 源恶化告警阈值：本轮留待恢复 ≥ 此数才通知（偶发单股失败不告警）。 */

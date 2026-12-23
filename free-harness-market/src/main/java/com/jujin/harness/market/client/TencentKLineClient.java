@@ -171,7 +171,7 @@ public final class TencentKLineClient {
     }
 
     private List<KLineBar> fetchPaged(String code, LocalDate from, LocalDate to, boolean qfq) {
-        if (com.jujin.harness.kernel.CollectSettings.tencentDisabled()) return List.of();
+        if (com.jujin.harness.market.collect.CollectSettings.tencentDisabled()) return List.of();
         var result = new ArrayList<KLineBar>();
         LocalDate cursorEnd = to;
         LocalDate prevFirst = null;

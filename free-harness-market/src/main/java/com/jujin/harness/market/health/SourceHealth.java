@@ -81,7 +81,7 @@ public final class SourceHealth {
         /** 该源的基础恢复窗口：东财（source=eastmoney，按 op 分槽）单独配置（默认 6h），其它源 5 分钟。 */
         static long baseWindowMs(String source) {
             if ("eastmoney".equals(source)) {
-                return com.jujin.harness.kernel.CollectSettings.eastmoneyBanWindowMs();
+                return com.jujin.harness.market.collect.CollectSettings.eastmoneyBanWindowMs();
             }
             return RECOVERY_WINDOW_MS;
         }

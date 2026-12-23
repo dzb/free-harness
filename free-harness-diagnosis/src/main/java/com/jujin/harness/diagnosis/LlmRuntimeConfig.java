@@ -34,9 +34,9 @@ public final class LlmRuntimeConfig {
     /** 文件变更检查间隔：手动编辑 ≤1s 生效，又不会每个请求都 stat。 */
     static final long RELOAD_CHECK_INTERVAL_MS = 1_000;
 
-    public static final String DEFAULT_BASE_URL = "https://api.deepseek.com/v1";
-    public static final String DEFAULT_FAST_MODEL = "deepseek-v4-flash";
-    public static final String DEFAULT_DEEP_MODEL = "deepseek-v4-pro";
+    public static final String DEFAULT_BASE_URL = LlmProviders.DEFAULT_BASE_URL;
+    public static final String DEFAULT_FAST_MODEL = LlmProviders.DEFAULT_FAST_MODEL;
+    public static final String DEFAULT_DEEP_MODEL = LlmProviders.DEFAULT_DEEP_MODEL;
     public static final String DEFAULT_THINKING_MODE = "auto";
 
     private volatile String apiKey;
@@ -65,10 +65,10 @@ public final class LlmRuntimeConfig {
     @Inject
     public LlmRuntimeConfig(
         @Symbol("${LLM_API_KEY:}") String apiKey,
-        @Symbol("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
+        @Symbol("${LLM_BASE_URL:" + LlmProviders.DEFAULT_BASE_URL + "}") String baseUrl,
         @Symbol("${LLM_PROVIDER:}") String providerId,
-        @Symbol("${LLM_FAST_MODEL:deepseek-v4-flash}") String fastModel,
-        @Symbol("${LLM_DEEP_MODEL:deepseek-v4-pro}") String deepModel,
+        @Symbol("${LLM_FAST_MODEL:" + LlmProviders.DEFAULT_FAST_MODEL + "}") String fastModel,
+        @Symbol("${LLM_DEEP_MODEL:" + LlmProviders.DEFAULT_DEEP_MODEL + "}") String deepModel,
         @Symbol("${LLM_THINKING_MODEL:}") String thinkingModel,
         @Symbol("${LLM_THINKING_MODE:auto}") String thinkingMode
     ) {

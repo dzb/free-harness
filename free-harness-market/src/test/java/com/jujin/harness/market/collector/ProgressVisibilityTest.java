@@ -1,7 +1,7 @@
 package com.jujin.harness.market.collector;
 
 import com.jujin.freeway.commons.json.JsonUtils;
-import com.jujin.harness.kernel.CollectSettings;
+import com.jujin.harness.market.collect.CollectSettings;
 import com.jujin.harness.market.health.SourceHealth;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

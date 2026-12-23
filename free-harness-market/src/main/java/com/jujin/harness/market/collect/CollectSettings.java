@@ -1,4 +1,4 @@
-package com.jujin.harness.kernel;
+package com.jujin.harness.market.collect;
 
 import java.time.LocalDate;
 
@@ -20,12 +20,15 @@ public final class CollectSettings {
     /** 默认采集窗口年数（年初对齐）。 */
     public static final String HISTORY_YEARS_KEY = "collect.historyYears";
     public static final int DEFAULT_HISTORY_YEARS = 3;
+    public static final boolean DEFAULT_TENCENT_DISABLED = false;
+    public static final boolean DEFAULT_BACKFILL_NIGHT_ONLY = false;
     public static final int MIN_HISTORY_YEARS = 1;
     public static final int MAX_HISTORY_YEARS = 10;
 
     /** 日线历史地板（早于此的请求明确拒绝）。 */
     public static final String KLINE_EARLIEST_KEY = "collect.kline.earliest";
-    public static final LocalDate DEFAULT_KLINE_EARLIEST = LocalDate.of(2015, 1, 1);
+    public static final String DEFAULT_KLINE_EARLIEST_TEXT = "2015-01-01";
+    public static final LocalDate DEFAULT_KLINE_EARLIEST = LocalDate.parse(DEFAULT_KLINE_EARLIEST_TEXT);
 
     // ── 深补节奏（2026-11-20：腾讯对持续 ~2 req/s 触发滥用保护，全市场深补必须降速/分片） ──
     /** 深补每请求间隔（窗口循环 + 探针共用），默认 2000ms，钳 500–10000。 */

@@ -1,4 +1,4 @@
-package com.jujin.harness.kernel;
+package com.jujin.harness.market.collect;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;

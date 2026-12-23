@@ -183,6 +183,22 @@ if [ -n "$crlf_bad" ]; then
   printf '%s\n' "$crlf_bad"
 else ok "文本文件行尾统一为 LF"; fi
 
+say "== 10a. jeno toolchain 版本单源 =="
+tool_ver=$(grep -E '^JENO_TOOLCHAIN_VERSION=' scripts/tool-versions.env | cut -d= -f2)
+tool_bad=""
+if [ -z "$tool_ver" ]; then tool_bad="scripts/tool-versions.env 缺 JENO_TOOLCHAIN_VERSION\n"; fi
+for f in build.sh .github/workflows/ci.yml .github/workflows/live-release.yml; do
+  grep -q 'scripts/tool-versions.env' "$f" || tool_bad="${tool_bad}${f} 未 source scripts/tool-versions.env\n"
+done
+if [ -n "$tool_ver" ]; then
+  dup=$(grep -n "$tool_ver" build.sh .github/workflows/ci.yml .github/workflows/live-release.yml 2>/dev/null || true)
+  [ -n "$dup" ] && tool_bad="${tool_bad}toolchain 版本字面量重复:\n${dup}\n"
+fi
+if [ -n "$tool_bad" ]; then
+  bad "jeno toolchain 版本未单源:"
+  printf '%b' "$tool_bad"
+else ok "jeno toolchain 版本单源: $tool_ver"; fi
+
 say "== 10b. API 鉴权唯一入口 = ApiAuthFilter（KD-07）=="
 # handler 不得再手写 AdminAuth.require/requireStrict；新增路由天然被 /api/** 全局 filter 覆盖。
 auth_call_bad=$(grep -rnE '\.(require|requireStrict)\(ctx\)' --include='*.java' \

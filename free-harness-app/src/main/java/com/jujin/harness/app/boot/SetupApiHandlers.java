@@ -142,7 +142,7 @@ public final class SetupApiHandlers {
                 return;
             }
             String base = llm.baseUrl() != null && !llm.baseUrl().isBlank()
-                ? llm.baseUrl() : "https://api.deepseek.com/v1";
+                ? llm.baseUrl() : LlmProviders.DEFAULT_BASE_URL;
             String url = base.replaceAll("/+$", "") + "/models";
             try {
                 var resp = http.send(HttpRequest.newBuilder(URI.create(url))

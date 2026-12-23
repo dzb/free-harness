@@ -930,11 +930,11 @@ public class HttpLlmClient implements LlmClient {
      */
     enum Profile {
         /** 7 analysts + debate/risk + trader：16K，reasoning 计入预算（实测峰值 6.4k）。 */
-        FAST("deepseek-v4-flash", 16384, false),
+        FAST(com.jujin.harness.kernel.config.LlmProviders.DEFAULT_FAST_MODEL, 16384, false),
         /** plan / catalyst / observer / neutral referee：16K。 */
-        DEEP("deepseek-v4-pro", 16384, false),
+        DEEP(com.jujin.harness.kernel.config.LlmProviders.DEFAULT_DEEP_MODEL, 16384, false),
         /** PM 最终决策：32K + reasoning（8192 时实测 finish_reason=length 静默降级）。 */
-        THINKING("deepseek-v4-pro", 32768, true);
+        THINKING(com.jujin.harness.kernel.config.LlmProviders.DEFAULT_DEEP_MODEL, 32768, true);
 
         final String defaultModel;
         final int defaultMaxTokens;
@@ -947,7 +947,7 @@ public class HttpLlmClient implements LlmClient {
         }
     }
 
-    static final String DEFAULT_BASE_URL = "https://api.deepseek.com/v1";
+    static final String DEFAULT_BASE_URL = com.jujin.harness.kernel.config.LlmProviders.DEFAULT_BASE_URL;
 
     /** 档位默认值解析（子类构造器内联调用——单次构造，不产生临时实例）。 */
     static String resolveBaseUrl(String baseUrl) {
@@ -967,7 +967,7 @@ public class HttpLlmClient implements LlmClient {
         @Inject
         FastLlmClient(
             LlmRuntimeConfig creds,
-            @Symbol("${LLM_FAST_MODEL:deepseek-v4-flash}") String model,
+            @Symbol("${LLM_FAST_MODEL:" + com.jujin.harness.kernel.config.LlmProviders.DEFAULT_FAST_MODEL + "}") String model,
             @Symbol("${LLM_FAST_TEMPERATURE:0.4}") double temperature,
             @Symbol("${LLM_FAST_MAX_TOKENS:16384}") int maxTokens,
             @Symbol("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
@@ -982,7 +982,7 @@ public class HttpLlmClient implements LlmClient {
         @Inject
         DeepLlmClient(
             LlmRuntimeConfig creds,
-            @Symbol("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model,
+            @Symbol("${LLM_DEEP_MODEL:" + com.jujin.harness.kernel.config.LlmProviders.DEFAULT_DEEP_MODEL + "}") String model,
             @Symbol("${LLM_DEEP_MAX_TOKENS:16384}") int maxTokens,
             @Symbol("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
         ) {
@@ -996,7 +996,7 @@ public class HttpLlmClient implements LlmClient {
         @Inject
         ThinkingLlmClient(
             LlmRuntimeConfig creds,
-            @Symbol("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model,
+            @Symbol("${LLM_DEEP_MODEL:" + com.jujin.harness.kernel.config.LlmProviders.DEFAULT_DEEP_MODEL + "}") String model,
             @Symbol("${LLM_THINKING_MAX_TOKENS:32768}") int maxTokens,
             @Symbol("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
         ) {

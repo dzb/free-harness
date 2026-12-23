@@ -16,7 +16,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 JENO="${JENO:-$HOME/.jeno/bin/jeno}"
 if [ ! -x "$JENO" ] && [ -f "$JENO.cmd" ]; then JENO="$JENO.cmd"; fi
-REQUIRED_JENO="0.3.22"
+. "$ROOT/scripts/tool-versions.env"
+REQUIRED_JENO="${JENO_TOOLCHAIN_VERSION:?missing JENO_TOOLCHAIN_VERSION in scripts/tool-versions.env}"
 JENO_VERSION="$("$JENO" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
 version_ge() {
   local IFS=.

@@ -203,7 +203,7 @@ public final class DataBackfillService {
     volatile boolean deepPaused;
 
     /** 本任务内的每请求间隔（限流后自适应放大）。 */
-    private volatile long apiDelayMs = com.jujin.harness.kernel.CollectSettings.backfillIntervalMs();
+    private volatile long apiDelayMs = com.jujin.harness.market.collect.CollectSettings.backfillIntervalMs();
     /** 观察值：本任务累计/连续限流次数。 */
     private volatile int rateLimitWaits;
     private volatile int consecutiveRateLimits;
@@ -330,7 +330,7 @@ public final class DataBackfillService {
 
     /** 腾讯可用：未禁用、未封控、健康度达标。 */
     boolean tencentUsable() {
-        if (com.jujin.harness.kernel.CollectSettings.tencentDisabled()) return false;
+        if (com.jujin.harness.market.collect.CollectSettings.tencentDisabled()) return false;
         // 粘性降级：冷却结束也不回腾讯（否则"冷却→重试→再封"循环，东财永远用不上）
         if (eastmoneySticky && clock.getAsLong() < preferEastmoneyUntilMs) return false;
         if (tencentBlocked.getAsBoolean()) return false;
@@ -358,7 +358,7 @@ public final class DataBackfillService {
 
     /** 置/顺延粘性降级（doubling=true 表示试探失败后的顺延加倍）。 */
     void stickToEastmoney(boolean doubled) {
-        long base = com.jujin.harness.kernel.CollectSettings.backfillTencentRetryAfterMs();
+        long base = com.jujin.harness.market.collect.CollectSettings.backfillTencentRetryAfterMs();
         long dur = doubled && eastmoneyStickMs > 0
             ? Math.min(eastmoneyStickMs * 2, 7_200_000L)
             : base;
@@ -396,7 +396,7 @@ public final class DataBackfillService {
     /** 本窗选源：运维强制源优先（`collect.backfill.source`），否则按优先级自动。 */
     KLineSourceRouter.Route route(LocalDate from) {
         boolean tf = tickflowCanServe(from);
-        var forced = KLineSourceRouter.force(com.jujin.harness.kernel.CollectSettings.backfillSource(),
+        var forced = KLineSourceRouter.force(com.jujin.harness.market.collect.CollectSettings.backfillSource(),
             tencentUsable(), eastmoneyUsable(), tf);
         if (forced != null) return forced;
         return KLineSourceRouter.choose(tencentUsable(), eastmoneyUsable(), tf);
@@ -518,9 +518,9 @@ public final class DataBackfillService {
             consecutiveRateLimits++;
             if (!slowedDown && consecutiveRateLimits >= RATE_LIMIT_SLOWDOWN_AFTER) {
                 slowedDown = true;
-                long baseInterval = com.jujin.harness.kernel.CollectSettings.backfillIntervalMs();
+                long baseInterval = com.jujin.harness.market.collect.CollectSettings.backfillIntervalMs();
                 apiDelayMs = Math.min(baseInterval * 2,
-                    com.jujin.harness.kernel.CollectSettings.MAX_BACKFILL_INTERVAL_MS);
+                    com.jujin.harness.market.collect.CollectSettings.MAX_BACKFILL_INTERVAL_MS);
                 LOG.info("[deep] 降速至 {}ms/请求（限流）", apiDelayMs);
             }
             long wait = nextBackoffWaitMs(level);
@@ -956,7 +956,7 @@ public final class DataBackfillService {
             return;
         }
         // nightOnly：白天不推进（22:00–07:00 CN 才跑），置 pausedUntil 到下一个 22:00
-        if (com.jujin.harness.kernel.CollectSettings.backfillNightOnly()) {
+        if (com.jujin.harness.market.collect.CollectSettings.backfillNightOnly()) {
             long delay = nightPauseDelayMs(
                 java.time.LocalDateTime.now(com.jujin.harness.market.TimeUtils.CN_ZONE));
             if (delay > 0) {
@@ -1033,8 +1033,8 @@ public final class DataBackfillService {
                 allCodes.size());
             int doneHere = 0;
             var chunks = chunkCodes(allCodes,
-                com.jujin.harness.kernel.CollectSettings.backfillChunkSize());
-            long chunkRest = com.jujin.harness.kernel.CollectSettings.backfillChunkRestMs();
+                com.jujin.harness.market.collect.CollectSettings.backfillChunkSize());
+            long chunkRest = com.jujin.harness.market.collect.CollectSettings.backfillChunkRestMs();
             for (var chunk : chunks) {
                 if (chunks.size() > 1) {
                     LOG.info("[deep] 分片 {}/{}：{}..{} → 片间休息 {}s", chunk.index(), chunks.size(),
@@ -1197,7 +1197,7 @@ public final class DataBackfillService {
             return tickflowBars(code, from, to);
         }
         if (route.source() == KLineSourceRouter.Source.EASTMONEY) {
-            noteSource("eastmoney", "腾讯" + (com.jujin.harness.kernel.CollectSettings.tencentDisabled()
+            noteSource("eastmoney", "腾讯" + (com.jujin.harness.market.collect.CollectSettings.tencentDisabled()
                 ? "已禁用" : "冷却中"));
             if (!com.jujin.harness.market.client.EastmoneyKLineClient.supports(code)) {
                 throw new SourceRejectedException("eastmoney-unsupported-market");
@@ -1451,7 +1451,7 @@ public final class DataBackfillService {
         }
         if (route.source() == KLineSourceRouter.Source.EASTMONEY) {
             noteSource("eastmoney", route.reason() != null ? route.reason()
-                : "腾讯" + (com.jujin.harness.kernel.CollectSettings.tencentDisabled()
+                : "腾讯" + (com.jujin.harness.market.collect.CollectSettings.tencentDisabled()
                     ? "已禁用" : "冷却中"));
             if (hasQfqBasis(code)) return deepenQfqViaEastmoney(code);
             return deepenWindowViaEastmoney(code, w);
@@ -1519,7 +1519,7 @@ public final class DataBackfillService {
 
     /** QFQ 存量代码在腾讯不可用时改走 TickFlow 全史 raw。 */
     private int deepenQfqViaTickflow(String code) throws Exception {
-        var from = com.jujin.harness.kernel.CollectSettings.klineEarliest();
+        var from = com.jujin.harness.market.collect.CollectSettings.klineEarliest();
         var bars = tickflowBars(code, from, com.jujin.harness.market.TimeUtils.nowCn());
         if (bars.isEmpty()) return 0;
         guardFullReplace(code, bars);
@@ -1597,7 +1597,7 @@ public final class DataBackfillService {
         if (!com.jujin.harness.market.client.EastmoneyKLineClient.supports(code)) {
             throw new SourceRejectedException("eastmoney-unsupported-market");
         }
-        var from = com.jujin.harness.kernel.CollectSettings.klineEarliest();
+        var from = com.jujin.harness.market.collect.CollectSettings.klineEarliest();
         var bars = eastmoneyFetch.fetch(code, from, com.jujin.harness.market.TimeUtils.nowCn());
         if (bars == null || bars.isEmpty()) {
             if (!eastmoneyUsable()) {

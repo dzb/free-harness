@@ -1,6 +1,6 @@
 package com.jujin.harness.market.service;
 
-import com.jujin.harness.kernel.CollectSettings;
+import com.jujin.harness.market.collect.CollectSettings;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.market.StockQuote;

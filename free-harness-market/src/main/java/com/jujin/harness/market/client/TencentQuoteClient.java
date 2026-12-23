@@ -52,20 +52,20 @@ public final class TencentQuoteClient {
 
     /** Fetch a single quote. Auto-detects market from code format. */
     public StockQuote fetchOne(String code) throws IOException, InterruptedException {
-        if (com.jujin.harness.kernel.CollectSettings.tencentDisabled()) return null;   // 运维禁用腾讯
+        if (com.jujin.harness.market.collect.CollectSettings.tencentDisabled()) return null;   // 运维禁用腾讯
         return fetchOne(StockIdentity.of(code, Market.detect(code)));
     }
 
     /** Fetch a single quote. */
     public StockQuote fetchOne(StockIdentity stock) throws IOException, InterruptedException {
-        if (com.jujin.harness.kernel.CollectSettings.tencentDisabled()) return null;
+        if (com.jujin.harness.market.collect.CollectSettings.tencentDisabled()) return null;
         var results = fetch(List.of(stock.code()), stock.market());
         return results.getOrDefault(stock.code(), null);
     }
 
     /** Batch fetch — auto-detect market from each code. */
     public Map<String, StockQuote> fetch(List<String> codes) throws IOException, InterruptedException {
-        if (com.jujin.harness.kernel.CollectSettings.tencentDisabled()) return java.util.Map.of();
+        if (com.jujin.harness.market.collect.CollectSettings.tencentDisabled()) return java.util.Map.of();
         return fetch(codes, null);
     }
 

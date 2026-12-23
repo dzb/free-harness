@@ -4,7 +4,7 @@ import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.RuntimeHook;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Symbol;
-import com.jujin.harness.kernel.CollectSettings;
+import com.jujin.harness.market.collect.CollectSettings;
 import com.jujin.harness.market.client.TencentRateLimiter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,15 +36,15 @@ public final class CollectSettingsApplier implements RuntimeHook {
 
     @Inject
     public CollectSettingsApplier(
-            @Symbol("${collect.kline.earliest:2015-01-01}") String earliest,
-            @Symbol("${collect.tencent.disabled:false}") String tencentDisabled,
-            @Symbol("${collect.backfill.intervalMs:2000}") String backfillIntervalMs,
-            @Symbol("${collect.backfill.chunkSize:1000}") String backfillChunkSize,
-            @Symbol("${collect.backfill.chunkRestMs:300000}") String backfillChunkRestMs,
-            @Symbol("${collect.backfill.nightOnly:false}") String backfillNightOnly,
-            @Symbol("${collect.backfill.tencentRetryAfterMs:1800000}") String backfillTencentRetryAfterMs,
+            @Symbol("${collect.kline.earliest:" + CollectSettings.DEFAULT_KLINE_EARLIEST_TEXT + "}") String earliest,
+            @Symbol("${collect.tencent.disabled:" + CollectSettings.DEFAULT_TENCENT_DISABLED + "}") String tencentDisabled,
+            @Symbol("${collect.backfill.intervalMs:" + CollectSettings.DEFAULT_BACKFILL_INTERVAL_MS + "}") String backfillIntervalMs,
+            @Symbol("${collect.backfill.chunkSize:" + CollectSettings.DEFAULT_BACKFILL_CHUNK_SIZE + "}") String backfillChunkSize,
+            @Symbol("${collect.backfill.chunkRestMs:" + CollectSettings.DEFAULT_BACKFILL_CHUNK_REST_MS + "}") String backfillChunkRestMs,
+            @Symbol("${collect.backfill.nightOnly:" + CollectSettings.DEFAULT_BACKFILL_NIGHT_ONLY + "}") String backfillNightOnly,
+            @Symbol("${collect.backfill.tencentRetryAfterMs:" + CollectSettings.DEFAULT_TENCENT_RETRY_AFTER_MS + "}") String backfillTencentRetryAfterMs,
             @Symbol("${collect.backfill.source:}") String backfillSource,
-            @Symbol("${collect.eastmoney.banWindowMs:21600000}") String eastmoneyBanWindowMs,
+            @Symbol("${collect.eastmoney.banWindowMs:" + CollectSettings.DEFAULT_EASTMONEY_BAN_WINDOW_MS + "}") String eastmoneyBanWindowMs,
             @Symbol("${collect.tencent.minIntervalMs:}") String tencentMinIntervalMs) {
         this.earliest = earliest;
         this.tencentDisabled = tencentDisabled;
@@ -69,7 +69,8 @@ public final class CollectSettingsApplier implements RuntimeHook {
         }
         CollectSettings.setKlineEarliest(parsed);
         boolean disabled = "true".equalsIgnoreCase(
-            tencentDisabled != null ? tencentDisabled.strip() : "false");
+            tencentDisabled != null ? tencentDisabled.strip()
+                : String.valueOf(CollectSettings.DEFAULT_TENCENT_DISABLED));
         CollectSettings.setTencentDisabled(disabled);
         CollectSettings.setBackfillIntervalMs(CollectSettings.parseLong(backfillIntervalMs,
             CollectSettings.DEFAULT_BACKFILL_INTERVAL_MS,
@@ -79,7 +80,7 @@ public final class CollectSettingsApplier implements RuntimeHook {
             CollectSettings.DEFAULT_BACKFILL_CHUNK_SIZE, 1, 10_000));
         CollectSettings.setBackfillChunkRestMs(CollectSettings.parseLong(backfillChunkRestMs,
             CollectSettings.DEFAULT_BACKFILL_CHUNK_REST_MS, 0, 3_600_000L));
-        CollectSettings.setBackfillNightOnly(CollectSettings.parseBool(backfillNightOnly, false));
+        CollectSettings.setBackfillNightOnly(CollectSettings.parseBool(backfillNightOnly, CollectSettings.DEFAULT_BACKFILL_NIGHT_ONLY));
         CollectSettings.setBackfillSource(backfillSource);
         CollectSettings.setBackfillTencentRetryAfterMs(CollectSettings.parseLong(backfillTencentRetryAfterMs,
             CollectSettings.DEFAULT_TENCENT_RETRY_AFTER_MS,
