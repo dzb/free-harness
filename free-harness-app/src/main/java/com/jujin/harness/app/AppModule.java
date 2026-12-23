@@ -65,6 +65,15 @@ public final class AppModule implements ModuleEx {
                 return java.util.Optional.empty();
             })
             .add(ex -> {
+                if (ex instanceof com.jujin.harness.factor.dsl.FactorDslRegistry.RegistryCorrupt) {
+                    LOG.warn("Factor DSL registry unavailable: {}", ex.getMessage());
+                    return java.util.Optional.of(com.jujin.freeway.http.ErrorResponse.of(
+                        com.jujin.freeway.http.HttpStatus.INTERNAL_ERROR,
+                        "store_error", "factor registry unavailable"));
+                }
+                return java.util.Optional.empty();
+            })
+            .add(ex -> {
                 LOG.error("Unhandled error in HTTP handler", ex);
                 return java.util.Optional.of(com.jujin.freeway.http.ErrorResponse.of(
                     com.jujin.freeway.http.HttpStatus.INTERNAL_ERROR,

@@ -31,7 +31,7 @@ DslArtifact
   kind:            factor | strategy
   language:        factor-dsl | strategy-spec
   dslVersion:      1
-  fieldRegistry:   1
+  fieldRegistry:   2
   id:              slug
   version:         int (从 1 开始)
   ref:             <kind>:<id>@<version>
@@ -76,7 +76,7 @@ factor-dsl@1   FactorDslV1
 字段注册表也有版本：
 
 ```text
-fieldRegistry=1   # 行情/基本面/行业字段集合
+fieldRegistry=2   # 行情/基本面/行业字段集合（v2: volume 统一为股）
 ```
 
 - 因子发布时记录 `fieldRegistry`。
@@ -392,6 +392,8 @@ factor_purge       # admin-only
 
 - 未实现备份流程（docs 中“备份完成”仅作为未来 purge 前置审批语义记录；当前 purge 不生成备份）、
   `archive/` 目录归档、`locks/` per-id 文件锁（仍用进程内 synchronized，单实例部署假设）。
+- registry.json 损坏且无法从 artifact 重建时，read 路径抛 `RegistryCorrupt`，HTTP 返回 500
+  `store_error`（不再伪装成 NOT_FOUND / count:0）；artifact 完好的只读重建仍不写回。
 - HTTP `/api/factors/{id}/versions` 尚未实现；同一 id 的 `factor_create` 目前返回 `CONFLICT`，不能创建新版本。
 - `POST /api/factors/{id}/validate` 已补充为写侧: 对 draft 做样本校验，`valid=true` 且覆盖率 ≥60% 才 `markValidated`；
   `factor_validate` 工具本身仍是只读。validationId 目前只记录在 artifact 上，报告随响应返回，尚未按 `<validationId>.json` 落盘。

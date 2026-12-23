@@ -146,4 +146,16 @@ class FactorDslRegistryTest {
         assertEquals("PARSE_ERROR",
             r.createDraft("bad", "n", "", "factor bad { value: ; }", List.of(), "u").code());
     }
+
+    @Test
+    void corruptRegistryWithoutArtifactsFailsClosedForReads() throws Exception {
+        var r = reg();
+        Path registry = dir.resolve("registry.json");
+        String sentinel = "{broken-registry-no-artifacts";
+        Files.writeString(registry, sentinel);
+        assertThrows(FactorDslRegistry.RegistryCorrupt.class, () -> r.get("missing", null));
+        assertThrows(FactorDslRegistry.RegistryCorrupt.class, () -> r.list(null, null, 10));
+        assertThrows(FactorDslRegistry.RegistryCorrupt.class, () -> r.gcPreview());
+        assertEquals(sentinel, Files.readString(registry), "read paths must not rewrite corrupt index");
+    }
 }
