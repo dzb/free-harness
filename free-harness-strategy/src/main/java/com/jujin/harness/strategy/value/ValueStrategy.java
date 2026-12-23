@@ -257,6 +257,9 @@ public final class ValueStrategy implements TradingStrategy {
         return GateRules.valueClassPass(factors);
     }
 
+    @Override public java.util.function.Function<StockFactors, GateRules.ValueClassReject>
+            valueClassRejectReason() { return GateRules::valueClassRejectReason; }
+
     @Override
     public List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,
                                  List<Position> holdings, double availableCash,

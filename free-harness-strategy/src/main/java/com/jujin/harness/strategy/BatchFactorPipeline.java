@@ -553,10 +553,10 @@ public final class BatchFactorPipeline {
             gatePassed++;
 
             if (!policy.factorsPass().test(factors)) {
-                if (policy.valueClassGate()) countValueReject(GateRules.valueClassRejectReason(factors));
+                countRejectReason(policy, factors);
                 continue;
             }
-            double custom = policy.score().applyAsDouble(factors);
+            double custom = policy.score(factors);
             var ss = StockScore.fromFactors(row.code(), id.name(), industryOf(id, industryAsOf), factors);
             scored.add(new AbstractMap.SimpleEntry<>(ss, custom));
         }
@@ -632,13 +632,11 @@ public final class BatchFactorPipeline {
                         gatePassed.incrementAndGet();   // 资产类别门禁之前的可用数 = 数据覆盖度
                         // 资产类别门禁（价值池与回测同口径，避免评分榜 ≠ 可买清单）
                         if (!policy.factorsPass().test(factors)) {
-                            if (policy.valueClassGate()) {
-                                countValueReject(GateRules.valueClassRejectReason(factors));
-                            }
+                            countRejectReason(policy, factors);
                             return;
                         }
 
-                        double custom = policy.score().applyAsDouble(factors);
+                        double custom = policy.score(factors);
                         var ss = StockScore.fromFactors(code, identity.name(),
                             industryOf(identity, industryAsOf), factors);
                         scored.add(new AbstractMap.SimpleEntry<>(ss, custom));
@@ -675,8 +673,20 @@ public final class BatchFactorPipeline {
     private boolean qualityGateOk(StrategyScoringPolicy policy, String code,
                                    KLineStore.BatchResult batch, LocalDate asOf,
                                    int publishLagDays) {
-        var fundLines = finDataStore.queryHistory(code, asOf, publishLagDays, 16);
+        var fundLines = finDataStore.queryHistory(code, asOf, publishLagDays,
+            policy.qualityGateHistoryQuarters());
         return policy.gatesPass().test(fundLines);
+    }
+
+    /** Optional strategy-declared reason for a failed factorGate; absent = no attribution. */
+    private void countRejectReason(StrategyScoringPolicy policy, StockFactors factors) {
+        var reasonFn = policy.valueClassRejectReason();
+        if (reasonFn == null) return;
+        var reason = reasonFn.apply(factors);
+        if (reason != null && reason != GateRules.ValueClassReject.PASS
+                && reason != GateRules.ValueClassReject.OFF) {
+            countValueReject(reason);
+        }
     }
 
     private String industryOf(StockIdentity id, Map<String, String> industryAsOf) {
