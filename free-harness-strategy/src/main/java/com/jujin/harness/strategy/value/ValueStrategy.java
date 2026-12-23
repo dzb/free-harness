@@ -249,6 +249,9 @@ public final class ValueStrategy implements TradingStrategy {
         return GateRules.valueQualityPass(fundLines);
     }
 
+    @Override public java.util.function.Predicate<com.jujin.harness.strategy.FactorPanel.Row>
+            panelGate() { return row -> row.valueGatePass(); }
+
     /** 资产类别门禁：只有"便宜 + 有分红 + 不是高估值故事 + 盈利质量达标"的标的进池。 */
     @Override public boolean factorsPass(StockFactors factors) {
         return GateRules.valueClassPass(factors);

@@ -1,5 +1,12 @@
 # 变更日志
 
+## Unreleased — P1–P3 审计打磨
+
+- 嵌套 HITL 续跑：同批其他待批卡在二次挂起后重新确认（不再丢失决定/成为永久待审批）；外层 modifiedArgs/备注/remember 随 continuation 持久化；嵌套 callId 唯一；非可挂起调用保留文本 fallback；默认 ASK 才可由外层批准覆盖，alwaysAsk/TRADE 不绕过。
+- 诊断进度：`requestCancel` / `finish` 原子化，修掉取消与完成竞态留下永久 active run 的 single-flight 泄漏；补竞态回归。
+- 策略 panel 快路径改走 `TradingStrategy.panelGate()` capability；不支持 panel gate 的策略自动回退冷路径；补 policy 测试。
+- 鉴权/巨型类收口：删除已空转的 `ChatAuthFilter`、83 个 handler 的无用 `AdminAuth` 注入和过期 `tokenRequirementApplies`；structure gate 改为拒绝 handler 残留 AdminAuth；清理调度器抽取后的死 imports/局部量及旧注释；修 doc gate 角色计数/自测、toolchain 文档单源。
+
 ## Unreleased — P3 架构债（收尾）
 
 - KD-10：MCP >100 代理内层显式 ASK 支持可恢复嵌套审批（AgentRunner 二次 Suspended + 内层审批卡 + 继续外层 call）。

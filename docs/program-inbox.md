@@ -91,7 +91,7 @@ sessions/inbox/{sessionId}.json
 ```
 
 归属复用 `ChatAgent` 的 `sessionOwner/sessionAccount`；非法参数 400，不归属 404。
-`/api/program/**` 纳入 `ChatAuthFilter` 严格鉴权，`/api/programmatic` 不误判。
+`/api/program/**` 同受全局 `ApiAuthFilter` 保护。
 
 ## 边界
 

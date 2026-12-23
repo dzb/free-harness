@@ -315,13 +315,8 @@ public final class DiagnosisModule implements ModuleEx {
     /** GET /api/diagnosis/events?after=<seq> — 诊断完成/失败事件增量（只读）。 */
     public static final class DiagnosisEventsHandler implements com.jujin.freeway.http.route.RouteHandler {
         private final DiagnosisEventFeed feed;
-        private final com.jujin.harness.app.ops.AdminAuth admin;
-
-        public DiagnosisEventsHandler(@com.jujin.freeway.ioc.annotation.Inject DiagnosisEventFeed feed,
-                                      @com.jujin.freeway.ioc.annotation.Inject
-                                      com.jujin.harness.app.ops.AdminAuth admin) {
+        public DiagnosisEventsHandler(@com.jujin.freeway.ioc.annotation.Inject DiagnosisEventFeed feed) {
             this.feed = feed;
-            this.admin = admin;
         }
 
         @Override public void handle(com.jujin.freeway.http.HttpExchange ctx) throws Exception {

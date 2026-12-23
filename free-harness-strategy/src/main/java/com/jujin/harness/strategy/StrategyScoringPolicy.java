@@ -17,13 +17,15 @@ public record StrategyScoringPolicy(
         boolean valueClassGate,
         Predicate<List<String>> gatesPass,
         Predicate<StockFactors> factorsPass,
-        ToDoubleFunction<StockFactors> score) {
+        ToDoubleFunction<StockFactors> score,
+        Predicate<FactorPanel.Row> panelGate) {
 
     public static StrategyScoringPolicy of(TradingStrategy strategy) {
         var p = ScoringProfile.require(strategy.strategyId());
         return new StrategyScoringPolicy(p, strategy.excludeBse(),
             strategy.applyIndustryNormalization(), p == ScoringProfile.VALUE,
-            strategy::gatesPass, strategy::factorsPass, strategy::score);
+            strategy::gatesPass, strategy::factorsPass, strategy::score,
+            strategy.panelGate());
     }
 
     /** Compatibility for call sites/tests that only have a profile; behavior matches old built-ins. */
@@ -37,6 +39,9 @@ public record StrategyScoringPolicy(
         return new StrategyScoringPolicy(p,
             p == ScoringProfile.VALUE || p == ScoringProfile.AIGU,
             p == ScoringProfile.VALUE, p == ScoringProfile.VALUE,
-            gates, factors, p::score);
+            gates, factors, p::score, switch (p) {
+                case VALUE, GARP -> FactorPanel.Row::valueGatePass;
+                case MOMENTUM, AIGU -> FactorPanel.Row::momentumGatePass;
+            });
     }
 }

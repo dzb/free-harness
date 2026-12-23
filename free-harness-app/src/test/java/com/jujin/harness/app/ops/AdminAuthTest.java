@@ -59,25 +59,16 @@ class AdminAuthTest {
     }
 
     @Test
-    void noTokenAnywhereMeansNoOp(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
+    void noTokenAnywhereIsUnconfigured(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
         System.setProperty("harness.home", dir.toString());
         assertNull(AdminAuth.resolveToken(symbols(null)),
-            "三处都没有 → null → require 退化为 no-op（loopback 单机默认安全）");
+            "三处都没有 → null → 非 loopback 启动拒绝 / loopback 单机默认安全");
         assertFalse(new AdminAuth((String) null).configured());
     }
 
     @Test
-    void tokenRequiredOnlyForNonLoopbackClients() {
-        assertTrue(AdminAuth.tokenRequirementApplies(true, "10.1.2.3"));
-        assertFalse(AdminAuth.tokenRequirementApplies(true, "127.0.0.1"));
-        assertFalse(AdminAuth.tokenRequirementApplies(true, "::1"));
-        assertFalse(AdminAuth.tokenRequirementApplies(false, "10.1.2.3"),
-            "未配置 token 时维持现状（loopback 单机默认）");
-    }
-
-    @Test
     void bearerComparison() {
-        assertTrue(AdminAuth.allowsConfiguredToken(null, null), "未配置 token 一律放行");
+        assertTrue(AdminAuth.allowsConfiguredToken(null, null), "比较函数本身对 null token 放行；apiAllowed 仅对 loopback 使用");
         assertTrue(AdminAuth.allowsConfiguredToken("s3cret", "Bearer s3cret"));
         assertTrue(AdminAuth.allowsConfiguredToken("s3cret", "bearer s3cret"), "前缀大小写不敏感");
         assertFalse(AdminAuth.allowsConfiguredToken("s3cret", "Bearer wrong"));

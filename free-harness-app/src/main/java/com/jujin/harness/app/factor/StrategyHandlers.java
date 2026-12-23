@@ -5,7 +5,6 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.harness.app.ops.AdminAuth;
 import com.jujin.harness.factor.dsl.DslStatus;
 import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.strategy.spec.StrategyRegistry;
@@ -16,7 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** StrategySpec HTTP 管理面（E6/E8）：/api/strategies；AdminAuth.requireStrict；body malformed→400。 */
+/** StrategySpec HTTP 管理面（E6/E8）：/api/strategies；全局 ApiAuthFilter；body malformed→400。 */
 public final class StrategyHandlers {
 
     private StrategyHandlers() {}
@@ -101,9 +100,8 @@ public final class StrategyHandlers {
 
     public static final class ListStrategies implements RouteHandler {
         private final StrategyRegistry reg;
-        private final AdminAuth auth;
-        public ListStrategies(@Inject StrategyRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public ListStrategies(@Inject StrategyRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -120,9 +118,8 @@ public final class StrategyHandlers {
 
     public static final class GetStrategy implements RouteHandler {
         private final StrategyRegistry reg;
-        private final AdminAuth auth;
-        public GetStrategy(@Inject StrategyRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public GetStrategy(@Inject StrategyRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -144,9 +141,8 @@ public final class StrategyHandlers {
 
     public static final class CreateStrategy implements RouteHandler {
         private final StrategyRegistry reg;
-        private final AdminAuth auth;
-        public CreateStrategy(@Inject StrategyRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public CreateStrategy(@Inject StrategyRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -163,9 +159,8 @@ public final class StrategyHandlers {
 
     public static final class UpdateStrategy implements RouteHandler {
         private final StrategyRegistry reg;
-        private final AdminAuth auth;
-        public UpdateStrategy(@Inject StrategyRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public UpdateStrategy(@Inject StrategyRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -183,9 +178,8 @@ public final class StrategyHandlers {
 
     public static final class DeleteStrategy implements RouteHandler {
         private final StrategyRegistry reg;
-        private final AdminAuth auth;
-        public DeleteStrategy(@Inject StrategyRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public DeleteStrategy(@Inject StrategyRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -206,9 +200,8 @@ public final class StrategyHandlers {
     /** POST /api/strategies/{id}/versions：基于最新版本叠加 body 字段，新建下一 DRAFT 版本。 */
     public static final class CreateVersion implements RouteHandler {
         private final StrategyRegistry reg;
-        private final AdminAuth auth;
-        public CreateVersion(@Inject StrategyRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public CreateVersion(@Inject StrategyRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -249,9 +242,8 @@ public final class StrategyHandlers {
     /** POST /api/strategies/{id}/publish?version=N（缺省最新 DRAFT）。 */
     public static final class PublishVersion implements RouteHandler {
         private final StrategyRegistry reg;
-        private final AdminAuth auth;
-        public PublishVersion(@Inject StrategyRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public PublishVersion(@Inject StrategyRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -278,9 +270,8 @@ public final class StrategyHandlers {
     /** POST /api/strategies/{id}/retire?version=N（缺省最新版本）。 */
     public static final class RetireVersion implements RouteHandler {
         private final StrategyRegistry reg;
-        private final AdminAuth auth;
-        public RetireVersion(@Inject StrategyRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public RetireVersion(@Inject StrategyRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -299,9 +290,8 @@ public final class StrategyHandlers {
 
     public static final class GcPreview implements RouteHandler {
         private final StrategyRegistry reg;
-        private final AdminAuth auth;
-        public GcPreview(@Inject StrategyRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public GcPreview(@Inject StrategyRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -311,9 +301,8 @@ public final class StrategyHandlers {
 
     public static final class Gc implements RouteHandler {
         private final StrategyRegistry reg;
-        private final AdminAuth auth;
-        public Gc(@Inject StrategyRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public Gc(@Inject StrategyRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 

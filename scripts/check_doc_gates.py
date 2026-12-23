@@ -145,8 +145,12 @@ def check_counts() -> None:
     roles = len(re.findall(r'^\s*e\(', m.group(1), re.M)) if m else -1
     if roles <= 0:
         fail('doc count: cannot derive AnalystRegistry.ALL count')
-    elif f'7 角色分析师' in agents and roles != 7:
-        fail(f'doc count: AGENTS.md says 7 角色分析师, source has {roles}')
+    else:
+        dm = re.search(r'(\d+)\s*角色分析师', agents)
+        if not dm:
+            fail('doc count: AGENTS.md missing N 角色分析师 claim')
+        elif int(dm.group(1)) != roles:
+            fail(f'doc count: AGENTS.md says {dm.group(1)} 角色分析师, source has {roles}')
 
     reader = (ROOT / 'free-harness-market/src/main/java/com/jujin/harness/market/analytics/DuckDbAnalyticsReader.java').read_text(encoding='utf-8')
     ms = re.search(r'KNOWN_DATASETS = Set\.of\((.*?)\);', reader, re.S)

@@ -5,7 +5,6 @@ import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.app.audit.ToolAudit;
 import com.jujin.harness.app.audit.ToolAuditFilter;
-import com.jujin.harness.app.ops.AdminAuth;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -18,11 +17,8 @@ public final class ToolAuditHandlers {
     /** GET /api/audit/tools?sessionId=&tool=&status=&since=&until=&limit= */
     public static final class QueryTools implements RouteHandler {
         private final ToolAudit audit;
-        private final AdminAuth auth;
-
-        public QueryTools(@Inject ToolAudit audit, @Inject AdminAuth auth) {
+        public QueryTools(@Inject ToolAudit audit) {
             this.audit = audit;
-            this.auth = auth;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {

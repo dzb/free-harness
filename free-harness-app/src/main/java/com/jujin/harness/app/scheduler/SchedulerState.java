@@ -163,7 +163,7 @@ public final class SchedulerState {
     /**
      * 已知任务名（计划表 + 心跳 + 手动专用）。
      *
-     * <p>与 {@code SchedulerModule.runTask} 的 switch 分支一一对应——手动 trigger 任意
+     * <p>与 {@code SchedulerTasks.runTask} 的 switch 分支一一对应——手动 trigger 任意
      * 名字都会 putStatus（实测 {@code /api/scheduler/trigger/nonexistent} 把
      * {@code manual-error: Unknown task} 写成了任务状态，重启后被当成真任务返回）。
      * 载入与对外展示都以此白名单为准。

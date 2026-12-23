@@ -20,6 +20,10 @@ class StrategyScoringPolicyTest {
         var aigu = StrategyScoringPolicy.forProfile(ScoringProfile.AIGU);
         assertTrue(aigu.excludeBse());
         assertFalse(aigu.applyIndustryNormalization());
+        var row = new FactorPanel.Row("600000", java.util.Map.of(), true, false, false,
+            true, false, false, 0.0, null, "");
+        assertTrue(value.panelGate().test(row), "value panel gate stays on the value row flag");
+        assertFalse(momentum.panelGate().test(row));
     }
 
     @Test
@@ -42,5 +46,6 @@ class StrategyScoringPolicyTest {
         assertTrue(p.applyIndustryNormalization());
         assertFalse(p.gatesPass().test(List.of()));
         assertFalse(p.valueClassGate(), "capability flags must not be derived from GARP id");
+        assertNull(p.panelGate(), "custom strategy without panel gate capability must use cold path");
     }
 }

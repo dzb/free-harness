@@ -63,6 +63,9 @@ public final class Aigu2Strategy implements TradingStrategy {
         return delegate.gatesPass(fundLines);
     }
 
+    @Override public java.util.function.Predicate<com.jujin.harness.strategy.FactorPanel.Row>
+            panelGate() { return delegate.panelGate(); }
+
     @Override
     public List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,
                                 List<Position> holdings, double availableCash,

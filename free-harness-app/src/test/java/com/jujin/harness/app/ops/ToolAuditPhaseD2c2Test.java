@@ -214,7 +214,7 @@ class ToolAuditPhaseD2c2Test {
         audit.emit(event(200, "b", ToolAuditEvent.Status.DENIED, "s1"));
         audit.emit(event(300, "a", ToolAuditEvent.Status.FAILED, "s2"));
 
-        var handler = new ToolAuditHandlers.QueryTools(audit, new AdminAuth("tok"));
+        var handler = new ToolAuditHandlers.QueryTools(audit);
 
         // loopback 免 token
         var loop = call(handler, "127.0.0.1", null, Map.of());
@@ -252,7 +252,7 @@ class ToolAuditPhaseD2c2Test {
     void queryApiIsoTimeAndLimitClamp() throws Exception {
         var audit = audit(10_000_000, 2);
         audit.emit(event(1_700_000_000_000L, "a", ToolAuditEvent.Status.OK, "s"));
-        var handler = new ToolAuditHandlers.QueryTools(audit, new AdminAuth((String) null));
+        var handler = new ToolAuditHandlers.QueryTools(audit);
 
         var iso = call(handler, "127.0.0.1", null,
             Map.of("since", "2023-11-14T00:00:00Z"));

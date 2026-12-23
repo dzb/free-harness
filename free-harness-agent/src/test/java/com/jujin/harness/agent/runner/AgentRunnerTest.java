@@ -16,8 +16,10 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -876,8 +878,10 @@ class AgentRunnerTest {
             PermissionEngine.Decision.ALLOW));
         var faceRef = new AtomicReference<AbilityRegistry.ToolFace>();
         var ran = new AtomicInteger();
+        var innerArg = new AtomicReference<String>();
         var inner = ToolDef.builder("inner_write").description("inner")
-            .executor(args -> { ran.incrementAndGet(); return "inner-ran:" + args.get("v"); }).build();
+            .executor(args -> { ran.incrementAndGet();
+                innerArg.set(String.valueOf(args.get("v"))); return "inner-ran:" + args.get("v"); }).build();
         var proxy = ToolDef.builder("mcp_call_tool").description("proxy").heavy()
             .param("tool", "inner tool name")
             .param("args", "object", false, "inner args")
@@ -902,15 +906,20 @@ class AgentRunnerTest {
         assertEquals(0, ran.get());
 
         // Outer approval alone does not silently approve the explicit per-tool ASK.
+        var outerDecision = ApprovalDecision.approve(true).comment("outer note")
+            .modifiedArgs(Map.of("args", Map.of("v", 2)));
         var nestedSuspension = assertThrows(AgentRunner.Suspended.class,
             () -> runner.resume(SPEC, Ability.Bindings.NONE, opts, outer,
-                Map.of("c1", ApprovalDecision.approve())));
+                Map.of("c1", outerDecision)));
         assertEquals(1, nestedSuspension.pendingApprovals.size());
         var card = nestedSuspension.pendingApprovals.get(0);
         assertEquals("inner_write", card.toolName());
         assertTrue(card.callId().startsWith("c1#nested"), card.callId());
-        assertTrue(nestedSuspension.batch.stream()
-            .anyMatch(c -> c.kind() == AgentRunner.CallKind.NESTED_CONTINUATION));
+        assertTrue(card.argsJson().contains("\"v\":2"), "outer modifiedArgs must reach nested call");
+        var continuation = nestedSuspension.batch.stream()
+            .filter(c -> c.kind() == AgentRunner.CallKind.NESTED_CONTINUATION).findFirst().orElseThrow();
+        assertEquals("outer note", continuation.approvalComment());
+        assertTrue(continuation.approvalRemember());
         assertEquals(0, ran.get(), "nested ASK must not execute before its own approval");
 
         chat.turns.add(reply("嵌套工具已执行"));
@@ -919,11 +928,74 @@ class AgentRunnerTest {
         assertEquals(AgentRunner.StopReason.ANSWERED, report.reason());
         assertEquals("嵌套工具已执行", report.answer());
         assertEquals(1, ran.get(), "approved inner tool executes once after nested resume");
+        assertEquals("2", innerArg.get(), "outer modified args survive the nested suspension");
         assertTrue(report.toolsUsed().contains("mcp_call_tool"));
+        assertTrue(chat.turnCalls.get(chat.turnCalls.size() - 1).messages().stream()
+            .anyMatch(m -> String.valueOf(m.get("content")).contains("[批准备注] outer note")),
+            "outer approval comment must survive nested suspension");
 
         // A second nested approval must not duplicate the rejected prefix or count as a new
         // user turn: the continuation snapshot carries the original call id.
         assertEquals(0, nestedSuspension.turn);
+    }
+
+    @Test
+    void nestedAskReasksOtherPendingCallsInsteadOfDroppingTheirDecision() throws Exception {
+        var chat = new ScriptedChat();
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(
+            PermissionEngine.Rule.of("ask-inner", "inner_write",
+                PermissionEngine.Decision.ASK, 10, "inner explicit ask")),
+            PermissionEngine.Decision.ALLOW));
+        var faceRef = new AtomicReference<AbilityRegistry.ToolFace>();
+        var innerRuns = new AtomicInteger();
+        var otherRuns = new AtomicInteger();
+        var inner = ToolDef.builder("inner_write").description("inner")
+            .executor(args -> { innerRuns.incrementAndGet(); return "inner-ran"; }).build();
+        var other = ToolDef.builder("other_write").description("other")
+            .executor(args -> { otherRuns.incrementAndGet(); return "other-ran"; }).build();
+        var proxy = ToolDef.builder("mcp_call_tool").description("proxy").heavy()
+            .param("tool", "inner tool name")
+            .param("args", "object", false, "inner args")
+            .executor(args -> runtime.dispatchNested(faceRef.get(), args.getString("tool"),
+                args.getObject("args"))).build();
+        var ability = new Ability() {
+            @Override public String id() { return "test"; }
+            @Override public String title() { return "T"; }
+            @Override public String whenToUse() { return "W"; }
+            @Override public List<ToolDef> tools(Bindings run) {
+                return List.of(inner, other, proxy);
+            }
+        };
+        var registry = new AbilityRegistry(List.of(ability));
+        faceRef.set(registry.resolve(SPEC, Ability.Bindings.NONE));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(4));
+        chat.turns.add(new TurnChat.TurnReply(null, List.of(
+            new TurnChat.ToolCall("c1", "mcp_call_tool", JsonUtils.parseObject(
+                "{\"tool\":\"inner_write\",\"args\":{}}")),
+            new TurnChat.ToolCall("c2", "other_write", JsonUtils.parseObject("{}"))), null));
+        var opts = new AgentRunner.Options("preamble", null, true);
+        var outer = assertThrows(AgentRunner.Suspended.class,
+            () -> runner.run(SPEC, Ability.Bindings.NONE, "任务", opts));
+        assertEquals(2, outer.pendingApprovals.size());
+
+        var nested = assertThrows(AgentRunner.Suspended.class,
+            () -> runner.resume(SPEC, Ability.Bindings.NONE, opts, outer,
+                Map.of("c1", ApprovalDecision.approve(), "c2", ApprovalDecision.approve())));
+        assertEquals(Set.of("inner_write", "other_write"),
+            nested.pendingApprovals.stream().map(p -> p.toolName())
+                .collect(java.util.stream.Collectors.toSet()),
+            "the untouched c2 decision must be re-asked, not silently lost");
+        assertEquals(0, innerRuns.get());
+        assertEquals(0, otherRuns.get());
+
+        chat.turns.add(reply("都完成"));
+        var decisions = new LinkedHashMap<String, ApprovalDecision>();
+        for (var p : nested.pendingApprovals) decisions.put(p.callId(), ApprovalDecision.approve());
+        var report = runner.resume(SPEC, Ability.Bindings.NONE, opts, nested, decisions);
+        assertEquals(AgentRunner.StopReason.ANSWERED, report.reason());
+        assertEquals(1, innerRuns.get(), "nested inner tool runs after its own approval");
+        assertEquals(1, otherRuns.get(), "other previously-approved batch call must still run once");
     }
 
     @Test

@@ -2,7 +2,6 @@ package com.jujin.harness.app.portfolio.handler;
 import static com.jujin.harness.market.DataUtils.pathVar;
 
 import com.jujin.harness.market.store.AccountStore;
-import com.jujin.harness.app.ops.AdminAuth;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -31,9 +30,8 @@ public final class AccountHandlers {
 
     public static final class ListAccounts implements RouteHandler {
         private final AccountStore accounts;
-        private final AdminAuth auth;
-        public ListAccounts(@Inject AccountStore accounts, @Inject AdminAuth auth) {
-            this.accounts = accounts; this.auth = auth;
+        public ListAccounts(@Inject AccountStore accounts) {
+            this.accounts = accounts;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -44,9 +42,8 @@ public final class AccountHandlers {
 
     public static final class GetAccount implements RouteHandler {
         private final AccountStore accounts;
-        private final AdminAuth auth;
-        public GetAccount(@Inject AccountStore accounts, @Inject AdminAuth auth) {
-            this.accounts = accounts; this.auth = auth;
+        public GetAccount(@Inject AccountStore accounts) {
+            this.accounts = accounts;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -62,9 +59,8 @@ public final class AccountHandlers {
 
     public static final class CreateAccount implements RouteHandler {
         private final AccountStore accounts;
-        private final AdminAuth auth;
-        public CreateAccount(@Inject AccountStore accounts, @Inject AdminAuth auth) {
-            this.accounts = accounts; this.auth = auth;
+        public CreateAccount(@Inject AccountStore accounts) {
+            this.accounts = accounts;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -104,9 +100,8 @@ public final class AccountHandlers {
 
     public static final class UpdateAccount implements RouteHandler {
         private final AccountStore accounts;
-        private final AdminAuth auth;
-        public UpdateAccount(@Inject AccountStore accounts, @Inject AdminAuth auth) {
-            this.accounts = accounts; this.auth = auth;
+        public UpdateAccount(@Inject AccountStore accounts) {
+            this.accounts = accounts;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -139,9 +134,8 @@ public final class AccountHandlers {
 
     public static final class DeleteAccount implements RouteHandler {
         private final AccountStore accounts;
-        private final AdminAuth auth;
-        public DeleteAccount(@Inject AccountStore accounts, @Inject AdminAuth auth) {
-            this.accounts = accounts; this.auth = auth;
+        public DeleteAccount(@Inject AccountStore accounts) {
+            this.accounts = accounts;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 

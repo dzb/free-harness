@@ -6,7 +6,6 @@ import static com.jujin.harness.market.DataUtils.queryParam;
 
 import com.jujin.harness.app.portfolio.AccountTradingService;
 import com.jujin.harness.app.portfolio.PortfolioFactorAttributionService;
-import com.jujin.harness.app.ops.AdminAuth;
 import com.jujin.harness.diagnosis.store.JsonlDiagnosisStore;
 import com.jujin.harness.market.client.FundamentalsClient;
 import com.jujin.harness.market.client.TencentQuoteClient;
@@ -32,10 +31,8 @@ public final class PortfolioHandlers {
     public static final class Sentiment implements RouteHandler {
         private final AccountStore accounts;
         private final JsonlDiagnosisStore store;
-        private final AdminAuth auth;
-        public Sentiment(@Inject AccountStore accounts, @Inject JsonlDiagnosisStore store,
-                         @Inject AdminAuth auth) {
-            this.accounts = accounts; this.store = store; this.auth = auth;
+        public Sentiment(@Inject AccountStore accounts, @Inject JsonlDiagnosisStore store) {
+            this.accounts = accounts; this.store = store;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -61,10 +58,8 @@ public final class PortfolioHandlers {
     public static final class Pulse implements RouteHandler {
         private final DataFeed feed;
         private final JsonlDiagnosisStore store;
-        private final AdminAuth auth;
-        public Pulse(@Inject DataFeed feed, @Inject JsonlDiagnosisStore store,
-                     @Inject AdminAuth auth) {
-            this.feed = feed; this.store = store; this.auth = auth;
+        public Pulse(@Inject DataFeed feed, @Inject JsonlDiagnosisStore store) {
+            this.feed = feed; this.store = store;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -87,16 +82,13 @@ public final class PortfolioHandlers {
         private final com.jujin.harness.market.service.QuoteService quotes;
         private final JsonlDiagnosisStore store;
         private final FundamentalsClient fundamentals;
-        private final AdminAuth auth;
         public WatchlistOverview(@Inject AccountStore accounts,
                                  @Inject com.jujin.harness.market.service.QuoteService quotes,
                                  @Inject JsonlDiagnosisStore store,
-                                 @Inject FundamentalsClient fundamentals,
-                                 @Inject AdminAuth auth) {
+                                 @Inject FundamentalsClient fundamentals) {
             // 审计 2026-11-18 P2-1：走 QuoteService 统一门面（腾讯→新浪回退链），
             // 不再直连 TencentQuoteClient——腾讯限流时自选总览不再整体失效
             this.accounts = accounts; this.quotes = quotes; this.store = store; this.fundamentals = fundamentals;
-            this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -136,10 +128,8 @@ public final class PortfolioHandlers {
     public static final class PortfolioState implements RouteHandler {
         private final AccountTradingService pf;
         private final AccountStore accounts;
-        private final AdminAuth auth;
-        public PortfolioState(@Inject AccountTradingService pf, @Inject AccountStore accounts,
-                              @Inject AdminAuth auth) {
-            this.pf = pf; this.accounts = accounts; this.auth = auth;
+        public PortfolioState(@Inject AccountTradingService pf, @Inject AccountStore accounts) {
+            this.pf = pf; this.accounts = accounts;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -165,10 +155,9 @@ public final class PortfolioHandlers {
     public static final class PortfolioFactorExposure implements RouteHandler {
         private final PortfolioFactorAttributionService attribution;
         private final AccountStore accounts;
-        private final AdminAuth auth;
         public PortfolioFactorExposure(@Inject PortfolioFactorAttributionService attribution,
-                                       @Inject AccountStore accounts, @Inject AdminAuth auth) {
-            this.attribution = attribution; this.accounts = accounts; this.auth = auth;
+                                       @Inject AccountStore accounts) {
+            this.attribution = attribution; this.accounts = accounts;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -198,16 +187,13 @@ public final class PortfolioHandlers {
         private final AccountStore accounts;
         private final com.jujin.harness.market.service.QuoteService quotes;
         private final LlmReadiness llm;
-        private final AdminAuth auth;
         public PortfolioExecute(@Inject com.jujin.harness.app.diagnosis.DiagnosisRunService runService,
                                  @Inject AccountTradingService pf,
                                  @Inject AccountStore accounts,
                                  @Inject com.jujin.harness.market.service.QuoteService quotes,
-                                 @Inject LlmReadiness llm,
-                                 @Inject AdminAuth auth) {
+                                 @Inject LlmReadiness llm) {
             this.llm = llm;
             this.runService = runService; this.pf = pf; this.accounts = accounts; this.quotes = quotes;
-            this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 

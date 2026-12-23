@@ -217,7 +217,7 @@ POST   /api/factors/purge               # admin；必须 dryRun 预演
 GET    /api/factors/purge/preview
 ```
 
-所有写操作走 `ApiAuthFilter`（或现有 ChatAuthFilter 规则）；
+所有写操作同受全局 `ApiAuthFilter` 保护；
 `publish/deprecate/retire/purge` 带原因参数并写审计。
 
 ### 7.2 Agent 工具

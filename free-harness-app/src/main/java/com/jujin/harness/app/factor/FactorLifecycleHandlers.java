@@ -5,7 +5,6 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.harness.app.ops.AdminAuth;
 import com.jujin.harness.factor.dsl.DslArtifact;
 import com.jujin.harness.factor.dsl.FactorDslRegistry;
 import com.jujin.harness.factor.dsl.FactorDslValidationService;
@@ -16,7 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** DSL 生命周期管理面（E5c-3）：/api/factors/**；全部走 AdminAuth.requireStrict，不新增 chat 工具。 */
+/** DSL 生命周期管理面（E5c-3）：/api/factors/**；由全局 ApiAuthFilter 鉴权，不新增 chat 工具。 */
 public final class FactorLifecycleHandlers {
 
     private FactorLifecycleHandlers() {}
@@ -119,9 +118,8 @@ public final class FactorLifecycleHandlers {
 
     public static final class ListFactors implements RouteHandler {
         private final FactorDslRegistry reg;
-        private final AdminAuth auth;
-        public ListFactors(@Inject FactorDslRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public ListFactors(@Inject FactorDslRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -160,9 +158,8 @@ public final class FactorLifecycleHandlers {
 
     public static final class GetFactor implements RouteHandler {
         private final FactorDslRegistry reg;
-        private final AdminAuth auth;
-        public GetFactor(@Inject FactorDslRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public GetFactor(@Inject FactorDslRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -185,9 +182,8 @@ public final class FactorLifecycleHandlers {
 
     public static final class CreateFactor implements RouteHandler {
         private final FactorDslRegistry reg;
-        private final AdminAuth auth;
-        public CreateFactor(@Inject FactorDslRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public CreateFactor(@Inject FactorDslRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -243,9 +239,8 @@ public final class FactorLifecycleHandlers {
     /** POST /api/factors/{id}/versions — create the next DRAFT from an existing factor. */
     public static final class CreateVersion implements RouteHandler {
         private final FactorDslRegistry reg;
-        private final AdminAuth auth;
-        public CreateVersion(@Inject FactorDslRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public CreateVersion(@Inject FactorDslRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -296,9 +291,8 @@ public final class FactorLifecycleHandlers {
 
     public static final class Usage implements RouteHandler {
         private final FactorDslRegistry reg;
-        private final AdminAuth auth;
-        public Usage(@Inject FactorDslRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public Usage(@Inject FactorDslRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -328,10 +322,8 @@ public final class FactorLifecycleHandlers {
     public static final class Validate implements RouteHandler {
         private final FactorDslRegistry reg;
         private final FactorDslValidationService validation;
-        private final AdminAuth auth;
-        public Validate(@Inject FactorDslRegistry reg, @Inject FactorDslValidationService validation,
-                        @Inject AdminAuth auth) {
-            this.reg = reg; this.validation = validation; this.auth = auth;
+        public Validate(@Inject FactorDslRegistry reg, @Inject FactorDslValidationService validation) {
+            this.reg = reg; this.validation = validation;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -387,9 +379,8 @@ public final class FactorLifecycleHandlers {
 
     public static final class Publish implements RouteHandler {
         private final FactorDslRegistry reg;
-        private final AdminAuth auth;
-        public Publish(@Inject FactorDslRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public Publish(@Inject FactorDslRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -411,9 +402,8 @@ public final class FactorLifecycleHandlers {
 
     public static final class Deprecate implements RouteHandler {
         private final FactorDslRegistry reg;
-        private final AdminAuth auth;
-        public Deprecate(@Inject FactorDslRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public Deprecate(@Inject FactorDslRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -437,9 +427,8 @@ public final class FactorLifecycleHandlers {
 
     public static final class Restore implements RouteHandler {
         private final FactorDslRegistry reg;
-        private final AdminAuth auth;
-        public Restore(@Inject FactorDslRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public Restore(@Inject FactorDslRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -463,9 +452,8 @@ public final class FactorLifecycleHandlers {
     /** GET /api/factors/{id}/validation — read the persisted report referenced by validationId. */
     public static final class ValidationReport implements RouteHandler {
         private final FactorDslRegistry reg;
-        private final AdminAuth auth;
-        public ValidationReport(@Inject FactorDslRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public ValidationReport(@Inject FactorDslRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -497,9 +485,8 @@ public final class FactorLifecycleHandlers {
 
     public static final class Disable implements RouteHandler {
         private final FactorDslRegistry reg;
-        private final AdminAuth auth;
-        public Disable(@Inject FactorDslRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public Disable(@Inject FactorDslRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -521,9 +508,8 @@ public final class FactorLifecycleHandlers {
 
     public static final class Retire implements RouteHandler {
         private final FactorDslRegistry reg;
-        private final AdminAuth auth;
-        public Retire(@Inject FactorDslRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public Retire(@Inject FactorDslRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -545,9 +531,8 @@ public final class FactorLifecycleHandlers {
 
     public static final class DeleteDraft implements RouteHandler {
         private final FactorDslRegistry reg;
-        private final AdminAuth auth;
-        public DeleteDraft(@Inject FactorDslRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public DeleteDraft(@Inject FactorDslRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -571,9 +556,8 @@ public final class FactorLifecycleHandlers {
 
     public static final class PurgePreview implements RouteHandler {
         private final FactorDslRegistry reg;
-        private final AdminAuth auth;
-        public PurgePreview(@Inject FactorDslRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public PurgePreview(@Inject FactorDslRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -583,9 +567,8 @@ public final class FactorLifecycleHandlers {
 
     public static final class Purge implements RouteHandler {
         private final FactorDslRegistry reg;
-        private final AdminAuth auth;
-        public Purge(@Inject FactorDslRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public Purge(@Inject FactorDslRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -606,9 +589,8 @@ public final class FactorLifecycleHandlers {
 
     public static final class Gc implements RouteHandler {
         private final FactorDslRegistry reg;
-        private final AdminAuth auth;
-        public Gc(@Inject FactorDslRegistry reg, @Inject AdminAuth auth) {
-            this.reg = reg; this.auth = auth;
+        public Gc(@Inject FactorDslRegistry reg) {
+            this.reg = reg;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 

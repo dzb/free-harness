@@ -92,7 +92,7 @@ public final class DiagnosisProgressRegistry {
         public long finishedAtMs() { return finishedAtMs; }
 
         /** 取消：置标记并中断等待中的 run 线程（DAG 的 future.get 会走 InterruptedException → stop）。 */
-        public boolean requestCancel() {
+        public synchronized boolean requestCancel() {
             if (!active()) return false;
             cancelRequested = true;
             state = "cancelling";
@@ -143,7 +143,7 @@ public final class DiagnosisProgressRegistry {
             }
         }
 
-        void finish(String finalState, String err) {
+        synchronized void finish(String finalState, String err) {
             if (!active()) return;
             this.state = finalState;
             this.error = err;

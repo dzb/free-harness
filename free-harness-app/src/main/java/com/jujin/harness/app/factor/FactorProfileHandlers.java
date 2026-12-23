@@ -5,7 +5,6 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.harness.app.ops.AdminAuth;
 import com.jujin.harness.factor.score.CustomScoringProfile;
 import com.jujin.harness.factor.score.CustomScoringProfileStore;
 import java.util.LinkedHashMap;
@@ -20,11 +19,8 @@ public final class FactorProfileHandlers {
     /** POST /api/factors/profiles */
     public static final class Create implements RouteHandler {
         private final CustomScoringProfileStore store;
-        private final AdminAuth auth;
-
-        public Create(@Inject CustomScoringProfileStore store, @Inject AdminAuth auth) {
+        public Create(@Inject CustomScoringProfileStore store) {
             this.store = store;
-            this.auth = auth;
         }
 
         @Override
@@ -74,10 +70,8 @@ public final class FactorProfileHandlers {
     /** GET /api/factors/profiles/{id} */
     public static final class Get implements RouteHandler {
         private final CustomScoringProfileStore store;
-        private final AdminAuth auth;
-        public Get(@Inject CustomScoringProfileStore store, @Inject AdminAuth auth) {
+        public Get(@Inject CustomScoringProfileStore store) {
             this.store = store;
-            this.auth = auth;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
@@ -99,10 +93,8 @@ public final class FactorProfileHandlers {
     /** PUT /api/factors/profiles/{id} */
     public static final class Update implements RouteHandler {
         private final CustomScoringProfileStore store;
-        private final AdminAuth auth;
-        public Update(@Inject CustomScoringProfileStore store, @Inject AdminAuth auth) {
+        public Update(@Inject CustomScoringProfileStore store) {
             this.store = store;
-            this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -157,10 +149,8 @@ public final class FactorProfileHandlers {
     /** DELETE /api/factors/profiles/{id} */
     public static final class Delete implements RouteHandler {
         private final CustomScoringProfileStore store;
-        private final AdminAuth auth;
-        public Delete(@Inject CustomScoringProfileStore store, @Inject AdminAuth auth) {
+        public Delete(@Inject CustomScoringProfileStore store) {
             this.store = store;
-            this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -177,10 +167,8 @@ public final class FactorProfileHandlers {
     /** GET /api/factors/profiles */
     public static final class ListAll implements RouteHandler {
         private final CustomScoringProfileStore store;
-        private final AdminAuth auth;
-        public ListAll(@Inject CustomScoringProfileStore store, @Inject AdminAuth auth) {
+        public ListAll(@Inject CustomScoringProfileStore store) {
             this.store = store;
-            this.auth = auth;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
@@ -194,10 +182,8 @@ public final class FactorProfileHandlers {
     /** GET /api/screen/factor?profileId=&date=&minScore=&limit= */
     public static final class ScreenFactor implements RouteHandler {
         private final CustomScreenService screen;
-        private final AdminAuth auth;
-        public ScreenFactor(@Inject CustomScreenService screen, @Inject AdminAuth auth) {
+        public ScreenFactor(@Inject CustomScreenService screen) {
             this.screen = screen;
-            this.auth = auth;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
