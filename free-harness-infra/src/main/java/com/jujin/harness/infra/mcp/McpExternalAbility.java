@@ -10,13 +10,12 @@ import java.util.Map;
 
 /**
  * MCP 外部工具能力 — 把 {@link McpToolsService} 发现的 mcp_* 工具以 Ability
- * 名义注册进能力池，并实现 solon-ai McpGatewayTalent 的**四阶段降级**
+ * 名义注册进能力池，并实现 **三阶段降级**
  * （工具定义进每轮请求的 token，server 多时不截断而是降级）：
  *
  * <ol>
  *   <li>≤{@link #THRESHOLD_SUMMARY}：全量平铺（完整 schema）</li>
- *   <li>≤{@link #THRESHOLD_PROXY}：桩 schema（省 token）+ {@code mcp_tool_detail}
- *       取回单个工具的完整定义</li>
+ *   <li>≤{@link #THRESHOLD_PROXY}：截断描述但保留完整 schema（无 detail 代理）</li>
  *   <li>&gt;{@link #THRESHOLD_PROXY}：{@code mcp_search_tools} + {@code mcp_call_tool}
  *       两代理工具（渐进披露，工具再多不撑爆工具列表）</li>
  * </ol>

@@ -205,8 +205,8 @@ public final class ToolDef {
     }
 
     /**
-     * 降级视图（MCP 网关四阶段用）— 保留原执行器与只读标记，替换描述与 schema。
-     * 阶段 2 把完整 schema 换成空对象桩以省 token，细节经 {@code mcp_tool_detail} 取回。
+     * 降级视图（MCP 网关阶段 2 用）— 保留原执行器与只读标记，替换描述与 schema
+     * （summary 阶段只截断描述并保留完整 schema）。
      */
     public ToolDef degraded(String newDescription, String stubSchema) {
         return new ToolDef(name, newDescription, stubSchema, readOnly, alwaysAsk, timeoutMs,

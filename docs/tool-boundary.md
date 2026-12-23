@@ -12,6 +12,7 @@
 - `ToolLoopGuard.Call.input` 用 `String.valueOf(argsMap)`：同一组参数换个 Map 键序
   就变成不同指纹，重复调用识别会漏。
 - 长轮询工具（`get_job_status` / `get_batch_status` / `get_backtest_job` /
+  `get_diagnosis_progress` / `factor_run_status` / `task_wait` /
   `get_latest_diagnosis`）的重复是业务语义，却会被当成死循环。
 - 只读工具遇到瞬时网络/5xx/限流没有一次统一重试；写工具也没有明确的“不重试”边界。
 
@@ -62,7 +63,8 @@
 - `ToolRuntime` 传给 `ToolLoopGuard` 的 `input` 改为 `CanonicalJson.of(argsMap)`。
 - `ToolLoopGuard.excludeTools(...)`：排除工具不进入窗口、指纹计数或证据；
   `ToolRuntime` 默认排除 `get_job_status`、`get_batch_status`、`get_backtest_job`、
-  `get_latest_diagnosis`（合法长轮询，最终仍受 `maxTurns` 预算约束）。
+  `get_latest_diagnosis`、`get_diagnosis_progress`、`factor_run_status`、`task_wait`
+  （合法长轮询，最终仍受 `maxTurns` 预算约束）；名单集中登记在 ToolRuntime.POLLING_TOOLS。
 - `resetRun` 只清判定状态，不清排除配置。
 
 ## 5. 观测

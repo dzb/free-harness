@@ -3,6 +3,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -861,3 +862,24 @@ class AnalyticsExportTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DatasetRegistrySyncTest(unittest.TestCase):
+    """分析层读取型 Java 清单与 Python 导出清单必须保持 18 读取 + 1 导出账本。"""
+
+    def test_read_and_export_registries_are_explicit(self):
+        import analytics_export
+
+        java = Path(__file__).resolve().parents[2] / "free-harness-market/src/main/java" / \
+            "com/jujin/harness/market/analytics/DuckDbAnalyticsReader.java"
+        text = java.read_text(encoding="utf-8")
+        start = text.index("KNOWN_DATASETS = Set.of(")
+        end = text.index(");", start)
+        java_known = set(re.findall(r'"([a-z_]+)"', text[start:end]))
+        exported = set(analytics_export.DATASETS) | set(analytics_export.OUTPUT_DATASETS)
+
+        self.assertEqual(18, len(java_known))
+        self.assertEqual({"diagnosis_outcomes"}, exported - java_known)
+        self.assertLessEqual(java_known, exported)
+        self.assertIn("diagnosis_outcomes", analytics_export.OUTPUT_DATASETS)
+        self.assertNotIn("diagnosis_outcomes", analytics_export.DATASETS)

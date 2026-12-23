@@ -103,7 +103,7 @@ if [ -n "$script_bad" ]; then
 else ok "脚本类名全部存在于源码"; fi
 
 say "== 4. 文档/配置中的旧类名 =="
-STALE='StrategyDescriptor|BacktestPlan\b|AnalyseGraph|AnalysisModule|GlobalQuote|FinDataStore|LocalDataStore|DataSession|DiagnosisStoreV2|LlmClientDefault|AccountTradingService\.PortfolioService'
+STALE='StrategyDescriptor|BacktestPlan\b|AnalyseGraph|AnalysisModule|GlobalQuote|FinDataStore|LocalDataStore|DataSession|DiagnosisStoreV2|LlmClientDefault|AccountTradingService\.PortfolioService|KlineStore'
 doc_bad=$(grep -rnE "$STALE" README.md AGENTS.md STORAGE.md docs/*.md \
     free-harness-*/jeno.toml free-harness-app/src/main/resources/*.properties 2>/dev/null \
     | grep -v "naming-conventions\|CHANGELOG" || true)

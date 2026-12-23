@@ -195,9 +195,13 @@ public final class DuckDbAnalyticsReader {
 
     /** Single root-resolution point shared by reader and export/warmup services. */
     public static Path configuredRoot() {
-        return System.getProperty(DIR_PROP) != null && !System.getProperty(DIR_PROP).isBlank()
-            ? Path.of(System.getProperty(DIR_PROP)).toAbsolutePath().normalize()
-            : DataLayout.analyticsDir();
+        // Same precedence as scripts/harness_layout.analytics_dir(): explicit system
+        // property, then the two documented env overrides, then the data-layout default.
+        String override = System.getProperty(DIR_PROP);
+        if (override == null || override.isBlank()) override = System.getenv("HARNESS_ANALYTICS_DIR");
+        if (override == null || override.isBlank()) override = System.getenv("ANALYTICS_DUCKDB_DIR");
+        return override != null && !override.isBlank()
+            ? Path.of(override).toAbsolutePath().normalize() : DataLayout.analyticsDir();
     }
 
     private static final Pattern PANEL_NAME = Pattern.compile("\\d{4}-\\d{2}-\\d{2}\\.jsonl\\.gz$");

@@ -1,5 +1,13 @@
 # 变更日志
 
+## Unreleased — 全仓架构审计与收敛（2026-12-23）
+
+- 新增全仓模块审计报告 `docs/architecture-audit-2026-12-23.md`；按模块记录已修/健康面/按触发条件的剩余项，并回填 `docs/known-debt.md`。
+- 修复前端 `/api/screen` 仍按旧数组契约消费 envelope 的真实断裂（`stocks[]` + `signal` 列），新增 store 回归。
+- 诊断 `quick|pm|pm-loop` 在 `DiagnosisRunService.Request` 边界统一归一到 `pm-loop`（缓存指纹/InFlight/Progress 一致）；`run_diagnosis.report_url` 改为真实 `/api/analysis/{code}`。
+- 消除 `weeklyTrendConfirm` 按策略 id 猜默认值的入口漂移（以 TradingStrategy 能力位为准，显式 knob 才覆盖）；score cache 统一 `score desc, code asc` 排序；`ScoringProfile.find` 接管 quant alias。
+- 补齐 ToolRuntime 长轮询名单（get_diagnosis_progress/factor_run_status/task_wait）；清理 market 未用 flow/MCP 依赖；analytics env 与 Java/Python 数据集注册表口径同步（导出 19 = 读取 18 + diagnosis_outcomes 账本）并加漂移测试。
+- 修正长期记忆真源（SQLite memories；md 为导出）、ops curl 404、KlineStore 拼写、设置页 Tab、工具计数与 mcp_tool_detail 说明；新增 KlineStore 结构门禁。
 ## Unreleased — factor_validate 前瞻收益研究证据
 
 - `factor_validate` 新可选参数 `horizons`（1..120 交易日）：用 provider 后复权 close 计算未来收益；返回 `research.byHorizon`（截面 RankIC mean/std/ICIR/正占比、5 分层未来收益、top-minus-bottom、单调性、top 桶换手、年度 IC 稳定性、flags），并记录 tests（horizons×7）与样本内/多重检验/成本 caveats。

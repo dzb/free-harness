@@ -165,8 +165,10 @@ Java 侧通过 `free-harness-market` 的 `DuckDbAnalyticsReader` 读取分析层
 - 分析层数据集：`kline_daily`、`kline_weekly`、`kline_monthly`、`factor_daily`、
   `kline_index`、`fin_data_versions`、`corporate_events`、`stock_master`、`stock_enrichment`、
   `stock_industry_history`、`universe_history`、`trading_calendar`、`factor_panel`、
-  `score_cache`、`custom_factor_panel`、`minute_bars`、`macro_series`、`research_reports`、`diagnosis_outcomes`（共 19 个）。
-  缺失的数据集/输出清单 stale 时对应读取自动回退 SQLite/JSON/JSONL/gz。
+  `score_cache`、`custom_factor_panel`、`minute_bars`、`macro_series`、`research_reports`、`diagnosis_outcomes`。
+  口径：**导出 19 = 读取型 18 + 导出账本 `diagnosis_outcomes` 1**；后者只导出/审计，不进入
+  Java/Python 读取型 `KNOWN_DATASETS`。缺失的数据集/输出清单 stale 时对应读取自动回退
+  SQLite/JSON/JSONL/gz。
 - 注意：`auto` 模式下只要 `manifest.json` 存在就优先 Parquet；`market.db` 更新后需重跑导出
   （或临时设 `analytics.duckdb.enabled=false`），避免读到旧快照。
 ### 因子运行按 range 批量预取（P1-4）
@@ -204,7 +206,8 @@ Java 侧通过 `free-harness-market` 的 `DuckDbAnalyticsReader` 读取分析层
   Parquet 分区组（`panel_version/lag/revision`）优先匹配 `runtime/factor-panel.revision`，
   否则取排序最后的一组。
 - 环境覆盖：`HARNESS_ANALYTICS_DIR`（或 `ANALYTICS_DUCKDB_DIR`）可覆盖默认
-  `<DATA_DIR>/analytics/v1`；与 Java 侧 `-Danalytics.duckdb.dir` 对齐。
+  `<DATA_DIR>/analytics/v1`；Java 侧解析顺序为 `-Danalytics.duckdb.dir` → 同名 env →
+  `ANALYTICS_DUCKDB_DIR` → 默认，因此同一 shell 导出对 Java 与研究脚本生效。
 - 边界：`audit_data_consistency.py` 属真源审计脚本，继续直读 SQLite 账本/事实表，
   不经分析层；研究脚本输出 meta 增加 `panelBackend`（`parquet`/`gz`）便于核对。
 

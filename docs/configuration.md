@@ -118,9 +118,9 @@ cd free-harness-app && jeno run
 > （body = server 定义，name 必填）运行时新增/同名覆盖并持久化到 mcp.json + 热重载；
 > `DELETE /api/tools/mcp/servers/{name}` 移除。`MCP_SERVERS` 内联模式下拒绝写（只读）。
 >
-> **四阶段降级**（solon-ai McpGatewayTalent）：工具数 ≤24 全量平铺完整 schema；
-> 25-100 桩 schema + `mcp_tool_detail` 取回定义；>100 只暴露 `mcp_search_tools` +
-> `mcp_call_tool` 两代理——工具再多不撑爆 LLM 工具列表，也不静默丢工具。
+> **三阶段降级**：工具数 ≤24 全量平铺完整 schema；25-100 截断描述但保留完整 schema
+> （无 detail 代理）；>100 只暴露 `mcp_search_tools` + `mcp_call_tool` 两代理——
+> 工具再多不撑爆 LLM 工具列表，也不静默丢工具。
 >
 > **数据库自举（发布包首次启动）**：建表与迁移全自动，无需任何手工步骤。此外两条
 > 数据自愈：① **universe 自举** — 启动时若采集域覆盖率 <90%（含空表，以及老版本

@@ -549,6 +549,13 @@ public final class ScoringSignalProvider implements SignalProvider {
             cached = Files.exists(cacheFile) ? loadScoreCache(cacheFile) : List.of();
         }
         if (!cached.isEmpty()) {
+            // Cache JSONL preserves generation order, but Parquet rows have no SQL ORDER BY.
+            // Re-establish the same ranking contract (composite desc, code asc) on both.
+            cached = cached.stream()
+                .sorted(java.util.Comparator
+                    .comparingDouble((StockScore s) -> s.compositeFor(sid)).reversed()
+                    .thenComparing(StockScore::code))
+                .toList();
             LOG.debug("Score cache hit: {} stocks for {}@{}", cached.size(), sid, asOf);
             if (LOG.isInfoEnabled()) {
                 String top = cached.subList(0, Math.min(10, cached.size())).stream()
@@ -639,7 +646,9 @@ public final class ScoringSignalProvider implements SignalProvider {
         if (strategy.applyIndustryNormalization()) {
             applyIndustryNormalization(scored, asOf);
         }
-        scored.sort(Map.Entry.<StockScore, Double>comparingByValue().reversed());
+        scored.sort(java.util.Comparator
+            .comparingDouble((Map.Entry<StockScore, Double> e) -> e.getValue()).reversed()
+            .thenComparing(e -> e.getKey().code()));
 
         LOG.info("ScoreFilter: total={} noId={} st={} bseExcluded={} illiquid={} gateFail={} factorFail={} classFail={} scored={}",
             total, noId, st, bseExcluded, illiquid, gateFail, factorFail, classFail, scored.size());

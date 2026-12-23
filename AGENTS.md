@@ -100,7 +100,7 @@ live 集（真实行情源 / LLM / 子进程）由 `HARNESS_LIVE=1 jeno test` �
 - 两套采集模式：直接客户端（own HTTP/TCP）与 `SourceAdapter` SPI → `DataFeed`（parallel collect + failover chain + health-aware routing）。`DataModule` 注册 **17 个 adapter**；`HiThinkSignalAdapter` = 同花顺官方龙虎榜+异动（cred 8，正常时压过东财）；`HiThinkQuoteAdapter`/`HiThinkKLineAdapter` = CN 行情/日线替补，需 `HITHINK_FINANCE_API_KEY`（2s 限流）。
 - CN 日线 = **raw 原始价 + 复权因子表**（`factor=qfq/raw`，与腾讯/同花顺官方 forward 一致；详见 `docs/data-layer-v2.md`）：`DataCollector`/`DataBackfillService` 写入 NONE 口径 + 每日因子；读取侧 `KLineStore.query(..., adjust)` 本地计算复权价，消费方显式 QFQ（评分/回测/诊断/图表）；**评分/回测使用 asOf 锚定 QFQ**（`query/batchQuery(..., QFQ, asOf)` = `raw(t)×f(t)/f(asOf)`，t>asOf 不返回；存量 QFQ/HFQ 对 asOf 显式拒绝）；`corporate_events` 开放事件表支持任意事件源（hithink/手动 POST）经事件法生成因子；周/月线 100% 由日线派生（`POST /api/data/periods/rebuild` 重建）。
 - 全部源限流：腾讯 500ms+熔断、Baidu 500ms、东财 1s（`EmRateLimiter`）、hithink 2s，`ratelimit.*` 可配置。板块采集 `SectorDerivedService` 用腾讯行情 API（qt.gtimg.cn）从成分股价反推兜底。`TradingCalendar` 启动时经 `HiThinkCalendarSync` 同步官方交易日历 CN 休市覆盖层（含周末补班，静态表 2022-2027 兜底）。
-- **DuckDB 分析层（只读派生）**：`<DATA_DIR>/analytics/v1` 的 Parquet 分区 + manifest，由 `scripts/analytics_export.py` 从 SQLite/outputs/store 文件生成；SQLite 仍是唯一事务真源。Java `DuckDbAnalyticsReader` / Python `analytics_read.py` 按 `auto` 源指纹/输出清单新鲜度校验优先读 Parquet，缺失/stale/损坏自动回退 SQLite/JSON/JSONL/gz；19 数据集覆盖 K线/因子/财务/事件/主数据/行业/宇宙/面板/评分缓存/自定义面板/分钟线/宏观/研报/诊断outcome。**按需预热**（无定时任务）：回测 / 批量评分 / 大批量因子预取 / `/api/screen` 等重入口调 `AnalyticsWarmup` → `AnalyticsExportService.ensureAnalyticsReady`，manifest 缺失/stale 时后台异步触发导出（本次不等待，继续 SQLite）；Python 缺 duckdb 时自动建 `<DATA_DIR>/analytics/venv` 安装。源表修订号 `analytics_source_revision` 触发器（INSERT/UPDATE/DELETE）把 `|rev=<n>` 追加进 sourceFingerprint.extra（`trading_calendar` 复用 kline_daily），补 `universe_history` 同日覆盖等聚合指纹盲区。详见 `docs/analytics-export.md`、`docs/analytics-coverage.md`、`docs/analytics-benchmark.md`。
+- **DuckDB 分析层（只读派生）**：`<DATA_DIR>/analytics/v1` 的 Parquet 分区 + manifest，由 `scripts/analytics_export.py` 从 SQLite/outputs/store 文件生成；SQLite 仍是唯一事务真源。Java `DuckDbAnalyticsReader` / Python `analytics_read.py` 按 `auto` 源指纹/输出清单新鲜度校验优先读 Parquet，缺失/stale/损坏自动回退 SQLite/JSON/JSONL/gz；分析层数据集 19 = 读取型 18 + 导出账本 `diagnosis_outcomes` 1：覆盖 K线/因子/财务/事件/主数据/行业/宇宙/面板/评分缓存/自定义面板/分钟线/宏观/研报；`diagnosis_outcomes` 仅导出审计、不进读取型 `KNOWN_DATASETS`。**按需预热**（无定时任务）：回测 / 批量评分 / 大批量因子预取 / `/api/screen` 等重入口调 `AnalyticsWarmup` → `AnalyticsExportService.ensureAnalyticsReady`，manifest 缺失/stale 时后台异步触发导出（本次不等待，继续 SQLite）；Python 缺 duckdb 时自动建 `<DATA_DIR>/analytics/venv` 安装。源表修订号 `analytics_source_revision` 触发器（INSERT/UPDATE/DELETE）把 `|rev=<n>` 追加进 sourceFingerprint.extra（`trading_calendar` 复用 kline_daily），补 `universe_history` 同日覆盖等聚合指纹盲区。详见 `docs/analytics-export.md`、`docs/analytics-coverage.md`、`docs/analytics-benchmark.md`。
 
 **Diagnosis 两条执行策略：**
 - **PM 编排**（`PmLoopDiagnosis`）— **不跑 DAG**：一次工具循环里 PM 自己决定查什么数据、问哪几个分析师（`ask_analyst` 有次数上限），直接给结论。用于对话诊股（"分析下 X"）。产出 `orchestration=pm-loop`，落诊断账本但**带编排标记**——`existsToday`/`loadToday` 只认 DAG 条目，quick 结果不进批量跳过/当日回显/复盘序列（同日同配置去重）。无投资计划/仓位，缺失效条件 → `degraded`。**禁止用于回测/批量**（必须逐日可复现）。
@@ -221,7 +221,7 @@ SQLite 多库 + **三段布局**（`kernel.DataLayout` 单一真源，SQLite 连
 
 - **DATA_DIR 下的市场类数据** — 公共/可再生：`market.db`（kline_*/factor_daily/fin_data/corporate_events/universe/universe_history/data_coverage/documents）、`experiments.db`、`memory/`、`cache/`、`analytics/`。目录必须可写，否则启动失败并提示 `HARNESS_DATA_DIR=<可写目录>` 出路；`boot.json` 记 `dataDir`（兼容读旧 `appDataDir`），与本次解析不一致视为首启重新自举。
 - **app 级 `experiments.db`** — backtest_runs（凭据跨重启）+ invalidation_tickets + calibration_proposals（proposed→approved|rejected 一次定型）。
-- **app 级 `memory/`** — agent 记忆分片（markdown shard 真源 + FTS）。
+- **app 级 `memory/`** — agent 记忆分片（`memories` SQLite 表为唯一读写/检索真源 + FTS 派生索引；markdown shard 是 write-through 人读导出，改文件不回灌）。
 - **用户级 `accounts/{id}.db`** — account_info + account_state + watchlist/holdings/trades；文件即账号，**目录扫描即注册表（`AccountDbManager.storedIds`）**；成交 = trade+holdings+cash 单文件事务。
 - **用户级 `sessions/`** — 对话会话（`sess_*.json` + `sess_*.meta.json` sidecar + 账户索引 `.session`）。
 - **用户级 `diagnosis/`** — 诊断历史 JSONL 真源 + `search.db`（FTS 派生索引，可重建）。
@@ -350,9 +350,9 @@ SQLite 多库 + **三段布局**（`kernel.DataLayout` 单一真源，SQLite 连
 - `docs/account-boundary.md` — 账户/会话边界矩阵：单用户多投资账户，不是多租户
 - `docs/file-secret-boundary.md` — 文件/密钥边界：附件 symlink、ZIP Slip、MCP 响应、审计/日志脱敏
 - `docs/chat-loop.md` — 会话定时任务：LoopTask / loop_* 工具 / LoopService / 边界
-- `docs/known-debt.md` — 已知工程债务（当前无未决条目）
+- `docs/known-debt.md` — 已知工程债务（见 2026-12-23 审计 §3 的未决项）
 - `docs/tui-status-bar.md` — TUI 命令后状态行：在线/账号/会话/审批/排队
-- `docs/settings.md` — 设置页四 Tab / 热生效端点 / 本地偏好 / 鉴权
+- `docs/settings.md` — 设置页五 Tab / 热生效端点 / 本地偏好 / 鉴权
 - `docs/themes.md` — 主题模式/强调色/图表同步/边界
 - `docs/export.md` — 数据导出：对话/诊断/组合/回测 / 鉴权 / CSV 约定 / 边界
 - `docs/analytics-export.md` — DuckDB 分析层：market.db → Parquet 分区 + manifest / DuckDB 查询 / 原子发布 / 边界
@@ -364,6 +364,7 @@ SQLite 多库 + **三段布局**（`kernel.DataLayout` 单一真源，SQLite 连
 - `docs/ops-api.md` — 运维接口（curl/脚本）与典型操作
 - `docs/aigu-framework.md` / `docs/aigu-theory-standard.md` / `docs/aigu-pattern-standard.md`
 - `free-harness-app/src/main/resources/db/migration/` — SQL 迁移（V1 账本清理 / V2 存储所有权收尾；框架 MigrationRunner 只跑主库 `market.db`，其余库由各 Store `ensureTable`）
+- `docs/architecture-audit-2026-12-23.md` — 全仓模块架构审计、已修项与按触发条件的剩余项
 
 **历史审计与研究记录（按需）**
 

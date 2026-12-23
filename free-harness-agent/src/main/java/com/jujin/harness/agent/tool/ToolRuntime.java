@@ -80,7 +80,8 @@ public final class ToolRuntime {
 
     /** 合法长轮询工具：重复调用是业务语义，不参与死循环判定。 */
     private static final Set<String> POLLING_TOOLS = Set.of(
-        "get_job_status", "get_batch_status", "get_backtest_job", "get_latest_diagnosis");
+        "get_job_status", "get_batch_status", "get_backtest_job", "get_latest_diagnosis",
+        "get_diagnosis_progress", "factor_run_status", "task_wait");
 
     private final PermissionEngine userRules;
     private final ThreadLocal<ToolLoopGuard> guard = ThreadLocal.withInitial(() -> {

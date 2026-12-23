@@ -480,15 +480,9 @@ public final class AnalysisEvidenceService {
         return flags == null ? "" : String.join(",", new java.util.TreeSet<>(flags));
     }
 
-    /** Diagnosis style -> scoring profile id (quant uses the AIGU quantitative profile). */
+    /** Diagnosis style -> canonical ScoringProfile id (same alias table as scoring). */
     public static String normalizeStyle(String styleId) {
-        String s = styleId == null ? "" : styleId.strip().toLowerCase(java.util.Locale.ROOT);
-        return switch (s) {
-            case "momentum", "trend" -> "momentum";
-            case "garp", "growth" -> "garp";
-            case "quant", "aigu", "aigu2" -> "aigu";
-            default -> "value";
-        };
+        return com.jujin.harness.strategy.ScoringProfile.fromId(styleId).id();
     }
 
     private static String sorted(Map<String, Double> m) {

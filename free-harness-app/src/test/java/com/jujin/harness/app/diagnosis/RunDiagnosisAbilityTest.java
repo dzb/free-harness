@@ -107,7 +107,7 @@ class RunDiagnosisAbilityTest {
         assertEquals("HOLD", m.get("decision"));
         assertEquals(new BigDecimal("0.72"), m.get("confidence"));
         assertEquals(new BigDecimal("35"), m.get("position"));
-        assertEquals("/api/diagnosis/600519", m.get("report_url"));
+        assertEquals("/api/analysis/600519", m.get("report_url"));
         assertEquals(1234L, m.get("elapsedMs"));
         String summary = String.valueOf(m.get("summary"));
         assertTrue(summary.length() <= RunDiagnosisAbility.SUMMARY_MAX + 1, "摘要必须截断");
@@ -123,7 +123,7 @@ class RunDiagnosisAbilityTest {
         assertTrue(text.contains("50%"));
         assertTrue(text.contains("关键因素"));
         assertTrue(text.contains("失效条件"));
-        assertTrue(text.contains("/api/diagnosis/600519"), "必须给 report_url");
+        assertTrue(text.contains("/api/analysis/600519"), "必须给 report_url");
         assertFalse(text.contains("analystReports"), "完整报告不入返回");
     }
 
@@ -134,7 +134,7 @@ class RunDiagnosisAbilityTest {
         assertTrue(text.contains("命中当日缓存"));
         assertTrue(text.contains("HOLD"));
         assertTrue(text.contains("缓存摘要"));
-        assertTrue(text.contains("/api/diagnosis/600519"));
+        assertTrue(text.contains("/api/analysis/600519"));
     }
 
     // ── 超时 / 防重入文案 ───────────────────────────────────
