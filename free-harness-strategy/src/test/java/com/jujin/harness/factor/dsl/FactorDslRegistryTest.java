@@ -158,4 +158,23 @@ class FactorDslRegistryTest {
         assertThrows(FactorDslRegistry.RegistryCorrupt.class, () -> r.gcPreview());
         assertEquals(sentinel, Files.readString(registry), "read paths must not rewrite corrupt index");
     }
+
+    @Test
+    void createVersionAddsDraftWithoutChangingOldVersion() {
+        var r = reg();
+        assertTrue(r.createDraft("my_factor", "v1", "", SRC, List.of(), "u").ok());
+        assertTrue(r.markValidated("my_factor", 1, "v").ok());
+        assertTrue(r.publish("my_factor", 1).ok());
+
+        var created = r.createVersion("my_factor", "v2", "", "factor my_factor { value: open; }",
+            List.of("next"), "u");
+        assertTrue(created.ok(), created.message());
+        assertEquals(2, created.artifact().version());
+        assertEquals(DslStatus.DRAFT, created.artifact().status());
+        assertEquals(DslStatus.PUBLISHED, r.get("my_factor", 1).status());
+        assertFalse(r.createVersion("my_factor", "v3", "", SRC, List.of(), "u").ok(),
+            "one active draft at a time");
+        assertFalse(r.createDraft("my_factor", "again", "", SRC, List.of(), "u").ok(),
+            "factor_create remains initial-only");
+    }
 }

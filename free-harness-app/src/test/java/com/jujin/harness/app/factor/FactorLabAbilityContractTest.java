@@ -170,6 +170,13 @@ class FactorLabAbilityContractTest {
         assertNotNull(report.get("validationId"));
         assertEquals("validated", registry.get("promo", 1).status().wire());
         assertNotNull(registry.get("promo", 1).validationId());
+        String validationId = String.valueOf(report.get("validationId"));
+        assertEquals(registry.get("promo", 1).validationId(), validationId);
+        assertTrue(java.nio.file.Files.isRegularFile(
+            dir.resolve("validations").resolve(validationId + ".json")),
+            "validation report must be persisted before promotion");
+        var stored = registry.validationReport(validationId).orElseThrow();
+        assertEquals("custom:promo@1", stored.get("factorRef"));
 
         var again = validation.validateAndMark("custom:promo@1", Map.of(), DATE, DATE,
             List.of(), null, null);
