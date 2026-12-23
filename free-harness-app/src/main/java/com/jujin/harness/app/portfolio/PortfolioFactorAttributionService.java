@@ -1,7 +1,6 @@
 package com.jujin.harness.app.portfolio;
 
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.harness.app.diagnosis.AnalysisEvidenceService;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.market.TimeUtils;
@@ -44,7 +43,7 @@ public final class PortfolioFactorAttributionService {
         var acct = accounts.account(accountId);
         if (acct == null) throw new IllegalArgumentException("账户不存在: " + accountId);
         var state = trading.state(accountId, 1);
-        String profile = AnalysisEvidenceService.normalizeStyle(acct.investStyle());
+        String profile = com.jujin.harness.strategy.ScoringProfile.fromId(acct.investStyle()).id();
         var byCode = new LinkedHashMap<String, StockScore>();
         var failed = new ArrayList<String>();
         for (var h : state.holdings()) {

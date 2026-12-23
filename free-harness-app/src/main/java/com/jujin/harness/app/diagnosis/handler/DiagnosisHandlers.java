@@ -39,11 +39,12 @@ public final class DiagnosisHandlers {
                 return;
             }
             String rawMode = queryParam(ctx, "mode");
-            String mode = rawMode == null || rawMode.isBlank() ? null : rawMode.strip().toLowerCase();
-            if (mode != null && !List.of("quick", "light", "full", "pm-loop").contains(mode)) {
+            String raw = rawMode == null || rawMode.isBlank() ? null : rawMode.strip().toLowerCase();
+            if (raw != null && !List.of("quick", "pm", "pm-loop", "light", "full").contains(raw)) {
                 ctx.sendJson(400, Map.of("error", "mode 只能是 quick|light|full"));
                 return;
             }
+            String mode = raw == null ? null : DiagnosisRunService.canonicalMode(raw);
             var cancelled = com.jujin.harness.diagnosis.DiagnosisProgressRegistry
                 .cancelForCode(code, mode);
             if (cancelled.isEmpty()) {
@@ -100,8 +101,7 @@ public final class DiagnosisHandlers {
             // 审计 2026-11-18 P2-1：quick|pm → PM 编排——与非流式/stream 两个入口语义
             // 对齐（此前非流式把 quick 归一成 full，同一资源两入口跑出不同深度）。
             String rawMode = queryParam(ctx, "mode");
-            String mode = ("quick".equalsIgnoreCase(rawMode) || "pm".equalsIgnoreCase(rawMode))
-                ? "pm-loop" : PipelineContract.normalizeMode(rawMode);
+            String mode = DiagnosisRunService.canonicalMode(rawMode);
             String code = pathVar(ctx, "code");
             code = com.jujin.harness.market.TickerNormalizer.normalize(code, Market.CN);
             if (code.isEmpty()) {
@@ -135,8 +135,7 @@ public final class DiagnosisHandlers {
             // mode=quick|pm → PM 编排（token 约 DAG 的 1/5，日常诊断默认）；
             // 其余（缺省/light/full）→ DAG（可复现，回测/批量/正式账本）
             String rawMode = queryParam(ctx, "mode");
-            boolean quick = "quick".equalsIgnoreCase(rawMode) || "pm".equalsIgnoreCase(rawMode);
-            String mode = quick ? "pm-loop" : PipelineContract.normalizeMode(rawMode);
+            String mode = DiagnosisRunService.canonicalMode(rawMode);
             String code = pathVar(ctx, "code");
             code = com.jujin.harness.market.TickerNormalizer.normalize(code, Market.CN);
             if (code.isEmpty()) {
@@ -176,7 +175,7 @@ public final class DiagnosisHandlers {
                     }
                 };
                 try {
-                    if (quick) {
+                    if ("pm-loop".equals(mode)) {
                         // PM 编排路径：一次工具循环（token 约 DAG 的 1/5）。
                         // 2026-11-17 收口：执行/防重/账本统一走 DiagnosisRunService
                         // （此前 handler 直调 pmLoop 并自行 store.save——chat 路径同样

@@ -291,8 +291,8 @@ public final class ParameterCalibrationService {
             capital, descriptor.benchmarkCode(), 0, maxDrawdownPct);
         // 与 BacktestRunService 同口径：heldDailyScoring 由插件声明，标定不得强制覆盖。
         var provider = descriptor.createScoringProvider(tradingStrategy)
-            .withCounterStrikeBuyBack(!valueStrategy)
-            .withWeeklyTrendConfirm("garp".equals(canonical));
+            .withCounterStrikeBuyBack(!valueStrategy);
+        // weeklyTrendConfirm default follows the strategy capability; do not force it by id.
         var portfolio = new BacktestPortfolio(config.initialCapital(),
             descriptor.singleMaxPct() / 100.0,
             descriptor.cashBufferPct() / 100.0,

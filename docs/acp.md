@@ -55,4 +55,4 @@ newline-delimited** 的 ACP 宿主：stdin 读请求，stdout 只写协议，日
 
 - 只读：不接审批/写操作/图片/音频/MCP；出现 ApprovalResponse 视为不支持。
 - 不跨进程持久化 ACP 会话；`session/close` 后 id 失效。
-- 工具面保持不变（81），ACP 不新增模型工具。
+- 不新增模型工具；实际工具面以运行时 `/api/tools` 为准（ACP 与 chat 共用同一 ToolFace）。

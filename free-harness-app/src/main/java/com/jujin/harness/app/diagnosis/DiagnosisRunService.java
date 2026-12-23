@@ -23,8 +23,7 @@ import java.util.Optional;
  *
  * <p>各入口只负责：解析参数 → 调本服务 → 把结果渲染成 JSON / SSE / 日志。
  *
- * @see #run 带缓存查询（HTTP 入口）
- * @see #runFresh 跳过缓存查询（rerun / 定时任务）
+ * @see #run(Request) 带缓存查询；Request.useCache=false 跳过缓存（rerun / 定时任务）
  */
 public final class DiagnosisRunService {
 
@@ -57,12 +56,28 @@ public final class DiagnosisRunService {
         public InFlightException(String message) { super(message); }
     }
 
+    /**
+     * Canonical diagnosis mode: quick/pm/pm-loop are the same PM-orchestrated quick path;
+     * light/full (and unknown) follow PipelineContract (unknown -> full).
+     */
+    public static String canonicalMode(String mode) {
+        if (mode != null) {
+            String m = mode.strip().toLowerCase(java.util.Locale.ROOT);
+            if ("quick".equals(m) || "pm".equals(m) || "pm-loop".equals(m)) return "pm-loop";
+        }
+        return PipelineContract.normalizeMode(mode);
+    }
+
     /** 入参（避免长参数列表）。 */
     public record Request(Market market, String code, InvestStyleProfile style, String mode,
                           String account, DiagnosisEvent.Listener listener, String attachmentText,
                           boolean useCache,
                           java.util.List<String> imageDataUrls,
                           java.util.function.Consumer<com.jujin.harness.agent.runner.AgentRunner.ToolUse> toolObserver) {
+        public Request {
+            mode = canonicalMode(mode);
+        }
+
         /** 兼容构造（无工具观察者——chat 同步路径用）。 */
         public Request(Market market, String code, InvestStyleProfile style, String mode,
                        String account, DiagnosisEvent.Listener listener, String attachmentText,
@@ -137,7 +152,7 @@ public final class DiagnosisRunService {
             // ① 落账带指纹——同日 quick 二跑按指纹去重（旧实现无指纹，新结果被静默吞）；
             // ② 图片透传——看图诊股（Request.imageDataUrls → PM 循环多模态 parts）；
             // ③ 正式序列隔离——existsToday/loadToday 已排除 pm-loop 条目（JsonlDiagnosisStore）。
-            if ("pm-loop".equals(req.mode()) || "quick".equals(req.mode())) {
+            if ("pm-loop".equals(req.mode())) {
                 var result = pmLoop.diagnose(req.code(), req.market(),
                     req.style().toContext(), effectiveListener,
                     req.imageDataUrls(), req.attachmentText(), req.toolObserver(), req.account());
@@ -175,7 +190,7 @@ public final class DiagnosisRunService {
         // 2026-11-18 修复 A2 回归：缓存命中按 mode 对齐 orchestration 过滤——
         // quick(pm-loop) 的缓存条目带编排标记，FORMAL 过滤会把它排除导致
         // quick 缓存永不命中（每次对话都重跑）；DAG 缓存保持 FORMAL。
-        boolean formalOnly = !"pm-loop".equals(req.mode()) && !"quick".equals(req.mode());
+        boolean formalOnly = !"pm-loop".equals(req.mode());
         return fingerprint(req).flatMap(fp ->
             store.findCached(req.code(), req.market(), styleId, fp, formalOnly));
     }

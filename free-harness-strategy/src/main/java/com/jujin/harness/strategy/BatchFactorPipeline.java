@@ -171,7 +171,9 @@ public final class BatchFactorPipeline {
             ranked = IndustryScoreNormalizer.normalize(scored,
                 code -> sectorHeatService.getConceptTags(code, asOf));
         }
-        ranked.sort(Map.Entry.<StockScore, Double>comparingByValue().reversed());
+        ranked.sort(java.util.Comparator
+            .comparingDouble((Map.Entry<StockScore, Double> e) -> e.getValue()).reversed()
+            .thenComparing(e -> e.getKey().code()));
 
         return finish(ranked, t0);
     }
@@ -565,7 +567,9 @@ public final class BatchFactorPipeline {
             ranked = IndustryScoreNormalizer.normalize(scored,
                 code -> sectorHeatService.getConceptTags(code, asOf));
         }
-        ranked.sort(Map.Entry.<StockScore, Double>comparingByValue().reversed());
+        ranked.sort(java.util.Comparator
+            .comparingDouble((Map.Entry<StockScore, Double> e) -> e.getValue()).reversed()
+            .thenComparing(e -> e.getKey().code()));
         return ranked;
     }
 

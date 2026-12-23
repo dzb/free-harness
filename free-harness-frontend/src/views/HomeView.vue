@@ -302,7 +302,7 @@ const quoteColumns = computed<DataTableColumns<QuoteRow>>(() => {
 
 const sc: DataTableColumns<SignalRow> = [
   { title: '代码', key: 'code', width: 80 },
-  { title: '信号', key: 'screenerName', width: 90 },
+  { title: '信号', key: 'signal', width: 90 },
   { title: '得分', key: 'score', width: 55, render: (r: SignalRow) => r.score?.toFixed?.(0) },
   { title: '理由', key: 'reason', ellipsis: { tooltip: true } },
 ]

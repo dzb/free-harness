@@ -106,7 +106,7 @@ loopback 客户端始终免 token（否则本机 WebUI/TUI 不可用）。直接
 BASE=http://127.0.0.1:PORT
 curl -s "$BASE/api/data/coverage"                       # 看最早/最新与缺口
 curl -s -X POST "$BASE/api/data/collect?scope=all&force=1"
-curl -s "$BASE/api/data/collect/progress" 2>/dev/null || true
+curl -s "$BASE/api/data/backfill/progress"
 curl -s "$BASE/api/data/coverage"                       # 复查
 curl -s -X POST "$BASE/api/data/periods/rebuild"        # 周月线跟日线对齐
 ```

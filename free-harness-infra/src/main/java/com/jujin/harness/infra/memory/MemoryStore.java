@@ -18,7 +18,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 记忆存储 — cindy 模式：markdown shard 文件为真源 + SQLite FTS5 派生索引。
+ * 记忆存储 — SQLite `memories` 表是唯一读写/检索真源 + FTS5 派生索引；
  *
  * <p>身份域（memory-design §2.1）：stock/pattern/digest 是 harness 的市场经验
  * （跨账户共享）；user/feedback 按 principal=accountId 隔离（用户偏好属于人）。
@@ -26,12 +26,11 @@ import org.slf4j.LoggerFactory;
  * 边界：本类是 agent 的**长期沉淀记忆**（五类型/ TTL）；对话原始流在
  * ChatSessionStore（app/chat），诊股 per-ticker 复盘在
  * analyst/memory/DiagnosisMemory——三套系统各管一类"记忆"。
- * shard 文件人可读可编辑；FTS 索引可重建（count 校验）；索引失败不阻塞写路径。
+ * markdown shard 是 write-through 人读导出（改文件不会回灌）；FTS 索引可重建（count 校验）；索引失败不阻塞写路径。
  *
  * <p>写路径：诊断收尾自动写（feedback/stock/digest）+ chat agent 经 memory_write 工具写。
  * 读路径：searchRanked 四因子排序（memory-design §2.2）+ curatedIndex 策展索引。
  * TTL：过期记录搜索/列表排除；物理清理由每日 04:00 purgeExpired（行删除）。
- * SQLite 行为检索真源；shard 文件是人可读导出（改文件不会回灌库）。
  */
 public final class MemoryStore {
 
@@ -133,7 +132,7 @@ public final class MemoryStore {
         String hash = sha256Short(key);
 
         try {
-            // 1. shard 文件（真源）
+            // 1. shard 文件（write-through 人读导出，非真源）
             Path shard = memoryDir.resolve(type + "_" + hash + ".md");
             Files.createDirectories(memoryDir);
             String frontmatter = "---\ntitle: " + esc(title) + "\ntype: " + type
@@ -352,7 +351,7 @@ public final class MemoryStore {
     /** 清理过期记忆（定期任务调用）。 */
     public int purgeExpired() {
         String now = Instant.now().toString();
-        // 先读出将过期的 (type, key) —— shard 文件与行同删（孤儿 shard 是真源泄漏）
+        // 先读出将过期的 (type, key) —— shard 文件与行同删（清理残留导出）
         var doomed = db.query(
                 "SELECT type, key FROM memories WHERE expires_at IS NOT NULL AND expires_at <= ?",
                 now).list(Row.class).stream()

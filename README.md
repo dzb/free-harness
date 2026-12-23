@@ -88,7 +88,7 @@ export LLM_API_KEY=sk-xxxx        # 或 DEEPSEEK_API_KEY
 - 选中的目录**必须可写**，不可写直接启动失败并提示 `HARNESS_DATA_DIR=<可写目录>` 出路
 - 旧布局（XDG / 旧 `HARNESS_DATA_DIR` 语义 / 旧 `~/.free-harness/data` 池）由 `LayoutMigration` 启动时一次性收编
 
-唯一可配置的环境变量：`HARNESS_DATA_DIR`（市场类数据目录）。细则见 [STORAGE.md](STORAGE.md)。
+数据布局侧唯一可直接覆盖目录的环境变量：`HARNESS_DATA_DIR`（市场类数据目录）；LLM/通知/鉴权等运行配置见配置章节。细则见 [STORAGE.md](STORAGE.md)。
 
 ## 文档
 

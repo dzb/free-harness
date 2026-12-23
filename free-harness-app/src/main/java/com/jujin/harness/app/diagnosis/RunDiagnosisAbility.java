@@ -193,10 +193,11 @@ public final class RunDiagnosisAbility implements Ability {
                 if (norm.isEmpty()) return "非法代码: " + code;
                 String mode = args.getString("mode");
                 if (mode != null && !mode.isBlank()) {
-                    mode = mode.strip().toLowerCase();
-                    if (!List.of("quick", "light", "full", "pm-loop").contains(mode)) {
+                    String raw = mode.strip().toLowerCase();
+                    if (!List.of("quick", "pm", "pm-loop", "light", "full").contains(raw)) {
                         return "mode 只能是 quick|light|full（收到: " + mode + "）";
                     }
+                    mode = DiagnosisRunService.canonicalMode(raw);
                 }
                 var cancelled = com.jujin.harness.diagnosis.DiagnosisProgressRegistry
                     .cancelForCode(norm, mode);
@@ -243,8 +244,9 @@ public final class RunDiagnosisAbility implements Ability {
     }
 
     static boolean sameKeyActive(String code, String styleId, String depth) {
+        String mode = DiagnosisRunService.canonicalMode(depth);
         return DiagnosisInFlight.activeFor(Market.CN.name(), code).stream()
-            .anyMatch(a -> styleId.equals(a.style()) && depth.equals(a.mode()));
+            .anyMatch(a -> styleId.equals(a.style()) && mode.equals(a.mode()));
     }
 
     /** 代码/名称解析结果（error 非空 = 解析失败文案）。 */
@@ -451,7 +453,8 @@ public final class RunDiagnosisAbility implements Ability {
     }
 
     static String reportUrl(String code) {
-        return "/api/diagnosis/" + code;
+        // The registered analysis route also serves cached/recent diagnosis detail.
+        return "/api/analysis/" + code;
     }
 
     private static String firstNonBlank(String a, String b) {

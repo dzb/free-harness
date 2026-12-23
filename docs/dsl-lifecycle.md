@@ -1,6 +1,6 @@
 # DSL 生命周期管理基座
 
-> 状态：**E5c-3 + E8 已实现**（2026-12-16）：`FactorDslRegistry` 的 create/get/list/状态迁移、usage 引用索引、审计、GC/purge、HTTP 生命周期管理面均已落地（`FactorLifecycleHandlers`）；**E6/E8 StrategySpec** 已落地版本化存储、publish/retire/GC/审计与 `/api/strategies`（见 `docs/strategy-spec.md`）；不新增 chat 工具（工具面保持 89）。
+> 状态：**E5c-3 + E8 已实现**（2026-12-16）：`FactorDslRegistry` 的 create/get/list/状态迁移、usage 引用索引、审计、GC/purge、HTTP 生命周期管理面均已落地（`FactorLifecycleHandlers`）；**E6/E8 StrategySpec** 已落地版本化存储、publish/retire/GC/审计与 `/api/strategies`（见 `docs/strategy-spec.md`）；不新增 chat 工具（工具面以运行时 `/api/tools` 为准）。
 > 目标：为因子 DSL（以及后续 StrategySpec）提供统一的识别、版本、状态、引用、
 > 废弃和清理能力；不让每个消费方各自维护一套“哪些定义还能用”的判断。
 > 当前范围：`factor-dsl` 已落地（E1–E5c）；`strategy-spec` 由 E6/E8 `StrategySpec`/`StrategyRegistry` 落地声明/校验/版本化/publish/retire/GC/审计（独立注册表与存储，不复用 factor registry 文件结构）。

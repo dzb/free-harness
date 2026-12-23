@@ -154,7 +154,7 @@ curl -s http://127.0.0.1:$(cat ~/.free-harness/runtime/http.port)/api/boot/statu
 | `documents` / `documents_fts` | web 检索沉淀知识层（DocumentKnowledgeIndex 建在注入主库=market.db） | PK `id` / FTS |
 | `knowledge_documents` / `knowledge_chunks` / `knowledge_chunks_fts` | 文档 RAG 片段层（网页/上传附件/API 笔记；owner 隔离） | doc_id / chunk_id / FTS |
 
-**复权口径**：库内只存 raw（NONE）；读取侧 `KlineStore.query(..., adjust)` 用 factor_daily 本地计算 QFQ/HFQ（HFQ = raw×factor(t)/factor(t₀)）。新日期无因子行时降级 factor=1，由 `forceSyncFromRatio`/`syncFromEvents` 自愈。两条评分/回测入口的口径一致性由 `KlineAdjustConsistencyTest` 钉死（QFQ ≤ raw）。
+**复权口径**：库内只存 raw（NONE）；读取侧 `KLineStore.query(..., adjust)` 用 factor_daily 本地计算 QFQ/HFQ（HFQ = raw×factor(t)/factor(t₀)）。新日期无因子行时降级 factor=1，由 `forceSyncFromRatio`/`syncFromEvents` 自愈。两条评分/回测入口的口径一致性由 `KlineAdjustConsistencyTest` 钉死（QFQ ≤ raw）。
 
 ## accounts/{id}.db Schema（每账号 SQLite WAL）
 
@@ -213,10 +213,10 @@ curl -s http://127.0.0.1:$(cat ~/.free-harness/runtime/http.port)/api/boot/statu
 
 | 数据 | 加载时机 | 缓存策略 | 查找 |
 |---|---|---|---|
-| K线/因子（market.db） | `KlineStore` 按需查询 | WAL 常驻磁盘 | 主键前缀即索引 |
+| K线/因子（market.db） | `KLineStore` 按需查询 | WAL 常驻磁盘 | 主键前缀即索引 |
 | 账号态（accounts/{id}.db） | `AccountDbManager` 懒打开 + 进程内缓存连接 | WAL 常驻 | 主键 |
 | 反思记忆 `diagnosis/memory/*.json` | `DiagnosisMemory` 启动全量加载 | 内存常驻（<1MB） | O(1) |
-| agent 记忆 `memory/*.md` | `MemoryStore` 按需读分片 + FTS 查询 | FTS 索引库 + md 真源 | FTS/扫描 |
+| agent 记忆 `memory/*.md` | `MemoryStore`（SQLite `memories` 表 + FTS） | SQLite 真源 + FTS 索引；md shard 是 write-through 人读导出 | FTS；md 不回灌 |
 | 诊断历史/风格索引 | 查询时 `Files.readAllLines()` | 用后即弃 | O(n) 单文件 |
 | JSONL 缓存 | 按 asOfDate 查询逐行扫描 | 用后即弃 | O(n) |
 | 股票主数据 `stock_master` | `StockInfoIndex` 启动时全量加载（旧 `stocks.jsonl` 仅表空时导入一次） | 内存 HashMap + SQLite `stock_master` | O(1) |

@@ -46,7 +46,7 @@ export interface KLineBar {
 /** 选股信号行（/api/screen 的 stocks[] 与 MA 金叉信号的同一形状）。 */
 export interface SignalRow {
   code: string
-  screenerName?: string
+  signal?: string
   score?: number | null
   reason?: string | null
 }
@@ -137,8 +137,16 @@ export const useMarketStore = defineStore('market', () => {
 
   // ── Screener ──────────────────────────────────────────
   async function runScreener() {
-    const r = await fetch(`${apiBase}/screen`)
-    signals.value = await r.json()
+    try {
+      const r = await fetch(`${apiBase}/screen`)
+      if (!r.ok) { signals.value = []; return }
+      const data = await r.json()
+      // /api/screen returns an envelope {criteria, matched, stocks, ...};
+      // keep accepting a bare array for old cached clients/tests.
+      signals.value = Array.isArray(data) ? data : (data?.stocks ?? [])
+    } catch {
+      signals.value = []
+    }
   }
 
   // ── Data collection ───────────────────────────────────

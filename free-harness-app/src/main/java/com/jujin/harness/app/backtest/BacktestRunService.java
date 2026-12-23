@@ -368,9 +368,11 @@ public final class BacktestRunService {
                 customPanelStore, resolved.params());
         }
         if (explicitHeld != null) provider.withHeldDailyScoring(explicitHeld != 0);
-        provider.withCounterStrikeBuyBack(!valueStrategy)
-            .withWeeklyTrendConfirm(intV(p, "weeklyTrendConfirm",
-                "garp".equals(canonical) ? 1 : 0) != 0);
+        provider.withCounterStrikeBuyBack(!valueStrategy);
+        // Default comes from TradingStrategy.weeklyTrendConfirm() (momentum only);
+        // only an explicit request knob may override it. Do not guess by strategy id.
+        Integer explicitWeekly = intOrNull(p, "weeklyTrendConfirm");
+        if (explicitWeekly != null) provider.withWeeklyTrendConfirm(explicitWeekly != 0);
         // 单策略回测此前逐日 ensurePanel，重载 400 日全市场；改为回测前滚动批量预构建。
         // 面板未启用时 no-op，仍走原实时路径。
         provider.warmPanels(config.startDate(), config.endDate());

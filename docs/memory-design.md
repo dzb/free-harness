@@ -107,7 +107,7 @@ L2 周期升格（挂 auto_reflect 06:00）：
 - 向量/embedding 检索（依赖 + 规模不匹配，FTS+衰减拿 80%）
 - 记忆图谱/关联边（复杂度先不背）
 - 跨 agent 记忆共享协议（单 harness 单 agent）
-- 记忆编辑 UI（markdown shard 人可读可改，文件即界面）
+- 记忆编辑 UI（markdown shard 只是人读导出，改文件不回灌库；编辑走 memory_write/API）
 
 ## 6. 验收
 
