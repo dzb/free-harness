@@ -52,23 +52,33 @@ public final class LayoutMigration {
         if (DataLayout.dataDirExplicit()) {
             splitLegacyDataRoot(data, home);
         }
-        migrateXdgToHome(home, System.getProperty("user.home"),
-            System.getenv("XDG_DATA_HOME"), System.getenv("XDG_CONFIG_HOME"),
-            System.getenv("XDG_STATE_HOME"));
+        // harness.home is a test/embedded sandbox override. In that mode the
+        // sandbox HOME is unrelated to the real user.home, so DO NOT inspect the
+        // real XDG directories: an app test with an empty sandbox HOME would
+        // otherwise "migrate" the developer's real ~/.local/share/free-harness
+        // into @TempDir and delete it afterwards.
+        String sandboxHome = System.getProperty("harness.home");
+        if (sandboxHome == null || sandboxHome.isBlank()) {
+            migrateXdgToHome(home, System.getProperty("user.home"),
+                System.getenv("XDG_DATA_HOME"), System.getenv("XDG_CONFIG_HOME"),
+                System.getenv("XDG_STATE_HOME"));
+        }
         adoptLegacyHomePool(home, data);
     }
 
     // ═══════ ① 旧 HARNESS_DATA_DIR 语义（旧用户根）拆分 ═══════
 
     /**
-     * 若 {@code dataDir} 是旧语义的「用户根」（没有 {@code market.db} 但有 {@code data/*} 或用户级目录），
+     * 若 {@code dataDir} 是旧语义的「用户根」（有 {@code data/*} 或用户级目录/配置），
      * 拆成 DATA_DIR（行情数据上移一层） + HOME（用户级项）。返回是否发生移动。
+     *
+     * <p>{@code market.db} 已存在不代表一定迁完：上一次可能只搬完 market.db
+     * 后就失败/中断。此时旧的用户级目录或 {@code data/} 残项仍在，仍必须继续收编。
      */
     static boolean splitLegacyDataRoot(Path dataDir, Path home) {
         if (dataDir == null || home == null) return false;
         if (!Files.isDirectory(dataDir)) return false;
         if (sameDir(dataDir, home)) return false;
-        if (Files.isRegularFile(dataDir.resolve("market.db"))) return false;   // 新语义，无需迁移
         if (!looksLikeLegacyUserRoot(dataDir)) return false;
 
         boolean moved = false;
@@ -98,10 +108,10 @@ public final class LayoutMigration {
         return moved;
     }
 
-    /** 旧「用户根」形状：没有 market.db，但有 data/market.db 或用户级目录/配置。 */
+    /** 旧「用户根」形状：有 data/* 残项、用户级目录或配置（即使 market.db 已搬到顶层）。 */
     static boolean looksLikeLegacyUserRoot(Path dir) {
-        if (Files.isRegularFile(dir.resolve("market.db"))) return false;
-        if (Files.isRegularFile(dir.resolve("data/market.db"))) return true;
+        Path inner = dir.resolve("data");
+        if (Files.isDirectory(inner) && !listQuietly(inner).isEmpty()) return true;
         for (String d : USER_LEVEL_MARKERS) {
             if (Files.isDirectory(dir.resolve(d))) return true;
         }
@@ -160,20 +170,22 @@ public final class LayoutMigration {
     // ═══════ ③ 旧 HOME 数据池 → DATA_DIR ═══════
 
     /**
-     * 旧 HOME 池（{@code <HOME>/data/market.db}）→ DATA_DIR：仅当 DATA_DIR 尚无 {@code market.db}
-     * 且旧池有 {@code market.db} 时把旧池内容搬过去。返回是否发生移动。
+     * 旧 HOME 池（{@code <HOME>/data/market.db}）→ DATA_DIR。首次迁移要求旧池有 market.db；
+     * 若上次已把 market.db 搬走但其他项失败/中断，仍继续搬残余，不因 DATA_DIR 已有
+     * market.db 就永久跳过。返回是否发生移动。
      */
     static boolean adoptLegacyHomePool(Path home, Path dataDir) {
         if (home == null || dataDir == null) return false;
         Path pool = home.resolve("data");
         if (sameDir(pool, dataDir)) return false;
-        if (Files.isRegularFile(dataDir.resolve("market.db"))) return false;
-        if (!Files.isRegularFile(pool.resolve("market.db"))) return false;
+        if (!Files.isDirectory(pool)) return false;
+        if (!Files.isRegularFile(pool.resolve("market.db"))
+                && !Files.isRegularFile(dataDir.resolve("market.db"))) return false;
         boolean moved = moveChildren(pool, dataDir);
         deleteIfEmpty(pool);
         if (moved) {
             System.out.println("[layout] 旧 HOME 数据池已迁移：" + pool + " → " + dataDir);
-        } else {
+        } else if (Files.isDirectory(pool)) {
             System.out.println("[layout] 旧 HOME 数据池迁移未完成：" + pool
                 + "（可设 HARNESS_DATA_DIR=" + pool + " 继续使用）");
         }

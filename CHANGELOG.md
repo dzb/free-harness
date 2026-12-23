@@ -9,6 +9,7 @@
 - **一次性收编 `LayoutMigration`**（AgentApp 启动最早执行、幂等、不覆盖）：① 旧 `HARNESS_DATA_DIR` 语义（旧用户根：`data/market.db` + `accounts/` 等）拆成 HOME + DATA_DIR；② 旧 XDG 布局（`~/.local/share/free-harness` + `~/.config/free-harness` + `~/.local/state/free-harness/logs`）→ HOME（仅 HOME 不存在/为空）；③ 旧 `<HOME>/data` 数据池 → DATA_DIR。跨盘自动复制临时目录改名。
 - **可观测**：`/api/boot/status` 的 `layout` 改为 `{homeDir, appDir, appDirSource, dataDir, dataSource, configDir, logsDir, runtimeDir}`；`boot.json` 记 `dataDir`（兼容读旧 `appDataDir`）；启动 banner 打印 `HOME=… | APP_DIR=… (install|dev) | DATA_DIR=… (override|app-dir)`。
 - **脚本/文档同步**：`dist/bin/{free,start,stop}.sh`、`dist/setup.sh`、`scripts/harness_layout.py`（新三段模型 + worktree 解析）、`scripts/smoke-boot.sh`、`scripts/ablation_runner.py`、`post-backfill.sh`、`sync-adjustment-factors.sh`、`validate_distribution_proxy.py`；STORAGE/AGENTS/configuration/README/SECURITY/dist README/naming-conventions 等。
+- **审计收尾**：`-Dharness.home` 沙箱不再触发真实 `user.home` 的旧 XDG 自动收编（避免测试把本机 `~/.local/share/free-harness` 搬进 `@TempDir`）；旧用户根拆分 / 旧 HOME 数据池迁移即使 `market.db` 已搬走后仍继续收编残余，部分失败可幂等续跑；移除 app 测试中已删除的 `harness.{config,runtime,log,app}.dir` 沙箱残留。
 - **测试**：测试沙箱 sysprop 统一为 `harness.home`（HOME）+ `harness.data.dir`（DATA_DIR）；重写 `DataLayoutTest`，新增 `LayoutMigrationTest`。修两处 Windows 兼容：`ProcessBuilder.environment()` 的 PATH key 大小写（继承 `"Path"` 时 `put("PATH")` 无效）与 `System.getenv().getOrDefault("PATH")` 返回 null；`ProcessCommandRunnerTest` 在 Windows 改用 `cmd.exe /c ping` 代替 Unix `sleep`。
 ## 0.1.13 — 2026-12-22
 

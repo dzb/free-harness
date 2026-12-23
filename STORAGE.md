@@ -99,9 +99,9 @@
 
 ### 一次性收编（`kernel.LayoutMigration.run()`，启动最早执行、幂等、不覆盖）
 
-1. **旧 `HARNESS_DATA_DIR` 语义（旧「用户根」）拆分**：显式 DATA_DIR 目录里没有 `market.db` 却有 `data/market.db`（或 `accounts/` 等用户级项）→ `data/*` 上移一层成为 DATA_DIR 本体；其余顶层项（用户级）搬到 HOME；`data/` 空目录删除。
-2. **旧 XDG 布局 → HOME**（仅当 HOME 不存在或为空）：`${XDG_DATA_HOME:-~/.local/share}/free-harness` → `~/.free-harness`；收编 `${XDG_CONFIG_HOME:-~/.config}/free-harness/{config.toml,config.json,mcp.json}` 与 `${XDG_STATE_HOME:-~/.local/state}/free-harness/logs`。HOME 已有数据时不迁（打印提示，旧目录原样保留）。`XDG_*` 环境变量仅在此处用于定位旧目录。
-3. **旧 HOME 数据池 `<HOME>/data`**（旧 legacy/开发态默认池）：DATA_DIR 尚无 `market.db` 且旧池有时，把旧池内容搬到 DATA_DIR。
+1. **旧 `HARNESS_DATA_DIR` 语义（旧「用户根」）拆分**：显式 DATA_DIR 目录里含 `data/*` 或 `accounts/` 等用户级项 → `data/*` 上移一层成为 DATA_DIR 本体；其余顶层项（用户级）搬到 HOME；`data/` 空目录删除。即使 `market.db` 已搬到顶层，只要还有上述残余，下次启动仍继续收编，直到拆完。
+2. **旧 XDG 布局 → HOME**（仅当 HOME 不存在或为空）：`${XDG_DATA_HOME:-~/.local/share}/free-harness` → `~/.free-harness`；收编 `${XDG_CONFIG_HOME:-~/.config}/free-harness/{config.toml,config.json,mcp.json}` 与 `${XDG_STATE_HOME:-~/.local/state}/free-harness/logs`。HOME 已有数据时不迁（打印提示，旧目录原样保留）。`XDG_*` 环境变量仅在此处用于定位旧目录。设置测试/嵌入式沙箱 `-Dharness.home` 时不执行本步（沙箱 HOME 与真实 `user.home` 无关，避免误搬真实用户目录）。
+3. **旧 HOME 数据池 `<HOME>/data`**（旧 legacy/开发态默认池）：DATA_DIR 尚无 `market.db` 且旧池有时，把旧池内容搬到 DATA_DIR；上次若只搬走 `market.db` 仍会继续收编旧池残余。
 4. 冲突（目标已存在）一律跳过并打印；跨盘移动自动走「复制到 `.migrating-tmp` → 改名 → 删源」。
 
 ### 怎么确认当前布局

@@ -31,16 +31,14 @@ import static org.junit.jupiter.api.Assertions.*;
  *   <li>端口 0（随机）；断言端口 &gt; 0 且 /healthz 200；</li>
  *   <li>close() 走完整停机路径（scheduler/executor/缓存关闭 hook 全部触发）。</li>
  * </ul>
- * 不触网、不写真实数据目录——hermetic，进 CI gate。前置：`HARNESS_RUNTIME_DIR` /
- * `HITHINK_FINANCE_API_KEY` / `FREEWAY_DB_*` / `FREEWAY_HTTP_SERVER_PORT`
+ * 不触网、不写真实数据目录——hermetic，进 CI gate。前置：`HITHINK_FINANCE_API_KEY` /
+ * `FREEWAY_DB_*` / `FREEWAY_HTTP_SERVER_PORT`
  * 环境变量必须未设置（env 优先于 sysprop，无法从测试内覆盖）。
  */
 class AgentAppSmokeTest {
 
     private static final java.util.List<String> MANAGED_PROPS = java.util.List.of(
-        "harness.data.dir", "harness.home", "harness.config.dir",
-        "harness.runtime.dir", "harness.log.dir",
-        "freeway.db.url", "freeway.db.username", "freeway.db.password",
+        "harness.data.dir", "harness.home", "freeway.db.url", "freeway.db.username", "freeway.db.password",
         "freeway.http.server.port",
         "freeway.data.firstboot.skip", "freeway.data.warmup.skip",
         "freeway.data.catchup.skip", "freeway.data.universe.autoseed",
@@ -521,11 +519,6 @@ class AgentAppSmokeTest {
         snapshotFrameworkProps();
         for (String key : MANAGED_PROPS) {
             if (!savedProps.containsKey(key)) savedProps.put(key, System.getProperty(key));
-        }
-        String envRuntime = System.getenv("HARNESS_RUNTIME_DIR");
-        if (envRuntime != null && !envRuntime.isBlank()) {
-            fail("HARNESS_RUNTIME_DIR 环境变量优先于 sysprop，无法保证 smoke 沙箱；"
-                + "请用 `env -u HARNESS_RUNTIME_DIR jeno test` 运行");
         }
         String envHithink = System.getenv("HITHINK_FINANCE_API_KEY");
         if (envHithink != null && !envHithink.isBlank()) {

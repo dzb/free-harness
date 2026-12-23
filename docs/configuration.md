@@ -221,7 +221,7 @@ TUI 里 `/trace on|off` 会写回当前配置文件（`config.toml` 优先），
 
 已删除（不再是配置面）：`XDG_DATA_HOME`/`XDG_CONFIG_HOME`/`XDG_STATE_HOME`/`XDG_RUNTIME_DIR` 的读取；`HARNESS_APP_DIR`、`HARNESS_CONFIG_DIR`、`HARNESS_LOG_DIR`、`HARNESS_RUNTIME_DIR` 及其 `-Dharness.*` 系统属性（仅测试沙箱保留 `-Dharness.home` / `-Dharness.data.dir`）。
 
-旧布局（XDG / 旧 `HARNESS_DATA_DIR` 语义（旧用户根）/ 旧 `~/.free-harness/data` 数据池）启动时由 `LayoutMigration` 一次性收编（幂等、不覆盖已存在目标）：旧 XDG 目录仅用于定位、HOME 已有数据时不迁。
+旧布局（XDG / 旧 `HARNESS_DATA_DIR` 语义（旧用户根）/ 旧 `~/.free-harness/data` 数据池）启动时由 `LayoutMigration` 收编（幂等、不覆盖已存在目标，部分失败后下次启动继续收编残余）：旧 XDG 目录仅用于定位、HOME 已有数据时不迁；设置 `-Dharness.home` 沙箱时跳过旧 XDG 收编。
 
 启动 banner 打印实际落点：`数据布局: HOME=… | APP_DIR=… (install|dev) | DATA_DIR=… (override|app-dir)`。
 `GET /api/boot/status` 的 `layout` 同口径：`homeDir` / `appDir` / `appDirSource` / `dataDir` / `dataSource` / `configDir` / `logsDir` / `runtimeDir`。

@@ -96,6 +96,21 @@ class LayoutMigrationTest {
         assertEquals("{}", Files.readString(home.resolve("config.json")), "不冲突的照常搬");
     }
 
+    @Test
+    void splitResumesLeftoversAfterMarketDbAlreadyMoved() throws Exception {
+        Path root = tmp.resolve("FH-RESUME");
+        Path home = tmp.resolve("home-resume/.free-harness");
+        write(root.resolve("market.db"), "already-moved");
+        write(root.resolve("accounts/default.db"), "leftover-account");
+        write(root.resolve("data/experiments.db"), "leftover-data");
+
+        assertTrue(LayoutMigration.splitLegacyDataRoot(root, home),
+            "market.db 已在顶层时仍须继续收编上次残余");
+        assertEquals("leftover-account", Files.readString(home.resolve("accounts/default.db")));
+        assertEquals("leftover-data", Files.readString(root.resolve("experiments.db")));
+        assertFalse(LayoutMigration.splitLegacyDataRoot(root, home), "补齐后应幂等");
+    }
+
     // ═══════ ② 旧 XDG 布局 → HOME ═══════
 
     @Test
@@ -123,6 +138,36 @@ class LayoutMigrationTest {
         // 幂等
         assertFalse(LayoutMigration.migrateXdgToHome(home, userHome.toString(),
             null, null, null));
+    }
+
+    @Test
+    void runSandboxHomeDoesNotTouchRealUserHomeXdg() throws Exception {
+        Path fakeUserHome = Files.createDirectories(tmp.resolve("real-user"));
+        Path fakeXdg = fakeUserHome.resolve(".local/share/free-harness/data/market.db");
+        write(fakeXdg, "REAL-USER-DATA");
+        Path sandboxHome = tmp.resolve("sandbox-home");
+        Path sandboxData = tmp.resolve("sandbox-data");
+        String oldUserHome = System.getProperty("user.home");
+        String oldHarnessHome = System.getProperty("harness.home");
+        String oldDataDir = System.getProperty("harness.data.dir");
+        try {
+            System.setProperty("user.home", fakeUserHome.toString());
+            System.setProperty("harness.home", sandboxHome.toString());
+            System.setProperty("harness.data.dir", sandboxData.toString());
+            LayoutMigration.run();
+            assertTrue(Files.exists(fakeXdg), "harness.home 沙箱不得搬走真实 user.home 的旧 XDG 数据");
+            assertFalse(Files.exists(sandboxHome.resolve("data/market.db")),
+                "真实 XDG 数据不得被搬进 @TempDir 沙箱 HOME");
+        } finally {
+            restore("user.home", oldUserHome);
+            restore("harness.home", oldHarnessHome);
+            restore("harness.data.dir", oldDataDir);
+        }
+    }
+
+    private static void restore(String key, String value) {
+        if (value == null) System.clearProperty(key);
+        else System.setProperty(key, value);
     }
 
     @Test
@@ -200,6 +245,24 @@ class LayoutMigrationTest {
         assertFalse(LayoutMigration.adoptLegacyHomePool(home, dataDir));
         assertEquals("current", Files.readString(dataDir.resolve("market.db")));
         assertEquals("old-pool", Files.readString(home.resolve("data/market.db")));
+    }
+
+    @Test
+    void adoptHomePoolResumesLeftoversAfterMarketDbAlreadyMoved() throws Exception {
+        Path home = tmp.resolve("home-resume2/.free-harness");
+        Path dataDir = tmp.resolve("data-resume2");
+        write(home.resolve("data/experiments.db"), "leftover-experiments");
+        write(home.resolve("data/cache/a.jsonl"), "leftover-cache");
+        write(dataDir.resolve("market.db"), "current");
+
+        assertTrue(LayoutMigration.adoptLegacyHomePool(home, dataDir),
+            "market.db 已搬走后仍要收编旧池残余，不能永久 return false");
+        assertEquals("leftover-experiments",
+            Files.readString(dataDir.resolve("experiments.db")));
+        assertEquals("leftover-cache",
+            Files.readString(dataDir.resolve("cache/a.jsonl")));
+        assertEquals("current", Files.readString(dataDir.resolve("market.db")));
+        assertFalse(Files.exists(home.resolve("data")), "搬完空旧池应删除");
     }
 
     @Test

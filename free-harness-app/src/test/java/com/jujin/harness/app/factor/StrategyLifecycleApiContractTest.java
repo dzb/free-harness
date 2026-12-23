@@ -27,9 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class StrategyLifecycleApiContractTest {
 
     private static final List<String> MANAGED = List.of(
-        "harness.data.dir", "harness.home", "harness.config.dir",
-        "harness.runtime.dir", "harness.log.dir",
-        "freeway.db.url", "freeway.db.username", "freeway.db.password",
+        "harness.data.dir", "harness.home", "freeway.db.url", "freeway.db.username", "freeway.db.password",
         "freeway.data.firstboot.skip", "freeway.data.warmup.skip",
         "freeway.data.catchup.skip", "freeway.data.universe.autoseed",
         "freeway.scheduler.daily.skip", "LLM_API_KEY",
@@ -45,9 +43,6 @@ class StrategyLifecycleApiContractTest {
         for (String key : MANAGED) previous.put(key, System.getProperty(key));
         System.setProperty("harness.data.dir", dir.resolve("app").toString());
         System.setProperty("harness.home", dir.resolve("data").toString());
-        System.setProperty("harness.config.dir", dir.resolve("config").toString());
-        System.setProperty("harness.runtime.dir", dir.resolve("runtime").toString());
-        System.setProperty("harness.log.dir", dir.resolve("logs").toString());
         System.setProperty("freeway.db.url",
             "jdbc:sqlite:" + dir.resolve("market.db") + "?busy_timeout=10000");
         System.setProperty("freeway.db.username", "sa");
