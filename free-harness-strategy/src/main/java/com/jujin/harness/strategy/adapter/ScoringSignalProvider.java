@@ -443,6 +443,7 @@ public final class ScoringSignalProvider implements SignalProvider {
     private List<StockScore> computeScoresAsOf(LocalDate asOf) {
         if (customProfile != null) return computeCustomScoresAsOf(asOf);
         var sid = strategy.strategyId();
+        var policy = com.jujin.harness.strategy.StrategyScoringPolicy.of(strategy);
         // 权重指纹 + 数据修订号进文件名：改标定/权重或回填/导入 bump 数据修订后，
         // 都不能命中旧排名（只带权重指纹会把新 K 线/财报与旧评分混用）。
         var profileFp = ScoringProfile.require(sid).cacheFingerprint();
@@ -492,7 +493,7 @@ public final class ScoringSignalProvider implements SignalProvider {
         // 信任门槛: CN 全市场 ~5200 只, 健康批量覆盖 700+; 基本面数据退化时批量只剩
         // 117-164 只(门禁缺数据误杀) — 混入缓存会造成新旧日期评分口径断裂, 必须回退序列路径。
         if (batchPipeline != null) {
-            var scored = batchPipeline.computeAsOf(asOf, com.jujin.harness.strategy.StrategyScoringPolicy.of(strategy), publishLagDays);
+            var scored = batchPipeline.computeAsOf(asOf, policy, publishLagDays);
             // 覆盖率判据用"门禁前可用数"：资产类别门禁（价值类画像）会刻意把池子收窄，
             // 用门禁后的数量对比 400 会把正常情况误判成数据退化并回退到串行路径。
             int coverage = Math.max(scored.size(), batchPipeline.lastGatePassCount());
@@ -546,7 +547,7 @@ public final class ScoringSignalProvider implements SignalProvider {
                 // 资产类别门禁（价值/成长/形态各自的"标的长什么样"）
                 if (!strategy.factorsPass(factors)) { classFail++; continue; }
 
-                double custom = strategy.score(factors);
+                double custom = policy.score(factors);
 
                 var ss = StockScore.fromFactors(code, identity.name(),
                     industryOf(identity, asOf, serialIndMap), factors);

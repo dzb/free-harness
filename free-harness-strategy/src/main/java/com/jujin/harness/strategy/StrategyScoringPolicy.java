@@ -3,7 +3,6 @@ package com.jujin.harness.strategy;
 import com.jujin.harness.strategy.policy.TradingStrategy;
 import java.util.List;
 import java.util.function.Predicate;
-import java.util.function.ToDoubleFunction;
 
 /**
  * One strategy's scoring capabilities, detached from ScoringProfile/strategy-id
@@ -14,18 +13,21 @@ public record StrategyScoringPolicy(
         ScoringProfile profile,
         boolean excludeBse,
         boolean applyIndustryNormalization,
-        boolean valueClassGate,
         Predicate<List<String>> gatesPass,
         Predicate<StockFactors> factorsPass,
-        ToDoubleFunction<StockFactors> score,
-        Predicate<FactorPanel.Row> panelGate) {
+        java.util.function.Function<StockFactors, GateRules.ValueClassReject> valueClassRejectReason,
+        Predicate<FactorPanel.Row> panelGate,
+        int qualityGateHistoryQuarters) {
+
+    /** Canonical score = ScoringProfile's definition; every ranking path uses this. */
+    public double score(StockFactors factors) { return profile.score(factors); }
 
     public static StrategyScoringPolicy of(TradingStrategy strategy) {
         var p = ScoringProfile.require(strategy.strategyId());
         return new StrategyScoringPolicy(p, strategy.excludeBse(),
-            strategy.applyIndustryNormalization(), p == ScoringProfile.VALUE,
-            strategy::gatesPass, strategy::factorsPass, strategy::score,
-            strategy.panelGate());
+            strategy.applyIndustryNormalization(),
+            strategy::gatesPass, strategy::factorsPass, strategy.valueClassRejectReason(),
+            strategy.panelGate(), strategy.qualityGateHistoryQuarters());
     }
 
     /** Compatibility for call sites/tests that only have a profile; behavior matches old built-ins. */
@@ -38,10 +40,11 @@ public record StrategyScoringPolicy(
             ? GateRules::valueClassPass : f -> true;
         return new StrategyScoringPolicy(p,
             p == ScoringProfile.VALUE || p == ScoringProfile.AIGU,
-            p == ScoringProfile.VALUE, p == ScoringProfile.VALUE,
-            gates, factors, p::score, switch (p) {
+            p == ScoringProfile.VALUE,
+            gates, factors, p == ScoringProfile.VALUE ? GateRules::valueClassRejectReason : null,
+            switch (p) {
                 case VALUE, GARP -> FactorPanel.Row::valueGatePass;
                 case MOMENTUM, AIGU -> FactorPanel.Row::momentumGatePass;
-            });
+            }, p == ScoringProfile.MOMENTUM ? 2 : 16);
     }
 }

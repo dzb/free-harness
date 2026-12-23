@@ -12,14 +12,18 @@ class StrategyScoringPolicyTest {
         var value = StrategyScoringPolicy.forProfile(ScoringProfile.VALUE);
         assertTrue(value.excludeBse());
         assertTrue(value.applyIndustryNormalization());
-        assertTrue(value.valueClassGate());
+        assertNotNull(value.valueClassRejectReason());
         var momentum = StrategyScoringPolicy.forProfile(ScoringProfile.MOMENTUM);
         assertFalse(momentum.excludeBse());
         assertFalse(momentum.applyIndustryNormalization());
-        assertFalse(momentum.valueClassGate());
+        assertNull(momentum.valueClassRejectReason());
         var aigu = StrategyScoringPolicy.forProfile(ScoringProfile.AIGU);
         assertTrue(aigu.excludeBse());
         assertFalse(aigu.applyIndustryNormalization());
+        assertEquals(2, momentum.qualityGateHistoryQuarters(),
+            "momentum goal gate reads only the newest two quarters");
+        assertEquals(16, value.qualityGateHistoryQuarters());
+        assertEquals(16, aigu.qualityGateHistoryQuarters());
         var row = new FactorPanel.Row("600000", java.util.Map.of(), true, false, false,
             true, false, false, 0.0, null, "");
         assertTrue(value.panelGate().test(row), "value panel gate stays on the value row flag");
@@ -45,7 +49,15 @@ class StrategyScoringPolicyTest {
         assertTrue(p.excludeBse());
         assertTrue(p.applyIndustryNormalization());
         assertFalse(p.gatesPass().test(List.of()));
-        assertFalse(p.valueClassGate(), "capability flags must not be derived from GARP id");
+        assertNull(p.valueClassRejectReason(), "capability flags must not be derived from GARP id");
         assertNull(p.panelGate(), "custom strategy without panel gate capability must use cold path");
+        var factors = new StockFactors(new java.util.EnumMap<>(Factor.class));
+        assertEquals(ScoringProfile.GARP.score(factors), p.score(factors),
+            "ranking uses the profile's authoritative score, not a diverging strategy override");
+        assertEquals(16, p.qualityGateHistoryQuarters(), "capability default stays conservative");
+        var realMomentum = StrategyScoringPolicy.of(
+            new com.jujin.harness.strategy.momentum.MomentumStrategy());
+        assertEquals(2, realMomentum.qualityGateHistoryQuarters(),
+            "built-in MomentumStrategy exposes the two-quarter window");
     }
 }

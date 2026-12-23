@@ -75,8 +75,24 @@ public interface TradingStrategy {
     /** 基本面门禁 — 全量入池前的质量/规模筛选。 */
     default boolean gatesPass(List<String> fundLines) { return true; }
 
-    /** 综合分 — 策略自身实现（通常委派其私有定义）。 */
+    /**
+     * 策略综合分。排序口径的唯一权威是策略对应的 {@link com.jujin.harness.strategy.ScoringProfile}；
+     * 内置策略委派其 profile，新的策略实现不得让这里返回与 profile 不一致的分数。
+     */
     double score(StockFactors factors);
+
+    /**
+     * 因子级门禁的拒绝原因（用于诊断统计）；null = 该策略不提供细分原因。
+     * 只有 factorsPass=false 时才调用；默认不把任何 profile 拒绝原因冒充给新策略。
+     */
+    default java.util.function.Function<StockFactors, com.jujin.harness.strategy.GateRules.ValueClassReject>
+            valueClassRejectReason() { return null; }
+
+    /**
+     * 质量门需要读取的基本面季度数。默认 16；momentum 的 gate 只看最近两期，
+     * 应覆盖为 2，避免为不使用的新旧季报做无谓读取/格式化。
+     */
+    default int qualityGateHistoryQuarters() { return 16; }
 
     /**
      * FactorPanel 快照里的门禁判定能力；null = panel 没有表达该策略的 gatesPass，
