@@ -22,7 +22,7 @@ class RateWaitTest {
 
     @org.junit.jupiter.api.BeforeEach
     void resetSettings() {
-        com.jujin.harness.kernel.CollectSettings.resetBackfillTuningForTests();
+        com.jujin.harness.market.collect.CollectSettings.resetBackfillTuningForTests();
         com.jujin.harness.market.health.SourceHealth.resetForTests();
     }
 
@@ -74,7 +74,7 @@ class RateWaitTest {
         assertWithin(sleeps.get(1), 200_000L, "Lv.2 = 2×");
         assertWithin(sleeps.get(2), 400_000L, "Lv.3 = 4×");
         assertTrue(sleeps.get(0) < sleeps.get(1) && sleeps.get(1) < sleeps.get(2), "必须递增");
-        assertEquals(com.jujin.harness.kernel.CollectSettings.DEFAULT_BACKFILL_INTERVAL_MS * 2,
+        assertEquals(com.jujin.harness.market.collect.CollectSettings.DEFAULT_BACKFILL_INTERVAL_MS * 2,
             svc.apiDelayMs(), "连续 3 次限流后本任务降速（×2）");
     }
 

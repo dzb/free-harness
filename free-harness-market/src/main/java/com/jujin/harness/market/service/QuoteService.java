@@ -85,7 +85,7 @@ public final class QuoteService {
 
     public StockQuote snapshot(String code) throws IOException, InterruptedException {
         StockQuote q = null;
-        if (!com.jujin.harness.kernel.CollectSettings.tencentDisabled()) {
+        if (!com.jujin.harness.market.collect.CollectSettings.tencentDisabled()) {
             long start = System.nanoTime();
             try {
                 q = tencent.fetchOne(StockIdentity.of(code, Market.CN));
@@ -124,7 +124,7 @@ public final class QuoteService {
         var got = new java.util.LinkedHashMap<String, StockQuote>();
 
         // ① 腾讯批量（首选；运维禁用时不尝试、不记样本）
-        if (!com.jujin.harness.kernel.CollectSettings.tencentDisabled()) {
+        if (!com.jujin.harness.market.collect.CollectSettings.tencentDisabled()) {
             long start = System.nanoTime();
             try {
                 var batch = tencentBatch.fetch(codes);

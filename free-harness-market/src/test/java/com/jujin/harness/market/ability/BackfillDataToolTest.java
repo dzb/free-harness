@@ -74,7 +74,7 @@ class BackfillDataToolTest {
     void floorIsCollectSettingsValue() {
         // 地板单一口径：工具拒绝文案里的日期就是 CollectSettings 的地板
         assertEquals(LocalDate.of(2015, 1, 1),
-            com.jujin.harness.kernel.CollectSettings.klineEarliest());
+            com.jujin.harness.market.collect.CollectSettings.klineEarliest());
         assertEquals(List.of("override", "app-dir"),
             List.of(com.jujin.harness.kernel.DataLayout.SOURCE_OVERRIDE,
                 com.jujin.harness.kernel.DataLayout.SOURCE_APP_DIR));

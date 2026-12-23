@@ -192,7 +192,7 @@ class BootstrapServiceTest {
     @Test
     void defaultSinceIsYearAlignedThreeYears(@TempDir Path dir) {
         var service = bare(dir.resolve("boot.json"));
-        var expected = com.jujin.harness.kernel.CollectSettings.yearAlignedSince(
+        var expected = com.jujin.harness.market.collect.CollectSettings.yearAlignedSince(
             com.jujin.harness.market.TimeUtils.nowCn(), 3);
 
         assertEquals(expected, service.defaultSince());
@@ -204,7 +204,7 @@ class BootstrapServiceTest {
     void historyYearsFollowsConfigAndClamps(@TempDir Path dir) {
         var symbols = new com.jujin.freeway.ioc.symbol.SymbolSource() {
             @Override public String resolve(String name) {
-                return com.jujin.harness.kernel.CollectSettings.HISTORY_YEARS_KEY.equals(name)
+                return com.jujin.harness.market.collect.CollectSettings.HISTORY_YEARS_KEY.equals(name)
                     ? "7" : null;
             }
             @Override public <T> T resolve(com.jujin.freeway.ioc.symbol.SymbolSpec<T> spec) {
@@ -220,14 +220,14 @@ class BootstrapServiceTest {
     @Test
     void startRejectsSinceBeforeFloor(@TempDir Path dir) {
         // 只有地板晚于默认窗口起点时才可能触发——把地板调到 2030 造出该场景
-        com.jujin.harness.kernel.CollectSettings.setKlineEarliest(LocalDate.of(2030, 1, 1));
+        com.jujin.harness.market.collect.CollectSettings.setKlineEarliest(LocalDate.of(2030, 1, 1));
         try {
             var service = bare(dir.resolve("boot.json"));
             var e = assertThrows(IllegalArgumentException.class,
                 () -> service.start(List.of("600519"), 1));
             assertTrue(e.getMessage().contains("2030-01-01"), "必须写明地板日期: " + e.getMessage());
         } finally {
-            com.jujin.harness.kernel.CollectSettings.setKlineEarliest(null);
+            com.jujin.harness.market.collect.CollectSettings.setKlineEarliest(null);
         }
     }
 

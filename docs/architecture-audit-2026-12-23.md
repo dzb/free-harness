@@ -21,22 +21,22 @@
 
 > **2026-12-23 收尾追加**：已知债务中 MCP 审批语义、后台 Executor 生命周期、
 > DocumentKnowledgeIndex 死 search/双 FTS、WebToolsService LlmTool 第二 DTO 已关闭；
-> 随后 P1 KD-01/02/03 也已关闭（诊断入口/生命周期、ToolRuntime RunScope、AgentRunner outcome）；P2 KD-04（StrategyScoringPolicy / StrategyPlanFactory）、KD-05（StockScore codec / 严格 profile）与 KD-07（ApiAuthFilter 唯一鉴权入口）已关闭。
+> 随后 P1 KD-01/02/03 也已关闭（诊断入口/生命周期、ToolRuntime RunScope、AgentRunner outcome）；P2 KD-04（StrategyScoringPolicy / StrategyPlanFactory）、KD-05（StockScore codec / 严格 profile）、KD-07（ApiAuthFilter 唯一鉴权入口）与 KD-08（配置/默认值/toolchain 单源）已关闭。
 > 详见 `docs/known-debt.md` 的已清记录。其余未决项仍按本表触发条件处理。
 
 ## 1. 模块体检
 
 | 模块 | 审计结论 | 本轮处理 | 剩余重点 |
 |---|---|---|---|
-| kernel | DataLayout/AtomicWrite/ConfigFile/CanonicalJson 是干净的第 0 层；但 `CollectSettings` 承载 A 股采集运维策略 | 保留 | 迁往 market；@Symbol 默认值与常量合并 |
+| kernel | DataLayout/AtomicWrite/ConfigFile/CanonicalJson 是干净的第 0 层；`CollectSettings` 已迁出 | KD-08：`CollectSettings` 迁 `market.collect`；LLM 默认常量收口 `LlmProviders` | — |
 | agent | 工具唯一形状、审批 preflight、循环守卫、审计接缝是强项；原含业务工具名/中文业务文案、运行级静态状态 | KD-02 RunScope；KD-03 ToolReply outcome + prompt 域文案下沉 + 结构门禁；长轮询名单补齐 | 大型 AgentRunner/ChatAgent 协作拆分仍见 §3 P2 |
-| market | 存储/采集/路由依赖边界清楚；数据集清单与读取层能对齐；残留未用 flow/MCP 依赖 | 删无引用依赖；补 Java/Python 数据集注册表测试；analytics env 对齐 | MCP 代理审批与 runner 守卫是 infra/agent 重点；CollectSettings 归属 |
+| market | 存储/采集/路由依赖边界清楚；数据集清单与读取层能对齐；残留未用 flow/MCP 依赖 | 删无引用依赖；补 Java/Python 数据集注册表测试；analytics env 对齐；KD-08 `CollectSettings` 归位 | — |
 | strategy | AIGU 单引擎双 preset 已收口；评分入口策略口径已通过 StrategyScoringPolicy 收敛 | KD-04 ScoringPolicy/PlanFactory；KD-05 StockScoreCodec | ScoringSignalProvider 等巨型类拆分 |
 | backtest | 回测 PIT 不变量与单一插件入口方向清晰 | 保留 | create 死接缝/多入口装配仍是后续，与 strategy 一起做 |
 | diagnosis | 角色/图/节点契约、FORMAL 隔离、DAG/PM 双路径边界清楚；原运行生命周期有三套登记 | KD-01 B1/B2 已统一：runFresh 入口、DiagnosisTodayPolicy、ProgressRegistry.tryBegin 单 run 状态、result 事件归 service | 历史回测 date 直调 graph 仍按原 PIT 边界处理 |
 | infra | egress/Ssrf/memory/MCP 边界清晰；长期记忆“真源”文档打架 | 统一 SQLite memories 为唯一真源、md 为导出；修 stale MCP doc；closing 已清死 search/双 FTS 与 LlmTool 第二 DTO | — |
 | app | 分域模块装配 + 路由贡献结构成立；巨型类/多入口重复是主要复杂度来源 | 诊断入口统一；后台 executor；KD-07 鉴权收口 ApiAuthFilter | ChatAgent/SchedulerModule/BacktestRunService 首个协作者拆分 |
-| frontend/scripts/docs | API 路径面对齐；本轮发现 `/api/screen` payload 契约真实断裂与多处计数/路径漂移 | `/api/screen` envelope + signal 字段修复与 vitest；修 docs | 版本/toolchain 多份手写字面量；文档 API 门禁；旧文档批量去数字 |
+| frontend/scripts/docs | API 路径面对齐；本轮发现 `/api/screen` payload 契约真实断裂与多处计数/路径漂移 | `/api/screen` envelope + signal 字段修复与 vitest；修 docs；KD-08 toolchain 版本单源 | 文档 API 门禁；旧文档批量去数字 |
 
 ## 2. 本轮已修（都有回归/门禁）
 
@@ -73,7 +73,6 @@
 | 优先级 | 模块 | 问题 | 触发/退出条件 |
 |---|---|---|---|
 | P2 | strategy/app | `ScoringSignalProvider` 混评分/cache/交易后处理，5 个 telescoping 构造；ChatAgent 2259 行/18 依赖；SchedulerModule 静态 Container.get | 下一次在这些文件加功能前：先抽一个可单测协作者（ScoreCacheStore / ChatDiagnosisCommands / SchedulerTasks） |
-| P2 | kernel/market | `CollectSettings` 住 kernel，@Symbol 默认值与常量双份；LLM default 同样多处字面量 | 增采集源/改默认时：迁 `market.collect`，默认值单源注入；版本/toolchain marker 用脚本 single-source |
 | P3 | docs | 跨语言 doc API 路径、版本 marker、历史计数无自动门禁 | 新审计/发布前：extract route 对拍门禁（allowlist）与版本 bump 脚本 |
 
 ## 4. 健康面（后续请保持）

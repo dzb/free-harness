@@ -61,7 +61,7 @@ class BackgroundBackfillServiceTest {
     @Test
     void depthYearsFollowsUnifiedWindow(@TempDir Path dir) {
         var svc = service(symbols(Map.of(
-            com.jujin.harness.kernel.CollectSettings.HISTORY_YEARS_KEY, "4")),
+            com.jujin.harness.market.collect.CollectSettings.HISTORY_YEARS_KEY, "4")),
             dir.resolve("boot.json"));
         assertEquals(4, svc.depthYears(), "未显式配置 depthYears 时跟随 collect.historyYears");
     }
@@ -70,7 +70,7 @@ class BackgroundBackfillServiceTest {
     void explicitDepthStillWins(@TempDir Path dir) {
         var svc = service(symbols(Map.of(
             BackgroundBackfillService.DEPTH_KEY, "6",
-            com.jujin.harness.kernel.CollectSettings.HISTORY_YEARS_KEY, "4")),
+            com.jujin.harness.market.collect.CollectSettings.HISTORY_YEARS_KEY, "4")),
             dir.resolve("boot.json"));
         assertEquals(6, svc.depthYears(), "显式 depthYears 压过统一窗口");
     }

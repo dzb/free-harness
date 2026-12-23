@@ -1,6 +1,6 @@
 package com.jujin.harness.market.client;
 
-import com.jujin.harness.kernel.CollectSettings;
+import com.jujin.harness.market.collect.CollectSettings;
 import com.jujin.harness.market.minute.MinuteBar;
 import com.jujin.harness.market.minute.MinutePeriod;
 import java.io.IOException;

@@ -1,6 +1,6 @@
 package com.jujin.harness.market.collector;
 
-import com.jujin.harness.kernel.CollectSettings;
+import com.jujin.harness.market.collect.CollectSettings;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

@@ -311,7 +311,7 @@ public final class DataRouterAbility implements Ability {
             .description("**用户说「补数据 / 回填 / 补到某年 / 补齐 / 数据覆盖到什么时候」时用这个**。"
                 + "深度补数（异步启动，立即返回）——按窗口从近到远补到 since，支持断点续补；"
                 + "只补 kline_daily 与 fundamentals（周/月线用 periods/rebuild 派生）。"
-                + "since 早于数据地板 " + com.jujin.harness.kernel.CollectSettings.DEFAULT_KLINE_EARLIEST
+                + "since 早于数据地板 " + com.jujin.harness.market.collect.CollectSettings.DEFAULT_KLINE_EARLIEST
                 + " 会被拒绝；放宽到默认窗口以外会写审计日志。")
             .param("code", "string", false, "6 位股票代码（与 all 二选一）")
             .param("all", "string", false, "填 \"true\" = 全市场")
@@ -333,15 +333,15 @@ public final class DataRouterAbility implements Ability {
                 try {
                     since = sinceRaw != null && !sinceRaw.isBlank()
                         ? java.time.LocalDate.parse(sinceRaw.trim())
-                        : com.jujin.harness.kernel.CollectSettings.yearAlignedSince(
+                        : com.jujin.harness.market.collect.CollectSettings.yearAlignedSince(
                             com.jujin.harness.market.TimeUtils.nowCn(), historyYears());
                 } catch (Exception e) {
                     return "参数校验失败：since 需为 YYYY-MM-DD（" + sinceRaw + "）";
                 }
-                if (com.jujin.harness.kernel.CollectSettings.beforeFloor(since)) {
-                    return "参数校验失败：" + com.jujin.harness.kernel.CollectSettings.floorMessage(since);
+                if (com.jujin.harness.market.collect.CollectSettings.beforeFloor(since)) {
+                    return "参数校验失败：" + com.jujin.harness.market.collect.CollectSettings.floorMessage(since);
                 }
-                var defaultSince = com.jujin.harness.kernel.CollectSettings.yearAlignedSince(
+                var defaultSince = com.jujin.harness.market.collect.CollectSettings.yearAlignedSince(
                     com.jujin.harness.market.TimeUtils.nowCn(), historyYears());
                 if (since.isBefore(defaultSince)) {
                     // 放宽到默认窗口以外 → 审计日志（谁 / 范围 / 时间），不做静默放行
@@ -566,8 +566,8 @@ public final class DataRouterAbility implements Ability {
     /** collect.historyYears（缺省 3）——与首启/后台同一口径。 */
     private int historyYears() {
         String raw = symbols != null
-            ? symbols.resolve(com.jujin.harness.kernel.CollectSettings.HISTORY_YEARS_KEY, null) : null;
-        return com.jujin.harness.kernel.CollectSettings.parseYears(raw);
+            ? symbols.resolve(com.jujin.harness.market.collect.CollectSettings.HISTORY_YEARS_KEY, null) : null;
+        return com.jujin.harness.market.collect.CollectSettings.parseYears(raw);
     }
 
     /** 采集请求（窄语义：仅 K线；ensure_data 的 KLINE 分支同款）。 */

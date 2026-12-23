@@ -1,6 +1,6 @@
 package com.jujin.harness.market;
 
-import com.jujin.harness.kernel.CollectSettings;
+import com.jujin.harness.market.collect.CollectSettings;
 import com.jujin.harness.market.client.TencentRateLimiter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

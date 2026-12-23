@@ -86,7 +86,7 @@ public final class TencentMinuteClient implements MinuteSource {
             LOG.debug("TencentMinute: 北交所无分钟线 {}", c);
             return List.of();
         }
-        if (com.jujin.harness.kernel.CollectSettings.tencentDisabled()) return List.of();
+        if (com.jujin.harness.market.collect.CollectSettings.tencentDisabled()) return List.of();
 
         int n = Math.max(1, Math.min(count <= 0 ? MAX_COUNT : count, MAX_COUNT));
         String sym = TickerNormalizer.qualified(c);

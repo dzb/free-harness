@@ -81,9 +81,9 @@ live 集（真实行情源 / LLM / 子进程）由 `HARNESS_LIVE=1 jeno test` �
 
 | Module | Role |
 |---|---|
-| `free-harness-kernel` | 第 0 层共享内核：DataLayout / AtomicWrite / ConfigFile / CollectSettings / LlmProviders / DbActivityGuard / FactorPanelRevision / SecretRedactor。只依赖 freeway-commons（JSON/TOML），不依赖任何 harness 模块 |
+| `free-harness-kernel` | 第 0 层共享内核：DataLayout / AtomicWrite / ConfigFile / LlmProviders / DbActivityGuard / FactorPanelRevision / SecretRedactor。只依赖 freeway-commons（JSON/TOML），不依赖任何 harness 模块 |
 | `free-harness-agent` | 域无关 Agent 框架：Ability/AnalysisAbility SPI + AgentSpec + 两能力池，ToolDef/ToolRuntime（PermissionEngine + ToolLoopGuard 守卫调度 + 审批预检）+ AgentRunner（批挂起/续跑）+ approval 域模型 |
-| `free-harness-market` | 行情数据层：POJO/值类型 + HTTP 客户端 + SourceAdapter 采集 + SQLite 存储（store/collector/cache/migration）+ 市场域能力（quotes/portfolio/data-router…） |
+| `free-harness-market` | 行情数据层：POJO/值类型 + HTTP 客户端 + SourceAdapter 采集 + SQLite 存储（store/collector/cache/migration）+ 市场域能力（quotes/portfolio/data-router…）+ `collect.CollectSettings` |
 | `free-harness-strategy` | 评分/因子（BatchScoreEngine/FactorEngine/ScoringProfile）+ 内置策略插件（momentum/value/garp/aigu/aigu2）+ 策略无关运行时（ScoringSignalProvider/TradingStrategy/StrategyProvider/BacktestAssembly/ExitRule/KLineMarketDataAccess） |
 | `free-harness-diagnosis` | LLM 诊断引擎：7 角色分析师 + 辩论 + DAG（35 图节点，light/full 两模式） |
 | `free-harness-infra` | 非行情基础设施：web 检索（SearchChain/SsrfGuard/DocumentKnowledgeIndex）+ 文档 RAG（DocumentChunkStore/TextChunker）+ MCP 外部工具 + 长期记忆（MemoryStore/MemoryAbility）。依赖 kernel/agent/market，不反向依赖 diagnosis/strategy |
@@ -163,7 +163,7 @@ live 集（真实行情源 / LLM / 子进程）由 `HARNESS_LIVE=1 jeno test` �
 ## Package Map
 
 ```text
-free-harness-kernel/   DataLayout, AtomicWrite, ConfigFile, CollectSettings, LlmProviders, DbActivityGuard, FactorPanelRevision
+free-harness-kernel/   DataLayout, AtomicWrite, ConfigFile, LlmProviders, DbActivityGuard, FactorPanelRevision
 
 free-harness-agent/    ability/（Ability/AnalysisAbility/AgentSpec/两池）
                        approval/（ApprovalDecision/Mode/Scope/Request：三态决策 + 会话记忆 + 硬闸）

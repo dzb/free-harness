@@ -36,9 +36,10 @@ jobs:
       - name: Install minisign (jeno release signature)
         run: sudo apt-get update && sudo apt-get install -y minisign
 
-      - name: Install jeno 0.3.22
+      - name: Install jeno (version from scripts/tool-versions.env)
         run: |
-          curl -fsSL https://github.com/dzb/jeno-cargo/releases/download/v0.3.22/install.sh | bash
+          . scripts/tool-versions.env
+          curl -fsSL "https://github.com/dzb/jeno-cargo/releases/download/v${JENO_TOOLCHAIN_VERSION}/install.sh" | bash
           echo "$HOME/.jeno/bin" >> "$GITHUB_PATH"
 
       - name: Bootstrap vendor + build

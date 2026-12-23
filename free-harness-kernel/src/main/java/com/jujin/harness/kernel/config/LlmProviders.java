@@ -14,14 +14,19 @@ import java.util.List;
  */
 public final class LlmProviders {
 
+    /** DeepSeek 默认端点/模型（@Symbol 默认与运行期默认的唯一编译期常量源）。 */
+    public static final String DEFAULT_BASE_URL = "https://api.deepseek.com/v1";
+    public static final String DEFAULT_FAST_MODEL = "deepseek-v4-flash";
+    public static final String DEFAULT_DEEP_MODEL = "deepseek-v4-pro";
+
     /** 一个供应商预设。{@code keyOptional} 用于本地 Ollama 之类无鉴权端点。 */
     public record Provider(String id, String label, String baseUrl,
                            String fastModel, String deepModel,
                            boolean keyOptional, String docsUrl) {}
 
     private static final List<Provider> ALL = List.of(
-        new Provider("deepseek", "DeepSeek", "https://api.deepseek.com/v1",
-            "deepseek-v4-flash", "deepseek-v4-pro", false,
+        new Provider("deepseek", "DeepSeek", DEFAULT_BASE_URL,
+            DEFAULT_FAST_MODEL, DEFAULT_DEEP_MODEL, false,
             "https://api-docs.deepseek.com"),
         new Provider("openai", "OpenAI", "https://api.openai.com/v1",
             "gpt-4.1-mini", "gpt-4.1", false,

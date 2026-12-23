@@ -5,7 +5,7 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.symbol.SymbolSource;
 import com.jujin.harness.diagnosis.LlmReadiness;
-import com.jujin.harness.kernel.CollectSettings;
+import com.jujin.harness.market.collect.CollectSettings;
 import com.jujin.harness.kernel.DataLayout;
 import com.jujin.harness.market.IndexCode;
 import com.jujin.harness.market.Market;
