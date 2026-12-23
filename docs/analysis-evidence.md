@@ -111,8 +111,10 @@ raw_return_pct/alpha_return_pct/direction_hit/holding_days。原文件仍是真�
   P90-P10）；样本 <20（行业 <5）时不造假分位并写 flag。尚缺因子维度（如 ROE/估值）
   的全市场分位与 20 日分位变化（`change20d`）。
 - 细粒度 claim → 因子/evidence_id 引用、情景表、上一份报告 diff：下一小步。
-- `factor_validate` 的 IC/分层收益/换手/稳定性报告：**尚未实现**（已接入描述性
-  evidence；`valid=true` 不代表预测有效）。
+- `factor_validate` 的 forward-return 研究证据：已支持可选 `horizons`（1..120）并返回
+  RankIC/ICIR/正IC占比、5 分层均值与 top-minus-bottom、top 桶换手、年度 IC 稳定性和
+  `tests`/多重检验 caveats；默认不计算。尚无样本外验证/交易成本/涨跌停约束；
+  `valid=true` 仍不代表预测有效。
 - ~~自定义因子（Factor DSL）进入 `AnalysisEvidencePack`~~ **已完成首版**：
   `buildCustomFactors` 枚举 `published` / `validated` 因子，在最新横截面日期用**默认
   参数（空 params）**的 `CustomFactorPanelStore` 面板读该股值并算同日期截面分位；
