@@ -861,7 +861,6 @@ public final class ChatAgent {
     private ChatResponse handleGeneralChat(String sessionId, String message, ChatListener listener,
                                            java.util.List<ChatAttachments.Attachment> attachments,
                                            int docBudget) {
-        toolRuntime.resetRun();
         var run = new java.util.LinkedHashMap<String, Object>();
         run.put("market", Market.CN);
         run.put("sessionId", sessionId);
@@ -1107,7 +1106,6 @@ public final class ChatAgent {
         Thread worker = Thread.ofVirtual().name("subagent-" + sessionId).unstarted(() -> {
             try {
                 if (toolRuntime != null) toolRuntime.setSessionId(sessionId);
-                toolRuntime.resetRun();   // 子线程独立 ThreadLocal：不继承父 run 的守卫状态
                 var report = chatRunner(new com.jujin.harness.agent.runner.AgentRunner.RunBudget(
                     SUBAGENT_MAX_TURNS, SUBAGENT_MAX_CHARS, SUBAGENT_DEADLINE_MS))
                     .run(SubagentProfile.SPEC, bindings, prompt, opts);
@@ -1782,7 +1780,6 @@ public final class ChatAgent {
             pend.decisions().entrySet().stream()
                 .map(e -> e.getKey() + "=" + e.getValue().action()).toList(),
             pend.sessionId());
-        toolRuntime.resetRun();   // resume 是新 run——ThreadLocal 守卫/aborted 不串（审计 P2-6）
         try {
             var suspension = pend.suspension();
             // 运行绑定只持久化了简单值；按 code 重建数据快照（旧快照不可跨进程复用）

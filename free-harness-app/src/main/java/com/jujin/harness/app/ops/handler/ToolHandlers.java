@@ -90,7 +90,6 @@ public final class ToolHandlers {
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             if (!auth.require(ctx)) return;
-            toolRuntime.resetRun();   // keep-alive 连接单线程——守卫/aborted 状态不得跨请求累积（审计 P1-5）
             var body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
             String tool = body != null ? body.getString("tool") : null;
             if (tool == null || tool.isBlank()) { ctx.sendJson(400, Map.of("error", "tool required")); return; }
@@ -114,7 +113,7 @@ public final class ToolHandlers {
             }
 
             long t0 = System.currentTimeMillis();
-            try {
+            try (var runScope = toolRuntime.beginRun()) {
                 var dr = toolRuntime.dispatchWithVerdict(face, tool, args, false);
                 String result = dr.output();
                 // parsedJson 双通道——解析失败降级原文（不 500，审计 P2-10）

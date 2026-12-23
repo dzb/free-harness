@@ -194,7 +194,6 @@ public final class ResearchManager {
         long t0 = System.currentTimeMillis();
         var session = ctx.<DataFetchSnapshot>getAs(DiagnosisKeys.DATA_SESSION);
 
-        toolRuntime.resetRun();
         var run = Ability.Bindings.of(runBindings(session, buildReportsMap(ctx), ctx, market));
 
         try {
@@ -306,7 +305,6 @@ public final class ResearchManager {
             + buildSynthesisInput(ctx);
 
         // Agent(选择结果) + 本次运行绑定 → 工具面
-        toolRuntime.resetRun();   // 守卫经 ToolRuntime 按 run（ThreadLocal）隔离，状态不跨 run 串
         // 追问所需上下文：分析师原报告 + SSE 监听 + 风格上下文（编排能力消费）
         var reports = new java.util.LinkedHashMap<String, String>();
         for (var a : com.jujin.harness.diagnosis.role.AnalystRegistry.ALL) {

@@ -385,6 +385,7 @@ public final class AgentRunner {
     public RunReport run(AgentSpec spec, Ability.Bindings bindings, Object userMessage,
                          List<Map<String, Object>> history, Options opts)
         throws IOException, InterruptedException {
+        try (var runScope = toolRuntime.beginRun()) {
         var face = abilities.resolve(spec, bindings);
         var directoryFace = directoryFace(spec, bindings, opts);
         var tools = withNotesTool(face);
@@ -399,6 +400,7 @@ public final class AgentRunner {
         messages.add(Map.of("role", "user", "content", userMessage));
         return drive(spec, face, directoryFace, tools, messages, "",
             new ArrayList<>(), new ArrayList<>(), false, opts, 0L);
+        }
     }
 
     /**
@@ -416,6 +418,7 @@ public final class AgentRunner {
     public RunReport resume(AgentSpec spec, Ability.Bindings bindings, Options opts,
                             Suspended suspension, Map<String, ApprovalDecision> decisions)
         throws IOException, InterruptedException {
+        try (var runScope = toolRuntime.beginRun()) {
         var face = abilities.resolve(spec, bindings);
         var directoryFace = directoryFace(spec, bindings, opts);
         var tools = withNotesTool(face);
@@ -441,6 +444,7 @@ public final class AgentRunner {
         }
         return drive(spec, face, directoryFace, tools, messages, batchRun.scratchpad(),
             toolsUsed, toolTrace, batchRun.gaveUp(), opts, batchElapsed);
+        }
     }
 
     // ── 循环本体 ────────────────────────────────────────────

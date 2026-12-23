@@ -159,19 +159,19 @@ class ToolAuditPhaseD2c1Test {
     void guardAbortedDispatchIsAuditedAsCancelled() throws Exception {
         var rt = runtime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
         var t = tool("after_abort", true, args -> "ok");
-        var field = ToolRuntime.class.getDeclaredField("aborted");
-        field.setAccessible(true);
-        @SuppressWarnings("unchecked")
-        var aborted = (ThreadLocal<Boolean>) field.get(rt);
-        aborted.set(Boolean.TRUE);
-
-        String out = rt.dispatch(face(t), "after_abort", JsonUtils.parseObject("{}"));
-
-        assertTrue(out.contains("守卫终止"), out);
-        assertEquals(1, events.size());
-        assertEquals(ToolAuditEvent.Status.CANCELLED, events.get(0).status());
-        assertEquals("guard_aborted", events.get(0).reason());
-        aborted.remove();
+        try (var scope = rt.beginRun()) {
+            for (int i = 0; i < 40; i++) {
+                try { rt.dispatch(face(t), "after_abort", JsonUtils.parseObject("{}")); }
+                catch (ToolRuntime.AbortedException e) { break; }
+            }
+            int before = events.size();
+            String out = rt.dispatch(face(t), "after_abort", JsonUtils.parseObject("{}"));
+            assertTrue(out.contains("守卫终止"), out);
+            assertEquals(before + 1, events.size());
+            var e = events.get(events.size() - 1);
+            assertEquals(ToolAuditEvent.Status.CANCELLED, e.status());
+            assertEquals("guard_aborted", e.reason());
+        }
     }
 
     @Test

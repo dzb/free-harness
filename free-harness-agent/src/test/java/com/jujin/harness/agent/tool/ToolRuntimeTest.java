@@ -330,7 +330,7 @@ class ToolRuntimeTest {
     }
 
     @Test
-    void resetRunClearsTheLatch() {
+    void newRunScopeClearsTheLatch() {
         var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
         var t = tool("t1", true);
         var args = JsonUtils.parseObject("{\"q\":\"x\"}");
@@ -338,9 +338,10 @@ class ToolRuntimeTest {
             try { rt.dispatch(face(t), "t1", args); } catch (ToolRuntime.AbortedException ignored) { }
         }
         assertTrue(rt.dispatch(face(t), "t1", args).contains("守卫终止"));
-        rt.resetRun();
-        // 重置后可再次执行（新 run 不被上一 run 的 abort 闸污染）
-        assertEquals("ran:t1", rt.dispatch(face(t), "t1", args));
+        try (var scope = rt.beginRun()) {
+            // 新 scope 可再次执行（不被上一 run 的 abort 闸污染）
+            assertEquals("ran:t1", rt.dispatch(face(t), "t1", args));
+        }
     }
 
     private static boolean rtBlocked(ToolRuntime rt) {
@@ -374,28 +375,25 @@ class ToolRuntimeTest {
     }
 
     @Test
-    void resetRunClearsGuardAndAbortedFlag() {
+    void newRunScopeClearsGuardAndAbortedFlag() {
         var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
         var f = face(tool("t1", true));
         for (int i = 0; i < 5; i++) rt.dispatchWithVerdict(f, "t1", JsonUtils.parseObject("{}"));
-        rt.resetRun();
-        var r = rt.dispatchWithVerdict(f, "t1", JsonUtils.parseObject("{}"));
-        assertEquals(ToolLoopGuard.Kind.OK, r.verdict().kind(), "reset 后同一调用重新计数");
+        try (var scope = rt.beginRun()) {
+            var r = rt.dispatchWithVerdict(f, "t1", JsonUtils.parseObject("{}"));
+            assertEquals(ToolLoopGuard.Kind.OK, r.verdict().kind(), "new scope 后同一调用重新计数");
+        }
     }
 
     @Test
-    void abandonedWorkerCircuitBreaksAndResetRunRecovers() {
-        // 轮次 4 #5：弃置 worker 登记表全局上限（32）熔断 + resetRun 回收——
-        // 慢源 + 多 run 下此前无界累积
+    void abandonedWorkerCircuitBreaksWithinScopeAndNewScopeRecovers() {
+        // 弃置 worker 上限现在是 run-scope 所有权：同一 run 超限熔断，新 run 重新计数。
         var slow = ToolDef.builder("slow").description("d")
-            .readOnly()
-            .timeoutMs(50)
+            .readOnly().timeoutMs(50)
             .executor(args -> { try { Thread.sleep(2_000); } catch (InterruptedException ignored) {} return "late"; })
             .build();
         var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
-        try {
-            // 每次不同工具名——避开 ToolLoopGuard 的同名同参 30 次守卫，
-            // 让弃置计数（实例级）累积到 ABANDONED_MAX
+        try (var first = rt.beginRun()) {
             String last = "";
             boolean tripped = false;
             for (int i = 0; i < 40 && !tripped; i++) {
@@ -406,13 +404,75 @@ class ToolRuntimeTest {
                 last = rt.dispatch(face(d), "slow_" + i, JsonUtils.parseObject("{}"));
                 if (last.contains("上限")) tripped = true;
             }
-            assertTrue(tripped, "弃置数达上限应熔断，最后输出: " + last);
-            // resetRun 回收——计数归零，回到普通放弃文本
-            rt.resetRun();
+            assertTrue(tripped, "同一 run 弃置数达上限应熔断，最后输出: " + last);
+        }
+        try (var second = rt.beginRun()) {
             String after = rt.dispatch(face(slow), "slow", JsonUtils.parseObject("{}"));
             assertTrue(after.contains("超时") && !after.contains("上限"), after);
-        } finally {
-            rt.resetRun();   // 清理后台慢 worker
+        }
+    }
+
+    @Test
+    void closingOneRunScopeOnlyInterruptsItsOwnAbandonedWorker() throws Exception {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var workerA = new java.util.concurrent.atomic.AtomicReference<Thread>();
+        var workerB = new java.util.concurrent.atomic.AtomicReference<Thread>();
+        var startedA = new java.util.concurrent.CountDownLatch(1);
+        var startedB = new java.util.concurrent.CountDownLatch(1);
+        var slowA = blockingTool("slow_a", workerA, startedA);
+        var slowB = blockingTool("slow_b", workerB, startedB);
+        var bReady = new java.util.concurrent.CountDownLatch(1);
+        var bMayClose = new java.util.concurrent.CountDownLatch(1);
+        var bDone = new java.util.concurrent.CountDownLatch(1);
+        try (var host = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var scopeA = rt.beginRun();
+            try {
+                String out = rt.dispatch(face(slowA), "slow_a", JsonUtils.parseObject("{}"));
+                assertTrue(out.contains("超时"), out);
+                assertTrue(startedA.await(2, java.util.concurrent.TimeUnit.SECONDS));
+                host.submit(() -> {
+                    try (var scopeB = rt.beginRun()) {
+                        rt.dispatch(face(slowB), "slow_b", JsonUtils.parseObject("{}"));
+                        bReady.countDown();
+                        try { bMayClose.await(); }
+                        catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                    } finally {
+                        bDone.countDown();
+                    }
+                });
+                assertTrue(bReady.await(2, java.util.concurrent.TimeUnit.SECONDS));
+                scopeA.close();
+                waitUntil(() -> !workerA.get().isAlive());
+                assertTrue(workerB.get().isAlive(),
+                    "closing A's scope must not interrupt B's abandoned worker");
+                bMayClose.countDown();
+                assertTrue(bDone.await(2, java.util.concurrent.TimeUnit.SECONDS));
+                waitUntil(() -> !workerB.get().isAlive());
+            } finally {
+                scopeA.close();
+                bMayClose.countDown();
+            }
+        }
+    }
+
+    private static ToolDef blockingTool(String name,
+            java.util.concurrent.atomic.AtomicReference<Thread> worker,
+            java.util.concurrent.CountDownLatch started) {
+        return ToolDef.builder(name).description("d").readOnly().timeoutMs(50).executor(args -> {
+            worker.set(Thread.currentThread());
+            started.countDown();
+            try { Thread.sleep(60_000); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            return "late";
+        }).build();
+    }
+
+    private static void waitUntil(java.util.function.BooleanSupplier cond) {
+        long end = System.currentTimeMillis() + 3_000;
+        while (System.currentTimeMillis() < end && !cond.getAsBoolean()) {
+            try { Thread.sleep(10); } catch (InterruptedException e) {
+                Thread.currentThread().interrupt(); return;
+            }
         }
     }
 

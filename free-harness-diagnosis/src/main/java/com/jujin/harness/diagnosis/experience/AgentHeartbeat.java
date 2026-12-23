@@ -243,7 +243,6 @@ public final class AgentHeartbeat {
         // 4) 自主决策 — 一次心跳一个主行动
         HeartbeatReport report;
         try {
-            toolRuntime.resetRun();
             // 复核关（故意的）：maxTurns=6 的单行动心跳不值得复核开销（与 ChatAgent 同理）
             var runner = com.jujin.harness.diagnosis.runner.AgentRunnerFactory.runnerNoReview(fast, toolRuntime, abilities,
                 AgentRunner.RunBudget.of(6));
