@@ -74,7 +74,7 @@ public final class BatchScoreEngine {
     public List<StockScore> scoreAll(int maxStocks, String strategy,
                                      java.util.function.BooleanSupplier cancelled) {
         var all = stockInfoIndex.allCnCodes();
-        var def = ScoringProfile.fromId(strategy);
+        var def = ScoringProfile.require(strategy);
         LOG.info("Scoring {} CN stocks, strategy={}...", all.size(), strategy);
 
         // 私有池懒建在首次评分时（采集持事务也只会让建池 DDL 等 busy_timeout，不会串）
