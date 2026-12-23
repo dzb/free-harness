@@ -2,9 +2,19 @@ package com.jujin.harness.infra.mcp;
 
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.ability.Ability;
+import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
+import com.jujin.harness.agent.ability.AgentSpec;
+import com.jujin.harness.agent.approval.ApprovalMode;
+import com.jujin.harness.agent.approval.ApprovalScope;
+import com.jujin.harness.agent.tool.PermissionEngine;
+import com.jujin.harness.agent.tool.ToolAuditEvent;
 import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.agent.tool.ToolRuntime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -88,5 +98,97 @@ class McpExternalAbilityTest {
             "ask：写工具待审批");
         assertTrue(abilityWith(nTools(1), "ask").autoAllow("x", true),
             "ask：只读仍放行");
+        assertTrue(abilityWith(nTools(1), "allow").autoAllowHeavy("x", false));
+        assertFalse(abilityWith(nTools(1), "ask").autoAllowHeavy("x", false),
+            "ask mode must not opt into heavy bypass");
+    }
+
+
+    // ── 阶段 3 代理的审批/守卫回归 ───────────────────────────
+
+    private static ToolRuntime runtime() {
+        return new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+    }
+
+    private static ToolFace proxyFace(McpExternalAbility ability) {
+        var tools = ability.tools(Ability.Bindings.NONE);
+        var owners = new LinkedHashMap<String, Ability>();
+        for (var t : tools) owners.put(t.name(), ability);
+        return new ToolFace(AgentSpec.of("ag", "Agent", List.of()), tools, List.of(ability),
+            Map.copyOf(owners));
+    }
+
+    private static List<ToolDef> countingTools(AtomicInteger ran) {
+        var all = new ArrayList<>(nTools(101));
+        all.set(0, ToolDef.builder("mcp_s_tool_0").description("target").executor(args -> {
+            ran.incrementAndGet();
+            return "ran:inner";
+        }).build());
+        return all;
+    }
+
+    private static final String CALL_0 = "{\"tool\":\"mcp_s_tool_0\",\"args\":{}}";
+
+    @Test
+    void proxyInAllowModeDispatchesInnerThroughRuntimeAndAudits() {
+        var ran = new AtomicInteger();
+        var rt = runtime();
+        var ability = new McpExternalAbility(new McpToolsService.Stub(countingTools(ran)),
+            "allow", rt);
+        var events = new ArrayList<ToolAuditEvent>();
+        rt.setAuditSink(events::add);
+        String text = rt.dispatch(proxyFace(ability), "mcp_call_tool",
+            JsonUtils.parseObject(CALL_0));
+        assertEquals("ran:inner", text);
+        assertEquals(1, ran.get());
+        assertTrue(events.stream().anyMatch(e -> "mcp_s_tool_0".equals(e.tool())),
+            "inner tool must enter ToolRuntime audit, not only the proxy call");
+    }
+
+    @Test
+    void proxyInAskModeAsksAndDoesNotExecuteInAutoMode() {
+        var ran = new AtomicInteger();
+        var rt = runtime();
+        var ability = new McpExternalAbility(new McpToolsService.Stub(countingTools(ran)),
+            "ask", rt);
+        var face = proxyFace(ability);
+        var args = JsonUtils.parseObject(CALL_0);
+        String text = rt.dispatch(face, "mcp_call_tool", args);
+        assertTrue(text.contains("待人工审批"), text);
+        assertEquals(0, ran.get());
+
+        var auto = rt.dispatchWithVerdict(face, "mcp_call_tool", args, false,
+            new ApprovalScope(ApprovalMode.AUTO));
+        assertTrue(auto.output().contains("待人工审批"), auto.output());
+        assertEquals(0, ran.get(), "AUTO must not bypass the MCP proxy approval");
+    }
+
+    @Test
+    void explicitlyApprovedProxyCoversHeavyInnerTool() {
+        var ran = new AtomicInteger();
+        var rt = runtime();
+        var ability = new McpExternalAbility(new McpToolsService.Stub(countingTools(ran)),
+            "ask", rt);
+        var events = new ArrayList<ToolAuditEvent>();
+        rt.setAuditSink(events::add);
+        String text = rt.dispatch(proxyFace(ability), "mcp_call_tool",
+            JsonUtils.parseObject(CALL_0), false, PermissionEngine.Decision.ALLOW);
+        assertEquals("ran:inner", text);
+        assertEquals(1, ran.get());
+        assertTrue(events.stream().anyMatch(e -> "mcp_s_tool_0".equals(e.tool())));
+    }
+
+    @Test
+    void perToolDenyStillBlocksProxiedCall() {
+        var ran = new AtomicInteger();
+        var rules = List.of(PermissionEngine.Rule.of("deny-inner", "mcp_s_tool_0",
+            PermissionEngine.Decision.DENY, 10, "deny"));
+        var rt = new ToolRuntime(new PermissionEngine(rules, PermissionEngine.Decision.ALLOW));
+        var ability = new McpExternalAbility(new McpToolsService.Stub(countingTools(ran)),
+            "ask", rt);
+        String text = rt.dispatch(proxyFace(ability), "mcp_call_tool",
+            JsonUtils.parseObject(CALL_0), false, PermissionEngine.Decision.ALLOW);
+        assertTrue(text.contains("工具调用被拒绝"), text);
+        assertEquals(0, ran.get(), "permissions.json DENY by actual tool name must apply");
     }
 }

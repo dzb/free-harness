@@ -88,7 +88,8 @@ record ApprovalDecision(ApprovalAction action, String comment,
 `alwaysAsk` 在预检中的优先级：用户显式 DENY/ASK > 只读模式 > 用户显式 ALLOW >
 `alwaysAsk` > owner `autoAllow` > `AUTO` 模式 > 会话记忆 > 默认 ASK。
 即：`AUTO` 和「总是允许」都不能绕过它；用户手写的 ALLOW 规则可以（那是更明确的授权）。
-`HEAVY` 工具默认同档 ASK，owner `autoAllow`/AUTO/记忆不能绕过，用户显式 ALLOW 可放行；
+`HEAVY` 工具默认同档 ASK，owner `autoAllow`/AUTO/记忆不能绕过，用户显式 ALLOW 或
+owner 的显式用户 opt-in（MCP_APPROVAL=allow）可放行；
 `TRADE` 是更强硬闸：即使 AUTO、用户显式 ALLOW 或已记忆，也必须逐次确认；READONLY 先 DENY。
 
 另外两条 fail-closed 边界：
@@ -291,7 +292,7 @@ AgentRunner.resume(spec, bindings, opts, suspension, decisions)
 - `sideEffect=TRADE`：READONLY 先 DENY，其余模式一律 ASK；AUTO、用户显式 ALLOW、
   alwaysAsk 记忆都不能静默放行。
 - `resourceClass=HEAVY`：在 owner autoAllow / AUTO / remembered 之前默认 ASK；
-  用户显式 ALLOW 规则仍可放行。
+  用户显式 ALLOW 规则或 owner 显式 opt-in（`MCP_APPROVAL=allow`）可放行。
 
 长尾 `tool_invoke` 不再只看 `owner.autoAllow`，而是调用同一 `preflight`：
 ASK/DENY 返回“需要审批或被拒绝”，只有 ALLOW 才执行。

@@ -261,7 +261,6 @@ save_calibration    提交参数变更建议 → experiments.db 新增 calibrati
 
 ## 6. 明确不做（本轮范围外）
 
-- `WebToolsService.LlmTool` 兼容桥拆除（已标注去向，等工具面稳定后单独做）
 - web 前端 agent 化（TUI 已是参照规格，另立批次）
 - 多 agent 协作 / 子 agent 委托（单循环跑稳后再议）
 - 上下文工程的跨会话持久化（scratchpad 先做 run 内）

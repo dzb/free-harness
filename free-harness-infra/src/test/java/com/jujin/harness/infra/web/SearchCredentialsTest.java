@@ -118,7 +118,15 @@ class SearchCredentialsTest {
         var c = creds();
         assertFalse(c.enabled());
         var svc = new WebToolsService(null, c, null);
-        assertEquals(2, svc.tools().size(), "关闭时工具仍列出（否则模型看不到开启入口）");
+        var tools = svc.tools();
+        assertEquals(2, tools.size(), "关闭时工具仍列出（否则模型看不到开启入口）");
+        assertEquals("web_search", tools.get(0).name());
+        assertEquals("web_fetch", tools.get(1).name());
+        assertTrue(tools.get(0).readOnly());
+        assertEquals(com.jujin.harness.agent.tool.ToolDef.ResourceClass.NETWORK,
+            tools.get(0).resourceClass());
+        assertTrue(tools.get(0).inputSchema().contains("\"query\""));
+        assertTrue(tools.get(1).inputSchema().contains("\"url\""));
         assertEquals("联网未开启或未配置搜索密钥：说\"打开联网\"或到 /setup 配置",
             assertDoesNotThrow(() -> svc.execute(WebToolsService.TOOL_WEB_SEARCH, null)),
             "关闭时不发任何请求，直接给可操作提示");

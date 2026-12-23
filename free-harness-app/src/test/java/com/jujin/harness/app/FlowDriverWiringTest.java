@@ -116,4 +116,31 @@ class FlowDriverWiringTest {
             c2.close();
         }
     }
+
+    /** 收尾项：后台共享 executor 由容器拥有，stop 必须关闭且不泄漏。 */
+    @Test
+    void backgroundExecutorShutsDownWithContainer(@TempDir Path dir) {
+        System.setProperty("harness.home", dir.resolve("data").toString());
+        System.setProperty("harness.data.dir", dir.resolve("app").toString());
+        System.setProperty("freeway.db.url", "jdbc:sqlite:" + dir.resolve("m.db") + "?busy_timeout=10000");
+        System.setProperty("freeway.db.username", "sa");
+        System.setProperty("freeway.db.password", "");
+        try {
+            Container c = Freeway.create(new AppModule());
+            try {
+                BackgroundExecutor ex = c.get(BackgroundExecutor.class);
+                assertFalse(ex.isShutdown(), "running container background executor must be alive");
+                c.close();
+                assertTrue(ex.isShutdown(), "container stop must close BackgroundExecutor");
+            } finally {
+                c.close();
+            }
+        } finally {
+            System.clearProperty("harness.home");
+            System.clearProperty("harness.data.dir");
+            System.clearProperty("freeway.db.url");
+            System.clearProperty("freeway.db.username");
+            System.clearProperty("freeway.db.password");
+        }
+    }
 }

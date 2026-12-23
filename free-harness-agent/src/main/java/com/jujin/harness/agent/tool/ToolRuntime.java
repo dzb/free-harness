@@ -90,6 +90,14 @@ public final class ToolRuntime {
         return g;
     });
     private final ThreadLocal<Boolean> aborted = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
+    /**
+     * Bounded context for adapter proxies (e.g. >100-MCP tools): an inner call runs
+     * through the same ToolRuntime/preflight/guard/audit as a direct call. Only the
+     * approval scope + whether the outer call was explicitly user-approved is needed.
+     */
+    private record InvocationContext(ApprovalScope scope, boolean callerApproved) {}
+    private final ThreadLocal<InvocationContext> invocationContext = new ThreadLocal<>();
     // 轮次 4 修复 #5：超预算弃置的 worker 此前无登记无上限——慢源 + 多并发 run 下
     // 无界累积（每个持有 MCP/SQLite/限流配额直到自然跑完）。登记后 resetRun 批量
     // 中断 + 全局上限熔断。
@@ -243,6 +251,33 @@ public final class ToolRuntime {
     }
 
     /**
+     * Execute an adapter-proxied tool through the normal preflight/guard/audit path.
+     *
+     * <p>MCP stage-3's {@code mcp_call_tool} is a proxy because individual schemas do
+     * not fit the tool list. Its inner call must not call {@code ToolDef.execute}
+     * directly: that would skip HITL, per-tool permission rules, loop guard and audit.
+     * The caller passes the face that actually owns the target tool. If the inner
+     * preflight is ASK only because of the HEAVY default, an explicitly approved outer
+     * proxy call (HITL pre-decision or explicit user ALLOW for the proxy tool) covers
+     * it; DENY and explicit ASK rules still apply. The outer call is itself HEAVY for
+     * stage-3, so it cannot be bypassed by AUTO.
+     */
+    public ToolReply dispatchNested(ToolFace face, String toolName, JsonObject args) {
+        var ctx = invocationContext.get();
+        if (ctx == null) {
+            return ToolReply.error("nested tool dispatch requires an active tool invocation",
+                ToolErrorKind.INVALID_ARGUMENT);
+        }
+        Preflight pf = preflight(face, toolName, args, ctx.scope());
+        if (pf.decision() == PermissionEngine.Decision.ASK
+                && pf.ruleName() == null && ctx.callerApproved()) {
+            return dispatchWithVerdict(face, toolName, args, false,
+                PermissionEngine.Decision.ALLOW, ctx.scope()).reply();
+        }
+        return dispatchWithVerdict(face, toolName, args, false, null, ctx.scope()).reply();
+    }
+
+    /**
      * 审批预检 — 只判定不执行。
      *
      * <p>判定顺序（与 dispatchCore 完全一致）：
@@ -307,8 +342,11 @@ public final class ToolRuntime {
                 null, def, owner);
         }
 
-        // HEAVY：owner.autoAllow / AUTO / remembered 都不能绕过；只有显式用户 ALLOW（上方）可以。
-        if (def.resourceClass() == ToolDef.ResourceClass.HEAVY) {
+        // HEAVY：owner.autoAllow / AUTO / remembered 都不能绕过；只有显式用户 ALLOW（上方）
+        // 或 owner 自己的显式 opt-in（MCP_APPROVAL=allow）可以。该 opt-in 只覆盖
+        // 用户配置的 allow，不会让 AUTO/记忆/owner 默认策略绕过 HEAVY。
+        if (def.resourceClass() == ToolDef.ResourceClass.HEAVY
+                && !(owner != null && owner.autoAllowHeavy(toolName, readOnly))) {
             return new Preflight(PermissionEngine.Decision.ASK,
                 "重型资源工具需要逐次确认" + (owner != null ? " · owner=" + owner.id() : ""),
                 null, def, owner);
@@ -357,6 +395,7 @@ public final class ToolRuntime {
         Map<String, Object> argsMap = args != null ? args.toMap() : Map.of();
         boolean preAllow = preDecision == PermissionEngine.Decision.ALLOW;
         boolean preDeny = preDecision == PermissionEngine.Decision.DENY;
+        boolean callerApproved = preAllow;
         if (preDeny) {
             // 用户显式拒绝 — 即便只读也拦（预决策压过 owner 与用户规则层）
             LOG.info("Tool {} denied by HITL pre-decision DENY", toolName);
@@ -387,6 +426,7 @@ public final class ToolRuntime {
                 default -> {
                     if (pf.ruleName() != null) {
                         LOG.info("Tool {} allowed by [{}]: {}", toolName, pf.ruleName(), pf.reason());
+                        callerApproved = true; // explicit user rule, not owner/AUTO default
                     }
                 }
             }
@@ -396,15 +436,26 @@ public final class ToolRuntime {
         long t0 = System.currentTimeMillis();
         ToolReply reply;
         String errorCategory = null;
+        var previousInvocation = invocationContext.get();
+        invocationContext.set(new InvocationContext(scope, callerApproved));
         try {
             reply = executeWithRetry(def, args);
         } catch (CancelledException e) {
             audit(toolName, def, args, ToolAuditEvent.Status.CANCELLED, null,
                 System.currentTimeMillis() - t0, null, "cancelled");
             throw e;
+        } catch (AbortedException e) {
+            // Nested adapter calls share the guard; a HARD decision must terminate
+            // the tool loop, never be wrapped into an ordinary error reply.
+            audit(toolName, def, args, ToolAuditEvent.Status.CANCELLED, null,
+                System.currentTimeMillis() - t0, null, "guard_aborted");
+            throw e;
         } catch (Exception e) {
             reply = ToolReply.error("Error: " + e.getMessage(), ToolErrorClassifier.classify(e));
             LOG.debug("Tool {} failed: {}", toolName, e.getMessage());
+        } finally {
+            if (previousInvocation == null) invocationContext.remove();
+            else invocationContext.set(previousInvocation);
         }
         // 失败类别进守卫第 4 层；legacy 仅识别明确的错误前缀，避免误伤成功载荷
         if (!reply.ok()) {
@@ -530,14 +581,38 @@ public final class ToolRuntime {
         var permit = acquirePermits(def);
         if (permit.error() != null) return permit.error();
         var ref = new AtomicReference<ToolReply>();
+        // A tool executor runs on a fresh virtual thread. Nested ToolRuntime calls
+        // (MCP adapter proxies) need the same guard/session, otherwise they silently
+        // start a new loop guard and lose session resource isolation.
+        var inheritedGuard = guard.get();
+        boolean inheritedAborted = aborted.get();
+        var inheritedSession = sessionId.get();
+        var inheritedInvocation = invocationContext.get();
+        var raised = new AtomicReference<RuntimeException>();
         Thread worker;
         try {
             worker = Thread.ofVirtual().name("tool-" + def.name()).start(() -> {
+                guard.set(inheritedGuard);
+                aborted.set(inheritedAborted);
+                if (inheritedSession != null) sessionId.set(inheritedSession);
+                if (inheritedInvocation != null) invocationContext.set(inheritedInvocation);
                 try { ref.set(def.executeReply(args)); }
-                catch (Exception e) {
+                catch (RuntimeException e) {
+                    if (e instanceof PendingApprovalException || e instanceof AbortedException
+                            || e instanceof CancelledException) {
+                        raised.set(e);
+                    } else {
+                        ref.set(ToolReply.error("Error: " + e.getMessage(),
+                            ToolErrorClassifier.classify(e)));
+                    }
+                } catch (Exception e) {
                     ref.set(ToolReply.error("Error: " + e.getMessage(),
                         ToolErrorClassifier.classify(e)));
                 } finally {
+                    guard.remove();
+                    aborted.remove();
+                    sessionId.remove();
+                    invocationContext.remove();
                     permit.release();
                 }
             });
@@ -570,6 +645,11 @@ public final class ToolRuntime {
                 ToolErrorKind.TIMEOUT);
         }
         if (!ABANDONED.isEmpty() && ABANDONED.contains(worker)) ABANDONED.remove(worker);
+        RuntimeException failed = raised.get();
+        if (failed != null) {
+            if (failed instanceof AbortedException) aborted.set(Boolean.TRUE);
+            throw failed;
+        }
         ToolReply r = ref.get();
         if (r == null) return ToolReply.error("Error: 工具无返回", ToolErrorKind.UPSTREAM);
         return degradeLargeResult(def, r);

@@ -37,15 +37,8 @@ public final class WebResearchAbility implements Ability {
         if (web == null) return List.of();
         var out = new java.util.ArrayList<ToolDef>();
         // 关闭联网时工具仍列出：execute 会直接回「已关闭」，见 WebToolsService#tools
-        out.addAll(web.tools().stream()
-            .map(t -> {
-                // LlmTool.parameters 是手写 Map schema → fromLegacy 桥接
-                // （2026-11-07 修复：此前丢 schema 导致模型不知 url 参数）
-                var b = ToolDef.builder(t.name()).network().description(t.description()).readOnly();
-                b.fromLegacy(t.description(), t.parameters(), args -> web.execute(t.name(), args));
-                return b.build();
-            })
-            .toList());
+        // WebToolsService already returns the single canonical ToolDef shape.
+        out.addAll(web.tools());
         // 片段级知识层 — 抓取网页 + 上传文档的 RAG 检索（来源/片段引用）
         if (documents != null && documents.chunks() != null) {
             String owner = run.get("userId", String.class);

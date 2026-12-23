@@ -54,7 +54,7 @@ Builder：`.resource(...)` `.sideEffect(...)` `.heavy()` `.network()` `.financia
 3. `sideEffect=TRADE` → ASK（AUTO/用户显式 ALLOW/remembered 都不能绕过；READONLY 先 DENY）
 4. 用户显式 ALLOW → ALLOW（heavy/write 可由用户规则显式放行）
 5. `alwaysAsk` → ASK
-6. `resourceClass=HEAVY` → ASK（即使只读；owner autoAllow/AUTO/记忆都不能绕过）
+6. `resourceClass=HEAVY` → ASK（即使只读；owner autoAllow/AUTO/记忆都不能绕过；仅用户显式 ALLOW 或 owner 的显式 opt-in，如 MCP_APPROVAL=allow）
 7. owner autoAllow → ALLOW
 8. AUTO + 非只读 + owner 已知 → ALLOW
 9. 会话 remembered → ALLOW

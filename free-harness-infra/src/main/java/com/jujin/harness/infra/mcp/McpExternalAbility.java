@@ -3,6 +3,7 @@ package com.jujin.harness.infra.mcp;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.agent.tool.ToolRuntime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,14 +34,22 @@ public final class McpExternalAbility implements Ability {
 
     private final McpToolsService mcp;
     private final boolean autoAllowWrites;
+    private final ToolRuntime toolRuntime;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public McpExternalAbility(
         McpToolsService mcp,
-        @com.jujin.freeway.ioc.annotation.Symbol("${MCP_APPROVAL:ask}") String approval
+        @com.jujin.freeway.ioc.annotation.Symbol("${MCP_APPROVAL:ask}") String approval,
+        ToolRuntime toolRuntime
     ) {
         this.mcp = mcp;
         this.autoAllowWrites = approval == null || !"ask".equalsIgnoreCase(approval.strip());
+        this.toolRuntime = toolRuntime;
+    }
+
+    /** Test/stub constructor: proxy calls without a runtime fall back to direct execution. */
+    public McpExternalAbility(McpToolsService mcp, String approval) {
+        this(mcp, approval, null);
     }
 
     @Override public String id() { return "mcp-external"; }
@@ -56,6 +65,11 @@ public final class McpExternalAbility implements Ability {
     @Override
     public boolean autoAllow(String toolName, boolean readOnly) {
         return autoAllowWrites || readOnly;
+    }
+
+    /** MCP_APPROVAL=allow is an explicit user opt-in that covers HEAVY MCP tools. */
+    @Override public boolean autoAllowHeavy(String toolName, boolean readOnly) {
+        return autoAllowWrites;
     }
 
     @Override
@@ -107,18 +121,28 @@ public final class McpExternalAbility implements Ability {
             })
             .build();
 
+        var ownerMap = new java.util.LinkedHashMap<String, Ability>();
+        for (var t : all) ownerMap.put(t.name(), this);
+        final var innerFace = new com.jujin.harness.agent.ability.AbilityRegistry.ToolFace(
+            null, List.copyOf(all), List.of(this), Map.copyOf(ownerMap));
+
         ToolDef call = ToolDef.builder("mcp_call_tool")
             .description("执行一个 MCP 工具。先用 mcp_search_tools 找到名称，"
                 + "再把参数以 JSON 对象传入 args。")
             .param("tool", "工具名")
             .param("args", "object", false, "工具参数（JSON 对象，结构见 mcp_search_tools 返回的 schema）")
             .timeoutMs(60_000)
+            .heavy()
             .executor(args -> {
                 String name = args != null ? args.getString("tool") : null;
                 ToolDef target = name != null ? real.get(name) : null;
                 if (target == null) return "Unknown tool: " + name + "（先用 mcp_search_tools 查询）";
                 JsonObject inner = args != null && args.get("args") instanceof JsonObject o ? o : null;
-                return target.execute(inner);
+                if (toolRuntime == null) {
+                    // Compatibility for plain unit stubs that do not wire ToolRuntime.
+                    return target.execute(inner);
+                }
+                return toolRuntime.dispatchNested(innerFace, target.name(), inner);
             })
             .build();
 

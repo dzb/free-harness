@@ -97,7 +97,8 @@ public final class ChatModule implements ModuleEx {
         binder.bind(SubagentTaskManager.class).to(c -> new SubagentTaskManager(
             (prompt, sessionId, accountId) -> c.get(ChatAgent.class)
                 .runSubagentDetached(prompt, sessionId, accountId),
-            c.get(com.jujin.harness.app.chat.program.ProgramInboxStore.class)));
+            c.get(com.jujin.harness.app.chat.program.ProgramInboxStore.class),
+            c.get(com.jujin.harness.app.BackgroundExecutor.class)));
         binder.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(SubagentAbility.class);
 

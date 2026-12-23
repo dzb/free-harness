@@ -8,12 +8,18 @@
 
 ## 未决
 
-- **MCP 审批语义不一致**：`MCP_APPROVAL=allow` 的 HEAVY 写工具在 preflight 被 HEAVY 闸门先挡；工具数 >100 时 `mcp_call_tool` 直调 `target.execute` 绕过 ToolRuntime 审批/守卫。触发：启用外部 MCP 写工具或工具数 >100。
 - **诊断直调路径与运行生命周期**：batch/compare/report refresh 已带 evidencePack 但仍无 fingerprint/InFlight/Progress/统一账本；DiagnosisInFlight/ProgressRegistry/RunState 三套生命周期。触发：把诊断扩大到更多入口/并发。
 - **ToolRuntime run 级状态为进程静态**：ABANDONED + resetRun 会影响并发 run，入口需手动 reset。触发：多会话/多入口共享 ToolRuntime。
 - **策略装配/评分口径重复**：StrategyPlugin.create 死接缝，宿主按 id 猜参数，gates 在串行/批量/引擎硬编码；StockScore DTO 映射 4 处。触发：加第 6 个策略插件或评分字段前。
-- **巨型类与生命周期**：ChatAgent / SchedulerModule / ScoringSignalProvider 等；后台 Executor 各自 new 且未托管；auth 在 handler 手写。触发：在这些文件加功能前先抽一个协作者/共享执行器。
-- **低优先清理**：DocumentKnowledgeIndex 死 search/双 FTS、LlmTool 第二 DTO、CollectSettings 在 kernel、版本/toolchain 多份字面量、文档 API 路径门禁。
+- **巨型类与鉴权**：ChatAgent / SchedulerModule / ScoringSignalProvider 等；auth 在 handler 手写 3 种语义。触发：在这些文件加功能前先抽一个协作者；权限语义变更前做 Route 级 auth metadata。
+- **低优先清理**：CollectSettings 在 kernel、版本/toolchain 多份字面量、文档 API 路径门禁。
+
+## 已清记录（2026-12-23 收尾）
+
+- **MCP 审批语义**：`Ability.autoAllowHeavy` 只给 `MCP_APPROVAL=allow` 的 owner 显式 opt-in，HEAVY 默认仍 ASK；>100 工具阶段的 `mcp_call_tool` 改为 HEAVY，内层调用经 `ToolRuntime.dispatchNested` 走真实工具 preflight/同一 guard/审计，显式 HITL 批准可覆盖默认 HEAVY ASK，但 per-tool DENY 仍阻断；补 4 条回归（allow、AUTO 不可绕过、HITL approved、per-tool deny）。
+- **后台 Executor 生命周期**：新增容器拥有的 `BackgroundExecutor`（AppModule stop hook），`RunDiagnosisAbility` / `SubagentTaskManager` 构造注入共享执行器，移除每次调用 `newVirtualThreadPerTaskExecutor` 与无托管字段；FlowDriverWiringTest 新增 stop 断言。
+- **Web 知识层/DTO 清理**：删除 `DocumentKnowledgeIndex.search` 与 `documents_fts` 维护（检索唯一真源 = `DocumentChunkStore` 的 knowledge_chunks_fts）；`WebToolsService.tools()` 直接返回 `ToolDef`，删 `LlmTool` DTO 与 `fromLegacy` 桥；docs/rag、STORAGE、配置说明同步。
+
 
 
 ## 已清记录（2026-12-19）

@@ -39,6 +39,16 @@ public final class AppModule implements ModuleEx {
         // 执行器是**容器拥有的 IoC singleton**（FlowExecutor）——非静态引用：
         // 多容器各自独立、stop 关闭、无全局泄漏（S3-2 复核收口）。
         binder.bind(FlowExecutor.class).to(FlowExecutor.class);
+        // 后台 detached 工作的共享虚拟线程执行器（run_diagnosis / 子代理任务）：
+        // 容器拥有、stop 时中断；不允许入口每次调用 newVirtualThreadPerTaskExecutor。
+        binder.bind(BackgroundExecutor.class).to(BackgroundExecutor.class);
+        binder.contribute(RuntimeHook.class).add("background.executor.lifecycle", new RuntimeHook() {
+            @Override public void start(com.jujin.freeway.ioc.Container c) { }
+            @Override public void stop(com.jujin.freeway.ioc.Container c) {
+                c.get(BackgroundExecutor.class).shutdownNow();
+                LOG.info("Background executor closed");
+            }
+        });
         binder.contribute(com.jujin.freeway.flow.FlowDriver.class).addDeferred("default",
             c -> new com.jujin.freeway.flow.FlowDriverDefault(c, c.get(FlowExecutor.class)));
         binder.contribute(RuntimeHook.class).add("flow.driver.lifecycle", new RuntimeHook() {
