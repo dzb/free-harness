@@ -21,7 +21,7 @@
 
 > **2026-12-23 收尾追加**：已知债务中 MCP 审批语义、后台 Executor 生命周期、
 > DocumentKnowledgeIndex 死 search/双 FTS、WebToolsService LlmTool 第二 DTO 已关闭；
-> 随后 P1 KD-01/02/03 也已关闭（诊断入口/生命周期、ToolRuntime RunScope、AgentRunner outcome）。
+> 随后 P1 KD-01/02/03 也已关闭（诊断入口/生命周期、ToolRuntime RunScope、AgentRunner outcome）；P2 KD-05（StockScore codec / 严格 profile）已关闭。
 > 详见 `docs/known-debt.md` 的已清记录。其余未决项仍按本表触发条件处理。
 
 ## 1. 模块体检
@@ -73,7 +73,6 @@
 | 优先级 | 模块 | 问题 | 触发/退出条件 |
 |---|---|---|---|
 | P2 | strategy/backtest | `StrategyPlugin.create` 死接缝，三个宿主重复装配/按 `garp`/`value` 猜参数；评分 gates/asset class 在串行/批量/引擎各硬编码一份 | 新增第 6 个插件或改评分能力位前：先落唯一的 StrategyScoringPolicy/Assembly 构建入口 |
-| P2 | strategy | `StockScore` 手工 DTO 映射 4 处；JSONL 严格/Parquet 宽松语义不同；compositeFor unknown 回落 VALUE | 增评分字段/接分析层 schema 时：做 StockScoreCodec + 单一字段清单 |
 | P2 | strategy/app | `ScoringSignalProvider` 混评分/cache/交易后处理，5 个 telescoping 构造；ChatAgent 2259 行/18 依赖；SchedulerModule 静态 Container.get | 下一次在这些文件加功能前：先抽一个可单测协作者（ScoreCacheStore / ChatDiagnosisCommands / SchedulerTasks） |
 | P2 | app | Auth 为 handler 手写 3 种语义 | 权限语义/路由前缀变更前：Route 级 auth metadata 统一 filter |
 | P2 | kernel/market | `CollectSettings` 住 kernel，@Symbol 默认值与常量双份；LLM default 同样多处字面量 | 增采集源/改默认时：迁 `market.collect`，默认值单源注入；版本/toolchain marker 用脚本 single-source |
