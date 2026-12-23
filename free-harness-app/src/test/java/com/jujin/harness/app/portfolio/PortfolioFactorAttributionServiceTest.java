@@ -48,6 +48,18 @@ class PortfolioFactorAttributionServiceTest {
     }
 
     @Test
+    void factorAttributionSortsByAbsoluteContribution() {
+        var a = score(80, 80, 0.9, Map.of("POS", 1.0, "NEG", -20.0));
+        var out = PortfolioFactorAttributionService.compute(
+            List.of(holding("A", "100")), Map.of("A", a), "value", "value",
+            BigDecimal.ZERO, new BigDecimal("100"), List.of());
+        @SuppressWarnings("unchecked")
+        var factors = (Map<String, Double>) out.get("factorAttribution");
+        assertEquals("NEG", factors.keySet().iterator().next());
+        assertEquals(-20.0, factors.get("NEG"), 1e-9);
+    }
+
+    @Test
     void cashWeightAndMissingScoreAreExplicit() {
         var out = PortfolioFactorAttributionService.compute(
             List.of(holding("A", "50")), Map.of(), "value", "value",
@@ -59,5 +71,18 @@ class PortfolioFactorAttributionServiceTest {
         assertTrue(((List<?>) out.get("flags")).contains("no-scored-holdings"));
         assertTrue(((List<?>) out.get("flags")).contains("holding-without-score:A"));
         assertFalse((Boolean) ((List<Map<String, Object>>) out.get("positions")).get(0).get("scored"));
+        assertNull(out.get("compositeScore"), "no scored holding must not fabricate 0 score");
+        assertNull(out.get("coverage"), "no scored holding must not fabricate 0 coverage");
+    }
+
+    @Test
+    void costFallbackValuationIsFlagged() {
+        var h = new AccountTradingService.Holding("A", "A", 100,
+            new BigDecimal("10"), new BigDecimal("50"), "cost");
+        var out = PortfolioFactorAttributionService.compute(
+            List.of(h), Map.of(), "value", "value", BigDecimal.ZERO,
+            new BigDecimal("100"), List.of());
+        assertTrue(((List<?>) out.get("flags")).contains("market-value-at-cost:A"));
+        assertNull(out.get("compositeScore"));
     }
 }

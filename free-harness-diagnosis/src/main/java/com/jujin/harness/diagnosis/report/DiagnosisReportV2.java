@@ -1,7 +1,6 @@
 package com.jujin.harness.diagnosis.report;
 
 import com.jujin.harness.diagnosis.DiagnosisResult;
-import com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -67,7 +66,8 @@ public record DiagnosisReportV2(
     /** Build a structured view from an existing result. No facts are invented. */
     public static DiagnosisReportV2 of(DiagnosisResult r) {
         var pack = r.evidencePack();
-        List<String> refs = pack == null || pack.snapshotId().isBlank()
+        boolean usable = pack != null && pack.hasUsableEvidence();
+        List<String> refs = !usable || pack.snapshotId().isBlank()
             ? List.of() : List.of("evidence:" + pack.snapshotId());
         var claims = new ArrayList<ClaimEvidence>();
         if (!blank(r.keyFactor())) claims.add(new ClaimEvidence("key_factor", r.keyFactor(), refs));
@@ -85,7 +85,8 @@ public record DiagnosisReportV2(
         }
         int withEvidence = (int) claims.stream().filter(c -> !c.evidenceRefs().isEmpty()).count();
         var flags = new ArrayList<String>(pack == null ? List.of("no-evidence-pack") : pack.flags());
-        if (pack != null && withEvidence == 0) flags.add("claims-without-evidence");
+        if (pack != null && !usable) flags.add("evidence-unavailable");
+        if (usable && withEvidence == 0 && !claims.isEmpty()) flags.add("claims-without-evidence");
         var dq = new DataQuality(pack == null ? null : pack.coverage(),
             pack == null ? List.of() : pack.missingFactors(), flags,
             pack == null ? "" : pack.analyticsGeneratedAt(), claims.size(), withEvidence);
@@ -94,7 +95,7 @@ public record DiagnosisReportV2(
             r.confidence() == null ? null : r.confidence().doubleValue(),
             r.position() == null ? null : r.position().doubleValue(),
             r.keyFactor(), r.reasoning(), r.invalidation(), r.confidenceBasis(), assumptions,
-            claims, pack == null ? "" : pack.snapshotId(), dq,
+            claims, usable ? pack.snapshotId() : "", dq,
             r.investmentPlan(), r.tradingPlan());
     }
 

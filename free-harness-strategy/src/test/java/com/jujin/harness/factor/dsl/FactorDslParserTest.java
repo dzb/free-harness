@@ -173,6 +173,16 @@ class FactorDslParserTest {
     }
 
     @Test
+    void factorValueMustBeNumericAndIfBranchesMustAgree() {
+        for (String value : List.of("close > open", "if(close > open, close, true)")) {
+            var report = FactorDslChecker.check(parse("factor f { value: " + value + "; }"));
+            assertFalse(report.ok(), value);
+            assertTrue(report.errors().stream().anyMatch(e -> "TYPE_ERROR".equals(e.code())),
+                value + " → " + report.errors());
+        }
+    }
+
+    @Test
     void stringEscapesAndBadEscape() {
         var f = parse("""
             factor f {

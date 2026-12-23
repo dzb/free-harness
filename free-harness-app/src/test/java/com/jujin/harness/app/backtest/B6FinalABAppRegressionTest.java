@@ -9,7 +9,6 @@ import com.jujin.harness.backtest.execution.MarketSnapshot;
 import com.jujin.harness.backtest.execution.Position;
 import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
 import com.jujin.harness.backtest.report.BacktestResultWriter;
-import com.jujin.harness.backtest.execution.DefaultBroker;
 import com.jujin.harness.backtest.plugin.StrategyPluginRegistry;
 import com.jujin.harness.kernel.DataLayout;
 import com.jujin.harness.market.KLineBar;

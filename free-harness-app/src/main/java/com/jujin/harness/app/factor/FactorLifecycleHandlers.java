@@ -8,6 +8,7 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.app.ops.AdminAuth;
 import com.jujin.harness.factor.dsl.DslArtifact;
 import com.jujin.harness.factor.dsl.FactorDslRegistry;
+import com.jujin.harness.factor.dsl.FactorDslValidationService;
 import com.jujin.harness.market.DataUtils;
 
 import java.util.ArrayList;
@@ -268,6 +269,67 @@ public final class FactorLifecycleHandlers {
     }
 
     // ── 状态操作 ─────────────────────────────────────────
+
+    /** POST /api/factors/{id}/validate — sample-validate a DRAFT and promote to VALIDATED. */
+    public static final class Validate implements RouteHandler {
+        private final FactorDslRegistry reg;
+        private final FactorDslValidationService validation;
+        private final AdminAuth auth;
+        public Validate(@Inject FactorDslRegistry reg, @Inject FactorDslValidationService validation,
+                        @Inject AdminAuth auth) {
+            this.reg = reg; this.validation = validation; this.auth = auth;
+        }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.requireStrict(ctx)) return;
+            String id = DataUtils.pathVar(ctx, "id");
+            JsonObject b;
+            Integer v;
+            try {
+                b = body(ctx);
+                v = resolveVersion(reg, id, versionOf(ctx, b));
+            } catch (IllegalArgumentException e) {
+                ctx.sendJson(400, Map.of("ok", false, "error", e.getMessage()));
+                return;
+            }
+            if (v == null) {
+                ctx.sendJson(404, Map.of("ok", false, "code", "NOT_FOUND", "error", "因子不存在: " + id));
+                return;
+            }
+            String start = strParam(ctx, b, "start");
+            String end = strParam(ctx, b, "end");
+            if (start == null || start.isBlank() || end == null || end.isBlank()) {
+                ctx.sendJson(400, Map.of("ok", false, "error", "start/end 必填"));
+                return;
+            }
+            Map<String, Object> params;
+            List<String> codes = new ArrayList<>();
+            Integer maxRows = null;
+            try {
+                params = FactorParams.parse(b == null ? null : b.get("params"));
+                if (b != null && b.getArray("codes") != null) {
+                    for (Object o : b.getArray("codes").toList()) {
+                        if (o != null) codes.add(String.valueOf(o));
+                    }
+                }
+                if (b != null) maxRows = b.getInt("maxRows");
+            } catch (IllegalArgumentException e) {
+                ctx.sendJson(400, Map.of("ok", false, "error", e.getMessage()));
+                return;
+            }
+            if (codes.size() > FactorDslValidationService.MAX_CODES) {
+                ctx.sendJson(400, Map.of("ok", false, "error",
+                    "codes 最多 " + FactorDslValidationService.MAX_CODES + " 个"));
+                return;
+            }
+            var report = validation.validateAndMark("custom:" + id + "@" + v, params, start, end,
+                codes, strParam(ctx, b, "universe"), maxRows);
+            if (!Boolean.TRUE.equals(report.get("ok"))) {
+                ctx.sendJson(400, report);
+                return;
+            }
+            ctx.sendJson(200, report);
+        }
+    }
 
     public static final class Publish implements RouteHandler {
         private final FactorDslRegistry reg;

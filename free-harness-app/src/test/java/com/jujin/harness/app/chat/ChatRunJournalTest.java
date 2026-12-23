@@ -2,7 +2,6 @@ package com.jujin.harness.app.chat;
 
 import com.jujin.harness.agent.runner.AgentRunner;
 import com.jujin.harness.agent.runner.LlmUsage;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

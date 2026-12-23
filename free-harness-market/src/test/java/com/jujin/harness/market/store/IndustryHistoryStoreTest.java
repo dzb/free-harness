@@ -4,7 +4,6 @@ import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;

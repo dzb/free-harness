@@ -464,7 +464,7 @@ Parquet（写接口、账本、运维元数据仍走 SQLite；读取失败自动
     "exists": true, "valid": true,
     "format": "free-harness-analytics", "layerVersion": 1,
     "generatorVersion": "...", "generatedAt": "...",
-    "datasetCount": 18,
+    "datasetCount": 19,
     "datasets": {"kline_daily": {"status": "complete", "rowCount": 8713335,
                                   "partitionCount": 12, "watermark": "2026-12-04"}}
   }

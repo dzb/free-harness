@@ -13,9 +13,10 @@ profile），以**当前持仓市值 / 组合总资产（含现金）**为权重
 - `factorAttribution`：当前 profile 的因子贡献点 `factorContributions` 的加权平均，
   按绝对值从大到小排列；`compositeScore` 同为已评分持仓上的加权平均
 - `coverage`：当前 profile 覆盖率的加权平均
-- `positions[]`：每只持仓的 shares / marketValue / weight / scored
+- `positions[]`：每只持仓的 shares / marketValue / weight / priceSource / scored
 - `cashWeight` / `investedWeight` / `scoredWeight` / `unscoredWeight` / `totalValue`
-- `flags`：`no-holdings`、`no-scored-holdings`、`holding-without-score:<code>` 等
+- 无已评分持仓时 `compositeScore` / `coverage` 为 null（不伪造 0 分）；`flags` 加 `no-scored-holdings`
+- `flags`：`no-holdings`、`no-scored-holdings`、`holding-without-score:<code>`、`market-value-at-cost:<code>` 等
 - `caveats` + 固定的 `method=current_score_exposure_weighted_by_market_value`
 
 ## 明确不是什么
@@ -30,5 +31,5 @@ profile），以**当前持仓市值 / 组合总资产（含现金）**为权重
 
 - `BatchScoreEngine` 属于 BacktestModule；PortfolioModule 在最小组合里可能没有它，
   provider 会把评分器置空，接口仍启动并返回全量 `unscoredWeight` / flags，而不是启动失败。
-- `AccountTradingService.state` 新增 `Holding.marketValue`（按已有市价优先/成本回退
-  的估值口径计算）；没有旧市值的记录可保留四参兼容构造。
+- `AccountTradingService.state` 新增 `Holding.marketValue` 与 `priceSource`（quote/cost）：有行情用 quote，
+  无行情回落成本价并写 `market-value-at-cost:<code>` flag；旧四参构造仍兼容。

@@ -584,7 +584,7 @@ public final class DiagnosisMemory {
             "仅统计已 resolve 的诊断；样本非随机，存在幸存者/选择偏差",
             "holdingDays 随复盘时点而变，不是固定 horizon 的前瞻收益",
             "HOLD 不计入方向胜负；accuracy 为 BUY/SELL 方向命中率",
-            "brierScore 使用 confidence/100 作为方向上涨概率；仅方向样本"));
+            "brierScore 使用 confidence/100 作为所报方向命中概率；仅方向样本"));
         return out;
     }
 

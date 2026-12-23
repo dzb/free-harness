@@ -193,6 +193,11 @@ public record AnalysisEvidencePack(
         }
     }
 
+    /** True only when numeric evidence exists; an unavailable pack keeps its hash for tracing, not as support. */
+    public boolean hasUsableEvidence() {
+        return compositeScore != null && Double.isFinite(compositeScore);
+    }
+
     /** 无评分时的可用空包；用 flags 明示原因，不能静默冒充完整证据。 */
     public static AnalysisEvidencePack unavailable(String code, String asOf, String style,
                                                    List<String> flags) {

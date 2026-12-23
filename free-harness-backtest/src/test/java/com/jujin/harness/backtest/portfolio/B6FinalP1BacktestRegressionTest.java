@@ -2,7 +2,6 @@ package com.jujin.harness.backtest.portfolio;
 
 import com.jujin.harness.backtest.engine.BacktestConfig;
 import com.jujin.harness.backtest.engine.BacktestEngine;
-import com.jujin.harness.backtest.engine.BacktestPipeline;
 import com.jujin.harness.backtest.engine.SignalProvider;
 import com.jujin.harness.backtest.execution.AdjustType;
 import com.jujin.harness.backtest.execution.DefaultBroker;

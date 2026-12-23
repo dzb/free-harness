@@ -53,4 +53,14 @@ class FactorDslParamsContractTest {
         }
         assertEquals(Map.of("b", 1.0), FactorDslParams.validate(artifact, Map.of("b", 1)));
     }
+
+    @Test
+    void staticCheckRejectsOutOfRangeParameterDefault() {
+        var parsed = FactorDslParser.parse(
+            "factor bad_default { params: { w: int = 500 [1, 250]; } value: ts_mean(close, $w); }");
+        var report = FactorDslChecker.check(parsed);
+        assertFalse(report.ok());
+        assertTrue(report.errors().stream().anyMatch(e -> "PARAM_OUT_OF_RANGE".equals(e.code())),
+            report.errors().toString());
+    }
 }

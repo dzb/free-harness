@@ -202,6 +202,10 @@ class FactorLifecycleApiContractTest {
             assertNotNull(u0.getArray("historical"));
             assertTrue(u0.toMap().containsKey("lastUsedAt"));
 
+            // The write-side validate route requires a date range and never mutates on bad args.
+            assertEquals(400, post(port, "/api/factors/fa/validate", "{}").statusCode());
+            assertEquals(DslStatus.DRAFT, registry.get("fa", 1).status());
+
             // 非法状态：draft 直接 publish/retire → 400。
             assertEquals(400, post(port, "/api/factors/fa/publish", "{}").statusCode());
             assertEquals(400, post(port, "/api/factors/fa/retire", "{}").statusCode());

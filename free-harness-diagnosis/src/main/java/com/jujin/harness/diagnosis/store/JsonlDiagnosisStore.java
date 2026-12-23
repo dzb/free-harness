@@ -315,7 +315,7 @@ public final class JsonlDiagnosisStore {
                                       "debateSummary", "industry", "board", "area",
                                       "conceptTags", "analystReports",
                                       "keyFactor", "dissentRuling", "invalidation",
-                                      "confidenceBasis", "failedNodes", "degraded",
+                                      "confidenceBasis", "assumptions", "failedNodes", "degraded",
                                       "status", "orchestration", "evidencePack"}) {
             String v = obj.getString(k);
             if (v != null && !v.isBlank()) m.put(k, v);

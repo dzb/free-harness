@@ -15,7 +15,7 @@
 ## 1. 背景：这次更新带来了什么
 
 - 新增只读分析层 `<DATA_DIR>/analytics/v1`：Parquet 分区 + JSON manifest，SQLite 仍是唯一事务真源。
-- `scripts/analytics_export.py` 导出 18 个数据集；Java `DuckDbAnalyticsReader` 在 `analytics.duckdb.enabled=auto` 下经 `duckdb_jdbc` 优先读 Parquet。
+- `scripts/analytics_export.py` 导出 19 个数据集（含 diagnosis_outcomes 导出账本）；Java `DuckDbAnalyticsReader` 在 `analytics.duckdb.enabled=auto` 下经 `duckdb_jdbc` 优先读 Parquet。
 - 15 个 Store 的读取入口切到分析层（K 线/指数/因子/财务/事件/主数据/富化/行业/宇宙/面板/评分缓存/自定义面板/分钟线/宏观/研报），
   manifest 校验失败、stale 或查询异常时回退 SQLite / JSONL / gz。
 - 配套：源指纹新鲜度、sha256 分区校验、原子发布、增量导出、连接池 + 年分区裁剪、因子运行批量预取、`/api/metrics.analytics` 指标。
@@ -203,7 +203,7 @@ sha256、目录遍历、gzip 解压、原子 replace、硬链接/复制、增量
 
 - [analytics-export.md](analytics-export.md)：分析层导出/读取设计、manifest、auto 过期判定、运维 API
 - [analytics-benchmark.md](analytics-benchmark.md)：真实库基准与 P1–P6 复测
-- [analytics-coverage.md](analytics-coverage.md)：18 数据集读取覆盖矩阵与边界
+- [analytics-coverage.md](analytics-coverage.md)：分析层读取覆盖矩阵与边界
 - `scripts/analytics_export.py` / `scripts/analytics_read.py` / `scripts/requirements-analytics.txt`
 - `free-harness-app/src/main/java/com/jujin/harness/app/ops/AnalyticsExportService.java`（导出触发服务）
 - `free-harness-market/src/main/java/com/jujin/harness/market/analytics/DuckDbAnalyticsReader.java`（Java 读取/校验/回退）

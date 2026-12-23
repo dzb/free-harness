@@ -159,6 +159,25 @@ class FactorLabAbilityContractTest {
     }
 
     @Test
+    void validateAndMarkPromotesDraftAndRecordsValidationId() {
+        var registry = new FactorDslRegistry(dir);
+        assertTrue(registry.createDraft("promo", "promo", "",
+            "factor promo { value: close; }", List.of(), "test").ok());
+        var validation = new FactorDslValidationService(registry, new Fake(false));
+        var report = validation.validateAndMark("custom:promo@1", Map.of(), DATE, DATE,
+            List.of(), null, null);
+        assertTrue(Boolean.TRUE.equals(report.get("ok")), report.toString());
+        assertNotNull(report.get("validationId"));
+        assertEquals("validated", registry.get("promo", 1).status().wire());
+        assertNotNull(registry.get("promo", 1).validationId());
+
+        var again = validation.validateAndMark("custom:promo@1", Map.of(), DATE, DATE,
+            List.of(), null, null);
+        assertFalse(Boolean.TRUE.equals(again.get("ok")),
+            "read-only factor_validate remains separate; only a draft may be promoted");
+    }
+
+    @Test
     void validateRejectsBothOrNeitherAndUnknownFactor() throws Exception {
         var a = ability(false);
         var neither = tool(a, "factor_validate").executeReply(JsonUtils.parseObject(

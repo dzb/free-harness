@@ -1,7 +1,9 @@
 # 分析层读取覆盖与剩余 SQLite 读取面（P2 梳理）
 
-> 目标：逐层盘点 18 个已导出数据集在 Java/Python 中的实际读取路径，区分
+> 目标：逐层盘点 P2 收尾时 18 个读取型数据集在 Java/Python 中的实际读取路径，区分
 > **已切 Parquet**、**仍需保留的 SQLite/JSON/JSONL/gz 回退或真源账本**。
+> 2026-12-23 起新增的 `diagnosis_outcomes` 是诊断账本导出（不计入这 18 个读取型数据集），
+> 当前分析层数据集总数为 19，见 [analytics-export.md](analytics-export.md)。
 > 本轮读取切换已完成，本文同时作为覆盖矩阵与收尾记录；不代表所有 SQLite 读取都需要替换。
 
 ## 1. 已切到 Parquet（Java `DuckDbAnalyticsReader`）
@@ -103,7 +105,8 @@
 
 ## 7. 收尾结论（P2 完成）
 
-- 18 个分析层数据集均已接入导出与读取；所有读取型市场/因子/面板/分钟/宏观/研报 Store 均已优先走
+- P2 收尾的 18 个读取型分析层数据集均已接入导出与读取；后续新增的 `diagnosis_outcomes`
+  仅作为导出账本。所有读取型市场/因子/面板/分钟/宏观/研报 Store 均已优先走
   Parquet，并保留 SQLite/JSON/JSONL/gz 回退（`auto` 模式按源表或输出清单指纹校验新鲜度）。
 - **不再继续切换的剩余候选**：
   - `ScoringSignalProvider` 自定义画像评分缓存（`outputs/score-cache/custom/v19_<hash>.jsonl`）：

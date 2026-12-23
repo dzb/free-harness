@@ -62,8 +62,9 @@ public final class FactorDslChecker {
         var c = new FactorDslChecker();
         c.collectParams(f);
         var type = c.visit(f.value());
-        if (type == FactorAst.Type.CATEGORY) {
-            c.error("TYPE_ERROR", "value 不能是 category 类型", 1, 1);
+        if (type != FactorAst.Type.NUMBER) {
+            c.error("TYPE_ERROR", "value 必须是 number 类型（当前 " + type.name().toLowerCase()
+                + "）", 1, 1);
         }
         int minHistory = f.minHistory() != null ? f.minHistory() : c.maxWindow + 5;
         if (minHistory > MIN_HISTORY_LIMIT) {
@@ -89,6 +90,12 @@ public final class FactorDslChecker {
             }
             if (p.type().equals("bool") && p.hasRange()) {
                 error("TYPE_ERROR", "bool 参数不支持范围", 1, 1);
+            }
+            if (p.hasRange() && p.defaultValue() instanceof Number n) {
+                double v = n.doubleValue();
+                if (v < p.min() || v > p.max()) {
+                    error("PARAM_OUT_OF_RANGE", "参数 $" + p.name() + " 的默认值超出声明范围", 1, 1);
+                }
             }
             params.put(p.name(), p);
         }
@@ -233,8 +240,10 @@ public final class FactorDslChecker {
             }
             var a = visit(c.args().get(1));
             var b = visit(c.args().get(2));
-            return a == FactorAst.Type.CATEGORY || b == FactorAst.Type.CATEGORY
-                ? FactorAst.Type.CATEGORY : FactorAst.Type.NUMBER;
+            if (a != b) {
+                error("TYPE_ERROR", "if 两个分支类型必须一致: " + a + " vs " + b, 1, 1);
+            }
+            return a;
         }
         error("UNKNOWN_FUNCTION", "未知函数: " + name, 1, 1);
         return FactorAst.Type.NULL;

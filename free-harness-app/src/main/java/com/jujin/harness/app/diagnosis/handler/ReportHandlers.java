@@ -96,7 +96,12 @@ public final class ReportHandlers {
                 reasoning = "[原始决策: " + rawDecision + "] " + reasoning;
             }
         }
-        // 19 参兼容构造：无 orchestration（默认 dag）、无 assumptions、无 analystReports
+        var failedNodes = new java.util.ArrayList<String>();
+        for (String node : str(r.get("failedNodes")).split(",")) {
+            if (!node.isBlank()) failedNodes.add(node.strip());
+        }
+        String orchestration = str(r.get("orchestration")).strip();
+        if (orchestration.isEmpty()) orchestration = "dag";
         DiagnosisResult result = new DiagnosisResult(
             str(r.get("code")),
             str(r.get("name")),
@@ -115,8 +120,9 @@ public final class ReportHandlers {
             str(r.get("dissentRuling")),
             str(r.get("invalidation")),
             str(r.get("confidenceBasis")),
-            "",
-            List.of(),
+            str(r.get("assumptions")),
+            orchestration,
+            failedNodes,
             bool(r.get("degraded")));
         var evidence = AnalysisEvidencePack.fromJsonString(str(r.get("evidencePack")));
         return evidence == null ? result : result.withEvidencePack(evidence);

@@ -1,6 +1,14 @@
 # 变更日志
 
-## Unreleased — 诊断 AnalysisEvidencePack（P0）
+## Unreleased — Factor DSL 期全面审计收敛
+
+- 修复 Factor DSL 生命周期断链：新增 AdminAuth 保护的 `POST /api/factors/{id}/validate`，draft 样本校验通过且覆盖率≥60% 才晋升 validated，并记录 validationId；`factor_validate` 保持只读。补测试与文档。
+- 修复 DSL 基本面 PIT：读取全部财报修订，按 observed_date→publish_date→report+90d 选当时可见版本（与 BatchFactorPipeline 同口径）；补修订可见性回归。
+- 修复分析证据正确性：条件基准分位改用扩张窗口（去前视）；`evidence-unavailable` 不挂 claim refs；snapshotId 弃用 manifest 导出时间戳、纳入 flags；横截面剔除停牌/旧 bar 并用数据日行业快照；JSONL parseEntry 恢复 assumptions/orchestration/failedNodes。
+- 修复组合归因：无评分时 composite/coverage 为 null、按绝对贡献排序、成本价回退写 flag；自定义评分缓存 key 隔离 strategyId；factor_run 完成后释放内存 values；`ts_rank`/value 类型/if 分支/参数默认值范围校验修复；清理 35 个未用 import 与重复定义。
+- 文档计数/状态收敛（18 读取型 + diagnosis_outcomes = 19；P0–P2 状态与已知边界），新增 `docs/factor-dsl-era-audit.md` 记录审计范围、已修复项与未修复债务。
+
+## Unreleased — 分析内容增强（P0–P2）
 
 - 新增 `AnalysisEvidencePack`（`analysis-evidence-v1`）：诊断前由宿主固定本轮评分、维度分、因子贡献、覆盖率、缺失项、快照 ID、DuckDB manifest 生成时间与质量 flags。
 - `DiagnosisRunService` 生成证据并注入 DAG 的 PM 最终输入；`DiagnosisResult` 新增可选 `evidencePack`（旧构造兼容），JSON/SSE、JSONL 历史与 HTML 报告都保留/展示。

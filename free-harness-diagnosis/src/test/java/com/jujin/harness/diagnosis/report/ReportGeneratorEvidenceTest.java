@@ -45,6 +45,21 @@ class ReportGeneratorEvidenceTest {
     }
 
     @Test
+    void reportV2DoesNotCiteAnUnavailableEvidencePack() {
+        var base = new DiagnosisResult("600519", "贵州茅台", "2026-12-23",
+            DiagnosisResult.Decision.HOLD, new BigDecimal("60"), "reason",
+            List.of(), "", "", "", "", new BigDecimal("10"), null, "ROE 回升",
+            "", "跌破 140", "数据覆盖率 90%", "- 需求稳定", List.of(), false);
+        var pack = AnalysisEvidencePack.unavailable("600519", "2026-12-23", "value",
+            List.of("score-engine-unavailable"));
+        var rpt = DiagnosisReportV2.of(base.withEvidencePack(pack));
+        assertEquals(0, rpt.dataQuality().claimsWithEvidence());
+        assertTrue(rpt.claims().stream().allMatch(c -> c.evidenceRefs().isEmpty()));
+        assertTrue(rpt.dataQuality().flags().contains("evidence-unavailable"));
+        assertEquals("", rpt.evidenceSnapshotId());
+    }
+
+    @Test
     void htmlShowsDeterministicEvidencePackSection() {
         var base = new DiagnosisResult("600519", "贵州茅台", "2026-12-23",
             DiagnosisResult.Decision.HOLD, new BigDecimal("60"), "reason",
