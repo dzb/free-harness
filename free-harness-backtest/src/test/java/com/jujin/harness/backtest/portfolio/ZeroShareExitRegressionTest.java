@@ -6,7 +6,6 @@ import com.jujin.harness.backtest.execution.ExitReason;
 import com.jujin.harness.backtest.execution.MarketDataAccess;
 import com.jujin.harness.backtest.execution.MarketSnapshot;
 import com.jujin.harness.backtest.execution.Order;
-import com.jujin.harness.backtest.execution.Position;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.store.CorporateEventStore;
 import org.junit.jupiter.api.Test;

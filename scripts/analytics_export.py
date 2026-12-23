@@ -1341,7 +1341,6 @@ def _export_diagnosis_outcomes(con, out: Path, files: list[Path] | None = None,
 
 
 MINUTE_PERIODS = {"m1", "m5", "m15", "m30", "m60"}
-MINUTE_PERIODS = {"m1", "m5", "m15", "m30", "m60"}
 
 
 def _minute_files(minute_root: Path) -> list[Path]:

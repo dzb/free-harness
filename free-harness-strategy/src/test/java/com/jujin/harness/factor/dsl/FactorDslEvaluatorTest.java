@@ -63,6 +63,15 @@ class FactorDslEvaluatorTest {
     }
 
     @Test
+    void tsRankUsesInclusiveCurrentValueAndTieAverage() {
+        assertEquals(0.5, FactorDslEvaluator.tsRank(List.of(2.0, 2.0, 2.0)), 1e-12);
+        assertEquals(1.0, FactorDslEvaluator.tsRank(List.of(1.0, 2.0, 3.0, 4.0)), 1e-12);
+        assertEquals(0.0, FactorDslEvaluator.tsRank(List.of(4.0, 3.0, 2.0, 1.0)), 1e-12);
+        assertEquals(0.5, FactorDslEvaluator.tsRank(List.of(7.0)), 1e-12);
+        assertEquals(0.75, FactorDslEvaluator.tsRank(List.of(1.0, 2.0, 2.0)), 1e-12);
+    }
+
+    @Test
     void nullPropagationAndStrictWindow() {
         var p = new Fake(25);
         p.series.put("c0", java.util.Arrays.asList(1.0, 2.0, null));   // 窗口含 null

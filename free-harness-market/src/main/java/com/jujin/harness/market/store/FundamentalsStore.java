@@ -415,6 +415,33 @@ public final class FundamentalsStore {
     }
 
     /**
+     * 该 code 的财报全部历史修订（含 observed_date 在未来的更正），
+     * 供 asOf 时点逐报告期选当时最后可见版本。不要用 queryRows（每报告期只留最新）。
+     */
+    public List<FinDataEntity> queryRowsAllRevisions(String code) {
+        if (analytics != null) {
+            try {
+                var rows = analytics.queryRowsAllRevisions(code);
+                if (rows != null) return rows;
+            } catch (Exception e) {
+                LOG.warn("FundamentalsStore analytics queryRowsAllRevisions failed ({}), fallback sqlite: {}",
+                    code, e.getMessage());
+            }
+        }
+        try {
+            return db.query("SELECT code, report_date, publish_date, visible_date, observed_date,"
+                + " revenue, net_profit, roe, eps, bps, gross_margin, net_margin, debt_ratio,"
+                + " current_ratio, revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity"
+                + " FROM fin_data_versions WHERE code = :code"
+                + " ORDER BY report_date DESC, " + REVISION_ORDER)
+                .bind("code", code).list(FinDataEntity.class);
+        } catch (Exception e) {
+            LOG.warn("FundamentalsStore queryRowsAllRevisions failed for {}: {}", code, e.getMessage());
+            return List.of();
+        }
+    }
+
+    /**
      * 全市场每代码按 report_date 去重后的最新可见修订（批量预取用；与逐码 queryRows 同口径）。
      */
     public Map<String, List<FinDataEntity>> queryRowsByCode() {

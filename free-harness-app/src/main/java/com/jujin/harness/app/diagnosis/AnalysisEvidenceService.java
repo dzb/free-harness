@@ -1,5 +1,6 @@
 package com.jujin.harness.app.diagnosis;
 
+import com.jujin.freeway.db.Database;
 import com.jujin.harness.diagnosis.DiagnosisFingerprint;
 import com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack;
 import com.jujin.harness.market.KLineBar;
@@ -38,10 +39,22 @@ public final class AnalysisEvidenceService {
     private static final Logger LOG = LoggerFactory.getLogger(AnalysisEvidenceService.class);
 
     private final BatchScoreEngine scoreEngine;
+    private final Database db;
 
     @Inject
     public AnalysisEvidenceService(BatchScoreEngine scoreEngine) {
+        this(scoreEngine, null);
+    }
+
+    /** Database lets DuckDB reads participate in source-fingerprint freshness checks. */
+    public AnalysisEvidenceService(BatchScoreEngine scoreEngine, Database db) {
         this.scoreEngine = scoreEngine;
+        this.db = db;
+    }
+
+    private static DuckDbAnalyticsReader analytics(Database db) {
+        return db == null ? DuckDbAnalyticsReader.fromEnvironment()
+            : DuckDbAnalyticsReader.fromEnvironment(db);
     }
 
     /** Build the pack for a diagnosis.  Never throws for scoring/data failures. */
@@ -83,11 +96,11 @@ public final class AnalysisEvidenceService {
             return unavailable(code, asOf, styleId, generatedAt, flags);
         }
 
-        var crossSection = buildCrossSection(code, market, asOf);
+        var crossSection = buildCrossSection(code, market, asOf, db);
         String panelDate = crossSection != null && crossSection.asOf() != null && !crossSection.asOf().isBlank()
             ? crossSection.asOf() : asOf.toString();
         var customFactors = buildCustomFactors(code, panelDate, flags);
-        var baseline = buildConditionalBaseline(panelDate);
+        var baseline = buildConditionalBaseline(panelDate, db);
         if (baseline == null) flags.add("conditional-baseline-unavailable");
         return fromScore(code, asOf, styleId, normalizedStyle, score, generatedAt, flags, crossSection,
             customFactors, baseline);
@@ -147,9 +160,11 @@ public final class AnalysisEvidenceService {
         if (!Double.isFinite(composite)) flags.add("score-non-finite");
         if (missing.isEmpty() && contributions.isEmpty()) flags.add("no-factor-contributions");
 
+        // analyticsGeneratedAt is an export timestamp, not data identity: keep it as
+        // display metadata, not in the deterministic snapshot id. Flags ARE identity.
         String seed = code + "|" + asOf + "|" + styleId + "|" + normalizedStyle + "|"
-            + composite + "|" + coverage + "|" + generatedAt + "|" + sorted(contributions)
-            + "|" + sorted(dims) + "|" + missing + "|"
+            + composite + "|" + coverage + "|" + sorted(contributions)
+            + "|" + sorted(dims) + "|" + missing + "|flags=" + flagKey(flags) + "|"
             + (crossSection == null ? "" : crossSection.snapshotSeed()) + "|"
             + (customFactors == null ? "" : customFactors.stream()
                 .map(AnalysisEvidencePack.CustomFactorEvidence::snapshotSeed)
@@ -162,11 +177,11 @@ public final class AnalysisEvidenceService {
     }
 
     /** HS300 5-year daily bars → current 20d return quintile's historical 20d forward-return base rate. */
-    static AnalysisEvidencePack.ConditionalBaseline buildConditionalBaseline(String asOfDate) {
+    static AnalysisEvidencePack.ConditionalBaseline buildConditionalBaseline(String asOfDate, Database db) {
         try {
             LocalDate date;
             try { date = LocalDate.parse(asOfDate); } catch (Exception e) { return null; }
-            var reader = DuckDbAnalyticsReader.fromEnvironment();
+            var reader = analytics(db);
             if (reader == null) return null;
             List<KLineBar> bars = null;
             for (String code : List.of("000300", "SH000300", "sh000300")) {
@@ -199,11 +214,14 @@ public final class AnalysisEvidenceService {
             double base = clean.get(i - lb).close().doubleValue();
             if (base > 0) past[i] = clean.get(i).close().doubleValue() / base - 1.0;
         }
-        var sortedPast = new ArrayList<Double>();
-        for (int i = lb; i < n; i++) if (!Double.isNaN(past[i])) sortedPast.add(past[i]);
-        if (sortedPast.size() < 20 || Double.isNaN(past[n - 1])) return null;
-        java.util.Collections.sort(sortedPast);
-        int currentBucket = quintile(percentileRank(sortedPast, past[n - 1]));
+        int validPast = 0;
+        for (int i = lb; i < n; i++) if (!Double.isNaN(past[i])) validPast++;
+        if (validPast < 20 || Double.isNaN(past[n - 1])) return null;
+        // Each historical day is bucketed only from its own expanding history.
+        // Using the whole sample here would leak later returns into earlier labels.
+        int[] bucketAt = expandingQuintiles(past, lb);
+        int currentBucket = bucketAt[n - 1];
+        if (currentBucket <= 0) return null;
         var conditional = new ArrayList<Double>();
         var all = new ArrayList<Double>();
         for (int i = lb; i < n - horizonDays; i++) {
@@ -212,7 +230,7 @@ public final class AnalysisEvidenceService {
             if (base <= 0) continue;
             double fwd = clean.get(i + horizonDays).close().doubleValue() / base - 1.0;
             all.add(fwd);
-            if (quintile(percentileRank(sortedPast, past[i])) == currentBucket) conditional.add(fwd);
+            if (bucketAt[i] == currentBucket) conditional.add(fwd);
         }
         if (all.isEmpty() || conditional.isEmpty()) return null;
         var condSorted = new ArrayList<>(conditional);
@@ -234,6 +252,21 @@ public final class AnalysisEvidenceService {
     private static int quintile(double percentileRank) {
         return Math.min(5, Math.max(1, (int) (percentileRank / 20.0) + 1));
     }
+    /** Expanding-window quintile labels; a later bar can never change an earlier label. */
+    static int[] expandingQuintiles(double[] past, int lookback) {
+        int[] out = new int[past.length];
+        java.util.Arrays.fill(out, -1);
+        var sorted = new ArrayList<Double>();
+        for (int i = lookback; i < past.length; i++) {
+            if (Double.isNaN(past[i])) continue;
+            int pos = java.util.Collections.binarySearch(sorted, past[i]);
+            if (pos < 0) pos = -pos - 1;
+            sorted.add(pos, past[i]);
+            out[i] = quintile(percentileRank(sorted, past[i]));
+        }
+        return out;
+    }
+
 
     private static double round4(double v) { return Math.round(v * 10000.0) / 10000.0; }
 
@@ -290,16 +323,22 @@ public final class AnalysisEvidenceService {
     /** Load 30 latest A-share closes and industry snapshot through DuckDB, then compute context.
      * Any unavailable data yields a flagged, partially-empty context (never an exception). */
     private static AnalysisEvidencePack.CrossSectionContext buildCrossSection(
-            String code, Market market, LocalDate asOf) {
+            String code, Market market, LocalDate asOf, Database db) {
         if (market != Market.CN) return null;
         try {
-            var reader = DuckDbAnalyticsReader.fromEnvironment();
+            var reader = analytics(db);
             if (reader == null) return crossSectionUnavailable(asOf, "cross-section-engine-unavailable");
             var rows = reader.recentDailyCloses(Market.CN, KLineStore.Period.DAILY, 30);
             if (rows == null || rows.isEmpty()) return crossSectionUnavailable(asOf, "cross-section-unavailable");
+            LocalDate latest = null;
+            for (var r : rows) {
+                if (r.date() != null && (latest == null || r.date().isAfter(latest))) latest = r.date();
+            }
             Map<String, String> industries = null;
             try {
-                industries = reader.industrySnapshotAt(asOf);
+                // PIT: use the industry state known on the cross-section's data date,
+                // not "today" (which may be a weekend/holiday later than the prices).
+                industries = reader.industrySnapshotAt(latest == null ? asOf : latest);
             } catch (Exception e) {
                 LOG.debug("cross-section industry snapshot failed: {}", e.getMessage());
             }
@@ -329,10 +368,17 @@ public final class AnalysisEvidenceService {
         }
         var ret5 = new HashMap<String, Double>();
         var ret20 = new HashMap<String, Double>();
+        int staleCodes = 0;
         for (var e : byCode.entrySet()) {
             var list = e.getValue();
             list.sort(java.util.Comparator.comparing(KLineStore.CodeClose::date));
             int n = list.size();
+            // A suspended / missing-latest-bar stock has a stale last close. Do not
+            // compare that old close as if it were today's 5/20-day return.
+            if (latest != null && !latest.equals(list.get(n - 1).date())) {
+                staleCodes++;
+                continue;
+            }
             if (n >= 6 && list.get(n - 6).close().signum() > 0) {
                 ret5.put(e.getKey(), list.get(n - 1).close().doubleValue()
                     / list.get(n - 6).close().doubleValue() - 1.0);
@@ -345,6 +391,7 @@ public final class AnalysisEvidenceService {
         var vals = new ArrayList<Double>(ret20.values());
         java.util.Collections.sort(vals);
         var flags = new ArrayList<String>();
+        if (staleCodes > 0) flags.add("cross-section-stale-bars-excluded");
         boolean industryMapMissing = industries == null || industries.isEmpty();
         if (industryMapMissing) flags.add("industry-unavailable");
         if (vals.size() < 20) flags.add("cross-section-sample-small");
@@ -404,10 +451,14 @@ public final class AnalysisEvidenceService {
     private static AnalysisEvidencePack unavailable(String code, LocalDate asOf, String styleId,
                                                      String generatedAt, List<String> flags) {
         String snapshot = DiagnosisFingerprint.sha256(code + "|" + asOf + "|" + styleId
-            + "|" + generatedAt + "|unavailable");
+            + "|unavailable|flags=" + flagKey(flags));
         return new AnalysisEvidencePack(AnalysisEvidencePack.SCHEMA_VERSION, code,
             asOf.toString(), styleId, snapshot, null, null, Map.of(), Map.of(), List.of(),
             generatedAt, List.copyOf(flags));
+    }
+
+    private static String flagKey(List<String> flags) {
+        return flags == null ? "" : String.join(",", new java.util.TreeSet<>(flags));
     }
 
     /** Diagnosis style -> scoring profile id (quant uses the AIGU quantitative profile). */

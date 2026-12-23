@@ -176,6 +176,8 @@ public final class BacktestModule implements ModuleEx {
             com.jujin.harness.app.factor.FactorLifecycleHandlers.GetFactor.class));
         routes.add(Route.get("/api/factors/{id}/usage",
             com.jujin.harness.app.factor.FactorLifecycleHandlers.Usage.class));
+        routes.add(Route.post("/api/factors/{id}/validate",
+            com.jujin.harness.app.factor.FactorLifecycleHandlers.Validate.class));
         routes.add(Route.post("/api/factors/{id}/publish",
             com.jujin.harness.app.factor.FactorLifecycleHandlers.Publish.class));
         routes.add(Route.post("/api/factors/{id}/deprecate",

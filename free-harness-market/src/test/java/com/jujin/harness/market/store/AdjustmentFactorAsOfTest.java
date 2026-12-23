@@ -1,6 +1,5 @@
 package com.jujin.harness.market.store;
 
-import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.store.KLineStore;
 import org.junit.jupiter.api.Test;
 

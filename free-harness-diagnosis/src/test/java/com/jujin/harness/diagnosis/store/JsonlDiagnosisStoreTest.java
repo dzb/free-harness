@@ -239,4 +239,17 @@ class JsonlDiagnosisStoreTest {
         assertTrue(store.findCached(code, Market.CN, "value", "dagfp1").isPresent(),
             "DAG 条目默认 FORMAL 查找必须命中");
     }
+
+    @Test
+    void assumptionsRoundTripThroughHistoryParse() throws Exception {
+        var r = new DiagnosisResult("600519", "测试", TimeUtils.nowCn().toString(),
+            DiagnosisResult.Decision.HOLD, new BigDecimal("50"), "reason",
+            List.of(), "debate", "plan", "trade", "risk", new BigDecimal("10"),
+            null, "key", "dissent", "invalidation", "basis",
+            "- 需求稳定\n- 库存健康", "dag", List.of(), false);
+        store.save(r, Market.CN, "value", "assumption-fp");
+        var loaded = store.loadLatest("600519", Market.CN, "value").orElseThrow();
+        assertEquals("- 需求稳定\n- 库存健康", loaded.get("assumptions"),
+            "parseEntry whitelist must not drop assumptions used by ReportV2");
+    }
 }

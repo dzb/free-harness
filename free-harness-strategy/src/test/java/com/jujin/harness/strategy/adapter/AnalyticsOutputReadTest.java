@@ -2,22 +2,17 @@ package com.jujin.harness.strategy.adapter;
 
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.strategy.Factor;
-import com.jujin.harness.market.Market;
 import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
-import com.jujin.harness.market.store.AdjustmentFactorStore;
-import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.strategy.FactorPanel;
 import com.jujin.harness.strategy.FactorPanelStore;
 import com.jujin.harness.factor.panel.CustomFactorPanelStore;
 import com.jujin.harness.strategy.StockScore;
-import com.jujin.harness.market.store.FundamentalsStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.FileTime;
 import java.security.MessageDigest;
 import java.sql.Connection;
 import java.sql.DriverManager;

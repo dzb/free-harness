@@ -394,21 +394,34 @@ public final class MarketFactorDataProvider implements FactorDataProvider {
     private List<FinDataEntity> finRows(String code) {
         return fins.computeIfAbsent(code, c -> {
             try {
-                return fundamentals.queryRows(c);
+                return fundamentals.queryRowsAllRevisions(c);
             } catch (RuntimeException e) {
                 return List.of();
             }
         });
     }
 
-    private Double fundamental(String code, LocalDate asOf, String field) {
-        var rows = finRows(code);
+    /** 与 BatchFactorPipeline.historyLines 同口径：先按 observed_date 判断版本可见性，再取最新报告期。 */
+    static FinDataEntity latestVisibleFundamental(List<FinDataEntity> rows, LocalDate asOf) {
         FinDataEntity latest = null;
         for (var r : rows) {
-            LocalDate visible = r.visibleDate() != null ? r.visibleDate() : r.publishDate();
-            if (visible == null || visible.isAfter(asOf)) continue;
+            if (r.reportDate() == null) continue;
+            boolean visible;
+            if (r.observedDate() != null) {
+                visible = !r.observedDate().isAfter(asOf);
+            } else if (r.publishDate() != null) {
+                visible = !r.publishDate().isAfter(asOf);
+            } else {
+                visible = !r.reportDate().isAfter(asOf.minusDays(90));
+            }
+            if (!visible) continue;
             if (latest == null || r.reportDate().isAfter(latest.reportDate())) latest = r;
         }
+        return latest;
+    }
+
+    private Double fundamental(String code, LocalDate asOf, String field) {
+        var latest = latestVisibleFundamental(finRows(code), asOf);
         if (latest == null) return null;
         return switch (field) {
             // 东财口径为百分比（15.2 表示 15.2%）；DSL 统一比率（0.152），current_ratio 例外。

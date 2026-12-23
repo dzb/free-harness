@@ -686,7 +686,10 @@ public final class ScoringSignalProvider implements SignalProvider {
             + "|v=" + SCORE_CACHE_VERSION + "|cal=" + calFp
             + "|u=" + stockInfoIndex.universeFingerprint(asOf)
             + "|tax=" + taxonomyFingerprint(asOf)
-            + "|lag=" + publishLagDays;
+            + "|lag=" + publishLagDays
+            // excludeBse is strategy-specific (value=true vs momentum=false): the
+            // same profile+universe must not share a cache across strategies.
+            + "|sid=" + sid;
         Path cacheFile = scoreCacheDir().resolve("custom")
             .resolve(SCORE_CACHE_VERSION + "_" + sha256Hex(cacheKey) + ".jsonl");
         if (Files.exists(cacheFile)) {

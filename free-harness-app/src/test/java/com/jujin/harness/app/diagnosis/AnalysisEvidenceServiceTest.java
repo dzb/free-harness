@@ -1,6 +1,5 @@
 package com.jujin.harness.app.diagnosis;
 
-import com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack;
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.store.KLineStore;
@@ -70,6 +69,18 @@ class AnalysisEvidenceServiceTest {
     }
 
     @Test
+    void expandingQuintilesDoNotLetFutureReturnsRelabelHistory() {
+        double[] past = new double[30];
+        java.util.Arrays.fill(past, Double.NaN);
+        for (int i = 20; i < 30; i++) past[i] = i - 20;
+        var prefix = AnalysisEvidenceService.expandingQuintiles(java.util.Arrays.copyOf(past, 25), 20);
+        var full = AnalysisEvidenceService.expandingQuintiles(past, 20);
+        for (int i = 20; i < 25; i++) assertEquals(prefix[i], full[i],
+            "future history must not change an earlier day's quantile bucket");
+        // index 24 is labelled before indices 25..29 exist, so both runs agree by construction.
+    }
+
+    @Test
     void styleMappingMatchesScoringProfiles() {
         assertEquals("value", AnalysisEvidenceService.normalizeStyle("value"));
         assertEquals("momentum", AnalysisEvidenceService.normalizeStyle("trend"));
@@ -95,6 +106,13 @@ class AnalysisEvidenceServiceTest {
             "value", "value", score, "2026-12-23T01:00:00Z", List.of("analytics-manifest-missing"));
 
         assertEquals(a.snapshotId(), b.snapshotId(), "同一输入必须得到同一快照 ID");
+        var c = AnalysisEvidenceService.fromScore("600519", LocalDate.of(2026, 12, 23),
+            "value", "value", score, "2026-12-24T09:00:00Z", List.of("analytics-manifest-missing"));
+        assertEquals(a.snapshotId(), c.snapshotId(), "re-export timestamp is display metadata, not identity");
+        var d = AnalysisEvidenceService.fromScore("600519", LocalDate.of(2026, 12, 23),
+            "value", "value", score, "2026-12-23T01:00:00Z",
+            List.of("analytics-manifest-missing", "score-error"));
+        assertNotEquals(a.snapshotId(), d.snapshotId(), "quality flags must be part of identity");
         assertEquals(78.0, a.compositeScore(), 0.0001);
         assertEquals(0.74, a.coverage(), 0.0001);
         assertEquals(3.2, a.factorContributions().get("ROE"));
@@ -130,6 +148,31 @@ class AnalysisEvidenceServiceTest {
         assertEquals(0.96, ctx.marketBreadth20d(), 1e-9);
         assertNotNull(ctx.industryPercentile20d());
         assertTrue(ctx.flags().isEmpty(), ctx.flags().toString());
+    }
+
+    @Test
+    void crossSectionExcludesStocksWhoseLastBarIsStale() {
+        var rows = new ArrayList<KLineStore.CodeClose>();
+        var industries = new HashMap<String, String>();
+        var start = LocalDate.of(2026, 11, 1);
+        for (int i = 0; i < 25; i++) {
+            String c = String.format("%06d", 600000 + i);
+            industries.put(c, "行业A");
+            for (int d = 0; d <= 20; d++) {
+                rows.add(new KLineStore.CodeClose(c, start.plusDays(d),
+                    java.math.BigDecimal.valueOf(10 + i + d)));
+            }
+        }
+        var stale = "600999";
+        industries.put(stale, "行业A");
+        for (int d = 0; d < 20; d++) {
+            rows.add(new KLineStore.CodeClose(stale, start.plusDays(d),
+                java.math.BigDecimal.valueOf(100 + d)));
+        }
+        var ctx = AnalysisEvidenceService.computeCrossSection("600005", start.plusDays(20),
+            rows, industries);
+        assertEquals(25, ctx.sampleSize());
+        assertTrue(ctx.flags().contains("cross-section-stale-bars-excluded"));
     }
 
     @Test

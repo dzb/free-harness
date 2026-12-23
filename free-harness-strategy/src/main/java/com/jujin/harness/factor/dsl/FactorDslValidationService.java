@@ -30,6 +30,47 @@ public final class FactorDslValidationService {
         this.provider = provider;
     }
 
+    /**
+     * Write-side validation for a saved DRAFT: run the normal sample validation and,
+     * only if it is valid and coverage reaches MIN_VALIDATE_COVERAGE, promote to
+     * VALIDATED with a validationId. factor_validate stays read-only.
+     */
+    public Map<String, Object> validateAndMark(String factorId, Map<String, ?> params,
+                                               String start, String end, List<String> codes,
+                                               String universe, Integer maxRows) {
+        var artifact = registry.resolve(factorId);
+        if (artifact == null) return error("INVALID_ARGUMENT", "因子不存在: " + factorId);
+        if (artifact.status() != DslStatus.DRAFT) {
+            return error("INVALID_ARGUMENT", "只有 draft 可校验并晋升，当前: "
+                + artifact.status().wire());
+        }
+        var report = validate(null, "custom:" + artifact.id() + "@" + artifact.version(),
+            params, start, end, codes, universe, maxRows);
+        if (!Boolean.TRUE.equals(report.get("valid"))) return report;
+        double coverage = 0;
+        if (report.get("summary") instanceof Map<?, ?> summary
+                && summary.get("coverage") instanceof Number n) {
+            coverage = n.doubleValue();
+        }
+        if (coverage < MIN_VALIDATE_COVERAGE) {
+            var rejected = new LinkedHashMap<String, Object>();
+            rejected.put("ok", false);
+            rejected.put("valid", false);
+            rejected.put("report", report);
+            rejected.put("error", Map.of("code", "LOW_COVERAGE",
+                "message", "覆盖率 " + Math.round(coverage * 100)
+                    + "% 低于 " + Math.round(MIN_VALIDATE_COVERAGE * 100)
+                    + "%，未标记 validated"));
+            return rejected;
+        }
+        String validationId = "v-" + java.util.UUID.randomUUID();
+        var result = registry.markValidated(artifact.id(), artifact.version(), validationId);
+        if (!result.ok()) return error(result.code(), result.message());
+        report.put("validationId", validationId);
+        report.put("status", result.artifact().status().wire());
+        return report;
+    }
+
     /** 返回协议报告（ok/valid/... 或 ok:false error）。 */
     public Map<String, Object> validate(String source, String factorId,
                                         Map<String, ?> params,

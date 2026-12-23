@@ -378,6 +378,10 @@ public final class DefaultFactorRunService implements FactorRunService {
                 publishLatest(artifact, run);
                 run.state = FactorRunState.COMPLETED;
                 run.finishedAt = System.currentTimeMillis();
+                // Disk values are already durable. Drop the full-market matrix so repeated
+                // runs (6000 codes x hundreds of dates) don't accumulate in the `runs` map.
+                // valuesOf(...) falls through to readValuesFile for COMPLETED runs.
+                run.values = Map.of();
                 if (!persist(run)) {
                     // 状态落盘失败：不得宣称 COMPLETED；清理已发布的 values/latest。
                     run.state = FactorRunState.FAILED;

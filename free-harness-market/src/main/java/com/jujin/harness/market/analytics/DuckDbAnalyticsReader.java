@@ -35,7 +35,6 @@ import java.security.MessageDigest;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -1691,6 +1690,23 @@ public final class DuckDbAnalyticsReader {
             return out;
         } catch (Exception e) {
             throw new IllegalStateException("DuckDB queryRows 失败: " + e.getMessage(), e);
+        }
+    }
+
+    /** 全部财报修订（含 future observed_date 的更正），供调用方按 as-of 选择。 */
+    public List<FinDataEntity> queryRowsAllRevisions(String code) {
+        if (!hasDataset("fin_data_versions")) return null;
+        String sql = "SELECT " + FIN_COLUMNS
+            + " FROM read_parquet(?, hive_partitioning=true) WHERE code = ?"
+            + " ORDER BY report_date DESC, " + FIN_ORDER;
+        try (var lease = leaseConnection(); var ps = prepare(lease.connection, sql,
+                parquetGlob("fin_data_versions"), code);
+             var rs = ps.executeQuery()) {
+            var out = new ArrayList<FinDataEntity>();
+            while (rs.next()) out.add(finEntity(rs));
+            return out;
+        } catch (Exception e) {
+            throw new IllegalStateException("DuckDB queryRowsAllRevisions 失败: " + e.getMessage(), e);
         }
     }
 

@@ -440,13 +440,13 @@ public final class FactorDslEvaluator {
         return out;
     }
 
-    private static double tsRank(List<Double> s) {
+    static double tsRank(List<Double> s) {
+        if (s.size() == 1) return 0.5;  // no ordering information
         double last = s.get(s.size() - 1);
         var vals = s.subList(0, s.size() - 1);
         long less = vals.stream().filter(x -> x < last).count();
         long equal = vals.stream().filter(x -> x == last).count();
-        long n = s.size();
-        return (less + (equal - 1) / 2.0) / Math.max(1, n - 1);
+        return (less + equal / 2.0) / (s.size() - 1);
     }
 
     private static double mean(List<Double> s) {

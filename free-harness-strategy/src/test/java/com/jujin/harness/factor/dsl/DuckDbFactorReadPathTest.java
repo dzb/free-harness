@@ -2,7 +2,6 @@ package com.jujin.harness.factor.dsl;
 
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
-import com.jujin.harness.market.Market;
 import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import com.jujin.harness.market.store.AdjustmentFactorStore;
 import com.jujin.harness.market.store.FundamentalsStore;

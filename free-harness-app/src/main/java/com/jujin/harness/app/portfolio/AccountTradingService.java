@@ -86,10 +86,16 @@ public final class AccountTradingService {
     }
 
     public record Holding(String code, String name, int shares, BigDecimal costBasis,
-                          BigDecimal marketValue) {
+                          BigDecimal marketValue, String priceSource) {
         /** 兼容旧构造：没有市价估值时 marketValue 为 null。 */
         public Holding(String code, String name, int shares, BigDecimal costBasis) {
-            this(code, name, shares, costBasis, null);
+            this(code, name, shares, costBasis, null, null);
+        }
+
+        /** 兼容只有市值、还没有估值来源的调用/测试。 */
+        public Holding(String code, String name, int shares, BigDecimal costBasis,
+                       BigDecimal marketValue) {
+            this(code, name, shares, costBasis, marketValue, null);
         }
     }
 
@@ -247,11 +253,12 @@ public final class AccountTradingService {
                 .map(l -> l.costBasis().multiply(BigDecimal.valueOf(l.shares())))
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .divide(BigDecimal.valueOf(Math.max(totalShares, 1)), 2, RoundingMode.HALF_UP);
-            BigDecimal price = mark != null && mark.signum() > 0 ? mark : weightedCost;
+            boolean hasQuote = mark != null && mark.signum() > 0;
+            BigDecimal price = hasQuote ? mark : weightedCost;
             BigDecimal marketValue = price.multiply(BigDecimal.valueOf(totalShares));
             holdingsValue = holdingsValue.add(marketValue);
             flat.add(new Holding(entry.getKey(), entry.getValue().get(0).name(),
-                totalShares, weightedCost, marketValue));
+                totalShares, weightedCost, marketValue, hasQuote ? "quote" : "cost"));
         }
         BigDecimal totalValue = cash.add(holdingsValue);
         BigDecimal pnl = totalValue.subtract(initial);

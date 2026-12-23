@@ -1,7 +1,5 @@
 package com.jujin.harness.strategy;
-import com.jujin.harness.market.cache.SectorCache;
 
-import com.jujin.harness.market.service.StockInfoEnricher;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;

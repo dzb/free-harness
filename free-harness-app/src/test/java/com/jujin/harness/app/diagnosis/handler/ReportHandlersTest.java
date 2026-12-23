@@ -36,6 +36,7 @@ class ReportHandlersTest {
         r.put("confidenceBasis", "历史胜率 65%");
         r.put("degraded", "true");
         r.put("orchestration", "dag");
+        r.put("assumptions", "- 需求稳定\n- 库存健康");
         return r;
     }
 
@@ -60,7 +61,10 @@ class ReportHandlersTest {
         assertEquals("历史胜率 65%", d.confidenceBasis());
         assertTrue(d.analystReports().isEmpty(), "存量记录不带分析师正文快照 → 空列表");
         assertNull(d.stockInfo(), "分类元数据缺省 null（模板不用）");
-        assertEquals("dag", d.orchestration(), "19 参构造默认 dag");
+        assertEquals("dag", d.orchestration(), "stored orchestration must survive parsing");
+        assertEquals("- 需求稳定\n- 库存健康", d.assumptions());
+        var v2 = com.jujin.harness.diagnosis.report.DiagnosisReportV2.of(d);
+        assertEquals(2, v2.claims().stream().filter(c -> "assumption".equals(c.kind())).count());
     }
 
     @Test

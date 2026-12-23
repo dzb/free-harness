@@ -84,11 +84,12 @@ public final class PortfolioFactorAttributionService {
             double mv = h.marketValue() == null ? 0 : h.marketValue().doubleValue();
             double w = total > 0 ? mv / total : 0;
             investedWeight += w;
+            if ("cost".equals(h.priceSource())) flags.add("market-value-at-cost:" + h.code());
             var s = scores == null ? null : scores.get(h.code());
             var row = new LinkedHashMap<String, Object>();
             row.put("code", h.code()); row.put("name", h.name()); row.put("shares", h.shares());
             row.put("marketValue", mv); row.put("weight", round4(w));
-            row.put("scored", s != null);
+            row.put("priceSource", h.priceSource()); row.put("scored", s != null);
             if (s != null) {
                 scoredWeight += w;
                 var ds = dimensionScores(s);
@@ -114,7 +115,8 @@ public final class PortfolioFactorAttributionService {
             compositeWeighted = 0;
         }
         var sortedContrib = new ArrayList<>(contrib.entrySet());
-        sortedContrib.sort(Map.Entry.<String, Double>comparingByValue(Comparator.reverseOrder()));
+        sortedContrib.sort(Comparator.comparingDouble(
+            (Map.Entry<String, Double> e) -> Math.abs(e.getValue())).reversed());
         var sortedContribMap = new LinkedHashMap<String, Double>();
         for (var e : sortedContrib) sortedContribMap.put(e.getKey(), e.getValue());
         if (scoredWeight <= 0) flags.add("no-scored-holdings");
@@ -130,8 +132,8 @@ public final class PortfolioFactorAttributionService {
         out.put("investedWeight", round4(investedWeight));
         out.put("scoredWeight", round4(scoredWeight));
         out.put("unscoredWeight", round4(Math.max(0, investedWeight - scoredWeight)));
-        out.put("compositeScore", round4(compositeWeighted));
-        out.put("coverage", round4(coverageWeighted));
+        out.put("compositeScore", scoredWeight > 0 ? round4(compositeWeighted) : null);
+        out.put("coverage", scoredWeight > 0 ? round4(coverageWeighted) : null);
         out.put("dimensionExposure", dims);
         out.put("factorAttribution", sortedContribMap);
         out.put("positions", positions);
@@ -139,7 +141,8 @@ public final class PortfolioFactorAttributionService {
         out.put("caveats", List.of(
             "当前评分敞口，不是已实现收益归因（无 PnL attribution）",
             "权重 = 持仓市值/组合总资产（含现金），因子贡献按已评分持仓权重归一",
-            "使用当前风格评分与当前市值，不是历史 PIT 暴露"));
+            "使用当前风格评分与当前市值，不是历史 PIT 暴露",
+            "无实时一致价时以成本价估值，对应 market-value-at-cost:<code> flag"));
         return out;
     }
 

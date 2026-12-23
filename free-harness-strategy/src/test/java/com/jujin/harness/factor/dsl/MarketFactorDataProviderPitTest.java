@@ -1,6 +1,7 @@
 package com.jujin.harness.factor.dsl;
 
 import com.jujin.harness.market.KLineBar;
+import com.jujin.harness.market.store.FinDataEntity;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
@@ -42,6 +43,24 @@ class MarketFactorDataProviderPitTest {
             "adjusted", String.class, KLineBar.class, LocalDate.class, String.class);
         adjusted.setAccessible(true);
         return (Double) adjusted.invoke(p, code, bar, asOf, "close");
+    }
+
+    @Test
+    void fundamentalAsOfUsesObservedDateNotLatestRevision() {
+        var reportDate = LocalDate.of(2026, 3, 31);
+        var oldRev = new FinDataEntity("600519", reportDate, LocalDate.of(2026, 4, 20),
+            null, null, new BigDecimal("10"), null, null, null, null, null, null,
+            null, null, null, null, null, LocalDate.of(2026, 4, 20),
+            LocalDate.of(2026, 4, 20));
+        var correction = new FinDataEntity("600519", reportDate, LocalDate.of(2026, 4, 20),
+            null, null, new BigDecimal("20"), null, null, null, null, null, null,
+            null, null, null, null, null, LocalDate.of(2026, 4, 20),
+            LocalDate.of(2026, 5, 20));
+        assertEquals(10, MarketFactorDataProvider.latestVisibleFundamental(
+            List.of(correction, oldRev), LocalDate.of(2026, 5, 1)).roe().intValue(),
+            "before observed_date, a correction must not be visible");
+        assertEquals(20, MarketFactorDataProvider.latestVisibleFundamental(
+            List.of(correction, oldRev), LocalDate.of(2026, 5, 20)).roe().intValue());
     }
 
     @Test

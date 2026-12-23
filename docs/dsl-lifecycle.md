@@ -113,7 +113,7 @@ deleted ──purge──▶ purged
 
 | 转换 | 前置条件 | 审批 |
 |---|---|---|
-| draft → validated | `factor_validate` 成功且覆盖率 ≥ `factor.validation.minCoverage`（默认 0.6） | 无（校验本身可能 ASK） |
+| draft → validated | `POST /api/factors/{id}/validate`（`FactorDslValidationService.validateAndMark`）在样本上校验；`valid=true` 且覆盖率 ≥ 60% 才晋升 | 无（管理面已走 AdminAuth） |
 | validated → published | 用户确认；记录校验报告/字段版本 | 必须 ASK |
 | published → deprecated | 填写原因；可指定 replacement | 必须 ASK |
 | deprecated → published | 重新校验通过 | 必须 ASK |
@@ -380,6 +380,7 @@ factor_purge       # admin-only
   create 校验 name 1-80/description≤500/tags≤10 且每个 1-32）：
   `GET /api/factors?status&tag&limit`、`GET /api/factors/{id}?version=`、
   `POST /api/factors`（201）、`GET /api/factors/{id}/usage`（404 不存在）、
+  `POST /api/factors/{id}/validate`（写侧样本校验并 draft→validated）、
   `POST /api/factors/{id}/{publish|deprecate|restore|disable|retire}`、
   `DELETE /api/factors/{id}/draft`、`GET /api/factors/purge/preview`、
   `POST /api/factors/purge` 与 `POST /api/factors/gc`（body 必须显式 boolean dryRun，
@@ -391,8 +392,10 @@ factor_purge       # admin-only
 
 - 未实现备份流程（docs 中“备份完成”仅作为未来 purge 前置审批语义记录；当前 purge 不生成备份）、
   `archive/` 目录归档、`locks/` per-id 文件锁（仍用进程内 synchronized，单实例部署假设）。
-- HTTP `/api/factors/{id}/versions` 与 `/api/factors/{id}/validate` 不在 E5c-3 范围（列表用
-  `GET /api/factors`，校验仍走 `factor_validate` 工具/服务）。
+- HTTP `/api/factors/{id}/versions` 尚未实现；同一 id 的 `factor_create` 目前返回 `CONFLICT`，不能创建新版本。
+- `POST /api/factors/{id}/validate` 已补充为写侧: 对 draft 做样本校验，`valid=true` 且覆盖率 ≥60% 才 `markValidated`；
+  `factor_validate` 工具本身仍是只读。validationId 目前只记录在 artifact 上，报告随响应返回，尚未按 `<validationId>.json` 落盘。
+- 当前 `factor_create` 的旧 id 冲突行为以实现为准（不会自动创建 v2）；版本迭代需先实现版本创建入口。
 - factor-panel 引用登记为 historical provenance（`factor-panel / panel:<runId>`），面板清理/裁剪
   后仍保留，用于追溯不阻塞 purge；backtest-run 同为 historical。
 - usage 写入失败 fail-closed（恢复快照并抛异常）；profile store 在其上做文件回滚并抛出可观测异常。

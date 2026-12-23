@@ -185,12 +185,13 @@ public final class DiagnosisModule implements ModuleEx {
         // 不装 BacktestModule 的最小组合（RuntimeHookOrderingTest）里可不出现，缺它
         // 时降级为带 flag 的空证据包，不让诊断层启动失败。
         b.bind(com.jujin.harness.app.diagnosis.AnalysisEvidenceService.class).to(c -> {
-            try {
-                return new com.jujin.harness.app.diagnosis.AnalysisEvidenceService(
-                    c.get(com.jujin.harness.strategy.BatchScoreEngine.class));
-            } catch (RuntimeException missingScoreEngine) {
-                return new com.jujin.harness.app.diagnosis.AnalysisEvidenceService(null);
-            }
+            com.jujin.harness.strategy.BatchScoreEngine scorer = null;
+            try { scorer = c.get(com.jujin.harness.strategy.BatchScoreEngine.class); }
+            catch (RuntimeException missingScoreEngine) { /* degraded pack is flagged below */ }
+            com.jujin.freeway.db.Database db = null;
+            try { db = c.get(com.jujin.freeway.db.Database.class); }
+            catch (RuntimeException missingDatabase) { /* no freshness oracle in minimal subset */ }
+            return new com.jujin.harness.app.diagnosis.AnalysisEvidenceService(scorer, db);
         });
         // 诊断执行流水线（指纹→缓存→守卫→分派→落账本 的唯一实现）
         b.bind(com.jujin.harness.app.diagnosis.DiagnosisRunService.class)
