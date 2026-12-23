@@ -186,9 +186,6 @@ public final class DiagnosisHandlers {
                             use -> listener.onEvent(new DiagnosisEvent("tool", "running",
                                 use.tool(), use.argsSummary() != null ? use.argsSummary() : "",
                                 0, java.util.Map.of("elapsedMs", String.valueOf(use.elapsedMs()))))));
-                        // result 事件发射在 handler（PmLoopDiagnosis 内部只发 done）——
-                        // 收口时曾误删，导致 quick SSE 无 result（TUI/面板空白）
-                        listener.onEvent(DiagnosisEvent.result(outcome.result()));
                     } else {
                         runService.run(new DiagnosisRunService.Request(Market.CN, code, style, mode,
                             account, listener, attachText, false));
