@@ -93,6 +93,29 @@ class TencentHostRotationTest {
     }
 
     @Test
+    void historicalToDropsBarsOutsideRequestedWindow() {
+        client.setHostCallForTests(url -> new TencentKLineClient.HostResponse(200,
+            body("qfqday", "2024-12-18", "1559.00")));
+
+        assertTrue(client.fetchQfq("600519", from(), to()).isEmpty(),
+            "首屏不带日期也要在返回前按 to 过滤，不能把请求窗口后的数据交给调用方");
+    }
+
+    @Test
+    void klineUsesTencentNewfqklineEndpoint() {
+        String[] seen = new String[1];
+        client.setHostCallForTests(url -> {
+            seen[0] = url;
+            return new TencentKLineClient.HostResponse(200,
+                body("qfqday", "2024-11-18", "1559.00"));
+        });
+
+        assertEquals(1, client.fetchQfq("600519", from(), to()).size());
+        assertNotNull(seen[0]);
+        assertTrue(seen[0].contains("/appstock/app/newfqkline/get"), seen[0]);
+    }
+
+    @Test
     void http501IsHostLevelNotGlobalCircuitBreak() {
         client.setHostCallForTests(url -> {
             count(url);

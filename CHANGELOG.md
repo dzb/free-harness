@@ -1,5 +1,12 @@
 # 变更日志
 
+## Unreleased — 腾讯行情 live 测试与分钟入口修复
+
+- `TencentKLineClient` 返回结果按请求的 `[from, to]` 过滤（首屏不带日期，盘中/历史 `to` 曾把窗口后的最新数据交给调用方）；新增范围边界回归。
+- `TencentMinuteClient` 分钟线入口顺序改为 `ifzq.gtimg.cn` → `proxy.finance.qq.com/ifzqgtimg` → `web.ifzq.gtimg.cn`：`web.ifzq` 的 `mkline` 当前 301 到 NXDOMAIN 的 `web3.ifzq.gtimg.cn`，先走可用镜像、保留末位兜底并共享冷却台账。
+- `TencentKLineClient` 日/周/月 K 线路径从旧 `fqkline/get` 迁到 `newfqkline/get`：三入口结构/数值实测一致，避开旧接口间歇 501 与「缓存历史 + 当天实时价」拼接问题；`start` 被新接口忽略，分页改由 `end` 回退并保留 `[from,to]` 过滤。
+- `TencentKLineClientTest` 的 raw/qfq 锚点断言改用上一完整交易日，避免盘中两次请求间价格跳动造成 live flake。
+
 ## 0.1.15 — 2026-12-23
 
 - 修复分析层按需导出状态竞态：`lastSuccessAt` / `lastFailureAt` 在 job 进入终态前发布，避免 `status()` 看到 `state=succeeded` 但 `lastSuccessAt=null` 的撕裂快照；补充 40 轮时序回归。

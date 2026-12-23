@@ -91,9 +91,17 @@ class TencentMinuteClientTest {
 
         assertEquals(2, bars.size());
         assertEquals(2, calls.get());
-        assertTrue(urls.get(0).startsWith(TencentKLineClient.HOSTS.get(0)));
-        assertTrue(urls.get(1).startsWith(TencentKLineClient.HOSTS.get(1)));
-        assertNotNull(TencentKLineClient.hostDownUntil(TencentKLineClient.HOSTS.get(0)));
+        assertTrue(urls.get(0).startsWith(TencentMinuteClient.HOSTS.get(0)));
+        assertTrue(urls.get(1).startsWith(TencentMinuteClient.HOSTS.get(1)));
+        assertNotNull(TencentKLineClient.hostDownUntil(TencentMinuteClient.HOSTS.get(0)));
+    }
+
+    @Test
+    void knownRedirectingHostIsLastForMinute() {
+        assertEquals(List.of(
+            "https://ifzq.gtimg.cn",
+            "https://proxy.finance.qq.com/ifzqgtimg",
+            "https://web.ifzq.gtimg.cn"), TencentMinuteClient.HOSTS);
     }
 
     @Test

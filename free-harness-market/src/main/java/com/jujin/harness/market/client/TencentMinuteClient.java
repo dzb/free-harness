@@ -39,6 +39,17 @@ public final class TencentMinuteClient implements MinuteSource {
     private static final Logger LOG = LoggerFactory.getLogger(TencentMinuteClient.class);
     private static final String MKLINE_PATH = "/appstock/app/kline/mkline";
 
+    /**
+     * 分钟线专用入口顺序。2026-12-23 实测：web.ifzq.gtimg.cn 的 mkline 返回
+     * 301 → web3.ifzq.gtimg.cn（该域名 NXDOMAIN）；另两个镜像仍直接 200。
+     * 先走可用镜像，保留 web 作为末位兜底（等上游修好重定向后无需再改）。
+     * 冷却台账仍与日线共用（同一组网关，风控不分开算）。
+     */
+    static final List<String> HOSTS = List.of(
+        "https://ifzq.gtimg.cn",
+        "https://proxy.finance.qq.com/ifzqgtimg",
+        "https://web.ifzq.gtimg.cn");
+
     /** 腾讯服务端单次上限（实测 640；传更大值仍被截到 640）。 */
     public static final int MAX_COUNT = 640;
 
@@ -104,7 +115,7 @@ public final class TencentMinuteClient implements MinuteSource {
             throw new IOException("腾讯三个入口均不可用（冷却/熔断中）");
         }
         var errors = new ArrayList<String>();
-        for (String host : TencentKLineClient.HOSTS) {
+        for (String host : HOSTS) {
             Long downUntil = TencentKLineClient.hostDownUntil(host);
             long now = TencentKLineClient.clockNowMs();
             if (downUntil != null && now < downUntil) {
