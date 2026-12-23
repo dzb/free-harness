@@ -3,7 +3,9 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
-## Unreleased — 目录布局收敛：HOME 固定 / APP_DIR 探测 / DATA_DIR 可配
+## 0.1.14 — 2026-12-23
+
+### 目录布局收敛：HOME 固定 / APP_DIR 探测 / DATA_DIR 可配
 
 - **DataLayout 重写（去掉 XDG 双轨）**：`HOME` 固定 `~/.free-harness`（用户级全部目录 + config/logs/runtime，不可配置）；`APP_DIR` 探测（部署态=jar 安装根；开发态=仓库主根，git worktree 解析 `.git` 文件 `gitdir:` 指回主仓库根，共用主仓 `data/`）；`DATA_DIR` = `-Dharness.data.dir` > `HARNESS_DATA_DIR` > `<APP_DIR>/data`，就是市场类数据目录本体（market.db 直接在里面）。删除 `LayoutMode`（legacy/xdg）、`XDG_*` 变量读取、`HARNESS_APP_DIR`/`HARNESS_CONFIG_DIR`/`HARNESS_LOG_DIR`/`HARNESS_RUNTIME_DIR` 及 `ephemeralDir`（`http.port`/`app.pid` 归 `HOME/runtime`）；不可写报错按平台给出路（Windows 不再提示 `chown`，改提示 `HARNESS_DATA_DIR`）。
 - **一次性收编 `LayoutMigration`**（AgentApp 启动最早执行、幂等、不覆盖）：① 旧 `HARNESS_DATA_DIR` 语义（旧用户根：`data/market.db` + `accounts/` 等）拆成 HOME + DATA_DIR；② 旧 XDG 布局（`~/.local/share/free-harness` + `~/.config/free-harness` + `~/.local/state/free-harness/logs`）→ HOME（仅 HOME 不存在/为空）；③ 旧 `<HOME>/data` 数据池 → DATA_DIR。跨盘自动复制临时目录改名。
@@ -11,6 +13,7 @@
 - **脚本/文档同步**：`dist/bin/{free,start,stop}.sh`、`dist/setup.sh`、`scripts/harness_layout.py`（新三段模型 + worktree 解析）、`scripts/smoke-boot.sh`、`scripts/ablation_runner.py`、`post-backfill.sh`、`sync-adjustment-factors.sh`、`validate_distribution_proxy.py`；STORAGE/AGENTS/configuration/README/SECURITY/dist README/naming-conventions 等。
 - **审计收尾**：`-Dharness.home` 沙箱不再触发真实 `user.home` 的旧 XDG 自动收编（避免测试把本机 `~/.local/share/free-harness` 搬进 `@TempDir`）；旧用户根拆分 / 旧 HOME 数据池迁移即使 `market.db` 已搬走后仍继续收编残余，部分失败可幂等续跑；移除 app 测试中已删除的 `harness.{config,runtime,log,app}.dir` 沙箱残留。
 - **测试**：测试沙箱 sysprop 统一为 `harness.home`（HOME）+ `harness.data.dir`（DATA_DIR）；重写 `DataLayoutTest`，新增 `LayoutMigrationTest`。修两处 Windows 兼容：`ProcessBuilder.environment()` 的 PATH key 大小写（继承 `"Path"` 时 `put("PATH")` 无效）与 `System.getenv().getOrDefault("PATH")` 返回 null；`ProcessCommandRunnerTest` 在 Windows 改用 `cmd.exe /c ping` 代替 Unix `sleep`。
+
 ## 0.1.13 — 2026-12-22
 
 - 分析层自动化与 stale 指纹补强：按需预热 + Python 运行时自举；`analytics_source_revision` 触发器把源表修订号纳入 sourceFingerprint，补同日覆盖等 in-place 写入盲区。

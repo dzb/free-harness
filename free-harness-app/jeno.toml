@@ -1,6 +1,6 @@
 [project]
 name = "free-harness-app"
-version = "0.1.13"
+version = "0.1.14"
 main = "com.jujin.harness.app.AgentApp"
 
 [java]
@@ -13,13 +13,13 @@ max-depth = 8
 url = "../vendor"
 
 [deps]
-"free-harness-infra" = "vendor:0.1.13"
-"free-harness-kernel" = "vendor:0.1.13"
-"free-harness-agent" = "vendor:0.1.13"
-"free-harness-market" = "vendor:0.1.13"
-"free-harness-strategy" = "vendor:0.1.13"
-"free-harness-diagnosis" = "vendor:0.1.13"
-"free-harness-backtest" = "vendor:0.1.13"
+"free-harness-infra" = "vendor:0.1.14"
+"free-harness-kernel" = "vendor:0.1.14"
+"free-harness-agent" = "vendor:0.1.14"
+"free-harness-market" = "vendor:0.1.14"
+"free-harness-strategy" = "vendor:0.1.14"
+"free-harness-diagnosis" = "vendor:0.1.14"
+"free-harness-backtest" = "vendor:0.1.14"
 "freeway-ioc" = "https://dzb.github.io/freeway/@2.0.2"
 "freeway-http" = "https://dzb.github.io/freeway/@2.0.2"
 "freeway-commons" = "https://dzb.github.io/freeway/@2.0.2"
@@ -35,6 +35,6 @@ url = "../vendor"
 "org.jline:jline" = "3.26.3"
 
 [deps-dev]
-"free-harness-testkit" = "vendor:0.1.13"
+"free-harness-testkit" = "vendor:0.1.14"
 "org.junit.jupiter:junit-jupiter" = "6.1.3"
 "org.junit.platform:junit-platform-launcher" = "6.1.3"
