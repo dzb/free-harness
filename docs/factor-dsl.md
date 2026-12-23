@@ -404,6 +404,18 @@ version   = 从 1 开始的整数
     "mean": 50.2,
     "std": 18.7
   },
+  "evidence": {
+    "level": "descriptive",
+    "sufficientForResearch": true,
+    "yearStability": [
+      {"year": "2025", "dates": 40, "codes": 50, "rows": 1980,
+       "coverage": 0.973, "mean": 50.2, "std": 18.7}
+    ],
+    "rankPersistence1d": 0.81,
+    "caveats": [
+      "仅样本内描述统计：尚未计算远期收益 IC、分层收益、换手与样本外验证，不代表因子有效"
+    ]
+  },
   "preview": [
     {"code": "600519", "date": "2025-01-02", "value": 63.4}
   ],
@@ -414,6 +426,13 @@ version   = 从 1 开始的整数
 }
 ```
 
+`evidence` 是只读描述性证据：`yearStability` 按年给出样本/覆盖率/均值/标准差；
+`rankPersistence1d` 是相邻交易日截面的 Spearman 秩相关均值（≥20 个共同代码才计算）。
+`sufficientForResearch` 仅为经验门槛（覆盖率≥60%、≥60 个交易日、≥20 个代码），
+**不等于预测有效**。当前没有计算 forward-return IC、分层收益、换手或样本外验证，
+`caveats` 会明确写出；不要把 `valid=true` 当成立即发布/回测有效的结论。
+
+校验失败但已成功执行（例如样本无数据）：
 校验失败但已成功执行（例如样本无数据）：
 
 ```json

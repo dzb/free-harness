@@ -28,9 +28,13 @@ class FactorLabAbilityContractTest {
     private static final class Fake implements FactorDataProvider {
         final List<String> codes = new ArrayList<>();
         final boolean touchFails;
+        final List<String> dates;
 
-        Fake(boolean touchFails) {
+        Fake(boolean touchFails) { this(touchFails, List.of(DATE)); }
+
+        Fake(boolean touchFails, List<String> dates) {
             this.touchFails = touchFails;
+            this.dates = dates;
             for (int i = 0; i < 25; i++) codes.add("c" + i);
         }
 
@@ -40,7 +44,7 @@ class FactorLabAbilityContractTest {
 
         @Override public List<String> tradingDates(String start, String end) {
             guard();
-            return List.of(DATE);
+            return dates;
         }
         @Override public List<String> universeCodes(int limit) {
             guard();
@@ -130,6 +134,28 @@ class FactorLabAbilityContractTest {
         assertTrue(body.getObject("summary").getDouble("coverage") > 0,
             body.getObject("summary").toString());
         assertNotNull(body.getObject("stats"));
+        var evidence = body.getObject("evidence");
+        assertNotNull(evidence, "validate must expose descriptive evidence");
+        assertEquals("descriptive", evidence.getString("level"));
+        assertTrue(evidence.getArray("yearStability").size() > 0);
+        assertTrue(evidence.getArray("caveats").size() > 0);
+        assertFalse(evidence.getBoolean("sufficientForResearch"),
+            "one date + 25 codes is insufficient for research conclusions");
+    }
+
+    @Test
+    void validateEvidenceComputesRankPersistenceAcrossDates() {
+        var registry = new FactorDslRegistry(dir);
+        var validation = new FactorDslValidationService(registry,
+            new Fake(false, List.of("2026-12-01", "2026-12-02")));
+        var report = validation.validate("factor x { value: close; }", null, null,
+            "2026-12-01", "2026-12-02", null, null, null);
+        assertEquals(true, report.get("valid"));
+        @SuppressWarnings("unchecked")
+        var evidence = (Map<String, Object>) report.get("evidence");
+        assertNotNull(evidence);
+        assertEquals(1.0, ((Double) evidence.get("rankPersistence1d")), 1e-9,
+            "identical cross-sectional order on both dates → rank persistence 1");
     }
 
     @Test

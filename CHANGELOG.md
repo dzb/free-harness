@@ -7,6 +7,7 @@
 - 无评分器/无分析层/低覆盖时降级为带 flag 的空包，不阻断诊断；新增证据包纯函数、序列化与报告回归测试。详见 `docs/analysis-evidence.md`。
 - 新增 `DiagnosisReportV2`（`diagnosis-report-v2`）：把 key_factor/invalidation/confidence_basis/assumptions 作为 `claims[]` 绑定 `evidence:<snapshotId>`，附 dataQuality 计数；`GET /api/analysis/{code}/report?format=json|v2` 可返回结构化档案。当前为快照级引用。
 - P1 横截面（首项）：`AnalysisEvidencePack.crossSection` 用 DuckDB 的最近 30 交易日收盘价 + PIT 行业快照，计算个股 5/20 日收益、全市场/同行业 20 日收益分位、市态中位数/上涨占比/P90-P10；样本不足显式 flag，不伪造分位。
+- P1 因子校验证据：`factor_validate` 报告新增 `evidence`（descriptive）：按年稳定性、相邻日 rank persistence（Spearman）、research 充分性经验判断与「尚无 forward-return IC/分层收益/样本外验证」caveats，避免把 `valid=true` 当成预测有效。
 
 ## Unreleased — 腾讯行情 live 测试与分钟入口修复
 
