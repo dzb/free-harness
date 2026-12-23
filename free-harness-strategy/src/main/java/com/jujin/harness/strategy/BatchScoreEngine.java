@@ -147,11 +147,6 @@ public final class BatchScoreEngine {
         return results;
     }
 
-    /** 与批量回测面板同口径：VALUE/AIGU 剔除北交所，MOMENTUM/GARP 保留。 */
-    static boolean excludesBse(ScoringProfile def) {
-        return def == ScoringProfile.VALUE || def == ScoringProfile.AIGU;
-    }
-
     /** VALUE 同行估值调整 — 与 BatchFactorPipeline 同口径，供单测直接验证。 */
     static List<StockScore> normalizeValueScores(List<StockScore> scores,
                                                   java.util.function.Function<String, List<String>> tagFn) {

@@ -10,7 +10,6 @@
 
 编号只用于追踪，不是执行顺序；每项按触发条件决定是否进入下一轮。
 
-- **KD-04 (P2) 策略装配/评分门禁重复** — StrategyPlugin.create 死接缝，三个宿主按 id 猜参数，gates/asset class 在串行、批量、引擎各硬编码一份。触发：新增第 6 个策略插件或修改评分能力位前。退出：唯一 StrategyScoringPolicy/Assembly 构建入口。
 - **KD-06 (P2) 巨型类拆分** — ChatAgent / SchedulerModule / ScoringSignalProvider 等；多职责和长构造器让接缝随依赖增长。触发：在这些文件加功能前先抽一个可单测协作者（ScoreCacheStore / ChatDiagnosisCommands / SchedulerTasks 等），不做为拆而拆的全量重构。
 - **KD-07 (P2) 鉴权未路由级声明** — auth 在 handler 手写 3 种语义，全局 ApiAuthFilter 仍兜底。触发：权限语义/路由前缀变更前。退出：Route 级 auth metadata + 单 filter 统一执行，覆盖所有写路由测试。
 - **KD-08 (P2) kernel/market 配置单源** — CollectSettings 仍在 kernel；@Symbol 默认值与常量两份；LLM 默认模型与版本/toolchain 标记多处字面量。触发：增采集源或改默认值时。退出：配置常量与注入默认单源，版本 bump 用脚本。
@@ -20,6 +19,7 @@
 
 ## 已清记录（2026-12-23 P2 进行中）
 
+- **KD-04 策略装配/评分门禁重复**：`StrategyScoringPolicy` 由 `TradingStrategy` 能力位构造（profile 兼容工厂仅给旧调用/测试）；`ScoringSignalProvider`、`BatchFactorPipeline`、`BatchScoreEngine` 共用同一 policy，删除 profile-specific gate/BSE/标准化分支；`BatchDiagnosisService` 经插件 registry 取 policy。`StrategyPlanFactory` 统一策略构造/评分源/组合/override/custom scoring/warmPanels，`BacktestRunService`、`ParameterCalibrationService`、`SchedulerModule` 及 `StrategyProvider.create` 共用，宿主不再按 `value`/id 猜参数。
 - **KD-05 StockScore DTO 与未知策略语义**：新增 `StockScoreCodec` 单字段表 + strict 解码，JSONL 与 analytics `ScoreCacheEntry` 共用；`StockScore.toJson/fromJson` 委托 codec；`ScoringProfile.require` 在 `StockScore.compositeFor` 与评分入口 fail-fast，不再把未知 profile 静默当 VALUE。
 
 ## 已清记录（2026-12-23 P1 收尾）

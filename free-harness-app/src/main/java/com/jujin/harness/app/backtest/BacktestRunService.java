@@ -335,7 +335,6 @@ public final class BacktestRunService {
             ? strategyId
             : canonicalStrategyId(strategyId,
                 plugins.stream().map(pl -> pl.id()).toList());
-        boolean valueStrategy = "value".equals(canonical);
         LocalDate start = LocalDate.parse(str(p, "start", "2025-01-01"));
         LocalDate end = LocalDate.parse(str(p, "end", com.jujin.harness.market.TimeUtils.nowCn().toString()));
         double capital = dbl(p, "capital", 1_000_000);
@@ -344,54 +343,17 @@ public final class BacktestRunService {
         if (maxDrawdownPct > 1) maxDrawdownPct /= 100.0; // 允许传 20 表示 20%
         validateFactorCoverage(start, warmupDays);
 
-        // 策略构造收敛到插件: 宿主只按规范 id 取插件, 不直接 new 具体策略
         var descriptor = (StrategyProvider) registry.require(canonical);
-        var tradingStrategy = descriptor.createStrategy();
-        if (tradingStrategy instanceof com.jujin.harness.strategy.momentum.MomentumStrategy ms) {
-            ms.withTrailingStop(intV(p, "trailingStop", 1) != 0)
-                .withReentryConfirmTradingDays(intV(p, "reentryConfirmDays", 0))
-                .withBearExitConfirmTradingDays(intV(p, "bearExitConfirmDays", 3));
-        }
-
         var config = new BacktestConfig(start, end, capital, descriptor.benchmarkCode(),
             warmupDays, maxDrawdownPct);
-        // 插件声明自己的 heldDailyScoring 默认（value/aigu/aigu2=false，动量/成长=true）；
-        // 宿主只在请求显式给出时覆盖，避免把插件默认悄悄改成另一种行为。
-        Integer explicitHeld = intOrNull(p, "heldDailyScoring");
-        var provider = descriptor.createScoringProvider(tradingStrategy);
-        if (resolved != null) {
-            if (customScorer == null || customPanelStore == null) {
-                throw new IllegalArgumentException(
-                    "自定义画像评分依赖未配置（scorer/panels）: profileId=" + resolved.profile().id());
-            }
-            provider = provider.withCustomScoring(resolved.profile(), customScorer,
-                customPanelStore, resolved.params());
-        }
-        if (explicitHeld != null) provider.withHeldDailyScoring(explicitHeld != 0);
-        provider.withCounterStrikeBuyBack(!valueStrategy);
-        // Default comes from TradingStrategy.weeklyTrendConfirm() (momentum only);
-        // only an explicit request knob may override it. Do not guess by strategy id.
-        Integer explicitWeekly = intOrNull(p, "weeklyTrendConfirm");
-        if (explicitWeekly != null) provider.withWeeklyTrendConfirm(explicitWeekly != 0);
-        // 单策略回测此前逐日 ensurePanel，重载 400 日全市场；改为回测前滚动批量预构建。
-        // 面板未启用时 no-op，仍走原实时路径。
-        provider.warmPanels(config.startDate(), config.endDate());
-        var base = descriptor.pyramid();
-        var pyramid = new BacktestPortfolio.PyramidParams(
-            intV(p, "baseLots", base.baseLots()),
-            dbl(p, "addProfit", base.addProfitPct()),
-            intV(p, "addInterval", base.addIntervalDays()),
-            intV(p, "addMax", base.addMax()),
-            dbl(p, "firstAddPct", base.firstAddPct()),
-            dbl(p, "stopLoss", base.stopLossPct()),
-            dbl(p, "trailing", base.trailingPct()),
-            dbl(p, "trailingExit", base.trailingExitPct()),
-            dbl(p, "fullExitBelow", base.trailingFullExitBelowPct()),
-            dbl(p, "wideStop", base.wideStopLossPct()));
-        var portfolio = new BacktestPortfolio(config.initialCapital(),
-            descriptor.singleMaxPct() / 100.0,
-            descriptor.cashBufferPct() / 100.0,
-            valueStrategy, null, pyramid);
+        var plan = com.jujin.harness.strategy.plugin.StrategyPlanFactory.build(descriptor, config,
+            new com.jujin.harness.strategy.plugin.StrategyPlanOptions(p,
+                resolved != null ? resolved.profile() : null,
+                resolved != null ? customScorer : null,
+                resolved != null ? customPanelStore : null,
+                resolved != null ? resolved.params() : java.util.Map.of(), true));
+        var provider = plan.signalProvider();
+        var portfolio = plan.portfolio();
         BacktestResult result = engine.runPipelined(config, provider, marketData, portfolio, eventBus);
         if (universe != null) {
             result = result.withUniverseCoverage(

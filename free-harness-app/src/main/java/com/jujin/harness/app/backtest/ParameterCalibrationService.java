@@ -284,19 +284,13 @@ public final class ParameterCalibrationService {
     private BacktestResult runOnce(String strategyId, String start, String end,
                                    double capital, double maxDrawdownPct) throws Exception {
         String canonical = BacktestRunService.canonicalStrategyId(strategyId, registry);
-        boolean valueStrategy = "value".equals(canonical);
         var descriptor = (StrategyProvider) registry.require(canonical);
-        var tradingStrategy = descriptor.createStrategy();
         var config = new BacktestConfig(LocalDate.parse(start), LocalDate.parse(end),
             capital, descriptor.benchmarkCode(), 0, maxDrawdownPct);
-        // 与 BacktestRunService 同口径：heldDailyScoring 由插件声明，标定不得强制覆盖。
-        var provider = descriptor.createScoringProvider(tradingStrategy)
-            .withCounterStrikeBuyBack(!valueStrategy);
-        // weeklyTrendConfirm default follows the strategy capability; do not force it by id.
-        var portfolio = new BacktestPortfolio(config.initialCapital(),
-            descriptor.singleMaxPct() / 100.0,
-            descriptor.cashBufferPct() / 100.0,
-            valueStrategy, null, descriptor.pyramid());
+        var plan = com.jujin.harness.strategy.plugin.StrategyPlanFactory.build(descriptor, config,
+            com.jujin.harness.strategy.plugin.StrategyPlanOptions.defaults());
+        var provider = plan.signalProvider();
+        var portfolio = plan.portfolio();
         var result = engine.runPipelined(config, provider, marketData, portfolio, eventBus);
         if (universeHistory != null && result != null) {
             result = result.withUniverseCoverage(universeHistory.coverage(

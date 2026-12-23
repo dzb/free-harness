@@ -42,12 +42,7 @@ public interface StrategyProvider extends StrategyPlugin {
     /** 标准评分回测计划: 策略 + 评分信号源 + 组合风控(含金字塔参数)。 */
     @Override
     default BacktestAssembly create(BacktestConfig config, MarketDataAccess marketData) {
-        var strategy = createStrategy();
-        var provider = createScoringProvider(strategy);
-        var portfolio = new BacktestPortfolio(config.initialCapital(),
-            singleMaxPct() / 100.0,
-            cashBufferPct() / 100.0,
-            contrarian(), null, pyramid());
-        return new BacktestAssembly(provider, portfolio);
+        var plan = StrategyPlanFactory.build(this, config, StrategyPlanOptions.defaults());
+        return new BacktestAssembly(plan.signalProvider(), plan.portfolio());
     }
 }

@@ -770,7 +770,6 @@ public final class SchedulerModule implements ModuleEx {
 
         // 策略构造/默认参数收敛到插件; 宿主只依赖 StrategyProvider
         var descriptor = (StrategyProvider) registry.require("momentum");
-        var tradingStrategy = descriptor.createStrategy();
         double maxDrawdown = com.jujin.harness.market.CalibrationSettings.num(
             "backtest.maxDrawdownPct",
             com.jujin.harness.backtest.engine.BacktestConfig.DEFAULT_MAX_DRAWDOWN_PCT);
@@ -780,12 +779,10 @@ public final class SchedulerModule implements ModuleEx {
             java.time.LocalDate.of(2025, 1, 1),
             java.time.LocalDate.of(2026, 7, 24),
             1_000_000, descriptor.benchmarkCode(), 0, maxDrawdown);
-        var provider = descriptor.createScoringProvider(tradingStrategy);
-        var portfolio = new BacktestPortfolio(config.initialCapital(),
-            descriptor.singleMaxPct() / 100.0,
-            descriptor.cashBufferPct() / 100.0,
-            false, null,
-            descriptor.pyramid());
+        var plan = com.jujin.harness.strategy.plugin.StrategyPlanFactory.build(descriptor, config,
+            com.jujin.harness.strategy.plugin.StrategyPlanOptions.defaults());
+        var provider = plan.signalProvider();
+        var portfolio = plan.portfolio();
         try {
             var result = engine.runPipelined(config, provider, marketData, portfolio, null);
             var fundStore = c.get(com.jujin.harness.market.store.FundamentalsStore.class);
