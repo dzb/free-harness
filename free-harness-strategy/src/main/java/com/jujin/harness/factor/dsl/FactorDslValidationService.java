@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * 因子 DSL 校验服务：解析/静态检查 → 样本求值 → 覆盖率和分布。
@@ -177,6 +178,7 @@ public final class FactorDslValidationService {
         summary.put("normalize", parsed.normalize());
         report.put("summary", summary);
         report.put("stats", stats(all));
+        report.put("evidence", evidence(values, dates, validCodes.size(), coverage));
         flat.sort(Comparator.comparing((Map.Entry<Double, String[]> x) -> x.getValue()[1])
             .thenComparing(x -> x.getValue()[0]));
         var preview = new ArrayList<Map<String, Object>>();
@@ -199,6 +201,104 @@ public final class FactorDslValidationService {
         report.put("errors", List.of());
         // factor_validate 只读：不改变任何注册表状态（validated 由后续显式操作产生）。
         return report;
+    }
+
+    /** Descriptive evidence only: yearly stability, cross-sectional rank persistence, explicit caveats. */
+    private static Map<String, Object> evidence(Map<String, Map<String, Double>> values,
+                                                 List<String> dates, int codes, double coverage) {
+        var out = new LinkedHashMap<String, Object>();
+        out.put("level", "descriptive");
+        boolean sufficient = coverage >= MIN_VALIDATE_COVERAGE && dates.size() >= 60 && codes >= 20;
+        out.put("sufficientForResearch", sufficient);
+        var years = new TreeMap<String, List<String>>();
+        for (var d : dates) {
+            String year = d != null && d.length() >= 4 ? d.substring(0, 4) : "unknown";
+            years.computeIfAbsent(year, k -> new ArrayList<>()).add(d);
+        }
+        var yearRows = new ArrayList<Map<String, Object>>();
+        for (var e : years.entrySet()) {
+            var all = new ArrayList<Double>();
+            int nonNull = 0;
+            for (var d : e.getValue()) {
+                var m = values.get(d);
+                if (m == null) continue;
+                nonNull += m.size();
+                all.addAll(m.values());
+            }
+            int slots = e.getValue().size() * codes;
+            var row = new LinkedHashMap<String, Object>();
+            row.put("year", e.getKey());
+            row.put("dates", e.getValue().size());
+            row.put("codes", codes);
+            row.put("rows", nonNull);
+            row.put("coverage", Math.round((slots == 0 ? 0 : (double) nonNull / slots) * 10000) / 10000.0);
+            if (!all.isEmpty()) {
+                double mean = all.stream().mapToDouble(Double::doubleValue).average().orElse(0);
+                double var = all.size() < 2 ? 0 : all.stream()
+                    .mapToDouble(v -> (v - mean) * (v - mean)).sum() / (all.size() - 1);
+                row.put("mean", round(mean));
+                row.put("std", round(Math.sqrt(var)));
+            }
+            yearRows.add(row);
+        }
+        out.put("yearStability", yearRows);
+        Double persistence = rankPersistence(values, dates);
+        if (persistence != null) out.put("rankPersistence1d", persistence);
+        var caveats = new ArrayList<String>();
+        caveats.add("仅样本内描述统计：尚未计算远期收益 IC、分层收益、换手与样本外验证，不代表因子有效");
+        if (!sufficient) caveats.add("样本量/覆盖率不足，结论不稳定");
+        out.put("caveats", caveats);
+        return out;
+    }
+
+    /** Mean lag-1 cross-sectional Spearman rank correlation of the factor with itself. */
+    private static Double rankPersistence(Map<String, Map<String, Double>> values, List<String> dates) {
+        var sortedDates = new ArrayList<>(dates);
+        java.util.Collections.sort(sortedDates);
+        double sum = 0;
+        int n = 0;
+        for (int i = 1; i < sortedDates.size(); i++) {
+            var a = values.get(sortedDates.get(i - 1));
+            var b = values.get(sortedDates.get(i));
+            if (a == null || b == null) continue;
+            double r = spearman(a, b);
+            if (!Double.isNaN(r)) { sum += r; n++; }
+        }
+        return n == 0 ? null : round(sum / n);
+    }
+
+    private static double spearman(Map<String, Double> a, Map<String, Double> b) {
+        var keys = new ArrayList<String>();
+        for (var k : a.keySet()) if (b.containsKey(k) && a.get(k) != null && b.get(k) != null) keys.add(k);
+        if (keys.size() < 20) return Double.NaN;
+        var ra = ranks(a, keys);
+        var rb = ranks(b, keys);
+        double ma = 0, mb = 0;
+        for (int i = 0; i < keys.size(); i++) { ma += ra[i]; mb += rb[i]; }
+        ma /= keys.size(); mb /= keys.size();
+        double num = 0, da = 0, db = 0;
+        for (int i = 0; i < keys.size(); i++) {
+            double x = ra[i] - ma, y = rb[i] - mb;
+            num += x * y; da += x * x; db += y * y;
+        }
+        if (da == 0 || db == 0) return Double.NaN;
+        return num / Math.sqrt(da * db);
+    }
+
+    private static double[] ranks(Map<String, Double> m, List<String> keys) {
+        var order = new ArrayList<>(keys);
+        order.sort(Comparator.comparingDouble((String k) -> m.get(k)));
+        var out = new double[keys.size()];
+        int i = 0;
+        while (i < order.size()) {
+            int j = i;
+            while (j + 1 < order.size() && Double.compare(m.get(order.get(j + 1)),
+                    m.get(order.get(i))) == 0) j++;
+            double avg = (i + j) / 2.0 + 1;
+            for (int k = i; k <= j; k++) out[keys.indexOf(order.get(k))] = avg;
+            i = j + 1;
+        }
+        return out;
     }
 
     private Map<String, Double> resolveParams(FactorAst.ParsedFactor f,

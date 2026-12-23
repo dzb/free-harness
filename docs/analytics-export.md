@@ -54,6 +54,7 @@ analytics/v1/
 | `score_cache` | `strategy_id, cache_version, profile_fp, cache_variant, year` | 评分缓存（原 `outputs/score-cache/*.jsonl`）：按文件名解析策略/版本/画像指纹/变体/日期，字段含 `code,name,industry`、各评分列（含 `entryTimingScore`）与嵌套 JSON 列 `valuationFactorsJson/scoreCoverageJson/missingFactorsJson/factorContributionsJson` |
 | `custom_factor_panel` | `panel_key, year` | 自定义因子面板（原 `factors/values/panels/<64hex>/<YYYY-MM-DD>.json`）：`trade_date, code, score`；`panel_key` 为 `CustomFactorPanelStore` 的面板 key 目录哈希 |
 | `minute_bars` | `period, year` | 分钟线（原 `store/minute/{period}/{code}/{YYYY-MM-DD}.jsonl.gz`）：`trade_date, code, time, open, high, low, close, volume, turnover_pct` |
+| `diagnosis_outcomes` | `year` | 诊断复盘 outcome 账本（从 `HOME/diagnosis/memory/*.json` + `calibration-history.jsonl` 派生；排除 pending，去重）：`ticker, invest_style, market, date, decision, direction, confidence, position, raw_return_pct, alpha_return_pct, direction_hit, holding_days` |
 | `macro_series` | 不分区 | 宏观序列（`macro_series` 表）：`series, period, value, yoy, mom, unit, source, as_of` |
 | `research_reports` | 不分区 | 研报元数据（`research_reports` 表）：`info_code, code, title, org, analysts, rating, rating_change, publish_date, industry, eps_this, pe_this, eps_next, pe_next, pdf_url, source, fetched_at` |
 
@@ -162,7 +163,7 @@ Java 侧通过 `free-harness-market` 的 `DuckDbAnalyticsReader` 读取分析层
 - 分析层数据集：`kline_daily`、`kline_weekly`、`kline_monthly`、`factor_daily`、
   `kline_index`、`fin_data_versions`、`corporate_events`、`stock_master`、`stock_enrichment`、
   `stock_industry_history`、`universe_history`、`trading_calendar`、`factor_panel`、
-  `score_cache`、`custom_factor_panel`、`minute_bars`、`macro_series`、`research_reports`（共 18 个）。
+  `score_cache`、`custom_factor_panel`、`minute_bars`、`macro_series`、`research_reports`、`diagnosis_outcomes`（共 19 个）。
   缺失的数据集/输出清单 stale 时对应读取自动回退 SQLite/JSON/JSONL/gz。
 - 注意：`auto` 模式下只要 `manifest.json` 存在就优先 Parquet；`market.db` 更新后需重跑导出
   （或临时设 `analytics.duckdb.enabled=false`），避免读到旧快照。

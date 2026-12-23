@@ -1,4 +1,5 @@
 package com.jujin.harness.diagnosis;
+import com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack;
 import com.jujin.harness.diagnosis.report.ReportGenerator;
 import com.jujin.harness.diagnosis.role.RoleCatalog;
 
@@ -40,7 +41,12 @@ public record DiagnosisResult(
     String orchestration,
     // ── run 健康状态（审计 3.2）：软降级节点清单与整体退化标记 ──
     List<String> failedNodes,   // 本次 run 中失败(非裁剪跳过)的节点名
-    boolean degraded            // failedNodes 非空
+    boolean degraded,           // failedNodes 非空
+    /**
+     * 本轮诊断的确定性证据包（分数/因子贡献/覆盖率/快照）。可为 null（旧记录、
+     * 回测直调路径或证据计算失败）；不参与决策正确性，只负责可审计的解释依据。
+     */
+    AnalysisEvidencePack evidencePack
 ) {
     public DiagnosisResult {
         if (position == null) position = BigDecimal.ZERO;
@@ -60,6 +66,28 @@ public record DiagnosisResult(
      */
     public boolean isFailed() {
         return failedNodes.contains(FAILED_NODE_PM_LOOP);
+    }
+
+
+    /** 给既有结果附加/替换证据包（其他字段保持原样）。 */
+    public DiagnosisResult withEvidencePack(AnalysisEvidencePack pack) {
+        return new DiagnosisResult(ticker, tickerName, date, decision, confidence, reasoning,
+            analystReports, debateSummary, investmentPlan, tradingPlan, riskDebateSummary,
+            position, stockInfo, keyFactor, dissentRuling, invalidation, confidenceBasis,
+            assumptions, orchestration, failedNodes, degraded, pack);
+    }
+
+    /** 兼容旧 21 参构造（无 evidencePack）——默认 null。 */
+    public DiagnosisResult(String ticker, String tickerName, String date, Decision decision,
+            BigDecimal confidence, String reasoning, List<AnalystReport> analystReports,
+            String debateSummary, String investmentPlan, String tradingPlan, String riskDebateSummary,
+            BigDecimal position, StockInfo stockInfo, String keyFactor, String dissentRuling,
+            String invalidation, String confidenceBasis, String assumptions,
+            String orchestration, List<String> failedNodes, boolean degraded) {
+        this(ticker, tickerName, date, decision, confidence, reasoning, analystReports,
+            debateSummary, investmentPlan, tradingPlan, riskDebateSummary, position, stockInfo,
+            keyFactor, dissentRuling, invalidation, confidenceBasis, assumptions, orchestration,
+            failedNodes, degraded, null);
     }
 
     /** 兼容 19 参构造（无 orchestration）——默认 dag。 */

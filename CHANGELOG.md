@@ -1,5 +1,18 @@
 # 变更日志
 
+## Unreleased — 诊断 AnalysisEvidencePack（P0）
+
+- 新增 `AnalysisEvidencePack`（`analysis-evidence-v1`）：诊断前由宿主固定本轮评分、维度分、因子贡献、覆盖率、缺失项、快照 ID、DuckDB manifest 生成时间与质量 flags。
+- `DiagnosisRunService` 生成证据并注入 DAG 的 PM 最终输入；`DiagnosisResult` 新增可选 `evidencePack`（旧构造兼容），JSON/SSE、JSONL 历史与 HTML 报告都保留/展示。
+- 无评分器/无分析层/低覆盖时降级为带 flag 的空包，不阻断诊断；新增证据包纯函数、序列化与报告回归测试。详见 `docs/analysis-evidence.md`。
+- 新增 `DiagnosisReportV2`（`diagnosis-report-v2`）：把 key_factor/invalidation/confidence_basis/assumptions 作为 `claims[]` 绑定 `evidence:<snapshotId>`，附 dataQuality 计数；`GET /api/analysis/{code}/report?format=json|v2` 可返回结构化档案。当前为快照级引用。
+- P1 横截面（首项）：`AnalysisEvidencePack.crossSection` 用 DuckDB 的最近 30 交易日收盘价 + PIT 行业快照，计算个股 5/20 日收益、全市场/同行业 20 日收益分位、市态中位数/上涨占比/P90-P10；样本不足显式 flag，不伪造分位。
+- P1 因子校验证据：`factor_validate` 报告新增 `evidence`（descriptive）：按年稳定性、相邻日 rank persistence（Spearman）、research 充分性经验判断与「尚无 forward-return IC/分层收益/样本外验证」caveats，避免把 `valid=true` 当成预测有效。
+- P1 自定义因子进入证据包：`AnalysisEvidencePack.customFactors` 枚举 published/validated Factor DSL 因子，读取默认参数 PIT 自定义面板的当日值与截面分位；缺失/非默认参数面板不入、不虚构；纳入 snapshotId 与 prompt/JSON。
+- P1 诊断 outcome/校准账本：`DiagnosisMemory.calibrationLedger` 全局汇总已复盘条目的方向命中率、平均置信度、calibrationError、Brier score、置信度分档、byStyle 与 caveats；`GET /api/memory/calibration` 可读。DuckDB `diagnosis_outcomes` 输出数据集从 memory JSON/JSONL 导出（排除 pending、去重、按年分区）。
+- P2 历史条件基准率：`AnalysisEvidencePack.conditionalBaseline` 用 HS300 近 5 年日线的 20 日收益分位匹配历史同日，给出未来 20 日上涨概率/中位/P25/P75 与无条件基准；带 small-sample、overlapping-windows、multiple-conditions-tested 警示。
+- P2 组合因子暴露/归因：新增 `GET /api/portfolio/factor-exposure` 与 `PortfolioFactorAttributionService`，按当前持仓市值权重汇总评分维度/因子贡献/覆盖率，显式标记未评分权重与 `no-scored-holdings`；`Holding` 增补 marketValue。明确是当前评分敞口，不是已实现收益/PnL 归因。
+
 ## Unreleased — 腾讯行情 live 测试与分钟入口修复
 
 - `TencentKLineClient` 返回结果按请求的 `[from, to]` 过滤（首屏不带日期，盘中/历史 `to` 曾把窗口后的最新数据交给调用方）；新增范围边界回归。

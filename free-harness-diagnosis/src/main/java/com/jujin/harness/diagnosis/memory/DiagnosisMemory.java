@@ -529,6 +529,141 @@ public final class DiagnosisMemory {
         catch (NumberFormatException e) { return 0; }
     }
 
+    /**
+     * De-duplicated resolved entries across the current cache and archived calibration history.
+     * Dedupe key matches {@link #accuracyStats}: ticker/style/date/decision/rawReturn.
+     */
+    public List<PastEntry> resolvedLedgerEntries() {
+        var seen = new java.util.HashSet<String>();
+        var entries = new java.util.ArrayList<PastEntry>();
+        var all = new java.util.ArrayList<PastEntry>(cache.values());
+        all.addAll(calibrationHistory);
+        for (var e : all) {
+            if (e.pending()) continue;
+            String dedupe = e.ticker() + "|" + e.investStyle() + "|" + e.date() + "|"
+                + e.decision() + "|" + e.rawReturn();
+            if (seen.add(dedupe)) entries.add(e);
+        }
+        entries.sort(java.util.Comparator.comparing((PastEntry e) -> e.date() == null ? "" : e.date()).reversed());
+        return entries;
+    }
+
+    /** Global diagnosis outcome/calibration ledger (no LLM; descriptive only). */
+    public Map<String, Object> calibrationLedger() { return calibrationLedger(100); }
+
+    public Map<String, Object> calibrationLedger(int limit) {
+        var entries = resolvedLedgerEntries();
+        var out = ledgerStats(entries);
+        out.put("schemaVersion", "diagnosis-calibration-v1");
+        out.put("generatedAt", java.time.Instant.now().toString());
+        var byStyle = new java.util.TreeMap<String, Map<String, Object>>();
+        var groups = new java.util.LinkedHashMap<String, List<PastEntry>>();
+        for (var e : entries) {
+            String style = e.investStyle() == null || e.investStyle().isBlank() ? "unknown" : e.investStyle();
+            groups.computeIfAbsent(style, k -> new java.util.ArrayList<>()).add(e);
+        }
+        for (var e : groups.entrySet()) byStyle.put(e.getKey(), ledgerStats(e.getValue()));
+        out.put("byStyle", byStyle);
+        out.put("confidenceBuckets", ledgerBuckets(entries));
+        out.put("pendingCount", cache.values().stream().filter(PastEntry::pending).count());
+        int n = Math.max(0, Math.min(500, limit));
+        var recent = new java.util.ArrayList<Map<String, Object>>();
+        for (var e : entries) {
+            if (recent.size() >= n) break;
+            var m = new java.util.LinkedHashMap<String, Object>();
+            m.put("ticker", e.ticker()); m.put("investStyle", e.investStyle());
+            m.put("date", e.date()); m.put("decision", e.decision());
+            m.put("confidence", e.confidence()); m.put("position", e.position());
+            m.put("rawReturn", e.rawReturn()); m.put("alphaReturn", e.alphaReturn());
+            m.put("holdingDays", e.holdingDays()); m.put("directionHit", directionHit(e));
+            m.put("reflection", e.reflection());
+            recent.add(m);
+        }
+        out.put("recentOutcomes", recent);
+        out.put("caveats", List.of(
+            "仅统计已 resolve 的诊断；样本非随机，存在幸存者/选择偏差",
+            "holdingDays 随复盘时点而变，不是固定 horizon 的前瞻收益",
+            "HOLD 不计入方向胜负；accuracy 为 BUY/SELL 方向命中率",
+            "brierScore 使用 confidence/100 作为方向上涨概率；仅方向样本"));
+        return out;
+    }
+
+    private static Boolean directionHit(PastEntry e) {
+        if (e.rawReturn() == null) return null;
+        boolean buy = "BUY".equals(e.decision()) || "OVERWEIGHT".equals(e.decision());
+        boolean sell = "SELL".equals(e.decision()) || "UNDERWEIGHT".equals(e.decision());
+        if (!buy && !sell) return null;
+        double ret = parseReturn(e.rawReturn());
+        return (buy && ret > 0) || (sell && ret < 0);
+    }
+
+    private static Map<String, Object> ledgerStats(List<PastEntry> entries) {
+        int wins = 0, losses = 0, directional = 0, valid = 0, positive = 0, hold = 0;
+        double confSum = 0, brier = 0;
+        for (var e : entries) {
+            if (e.rawReturn() == null) continue;
+            double ret = parseReturn(e.rawReturn());
+            valid++;
+            if (ret > 0) positive++;
+            boolean buy = "BUY".equals(e.decision()) || "OVERWEIGHT".equals(e.decision());
+            boolean sell = "SELL".equals(e.decision()) || "UNDERWEIGHT".equals(e.decision());
+            if (buy || sell) {
+                directional++;
+                confSum += e.confidence();
+                boolean hit = (buy && ret > 0) || (sell && ret < 0);
+                if (hit) wins++; else losses++;
+                double p = Math.max(0, Math.min(1, e.confidence() / 100.0));
+                brier += (p - (hit ? 1.0 : 0.0)) * (p - (hit ? 1.0 : 0.0));
+            } else if ("HOLD".equals(e.decision())) hold++;
+        }
+        double rate = directional > 0 ? (double) wins / directional : 0;
+        double avgConf = directional > 0 ? confSum / directional : 0;
+        var out = new java.util.LinkedHashMap<String, Object>();
+        out.put("sampleSize", entries.size());
+        out.put("validReturns", valid);
+        out.put("directional", directional);
+        out.put("wins", wins); out.put("losses", losses); out.put("holdCount", hold);
+        out.put("positiveReturns", positive);
+        out.put("accuracy", directional > 0 ? round4(rate) : null);
+        out.put("positiveRate", valid > 0 ? round4((double) positive / valid) : null);
+        out.put("avgConfidence", directional > 0 ? round4(avgConf) : null);
+        out.put("calibrationError", directional > 0 ? round4(Math.abs(rate - avgConf / 100.0)) : null);
+        out.put("brierScore", directional > 0 ? round4(brier / directional) : null);
+        return out;
+    }
+
+    private static List<Map<String, Object>> ledgerBuckets(List<PastEntry> entries) {
+        String[] labels = {"<50", "50-59", "60-69", "70-79", "80-89", "90-100"};
+        int[] n = new int[labels.length], w = new int[labels.length];
+        double[] cs = new double[labels.length];
+        for (var e : entries) {
+            if (e.rawReturn() == null) continue;
+            boolean buy = "BUY".equals(e.decision()) || "OVERWEIGHT".equals(e.decision());
+            boolean sell = "SELL".equals(e.decision()) || "UNDERWEIGHT".equals(e.decision());
+            if (!buy && !sell) continue;
+            int c = Math.max(0, Math.min(100, e.confidence()));
+            int b = c < 50 ? 0 : c < 60 ? 1 : c < 70 ? 2 : c < 80 ? 3 : c < 90 ? 4 : 5;
+            n[b]++; cs[b] += c;
+            double ret = parseReturn(e.rawReturn());
+            if ((buy && ret > 0) || (sell && ret < 0)) w[b]++;
+        }
+        var out = new java.util.ArrayList<Map<String, Object>>();
+        for (int i = 0; i < labels.length; i++) {
+            if (n[i] == 0) continue;
+            var m = new java.util.LinkedHashMap<String, Object>();
+            m.put("bucket", labels[i]); m.put("samples", n[i]); m.put("wins", w[i]);
+            m.put("losses", n[i] - w[i]);
+            double acc = (double) w[i] / n[i];
+            m.put("accuracy", round4(acc));
+            m.put("avgConfidence", round4(cs[i] / n[i]));
+            m.put("calibrationError", round4(Math.abs(acc - (cs[i] / n[i]) / 100.0)));
+            out.add(m);
+        }
+        return out;
+    }
+
+    private static double round4(double v) { return Math.round(v * 10000.0) / 10000.0; }
+
     /** Compute accuracy stats filtered by investStyle. */
     public Map<String, Object> accuracyStats(String ticker, String investStyle) {
         String k = MemoryFileIO.key(ticker);

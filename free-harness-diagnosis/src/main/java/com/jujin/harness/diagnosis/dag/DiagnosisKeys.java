@@ -39,6 +39,8 @@ public final class DiagnosisKeys {
     // ── Raw data ────────────────────────────────────────
     public static final String BARS = "bars";
     public static final String VOLATILITY_METRICS = "volatility_metrics";
+    /** Host-computed AnalysisEvidencePack for this run (set by DiagnosisRunService). */
+    public static final String ANALYSIS_EVIDENCE = "analysis_evidence_pack";
     public static final String TECHNICAL_SUMMARY = "technical_summary";
     public static final String WEEKLY_SUMMARY = "weekly_summary";
     public static final String MONTHLY_SUMMARY = "monthly_summary";

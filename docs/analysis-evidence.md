@@ -1,0 +1,119 @@
+# 诊断量化证据包（AnalysisEvidencePack）
+
+> 状态：P0 第一版已接入（2026-12-23）。DuckDB 分析层当前只负责读取加速；本模块把
+> 它和评分因子固化为**宿主计算的证据**，LLM 不负责重算数字。
+
+## 为什么
+
+此前的 `EvidencePrior` 只汇总 7 个分析师的文字情绪与置信度；真实的价格、因子贡献、
+覆盖率与数据快照时点并没有一个统一的可审计载体。Factor DSL / DuckDB 引入后，可以
+把宿主已经能确定计算的数值先固定下来，再交给 PM 与报告层解释。
+
+## 数据契约
+
+`com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack`（schema
+`analysis-evidence-v1`）在每轮诊断开始前生成：
+
+| 字段 | 说明 |
+|---|---|
+| `asOf` / `style` / `code` | 证据时点与诊断风格 |
+| `snapshotId` | 对 code/asOf/style/分数/贡献/覆盖率/数据快照生成的 SHA-256，固定可复现 |
+| `compositeScore` | 当前风格对应评分的综合分（quant → AIGU profile） |
+| `coverage` | 当前评分画像的可用权重占比 |
+| `dimensionScores` | technical / fundamental / sentiment / flow / valuation / value / momentum / garp / aigu / entryTiming |
+| `factorContributions` | 当前风格的因子贡献点（来自 `StockScore.factorContributions()`） |
+| `missingFactors` / `flags` | 缺失因子、low-coverage、score-unavailable、analytics-manifest-* 等 |
+| `analyticsGeneratedAt` | DuckDB manifest 的生成时间，报告可显示数据快照新鲜度 |
+| `crossSection` | DuckDB 最新 ~30 个交易日的收益横截面：个股 5/20 日收益、全市场及同行业 20 日分位、市场中位/上涨占比/P90-P10、同行业样本数；缺数据时显式 flag |
+| `customFactors` | 已发布/已校验 Factor DSL 因子在 `panelDate`、默认参数（空 params）自定义面板中，该股的 0–100 值及截面分位；带 ref/name/status/sourceHash；读 custom_factor_panel Parquet（失败回退原 JSON） |
+| `conditionalBaseline` | HS300 近 5 年日线的历史条件基准率：当前 20 日收益所处分位（五档）、匹配日样本、未来 20 日收益上涨概率/中位/P25/P75、无条件下同项；带 small-sample / overlapping-windows / multiple-conditions-tested flags |
+
+`flags` 不是错误：`analytics-manifest-missing` 表示本轮分数来自 SQLite 回退路径，
+`score-engine-unavailable` 表示宿主的评分器没有装配（最小测试容器）。任何证据缺失都
+必须显式标记，不能以 0 分或空白伪装成完整证据。
+
+## 流程
+
+```text
+DiagnosisRunService
+  → AnalysisEvidenceService.build(code, market, styleId)
+      → BatchScoreEngine.scoreStock(...) + DuckDbAnalyticsReader.manifestSummary()
+      → AnalysisEvidencePack（snapshotId 固定）
+  → DiagnosisGraph / PmLoopDiagnosis
+      → FlowContext.ANALYSIS_EVIDENCE → PM 最终 prompt 的「系统因子证据」段
+  → DiagnosisResult.evidencePack
+      → /api/analysis JSON / SSE result.evidencePack
+      → JSONL 历史（evidencePack 字符串，老记录可为空）
+      → ReportGenerator HTML「因子证据包（宿主计算）」
+```
+
+LLM 的引用规则写入 prompt：以上是宿主固定证据，不是最终结论；引用时保留数值，
+不得自行重算或补造未列出的因子。
+
+## ReportV2 结构化档案
+
+`DiagnosisReportV2`（schema `diagnosis-report-v2`）是 `DiagnosisResult` 的无损结构化视图：
+
+- `key_factor` / `invalidation` / `confidence_basis` / 每条 `assumption` → 独立 `claims[]`；
+  有证据包时一律引用 `evidence:<snapshotId>`；无证据包时显式标 `no-evidence-pack`。
+- `dataQuality` 带 coverage、missingFactors、flags、analyticsGeneratedAt，以及
+  `claims` / `claimsWithEvidence` 两个计数，便于判断报告是否“有证据支撑”。
+- `GET /api/analysis/{code}/report?format=json`（也可写 `format=v2`）返回该 JSON；
+  不带 format 时保持原 HTML 渲染契约。
+
+当前 claim 引用是**快照级**引用（同上证据包），不是对某一条因子数值的细粒度引文；
+`claimsWithEvidence` 目前等于 claim 总数减去空 claim。细粒度 `claim → factor/evidence id`
+和情景表仍是下一阶段。
+
+## 历史条件基准率（P2）
+
+`AnalysisEvidenceService.buildConditionalBaseline` 只读 `kline_index` 的 HS300 近 5 年日线：
+
+- 用过去 20 日收盘收益把历史交易日按分位分成五档；
+- 当前交易日的 20 日收益所在档为条件，统计同档历史日「未来 20 日收益」的
+  上涨概率/中位/P25/P75；
+- 同时给出无条件对比；`conditionTests=5`、`overlapping-windows`、样本 <30 时
+  有 `small-sample` flag。
+- 这是**指数基准率**，不是个股条件概率，也不是因果结论；历史窗口重叠时不要把它
+  当作独立试验数量。数据不足时返回 null 并写 `conditional-baseline-unavailable` flag。
+- `conditionalBaseline` 纳入 snapshotId、prompt、JSON 与报告持久化。
+
+## 诊断 outcome / 校准账本
+
+`DiagnosisMemory.calibrationLedger(limit)` 汇总当前 memory 与归档
+`calibration-history.jsonl` 的已复盘（resolved）条目（按 ticker/style/date/decision/rawReturn
+去重）：
+
+- `sampleSize` / `validReturns` / `directional` / `wins` / `losses` / `holdCount`
+- `accuracy`（BUY/SELL 方向命中率）、`avgConfidence`（0–100）、`calibrationError`（两者差的绝对值）
+- `brierScore`：把 confidence/100 当方向上涨概率的方向 Brier 分数
+- `confidenceBuckets[]`：按置信度分档的样本、胜负数、命中率、平均置信度
+- `byStyle`：同结构按 investStyle 分组
+- `recentOutcomes[]`（最多 500）：含 ticker/date/decision/confidence/rawReturn/alphaReturn/holdingDays/directionHit
+- `caveats`：样本非随机、holdingDays 不固定、HOLD 不计方向胜负
+
+HTTP: `GET /api/memory/calibration?limit=100`。返回字段 `accuracy`/`calibrationError`/
+`brierScore` 为 0–1 小数，`avgConfidence` 为 0–100；空样本对应字段为 null。
+
+DuckDB：`scripts/analytics_export.py` 的 `diagnosis_outcomes` 输出数据集从
+`HOME/diagnosis/memory/*.json` + `calibration-history.jsonl` 读取，**排除 pending**、去重，
+按 `year` 分区；字段含 ticker/invest_style/market/date/decision/direction/confidence/position/
+raw_return_pct/alpha_return_pct/direction_hit/holding_days。原文件仍是真源。
+
+## 当前边界（下一阶段）
+
+- ~~`percentile/industryPercentile/change20d`~~ **已完成（价格维度，2026-12-23）**：
+  `AnalysisEvidenceService` 经 `DuckDbAnalyticsReader.recentDailyCloses(30)` +
+  `industrySnapshotAt(asOf)` 计算 20 日收益的全市场/同行业百分位与市态（中位、上涨占比、
+  P90-P10）；样本 <20（行业 <5）时不造假分位并写 flag。尚缺因子维度（如 ROE/估值）
+  的全市场分位与 20 日分位变化（`change20d`）。
+- 细粒度 claim → 因子/evidence_id 引用、情景表、上一份报告 diff：下一小步。
+- `factor_validate` 的 IC/分层收益/换手/稳定性报告：P1。
+- 诊断 outcome / calibration：P1。
+- ~~自定义因子（Factor DSL）进入 `AnalysisEvidencePack`~~ **已完成首版**：
+  `buildCustomFactors` 枚举 `published` / `validated` 因子，在最新横截面日期用**默认
+  参数（空 params）**的 `CustomFactorPanelStore` 面板读该股值并算同日期截面分位；
+  只收录在面板中找到的因子，不虚构。非默认 params 的面板暂无法枚举（key 不可逆）。
+- `pm-loop`（quick）当前先生成答案后附加 pack，尚未把 pack 注入它的工具循环 prompt。
+- 历史回测 date 直调 `DiagnosisGraph` 的路径不经过 `DiagnosisRunService` 时无 pack；
+  P1 会用诊断时点的 PIT 评分生成（不得拿今天的分数冒充历史）。

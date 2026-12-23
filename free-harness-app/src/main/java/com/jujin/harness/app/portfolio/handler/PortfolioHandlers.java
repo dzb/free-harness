@@ -5,6 +5,7 @@ import static com.jujin.harness.market.DataUtils.pathVar;
 import static com.jujin.harness.market.DataUtils.queryParam;
 
 import com.jujin.harness.app.portfolio.AccountTradingService;
+import com.jujin.harness.app.portfolio.PortfolioFactorAttributionService;
 import com.jujin.harness.app.ops.AdminAuth;
 import com.jujin.harness.diagnosis.store.JsonlDiagnosisStore;
 import com.jujin.harness.market.client.FundamentalsClient;
@@ -157,6 +158,25 @@ public final class PortfolioHandlers {
                 "pnlPct", String.format("%+.2f%%", s.pnlPct()),
                 "totalValue", s.totalValue().toString(),
                 "valuation", "market-price (fallback cost)"));
+        }
+    }
+
+    /** GET /api/portfolio/factor-exposure?account=default — current factor exposure & score attribution. */
+    public static final class PortfolioFactorExposure implements RouteHandler {
+        private final PortfolioFactorAttributionService attribution;
+        private final AccountStore accounts;
+        private final AdminAuth auth;
+        public PortfolioFactorExposure(@Inject PortfolioFactorAttributionService attribution,
+                                       @Inject AccountStore accounts, @Inject AdminAuth auth) {
+            this.attribution = attribution; this.accounts = accounts; this.auth = auth;
+        }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.requireStrict(ctx)) return;
+            String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
+            if (accounts.account(account) == null) {
+                ctx.sendJson(400, Map.of("error", "账户不存在: " + account)); return;
+            }
+            ctx.sendJson(200, attribution.attribution(account));
         }
     }
 

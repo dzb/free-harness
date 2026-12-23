@@ -41,6 +41,20 @@ public final class MemoryHandlers {
         }
     }
 
+    /** GET /api/memory/calibration — diagnosis outcome/calibration ledger (descriptive). */
+    public static final class MemoryCalibration implements RouteHandler {
+        private final DiagnosisMemory memory;
+        public MemoryCalibration(@Inject DiagnosisMemory memory) { this.memory = memory; }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            int limit = 100;
+            String raw = queryParam(ctx, "limit");
+            if (raw != null && !raw.isBlank()) {
+                try { limit = Integer.parseInt(raw.strip()); } catch (NumberFormatException ignored) { }
+            }
+            ctx.sendJson(200, memory.calibrationLedger(limit));
+        }
+    }
+
     /**
      * GET /api/memory/stats — 长期记忆观测面（memory-design §4 M3）：
      * 类型存量 / principal 分布 / hits 榜 / 过期未清存量。
