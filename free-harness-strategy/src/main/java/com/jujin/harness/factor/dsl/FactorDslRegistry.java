@@ -54,11 +54,16 @@ public final class FactorDslRegistry {
 
     public FactorDslRegistry(Path root) { this.root = root; }
 
-    /** 创建 draft（只解析 + 静态校验；同 id 冲突不覆盖）。 */
-    public Result createDraft(String id, String name, String description, String source,
-                              List<String> tags, String owner) {
+    private record SourceCheck(String normalized, String errorCode, String message,
+                               int line, int column) {
+        boolean ok() { return errorCode == null; }
+    }
+
+    /** Shared parse/static-validation path for createDraft/createVersion. */
+    private SourceCheck checkSource(String id, String source) {
         if (!id.matches("[a-z][a-z0-9_]{1,63}")) {
-            return Result.error("INVALID_ARGUMENT", "id 必须是 [a-z][a-z0-9_]{1,63}");
+            return new SourceCheck(null, "INVALID_ARGUMENT",
+                "id 必须是 [a-z][a-z0-9_]{1,63}", 0, 0);
         }
         String normalized = source != null
             ? source.replace("\r\n", "\n").replace('\r', '\n') : "";
@@ -66,17 +71,26 @@ public final class FactorDslRegistry {
         try {
             parsed = FactorDslParser.parse(normalized);
         } catch (FactorAst.DslException e) {
-            return Result.error(e.code, e.getMessage(), e.line, e.column);
+            return new SourceCheck(normalized, e.code, e.getMessage(), e.line, e.column);
         }
         if (!parsed.id().equals(id)) {
-            return Result.error("INVALID_ARGUMENT",
-                "factor 声明 id 与参数不一致: " + parsed.id() + " vs " + id);
+            return new SourceCheck(normalized, "INVALID_ARGUMENT",
+                "factor 声明 id 与参数不一致: " + parsed.id() + " vs " + id, 0, 0);
         }
         var check = FactorDslChecker.check(parsed);
         if (!check.ok()) {
             var e = check.errors().get(0);
-            return Result.error(e.code(), e.message());
+            return new SourceCheck(normalized, e.code(), e.message(), e.line(), e.column());
         }
+        return new SourceCheck(normalized, null, null, 0, 0);
+    }
+
+    /** 创建 draft（只解析 + 静态校验；同 id 冲突不覆盖）。 */
+    public Result createDraft(String id, String name, String description, String source,
+                              List<String> tags, String owner) {
+        var sc = checkSource(id, source);
+        if (!sc.ok()) return Result.error(sc.errorCode(), sc.message(), sc.line(), sc.column());
+        String normalized = sc.normalized();
         synchronized (lock) {
             List<DslArtifact> existing;
             try {
@@ -96,6 +110,43 @@ public final class FactorDslRegistry {
                 description == null ? "" : description,
                 tags == null ? List.of() : List.copyOf(tags),
                 normalized, hash(normalized), owner == null ? "" : owner,
+                now, now, null, null, null);
+            try {
+                writeArtifact(artifact);
+                existing.add(artifact);
+                writeRegistry(existing);
+                audit("created", artifact, null, artifact.status().wire(), null);
+            } catch (IOException e) {
+                return Result.error("STORE_ERROR", "因子写入失败: " + e.getMessage());
+            }
+            return Result.ok(artifact);
+        }
+    }
+
+    /**
+     * 为已有 id 创建下一版本的 DRAFT。与 factor_create 的 initial-only 语义分开：
+     * 已有未完成 draft 时冲突；旧版本状态与 unpinned 解析不受影响（新版本需显式引用）。
+     */
+    public Result createVersion(String id, String name, String description, String source,
+                                List<String> tags, String owner) {
+        var sc = checkSource(id, source);
+        if (!sc.ok()) return Result.error(sc.errorCode(), sc.message(), sc.line(), sc.column());
+        synchronized (lock) {
+            List<DslArtifact> existing;
+            try { existing = loadAll(true); }
+            catch (RegistryCorrupt e) { return Result.error("STORE_ERROR", e.getMessage()); }
+            var same = existing.stream().filter(a -> a.id().equals(id)).toList();
+            if (same.isEmpty()) return Result.error("NOT_FOUND", "因子不存在: " + id);
+            if (same.stream().anyMatch(a -> a.status() == DslStatus.DRAFT)) {
+                return Result.error("CONFLICT", "该因子已有未完成 draft，请先处理: " + id);
+            }
+            int version = same.stream().mapToInt(DslArtifact::version).max().orElse(0) + 1;
+            long now = System.currentTimeMillis();
+            var artifact = new DslArtifact(DslKind.FACTOR, LANGUAGE_VERSION, FIELD_REGISTRY,
+                id, version, DslStatus.DRAFT, name == null ? "" : name,
+                description == null ? "" : description,
+                tags == null ? List.of() : List.copyOf(tags),
+                sc.normalized(), hash(sc.normalized()), owner == null ? "" : owner,
                 now, now, null, null, null);
             try {
                 writeArtifact(artifact);
@@ -203,6 +254,33 @@ public final class FactorDslRegistry {
     public Path auditFile() {
         Path parent = root.toAbsolutePath().getParent();
         return (parent == null ? root : parent).resolve("audit").resolve("factors.jsonl");
+    }
+
+    /** Validation report directory (same scope as registry root; not source code). */
+    public Path validationReportFile(String validationId) {
+        if (validationId == null || !validationId.matches("v-[0-9a-f]{16,64}")) {
+            throw new IllegalArgumentException("非法 validationId");
+        }
+        return root.resolve("validations").resolve(validationId + ".json");
+    }
+
+    public void saveValidationReport(String validationId, Map<String, Object> report) throws IOException {
+        Path file = validationReportFile(validationId);
+        AtomicWrite.writePrivate(file, JsonUtils.toPrettyJson(report) + "\n");
+    }
+
+    public java.util.Optional<Map<String, Object>> validationReport(String validationId) {
+        try {
+            Path file = validationReportFile(validationId);
+            if (!Files.isRegularFile(file)) return java.util.Optional.empty();
+            var obj = JsonUtils.parseObject(Files.readString(file, StandardCharsets.UTF_8));
+            if (obj == null) return java.util.Optional.empty();
+            @SuppressWarnings("unchecked")
+            Map<String, Object> map = (Map<String, Object>) obj.toMap();
+            return java.util.Optional.of(map);
+        } catch (Exception e) {
+            return java.util.Optional.empty();
+        }
     }
 
     private Path usageDir() { return root.resolve("usage"); }

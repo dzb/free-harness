@@ -265,10 +265,10 @@ ref       = custom:<id>@<version>       # 稳定引用
 version   = 从 1 开始的整数
 ```
 
-- 当前 `factor_create` 只创建初始版本；已存在非 DELETED/PURGED 的 id 返回 `CONFLICT`。版本迭代入口尚未实现（不在本切片定义 `factor_update`）。
+- 当前 `factor_create` 只创建初始版本；已存在非 DELETED/PURGED 的 id 返回 `CONFLICT`。后续版本用 `POST /api/factors/{id}/versions` 创建（一次一个 draft）。
 - 源码按 UTF-8 读取、行尾统一为 LF 后计算 `sha256`，写入 `sourceHash`；
   除此之外不改变空白/大小写，保证可审计。
-- 同一 `id` 的已发布版本不可修改；未来修改必须创建新版本（当前尚无创建新版本的入口）。
+- 同一 `id` 的已发布版本不可修改；修改必须通过 `/versions` 创建新版本，旧版本保持 pinned 可用。
 - 状态机由 DSL 注册表统一管理（`draft → validated → published → deprecated → retired`）；
   本切片只产生 `draft`，完整迁移/废弃/清理见 [dsl-lifecycle.md](dsl-lifecycle.md)。
 - 版本分配在 `FactorStore` 内加锁/CAS，禁止并发创建出同版本；已有 id 的

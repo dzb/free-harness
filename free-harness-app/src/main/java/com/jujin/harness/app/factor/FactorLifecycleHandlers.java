@@ -240,6 +240,60 @@ public final class FactorLifecycleHandlers {
         }
     }
 
+    /** POST /api/factors/{id}/versions — create the next DRAFT from an existing factor. */
+    public static final class CreateVersion implements RouteHandler {
+        private final FactorDslRegistry reg;
+        private final AdminAuth auth;
+        public CreateVersion(@Inject FactorDslRegistry reg, @Inject AdminAuth auth) {
+            this.reg = reg; this.auth = auth;
+        }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.requireStrict(ctx)) return;
+            String id = DataUtils.pathVar(ctx, "id");
+            JsonObject b;
+            try { b = body(ctx); }
+            catch (IllegalArgumentException e) {
+                ctx.sendJson(400, Map.of("ok", false, "error", e.getMessage())); return;
+            }
+            if (b == null) {
+                ctx.sendJson(400, Map.of("ok", false, "error", "JSON body required")); return;
+            }
+            var previous = reg.get(id, null);
+            if (previous == null) {
+                ctx.sendJson(404, Map.of("ok", false, "code", "NOT_FOUND", "error", "因子不存在: " + id));
+                return;
+            }
+            String source = b.getString("source");
+            if (source == null || source.isBlank()) source = previous.source();
+            String name = b.getString("name");
+            if (name == null) name = previous.name();
+            String description = b.getString("description");
+            if (description == null) description = previous.description();
+            List<String> tags = previous.tags();
+            if (b.getArray("tags") != null) {
+                tags = new ArrayList<>();
+                for (Object o : b.getArray("tags").toList()) {
+                    String t = o == null ? "" : String.valueOf(o);
+                    if (t.isBlank() || t.length() > 32) {
+                        ctx.sendJson(400, Map.of("ok", false, "error", "tag 长度需在 1-32"));
+                        return;
+                    }
+                    tags.add(t);
+                }
+                if (tags.size() > 10) {
+                    ctx.sendJson(400, Map.of("ok", false, "error", "tags 不能超过 10 个")); return;
+                }
+            }
+            if (name == null || name.isBlank() || name.length() > 80) {
+                ctx.sendJson(400, Map.of("ok", false, "error", "name 长度需在 1-80")); return;
+            }
+            if (description != null && description.length() > 500) {
+                ctx.sendJson(400, Map.of("ok", false, "error", "description 不能超过 500 字符")); return;
+            }
+            sendResult(ctx, reg.createVersion(id, name, description, source, tags, "admin"), 201);
+        }
+    }
+
     public static final class Usage implements RouteHandler {
         private final FactorDslRegistry reg;
         private final AdminAuth auth;
@@ -403,6 +457,41 @@ public final class FactorLifecycleHandlers {
             }
             String validationId = strParam(ctx, b, "validationId");
             sendResult(ctx, reg.restore(id, v, validationId), 200);
+        }
+    }
+
+    /** GET /api/factors/{id}/validation — read the persisted report referenced by validationId. */
+    public static final class ValidationReport implements RouteHandler {
+        private final FactorDslRegistry reg;
+        private final AdminAuth auth;
+        public ValidationReport(@Inject FactorDslRegistry reg, @Inject AdminAuth auth) {
+            this.reg = reg; this.auth = auth;
+        }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!auth.requireStrict(ctx)) return;
+            String id = DataUtils.pathVar(ctx, "id");
+            Integer version;
+            try { version = versionOf(ctx, null); }
+            catch (IllegalArgumentException e) {
+                ctx.sendJson(400, Map.of("ok", false, "error", e.getMessage())); return;
+            }
+            var a = version == null ? reg.get(id, null) : reg.get(id, version);
+            if (a == null) {
+                ctx.sendJson(404, Map.of("ok", false, "code", "NOT_FOUND", "error", "因子不存在: " + id));
+                return;
+            }
+            if (a.validationId() == null || a.validationId().isBlank()) {
+                ctx.sendJson(404, Map.of("ok", false, "code", "NOT_FOUND", "error", "尚无校验报告"));
+                return;
+            }
+            var report = reg.validationReport(a.validationId());
+            if (report.isEmpty()) {
+                ctx.sendJson(404, Map.of("ok", false, "code", "NOT_FOUND", "error", "校验报告缺失"));
+                return;
+            }
+            var out = new LinkedHashMap<String, Object>(report.get());
+            out.put("ok", true);
+            ctx.sendJson(200, out);
         }
     }
 

@@ -202,9 +202,10 @@ $HARNESS_DATA_DIR/factors/
 ```text
 GET    /api/factors?status=&tag=&limit=
 GET    /api/factors/{id}
-GET    /api/factors/{id}/versions
+GET    /api/factors/{id}/validation     # persisted validation report
 GET    /api/factors/{id}/usage
 POST   /api/factors                     # create draft
+POST   /api/factors/{id}/versions       # create next draft from existing version
 POST   /api/factors/{id}/validate
 POST   /api/factors/{id}/publish
 POST   /api/factors/{id}/deprecate
@@ -394,10 +395,9 @@ factor_purge       # admin-only
   `archive/` 目录归档、`locks/` per-id 文件锁（仍用进程内 synchronized，单实例部署假设）。
 - registry.json 损坏且无法从 artifact 重建时，read 路径抛 `RegistryCorrupt`，HTTP 返回 500
   `store_error`（不再伪装成 NOT_FOUND / count:0）；artifact 完好的只读重建仍不写回。
-- HTTP `/api/factors/{id}/versions` 尚未实现；同一 id 的 `factor_create` 目前返回 `CONFLICT`，不能创建新版本。
-- `POST /api/factors/{id}/validate` 已补充为写侧: 对 draft 做样本校验，`valid=true` 且覆盖率 ≥60% 才 `markValidated`；
-  `factor_validate` 工具本身仍是只读。validationId 目前只记录在 artifact 上，报告随响应返回，尚未按 `<validationId>.json` 落盘。
-- 当前 `factor_create` 的旧 id 冲突行为以实现为准（不会自动创建 v2）；版本迭代需先实现版本创建入口。
+- `POST /api/factors/{id}/validate` 为写侧: 对 draft 做样本校验，`valid=true` 且覆盖率 ≥60% 才 `markValidated`；
+  `factor_validate` 工具本身仍是只读。校验报告按内容寻址 validationId 落盘 `validations/<validationId>.json`（0600），写盘成功后才状态迁移；`GET /api/factors/{id}/validation` 可读。
+- `POST /api/factors/{id}/versions` 为已有 id 创建下一版本 DRAFT（一次仅允许一个未完成 draft），旧版本保持不变；`factor_create` 仍只创建初始版本（同 id CONFLICT）。未带 version 的既有解析仍取最新版本，引用建议 pin 到 `@version`。
 - factor-panel 引用登记为 historical provenance（`factor-panel / panel:<runId>`），面板清理/裁剪
   后仍保留，用于追溯不阻塞 purge；backtest-run 同为 historical。
 - usage 写入失败 fail-closed（恢复快照并抛异常）；profile store 在其上做文件回滚并抛出可观测异常。

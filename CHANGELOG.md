@@ -1,5 +1,11 @@
 # 变更日志
 
+## Unreleased — Factor 版本迭代与校验报告账本
+
+- 新增 `POST /api/factors/{id}/versions` → `FactorDslRegistry.createVersion`：从现有因子创建下一版本 DRAFT（同 id 单活跃 draft；旧版本保持不变；`factor_create` 仍 initial-only）。
+- `validateAndMark` 的 validationId 改为内容寻址（sourceHash/版本/params/日期/报告），校验通过且覆盖率≥60%时先写 `validations/<validationId>.json`（0600）再标记 validated；新增 `GET /api/factors/{id}/validation` 读取报告。
+- 补版本迭代/单 draft/旧版本保持与报告落盘测试；文档同步。
+
 ## Unreleased — registry 读路径 fail-closed 与成交量字段口径
 
 - `FactorDslRegistry.get/list/gcPreview` 在 registry.json 损坏且 artifact 无法重建时不再静默返回 null/空列表：抛出 `RegistryCorrupt`，HTTP 全局映射 500 `store_error`（artifact 完好时的只读重建保持原行为）。

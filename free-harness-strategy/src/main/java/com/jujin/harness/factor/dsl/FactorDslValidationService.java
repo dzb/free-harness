@@ -1,5 +1,6 @@
 package com.jujin.harness.factor.dsl;
 
+import com.jujin.freeway.commons.json.JsonUtils;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -63,7 +64,25 @@ public final class FactorDslValidationService {
                     + "%，未标记 validated"));
             return rejected;
         }
-        String validationId = "v-" + java.util.UUID.randomUUID();
+        // Content-addressed id: same inputs+report is idempotent, and the report is
+        // durable before the state transition (no promotion without audit evidence).
+        String material = artifact.id() + "@" + artifact.version() + "|" + artifact.sourceHash()
+            + "|" + artifact.dslVersion() + "|" + artifact.fieldRegistry() + "|"
+            + JsonUtils.toJson(new TreeMap<>(params == null ? Map.of() : params))
+            + "|" + start + "|" + end + "|" + (codes == null ? "" : String.join(",", codes))
+            + "|" + universe + "|" + maxRows + "|" + JsonUtils.toJson(report);
+        String rawHash = FactorDslRegistry.hash(material);
+        String validationId = "v-" + rawHash.substring("sha256:".length(),
+            "sha256:".length() + 32);
+        var stored = new LinkedHashMap<String, Object>(report);
+        stored.put("validationId", validationId);
+        stored.put("factorRef", "custom:" + artifact.id() + "@" + artifact.version());
+        stored.put("status", DslStatus.VALIDATED.wire());
+        try {
+            registry.saveValidationReport(validationId, stored);
+        } catch (java.io.IOException e) {
+            return error("STORE_ERROR", "校验报告写入失败: " + e.getMessage());
+        }
         var result = registry.markValidated(artifact.id(), artifact.version(), validationId);
         if (!result.ok()) return error(result.code(), result.message());
         report.put("validationId", validationId);
