@@ -22,6 +22,7 @@ public final class DiagnosisProgressRegistry {
     private static final int MAX_RUNS = 64;
     private static final ConcurrentHashMap<String, Run> RUNS = new ConcurrentHashMap<>();
     private static final AtomicLong SEQ = new AtomicLong();
+    private static final Object BEGIN_LOCK = new Object();
 
     private DiagnosisProgressRegistry() {}
 
@@ -195,13 +196,37 @@ public final class DiagnosisProgressRegistry {
         public Map<String, Object> snapshot() { return toMap(); }
     }
 
-    /** 开始记录一次 run（在 DiagnosisRunService 拿到 in-flight 守卫之后调用）。 */
+    /**
+     * Single-flight + progress in one registry. Returns null when an active run with
+     * the same (market, code, style, mode) exists. Other combinations can run in
+     * parallel (same code/other mode, same code/other style).
+     */
+    public static Run tryBegin(String market, String code, String style, String mode,
+                               long timeoutMs) {
+        synchronized (BEGIN_LOCK) {
+            if (activeRun(market, code, style, mode) != null) return null;
+            return begin(market, code, style, mode, timeoutMs);
+        }
+    }
+
+    /** Active run for the exact single-flight key, or null. */
+    public static Run activeRun(String market, String code, String style, String mode) {
+        for (Run r : RUNS.values()) {
+            if (r.active() && r.market.equals(market) && r.code.equals(code)
+                    && r.style.equals(style) && r.mode.equals(mode)) return r;
+        }
+        return null;
+    }
+
+    /** Begin a progress record (unconditional; callers needing single-flight use tryBegin). */
     public static Run begin(String market, String code, String style, String mode, long timeoutMs) {
-        prune();
-        String runId = "dr-" + SEQ.incrementAndGet() + "-" + Long.toString(System.currentTimeMillis(), 36);
-        var run = new Run(runId, market, code, style, mode, timeoutMs);
-        RUNS.put(runId, run);
-        return run;
+        synchronized (BEGIN_LOCK) {
+            prune();
+            String runId = "dr-" + SEQ.incrementAndGet() + "-" + Long.toString(System.currentTimeMillis(), 36);
+            var run = new Run(runId, market, code, style, mode, timeoutMs);
+            RUNS.put(runId, run);
+            return run;
+        }
     }
 
     public static void bindThread(Run run) { if (run != null) run.bindThread(Thread.currentThread()); }
@@ -244,6 +269,11 @@ public final class DiagnosisProgressRegistry {
             if (r.requestCancel()) out.add(r);
         }
         return out;
+    }
+
+    /** Count currently active runs (finished snapshots are retained for query). */
+    public static int activeCount() {
+        return (int) RUNS.values().stream().filter(Run::active).count();
     }
 
     public static void resetForTests() {

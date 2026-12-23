@@ -135,14 +135,11 @@ public final class DiagnosisRunService {
             var cached = findCached(req, styleId);
             if (cached.isPresent()) return new Outcome(cached, null);
         }
-        String flight = com.jujin.harness.diagnosis.DiagnosisInFlight.key(
-            req.market().name(), req.code(), styleId, req.mode());
-        if (!com.jujin.harness.diagnosis.DiagnosisInFlight.begin(
-                req.market().name(), req.code(), styleId, req.mode())) {
+        var progress = com.jujin.harness.diagnosis.DiagnosisProgressRegistry.tryBegin(
+            req.market().name(), req.code(), styleId, req.mode(), graph.timeoutMs());
+        if (progress == null) {
             throw new InFlightException("同代码/风格/模式的诊断正在执行中，未重复触发");
         }
-        var progress = com.jujin.harness.diagnosis.DiagnosisProgressRegistry.begin(
-            req.market().name(), req.code(), styleId, req.mode(), graph.timeoutMs());
         com.jujin.harness.diagnosis.DiagnosisProgressRegistry.bindThread(progress);
         DiagnosisEvent.Listener effectiveListener = event -> {
             com.jujin.harness.diagnosis.DiagnosisProgressRegistry.record(progress, event);
@@ -172,6 +169,7 @@ public final class DiagnosisRunService {
                     req.imageDataUrls(), req.attachmentText(), req.toolObserver(), req.account());
                 if (evidence != null) result = result.withEvidencePack(evidence);
                 store.save(result, req.market(), styleId, fingerprint(req).orElse(null));
+                if (req.listener() != null) req.listener().onEvent(DiagnosisEvent.result(result));
                 com.jujin.harness.diagnosis.DiagnosisProgressRegistry.finish(
                     progress, "succeeded", null);
                 return new Outcome(Optional.empty(), result);
@@ -193,9 +191,6 @@ public final class DiagnosisRunService {
             com.jujin.harness.diagnosis.DiagnosisProgressRegistry.finish(progress, state, msg);
             if (progress.cancelRequested()) Thread.interrupted(); // 清掉取消中断标志
             throw e;
-        } finally {
-            com.jujin.harness.diagnosis.DiagnosisInFlight.end(
-                req.market().name(), req.code(), styleId, req.mode());
         }
     }
 

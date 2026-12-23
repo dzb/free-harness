@@ -4,6 +4,7 @@
 
 - KD-02：ToolRuntime guard/aborted/abandoned workers 收进显式 `RunScope`；删除 static ABANDONED 与所有手动 resetRun；AgentRunner.run/resume 自动拥有 scope；独立 dispatch 入口显式起 scope。
 - KD-01 B1：batch / compare / report refresh 直调改为 `DiagnosisRunService.runFresh`（统一 evidence、InFlight、Progress、指纹、落账）；batch 今日跳过抽为 `DiagnosisTodayPolicy` 并以 canonical mode 判断 quick；HTTP batch 的 quick 不再被归一成 full。三个 fresh 入口均落账本（compare/report refresh 行为变化）。
+- KD-01 B2：`DiagnosisProgressRegistry` 成为唯一诊断 run 状态（新增原子 `tryBegin` / active lookup）；`DiagnosisInFlight` 退化为兼容读取 facade。service 单次取得 lease 并对 DAG/quick 成功统一发一次 result 事件。
 ## Unreleased — 架构审计收尾（MCP 审批 / Executor 生命周期 / 知识层清理）
 
 - MCP：新增 `Ability.autoAllowHeavy` 给 `MCP_APPROVAL=allow` 的显式 opt-in；HEAVY 默认仍 ASK。>100 工具时 `mcp_call_tool` 标 HEAVY，内层真实工具经 `ToolRuntime.dispatchNested` 走同一 preflight/守卫/审计（共享会话/guard 上下文），AUTO 不能绕过代理，per-tool DENY 仍阻断；补 4 条回归。
