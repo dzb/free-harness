@@ -121,49 +121,14 @@ public final class BatchAnalyzeAbility implements Ability {
         this.tracker = tracker;
     }
 
-    /**
-     * 「今日已诊」判定：**任意风格**的正式诊断都算。
-     *
-     * <p>为什么不用 {@code store.existsToday(code, market, style)}：它是**风格严格匹配**的
-     *（只认 investStyle 相同或别名等价的条目）。实测 600519 今日的正式诊断落的是
-     * momentum 风格，而账户风格是 value —— 风格作用域下判为"今天没诊过"，整批重跑 =
-     * 白花钱。批量分析的目的是"补齐今天没诊的"，与风格无关，故按任意风格判。
-     * pm-loop 条目仍排除（{@code loadRecent} 默认 FORMAL），quick 不冒充正式诊断。
-     */
+    /** 今日已诊判定 shared with HTTP batch (see {@link DiagnosisTodayPolicy}). */
     static java.util.function.BiPredicate<String, String> todayDoneOf(JsonlDiagnosisStore store) {
-        return (code, mode) -> {
-            if (store == null) return false;
-            try {
-                boolean quick = "quick".equals(mode);
-                String today = com.jujin.harness.market.TimeUtils.nowCn().toString();
-                // quick 批次只认 pm-loop 条目（quick 结果落账带 orchestration=pm-loop）；
-                // light/full 只认正式 DAG（FORMAL 已排除 pm-loop）——两套口径不能混。
-                var scope = quick ? JsonlDiagnosisStore.DiagnosisScope.ALL
-                    : JsonlDiagnosisStore.DiagnosisScope.FORMAL;
-                for (var row : store.loadRecent(code, Market.CN, null, 10, scope)) {
-                    if (!today.equals(String.valueOf(row.get("date")))) continue;
-                    if (quick && !"pm-loop".equals(row.get("orchestration"))) continue;
-                    // 整跑失败仍留在账本供审计，但不能算“今日已完成”。
-                    if (isFailed(row)) continue;
-                    return true;
-                }
-            } catch (Exception ignored) {
-                // 判定失败按"没诊过"——宁可多跑一只，也不吞用户的数据
-            }
-            return false;
-        };
+        return DiagnosisTodayPolicy.todayDoneOf(store);
     }
 
-    /** 账本条目是否整跑失败（status 或旧 failedNodes 标记）。 */
-    private static boolean isFailed(java.util.Map<String, Object> row) {
-        if ("failed".equals(String.valueOf(row.get("status")))) return true;
-        Object failed = row.get("failedNodes");
-        return failed != null && String.valueOf(failed).contains("pm_loop:failed");
-    }
-
-    /** 跳过口径（返回里如实标注）：quick 批次看 pm-loop 条目，其余看正式诊断。 */
+    /** 跳过口径（返回中如实标注）：quick 批次看 pm-loop，其余看正式诊断。 */
     static String skipScopeOf(String mode) {
-        return "quick".equals(mode) ? "quick" : "formal";
+        return DiagnosisTodayPolicy.skipScopeOf(mode);
     }
 
     /** 账户风格（与 /api/analysis/batch/{market} 同口径：账户优先，缺省图默认）。 */
