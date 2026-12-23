@@ -163,15 +163,15 @@ public final class BootstrapService {
         var json = new LinkedHashMap<String, Object>();
         json.put("stage", stage);
         var layout = new LinkedHashMap<String, Object>();
-        layout.put("appDataDir", DataLayout.appDataDir().toString());
-        layout.put("source", DataLayout.appDataDirSource());
-        // 易失目录（http.port/app.pid）：XDG_RUNTIME_DIR 存在时落 tmpfs，运维据此确认落点
-        layout.put("ephemeralDir", DataLayout.ephemeralDir().toString());
-        layout.put("ephemeralSource", DataLayout.ephemeralDirSource());
-        // 布局模式：legacy（老用户沿用 ~/.free-harness）/ xdg（新装）。与 source（app 级落点来源）并列。
-        layout.put("mode", DataLayout.layoutModeName());
+        // 三段布局：HOME 固定（~/.free-harness）/ APP_DIR 探测 / DATA_DIR 可配（HARNESS_DATA_DIR 或 APP_DIR/data）
+        layout.put("homeDir", DataLayout.homeDir().toString());
+        layout.put("appDir", DataLayout.appDir().toString());
+        layout.put("appDirSource", DataLayout.appDirSource());
+        layout.put("dataDir", DataLayout.dataDir().toString());
+        layout.put("dataSource", DataLayout.dataDirSource());
         layout.put("configDir", DataLayout.configDir().toString());
         layout.put("logsDir", DataLayout.logsDir().toString());
+        layout.put("runtimeDir", DataLayout.runtimeDir().toString());
         json.put("layout", layout);
         json.put("ready", ready);
         json.put("mode", state.mode);
@@ -393,20 +393,20 @@ public final class BootstrapService {
     }
 
     /**
-     * 数据落点变了 = 视为首启：换安装目录、改 {@code HARNESS_APP_DIR}、用户池新增/消失，
+     * 数据落点变了 = 视为首启：换安装目录、改 {@code HARNESS_DATA_DIR}，
      * 都会让 boot.json 里的 ready 与新目录对不上。此时把 stage 打回 pending 重新自举
      * （就绪判定是纯读，数据真在的话本次 {@link #status()} 会立刻再落回 ready）。
      */
     private void resetIfDataDirMoved(BootState state) {
-        String current = DataLayout.appDataDir().toString();
-        if (current.equals(state.appDataDir)) return;
-        LOG.info("[boot] app data dir differs from boot.json ({} → {}) — treating as first run "
-            + "(stage=pending)", state.appDataDir, current);
+        String current = DataLayout.dataDir().toString();
+        if (current.equals(state.dataDir)) return;
+        LOG.info("[boot] data dir differs from boot.json ({} → {}) — treating as first run "
+            + "(stage=pending)", state.dataDir, current);
         state.stage = "pending";
         state.startedAt = null;
         state.completedAt = null;
         state.error = null;
-        save(state);   // save 会盖章新的 appDataDir
+        save(state);   // save 会盖章新的 dataDir
     }
 
     /** 等回填停下：cancel() 是逐码检查的，正常几秒内退出；超时返回 false。 */

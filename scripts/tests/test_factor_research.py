@@ -76,7 +76,7 @@ def write_panel(panel: Path, day: str, rows) -> None:
 
 def run_script(root: Path, app: Path, name: str, *args, out: Path | None = None):
     env = {k: v for k, v in os.environ.items() if not k.startswith("HARNESS_")}
-    env.update(HARNESS_APP_DIR=str(app), HARNESS_DATA_DIR=str(root / "data"))
+    env.update(HARNESS_DATA_DIR=str(app), HARNESS_HOME=str(root / "data"))
     command = [sys.executable, str(ROOT / "scripts" / f"{name}.py"), *args]
     if out is not None:
         command += ["--out", str(out)]
@@ -174,7 +174,7 @@ class ResearchCommandTest(unittest.TestCase):
                 (("000001", 10), ("000002", 20), ("000003", 30))])
             out = root / "exposure.json"
             env = {k: v for k, v in os.environ.items() if not k.startswith("HARNESS_")}
-            env.update(HARNESS_APP_DIR=str(app), HARNESS_DATA_DIR=str(root / "data"))
+            env.update(HARNESS_DATA_DIR=str(app), HARNESS_HOME=str(root / "data"))
             subprocess.run([sys.executable, str(ROOT / "scripts/factor_exposure_report.py"),
                             "--strategy", "value", "--date", days[0],
                             "--scores", str(scores), "--panel", str(panel),

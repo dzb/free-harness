@@ -3,18 +3,15 @@
 # 用法: bin/start.sh [--foreground]
 set -euo pipefail
 cd "$(dirname "$0")/.."
+APP_DIR="$(pwd)"
 
-# 与 free.sh / DataLayout 同一口径：显式 HARNESS_DATA_DIR/HARNESS_HOME > legacy ~/.free-harness > XDG
+# 与 free.sh / DataLayout 同一口径：DATA_DIR = HARNESS_DATA_DIR（显式）> <APP_DIR>/data；
+# HOME 固定 ~/.free-harness（logs / runtime 都在它下面）
 if [ -n "${HARNESS_DATA_DIR:-}" ]; then DATA_DIR="$HARNESS_DATA_DIR"
-elif [ -n "${HARNESS_HOME:-}" ]; then DATA_DIR="$HARNESS_HOME"
-elif [ -d "$HOME/.free-harness" ]; then DATA_DIR="$HOME/.free-harness"
-else DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/free-harness"; fi
-if [ -n "${HARNESS_DATA_DIR:-}" ] || [ -n "${HARNESS_HOME:-}" ] || [ -d "$HOME/.free-harness" ]; then LEGACY=1; else LEGACY=""; fi
-RUNTIME_DIR="${HARNESS_RUNTIME_DIR:-${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/free-harness}}"
-RUNTIME_DIR="${RUNTIME_DIR:-$DATA_DIR/runtime}"
-if [ -n "${HARNESS_LOG_DIR:-}" ]; then LOG_DIR="$HARNESS_LOG_DIR"
-elif [ -n "$LEGACY" ]; then LOG_DIR="$DATA_DIR/logs"
-else LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/free-harness/logs"; fi
+else DATA_DIR="$APP_DIR/data"; fi
+HOME_DIR="$HOME/.free-harness"
+RUNTIME_DIR="$HOME_DIR/runtime"
+LOG_DIR="$HOME_DIR/logs"
 JAR="$(ls bin/free-harness.jar 2>/dev/null || ls ./free-harness.jar 2>/dev/null)"
 if [ -z "${JAR:-}" ]; then echo "free-harness.jar not found under bin/" >&2; exit 1; fi
 mkdir -p "$LOG_DIR" "$RUNTIME_DIR"
@@ -30,9 +27,6 @@ if [ -f "$PORT_FILE" ] && curl -sf -m 2 "http://localhost:$(cat "$PORT_FILE")/he
 fi
 
 JAVA_ARGS=(-XX:+UseZGC -Xms512m -Xmx6g)
-if [ -n "${HARNESS_HOME:-}" ] && [ -z "${HARNESS_DATA_DIR:-}" ]; then
-  JAVA_ARGS+=("-Dharness.data.dir=$DATA_DIR")
-fi
 if [ "${1:-}" = "--foreground" ]; then
   exec java "${JAVA_ARGS[@]}" -jar "$JAR"
 fi

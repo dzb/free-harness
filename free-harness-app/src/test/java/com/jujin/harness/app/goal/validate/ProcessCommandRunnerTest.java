@@ -58,9 +58,14 @@ class ProcessCommandRunnerTest {
 
     @Test
     void timeoutDestroysProcess() throws Exception {
+        // 跨平台长跑命令：Unix 用 sleep；Windows 无 sleep，用 cmd 内置 ping 回环（约 1s/次 × 30）
+        boolean windows = System.getProperty("os.name", "").toLowerCase().contains("win");
+        List<String> command = windows
+            ? List.of("cmd.exe", "/c", "ping", "-n", "30", "127.0.0.1")
+            : List.of("sleep", "30");
         long start = System.currentTimeMillis();
         var r = new ProcessCommandRunner().run(
-            List.of("sleep", "30"), dir, dir, Duration.ofMillis(500));
+            command, dir, dir, Duration.ofMillis(500));
 
         assertTrue(r.timedOut(), "必须超时");
         assertTrue(System.currentTimeMillis() - start < 10_000, "必须尽快销毁进程树");

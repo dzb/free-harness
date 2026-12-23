@@ -61,7 +61,7 @@ public final class PermissionRuleStore {
 
     /** 自建引擎（打破循环依赖：DataModule 经 store.engine() 绑定 PermissionEngine）。 */
     public PermissionRuleStore() {
-        this(DataLayout.dataRoot().resolve("permissions.json"));
+        this(DataLayout.homeDir().resolve("permissions.json"));
     }
 
     /** 测试用：显式规则文件路径。 */

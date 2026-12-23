@@ -18,7 +18,7 @@ class DeepDiagnosisRecordTest {
 
     @AfterEach
     void clearSandbox() {
-        System.clearProperty("harness.data.dir");
+        System.clearProperty("harness.home");
     }
 
     private static DiagnosisResult diag(String date) {
@@ -35,7 +35,7 @@ class DeepDiagnosisRecordTest {
 
     @Test
     void regenerateTruncatesFromLastUserWithoutClientIndex(@TempDir Path dir) {
-        System.setProperty("harness.data.dir", dir.toString());
+        System.setProperty("harness.home", dir.toString());
         var sessions = new ChatSessionStore(false);
         String sid = sessions.getOrCreateSession("local");
         sessions.addMessage(sid, ChatMessage.user("旧问题"));
@@ -55,7 +55,7 @@ class DeepDiagnosisRecordTest {
 
     @Test
     void editTruncatesByContentInsteadOfClientIndex(@TempDir Path dir) {
-        System.setProperty("harness.data.dir", dir.toString());
+        System.setProperty("harness.home", dir.toString());
         var sessions = new ChatSessionStore(false);
         String sid = sessions.getOrCreateSession("local");
         sessions.addMessage(sid, ChatMessage.user("问候"));
@@ -71,7 +71,7 @@ class DeepDiagnosisRecordTest {
 
     @Test
     void editUsesIndexOnlyAsHintForDuplicateContent(@TempDir Path dir) {
-        System.setProperty("harness.data.dir", dir.toString());
+        System.setProperty("harness.home", dir.toString());
         var sessions = new ChatSessionStore(false);
         String sid = sessions.getOrCreateSession("local");
         sessions.addMessage(sid, ChatMessage.user("重复问题"));
@@ -88,7 +88,7 @@ class DeepDiagnosisRecordTest {
 
     @Test
     void writesTodayResultOnceAndIgnoresStaleFallback(@TempDir Path dir) {
-        System.setProperty("harness.data.dir", dir.toString());
+        System.setProperty("harness.home", dir.toString());
         var sessions = new ChatSessionStore(false);
         String sid = sessions.getOrCreateSession("local");
         sessions.addMessage(sid, ChatMessage.user("深度诊断 600519"));
@@ -117,7 +117,7 @@ class DeepDiagnosisRecordTest {
 
     @Test
     void backgroundDiagnosisMessageIsAppendedToExistingSession(@TempDir Path dir) {
-        System.setProperty("harness.data.dir", dir.toString());
+        System.setProperty("harness.home", dir.toString());
         var sessions = new ChatSessionStore(false);
         String sid = sessions.getOrCreateSession("local");
         sessions.addMessage(sid, ChatMessage.user("诊断 600519"));

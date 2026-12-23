@@ -60,8 +60,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class B6FinalABAppRegressionTest {
 
     private static final List<String> KEYS = List.of(
-        "harness.app.dir", "harness.data.dir", "harness.runtime.dir",
-        "harness.config.dir", "harness.log.dir", "factor.panel.enabled");
+        "harness.data.dir", "harness.home", "factor.panel.enabled");
 
     @TempDir
     Path dir;
@@ -81,11 +80,8 @@ class B6FinalABAppRegressionTest {
     @BeforeEach
     void setUp() throws Exception {
         for (String k : KEYS) oldProps.put(k, System.getProperty(k));
-        System.setProperty("harness.app.dir", dir.resolve("app").toString());
-        System.setProperty("harness.data.dir", dir.resolve("data").toString());
-        System.setProperty("harness.runtime.dir", dir.resolve("runtime").toString());
-        System.setProperty("harness.config.dir", dir.resolve("config").toString());
-        System.setProperty("harness.log.dir", dir.resolve("logs").toString());
+        System.setProperty("harness.data.dir", dir.resolve("app").toString());
+        System.setProperty("harness.home", dir.resolve("data").toString());
         System.setProperty("factor.panel.enabled", "false");
         Files.createDirectories(DataLayout.cacheDir());
         db = Database.create(PoolConfig.defaults(

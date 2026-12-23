@@ -106,7 +106,10 @@ class B6D1D2RegressionTest {
         assertTrue(backendJob.contains("./scripts/test-clean-env.sh"),
             "CI backend job 必须调用 ./scripts/test-clean-env.sh");
 
-        String origPath = System.getenv().getOrDefault("PATH", "/usr/bin:/bin");
+        // 注意：Windows 上 env map 的 key 可能是混合大小写（"Path"），map.get("PATH") 会返回 null；
+        // 用 System.getenv(String)（大小写不敏感）读取真实 PATH，否则 Git Bash 拿到 POSIX 兜底值会找不到 dirname/mktemp。
+        String origPath = System.getenv("PATH");
+        if (origPath == null || origPath.isBlank()) origPath = "/usr/bin:/bin";
         String pathMarker = "/tmp/fh-path-marker";
         String sep = origPath.contains(";") || origPath.contains("\\") ? ";" : ":";
         String expectedPath = origPath.contains(pathMarker) ? origPath : origPath + sep + pathMarker;
@@ -120,7 +123,12 @@ class B6D1D2RegressionTest {
         env.put("FREEWAY_DB_URL", "jdbc:sqlite:/tmp/poison.db");
         env.put("XDG_CONFIG_HOME", "/tmp/poison-xdg");
         env.put("JENO_HOME", "/tmp/poison-jeno");
-        env.put("PATH", expectedPath);
+        // Windows 下既有环境变量 key 可能是 "Path"（非 "PATH"）；env.put("PATH") 会并存一条，子进程拿到的是旧值。
+        // 按继承来的实际 key 名写入（大小写不敏感匹配），保证 bash 拿到带 /usr/bin 的 PATH。
+        String pathKey = env.keySet().stream()
+            .filter(k -> k.equalsIgnoreCase("PATH"))
+            .findFirst().orElse("PATH");
+        env.put(pathKey, expectedPath);
         env.put("JAVA_HOME", "/tmp/fake-jdk");
         env.put("LANG", "C.UTF-8");
         env.put("CI", "true");
@@ -159,7 +167,7 @@ class B6D1D2RegressionTest {
         assertEquals(base.resolve("cache"), Path.of(kv.get("XDG_CACHE_HOME")).normalize());
         assertEquals(base.resolve("data"), Path.of(kv.get("XDG_DATA_HOME")).normalize());
         assertEquals(base.resolve("state"), Path.of(kv.get("XDG_STATE_HOME")).normalize());
-        assertNotEquals(System.getenv().get("HOME"), home, "HOME 不得沿用原值");
+        assertNotEquals(System.getenv("HOME"), home, "HOME 不得沿用原值");
 
         String cleanedPath = kv.get("PATH");
         assertNotNull(cleanedPath, "PATH 必须保留");

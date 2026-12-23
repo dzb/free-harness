@@ -34,8 +34,8 @@ class RuntimeHookOrderingTest {
         System.clearProperty("freeway.db.username");
         System.clearProperty("freeway.db.password");
         // DataLayout 沙箱：整容器启动会经 AccountStore/AppDatabases 触碰真库
+        System.clearProperty("harness.home");
         System.clearProperty("harness.data.dir");
-        System.clearProperty("harness.app.dir");
         System.clearProperty("freeway.data.warmup.skip");
         System.clearProperty("freeway.data.catchup.skip");
         System.clearProperty("freeway.scheduler.daily.skip");
@@ -94,8 +94,8 @@ class RuntimeHookOrderingTest {
         // DataLayout 沙箱（否则 AccountStore/AppDatabases/MemoryStore 会写进
         // 真实的 ~/.free-harness —— 2026-11-07 实测污染过 shared/experiments.db）
         Path dataDir = dir.resolve("harness-data");
-        System.setProperty("harness.data.dir", dataDir.toString());
-        System.setProperty("harness.app.dir", dataDir.resolve("app").toString());
+        System.setProperty("harness.home", dataDir.toString());
+        System.setProperty("harness.data.dir", dataDir.resolve("app").toString());
         // 禁网 + 不启动采集：data-warmup 会领 DbActivityGuard 采集租约并做网络采集，
         // 在测试 JVM 里会拖住后续 BacktestRunService 用例（2026-11-26 实测 cancel 用例超时）
         System.setProperty("freeway.data.warmup.skip", "true");

@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
  *   <li>坏 SQLite 包在维护窗口前被拒；</li>
  *   <li>维护中再导入被拒。</li>
  * </ul>
- * 全程沙箱（harness.data.dir 指向 @TempDir）——不触碰真实数据目录。
+ * 全程沙箱（harness.home 指向 @TempDir）——不触碰真实数据目录。
  */
 class DataPackServiceTest {
 
@@ -35,8 +35,8 @@ class DataPackServiceTest {
 
     @BeforeEach
     void sandbox() {
-        prevDataDir = System.getProperty("harness.data.dir");
-        System.setProperty("harness.data.dir", tmp.resolve("data").toString());
+        prevDataDir = System.getProperty("harness.home");
+        System.setProperty("harness.home", tmp.resolve("data").toString());
         appData = tmp.resolve("data").resolve("data");
         cacheDir = tmp.resolve("cache");
         marketDb = appData.resolve("market.db");
@@ -46,8 +46,8 @@ class DataPackServiceTest {
     @AfterEach
     void restore() {
         com.jujin.harness.app.ops.MaintenanceGuard.exit();
-        if (prevDataDir != null) System.setProperty("harness.data.dir", prevDataDir);
-        else System.clearProperty("harness.data.dir");
+        if (prevDataDir != null) System.setProperty("harness.home", prevDataDir);
+        else System.clearProperty("harness.home");
     }
 
     /** 造一个最小合法 SQLite 库（verifySqlite 要求含核心行情表）。 */

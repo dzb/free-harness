@@ -7,11 +7,8 @@ START="${1:-2025-01-01}"
 END="${2:-$(date +%F)}"
 TMP="${TMPDIR:-/tmp}"
 OUT="$TMP/free-harness/post-backfill"
-PORT_FILE=""
-for d in "${HARNESS_RUNTIME_DIR:-}" "${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/free-harness}" "$HOME/.free-harness/runtime" "${XDG_DATA_HOME:-$HOME/.local/share}/free-harness/runtime"; do
-  [ -n "$d" ] && [ -f "$d/http.port" ] && { PORT_FILE="$d/http.port"; break; }
-done
-PORT="$(cat "${PORT_FILE:-/nonexistent}" 2>/dev/null || true)"
+PORT_FILE="$HOME/.free-harness/runtime/http.port"
+PORT="$(cat "${PORT_FILE}" 2>/dev/null || true)"
 API="http://localhost:${PORT:-8080}"
 
 echo "── 1. 确认回补完成 ──"

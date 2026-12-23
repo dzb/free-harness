@@ -19,13 +19,13 @@ class DiagnosisMemoryRoleCompatTest {
 
     @BeforeEach
     void saveDataDir() {
-        previousDataDir = System.getProperty("harness.data.dir");
+        previousDataDir = System.getProperty("harness.home");
     }
 
     @AfterEach
     void restoreDataDir() {
-        if (previousDataDir == null) System.clearProperty("harness.data.dir");
-        else System.setProperty("harness.data.dir", previousDataDir);
+        if (previousDataDir == null) System.clearProperty("harness.home");
+        else System.setProperty("harness.home", previousDataDir);
     }
 
     private static String reports(String role) {
@@ -39,7 +39,7 @@ class DiagnosisMemoryRoleCompatTest {
 
     @Test
     void legacyPrefixedRoleStillMatches(@TempDir Path dir) {
-        System.setProperty("harness.data.dir", dir.toString());
+        System.setProperty("harness.home", dir.toString());
         var mem = new DiagnosisMemory(50);
         mem.cache.put("600519_value", entry(reports("role_market")));
         String ctx = mem.getAnalystContextForPrompt("600519", "analyst_technical");
@@ -49,7 +49,7 @@ class DiagnosisMemoryRoleCompatTest {
 
     @Test
     void newBareRoleMatches(@TempDir Path dir) {
-        System.setProperty("harness.data.dir", dir.toString());
+        System.setProperty("harness.home", dir.toString());
         var mem = new DiagnosisMemory(50);
         mem.cache.put("600519_value", entry(reports("analyst_technical")));
         String ctx = mem.getAnalystContextForPrompt("600519", "analyst_technical");
@@ -58,7 +58,7 @@ class DiagnosisMemoryRoleCompatTest {
 
     @Test
     void unrelatedRoleStillMisses(@TempDir Path dir) {
-        System.setProperty("harness.data.dir", dir.toString());
+        System.setProperty("harness.home", dir.toString());
         var mem = new DiagnosisMemory(50);
         mem.cache.put("600519_value", entry(reports("role_news")));
         assertEquals("", mem.getAnalystContextForPrompt("600519", "analyst_technical"),

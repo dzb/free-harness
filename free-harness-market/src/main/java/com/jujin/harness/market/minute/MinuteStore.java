@@ -60,7 +60,7 @@ public final class MinuteStore {
     public static MinuteStore fromEnvironment() {
         boolean enabled = Boolean.parseBoolean(
             System.getProperty("minute.store.enabled", "true"));
-        return new MinuteStore(DataLayout.dataRoot().resolve("store/minute"), enabled);
+        return new MinuteStore(DataLayout.homeDir().resolve("store/minute"), enabled);
     }
 
     public boolean enabled() { return enabled; }
@@ -118,7 +118,7 @@ public final class MinuteStore {
 
     private DuckDbAnalyticsReader analytics() {
         try {
-            Path expected = DataLayout.dataRoot().resolve("store/minute")
+            Path expected = DataLayout.homeDir().resolve("store/minute")
                 .toAbsolutePath().normalize();
             if (!root.toAbsolutePath().normalize().equals(expected)) return null;
             var r = DuckDbAnalyticsReader.fromEnvironment();

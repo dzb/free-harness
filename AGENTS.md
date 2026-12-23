@@ -12,7 +12,7 @@
 - **Backend entry:** `free-harness-app/.../AgentApp.main()` — 显式装配 15 个模块：App / Chat / Profile / EventStream / Db / Data / Infra / Diagnosis / Backtest / Portfolio / Ops / Boot / Scheduler / Flow / Http。
 - **ACP entry:** `java -jar free-harness.jar acp`（或 `dist/bin/free-acp.sh`）— ACP v1 只读 stdio 宿主：stdout 只出 JSON-RPC，日志 stderr，不装 HttpModule；见 `docs/acp.md`。
 **Frontend entry:** `free-harness-frontend/` — Vue 3 + Vite 8 + naive-ui + Pinia + vue-router；首启 `/setup` 准备页（见 `docs/first-run.md`）。
-- **Config:** `~/.free-harness/config.toml`（优先）或 `config.json`（经 `AppConfigLoader` 装配，`HARNESS_DATA_DIR` 可重定向）；LLM 供应商/模型可在 Web/TUI `/setup` 向导中热更新。
+- **Config:** `~/.free-harness/config.toml`（优先）或 `config.json`（HOME 固定 `~/.free-harness`，经 `AppConfigLoader` 装配）；LLM 供应商/模型可在 Web/TUI `/setup` 向导中热更新。
 
 ## Config
 
@@ -28,8 +28,7 @@ DIAGNOSIS_TIMEOUT_MINUTES        # 整跑预算 (25)
 NOTIFY_WEBHOOK_URL               # 企业微信通知
 SLACK_WEBHOOK_URL                # Slack（可选；与企微双通道）
 HITHINK_FINANCE_API_KEY          # 同花顺官方源（2s 限流）
-HARNESS_DATA_DIR                 # 用户级数据根（default ~/.free-harness）
-HARNESS_APP_DIR                  # app 级数据目录强制覆盖
+HARNESS_DATA_DIR                 # 市场类数据目录本体（market.db 直接在里面；缺省 <APP_DIR>/data）
 ```
 
 `MCP_APPROVAL`（MCP 外部工具审批 ask|allow，缺省 ask）与 `HARNESS_ADMIN_TOKEN`（管理端点鉴权）见 Operations。
@@ -47,7 +46,7 @@ jeno build                                  # workspace 内全模块编译
 jeno test                                   # 全模块测试（hermetic；live 集见下）
 cd free-harness-market && jeno test         # 单模块测试
 cd free-harness-app && jeno package --uber  # 前后端一体 uber jar → target/dist/
-cd free-harness-app && jeno run             # 启动后端（随机端口 → runtime/http.port）
+cd free-harness-app && jeno run             # 启动后端（随机端口 → ~/.free-harness/runtime/http.port）
 
 dist/bin/free.sh                            # TUI 终端客户端
 cd free-harness-frontend && npm install && npm run dev  # :3000，代理 /api 到后端
@@ -56,12 +55,13 @@ python3 -m unittest discover -s scripts/tests          # 研究脚本回归（CI
 ./scripts/build-frontend.sh                 # 一键构建前后端一体 jar
 ./scripts/check-structure.sh                # 结构门禁（10 组，含 3b/3c，见脚本）
 python3 scripts/walk_forward.py --start 2024-01-01 --end 2025-12-31 --test-days 120
-                                            # 固定配置滚动 OOS 评测（不拟合参数；读 runtime/http.port）
+                                            # 固定配置滚动 OOS 评测（不拟合参数；读 ~/.free-harness/runtime/http.port）
 ```
 
 Windows PowerShell 入口（与 `.sh` 并存，薄封装转发到 Git Bash；`HARNESS_BASH` 可覆盖 `bash.exe` 路径）：
 `build.ps1`、`scripts/test-clean-env.ps1`、`scripts/check-structure.ps1`、`scripts/build-frontend.ps1`、
-`scripts/build-release.ps1`。`.sh` 仍是 Unix/CI 唯一真源，不复制业务逻辑。
+`scripts/build-release.ps1`、运行入口 `dist/bin/free.ps1`/`start.ps1`/`stop.ps1`（转发到同名 `.sh`，
+lib 查找兼容仓库与发行包两种布局）。`.sh` 仍是 Unix/CI 唯一真源，不复制业务逻辑。
 
 **构建模型：** 模块间依赖以 jeno 原生坐标解析——本仓模块写 `vendor:0.1.13`（本地仓库由 `build.sh` 按依赖序发布），freeway 写**绝对 source** `https://dzb.github.io/freeway/@2.0.2`（jeno 0.3.5 起描述符可携带 absolute native source，框架无需镜像进 vendor）。`vendor/` 与 `jeno.ws.toml` 都是本机文件、不入库。日常在仓库根跑 `jeno build`/`jeno test` 时，workspace 用兄弟模块的 `target/classes` 代替已发布 jar。
 
@@ -100,7 +100,7 @@ live 集（真实行情源 / LLM / 子进程）由 `HARNESS_LIVE=1 jeno test` �
 - 两套采集模式：直接客户端（own HTTP/TCP）与 `SourceAdapter` SPI → `DataFeed`（parallel collect + failover chain + health-aware routing）。`DataModule` 注册 **17 个 adapter**；`HiThinkSignalAdapter` = 同花顺官方龙虎榜+异动（cred 8，正常时压过东财）；`HiThinkQuoteAdapter`/`HiThinkKLineAdapter` = CN 行情/日线替补，需 `HITHINK_FINANCE_API_KEY`（2s 限流）。
 - CN 日线 = **raw 原始价 + 复权因子表**（`factor=qfq/raw`，与腾讯/同花顺官方 forward 一致；详见 `docs/data-layer-v2.md`）：`DataCollector`/`DataBackfillService` 写入 NONE 口径 + 每日因子；读取侧 `KLineStore.query(..., adjust)` 本地计算复权价，消费方显式 QFQ（评分/回测/诊断/图表）；**评分/回测使用 asOf 锚定 QFQ**（`query/batchQuery(..., QFQ, asOf)` = `raw(t)×f(t)/f(asOf)`，t>asOf 不返回；存量 QFQ/HFQ 对 asOf 显式拒绝）；`corporate_events` 开放事件表支持任意事件源（hithink/手动 POST）经事件法生成因子；周/月线 100% 由日线派生（`POST /api/data/periods/rebuild` 重建）。
 - 全部源限流：腾讯 500ms+熔断、Baidu 500ms、东财 1s（`EmRateLimiter`）、hithink 2s，`ratelimit.*` 可配置。板块采集 `SectorDerivedService` 用腾讯行情 API（qt.gtimg.cn）从成分股价反推兜底。`TradingCalendar` 启动时经 `HiThinkCalendarSync` 同步官方交易日历 CN 休市覆盖层（含周末补班，静态表 2022-2027 兜底）。
-- **DuckDB 分析层（只读派生）**：`<appDataDir>/analytics/v1` 的 Parquet 分区 + manifest，由 `scripts/analytics_export.py` 从 SQLite/outputs/store 文件生成；SQLite 仍是唯一事务真源。Java `DuckDbAnalyticsReader` / Python `analytics_read.py` 按 `auto` 源指纹/输出清单新鲜度校验优先读 Parquet，缺失/stale/损坏自动回退 SQLite/JSON/JSONL/gz；18 数据集覆盖 K线/因子/财务/事件/主数据/行业/宇宙/面板/评分缓存/自定义面板/分钟线/宏观/研报。**按需预热**（无定时任务）：回测 / 批量评分 / 大批量因子预取 / `/api/screen` 等重入口调 `AnalyticsWarmup` → `AnalyticsExportService.ensureAnalyticsReady`，manifest 缺失/stale 时后台异步触发导出（本次不等待，继续 SQLite）；Python 缺 duckdb 时自动建 `<appDataDir>/analytics/venv` 安装。源表修订号 `analytics_source_revision` 触发器（INSERT/UPDATE/DELETE）把 `|rev=<n>` 追加进 sourceFingerprint.extra（`trading_calendar` 复用 kline_daily），补 `universe_history` 同日覆盖等聚合指纹盲区。详见 `docs/analytics-export.md`、`docs/analytics-coverage.md`、`docs/analytics-benchmark.md`。
+- **DuckDB 分析层（只读派生）**：`<DATA_DIR>/analytics/v1` 的 Parquet 分区 + manifest，由 `scripts/analytics_export.py` 从 SQLite/outputs/store 文件生成；SQLite 仍是唯一事务真源。Java `DuckDbAnalyticsReader` / Python `analytics_read.py` 按 `auto` 源指纹/输出清单新鲜度校验优先读 Parquet，缺失/stale/损坏自动回退 SQLite/JSON/JSONL/gz；18 数据集覆盖 K线/因子/财务/事件/主数据/行业/宇宙/面板/评分缓存/自定义面板/分钟线/宏观/研报。**按需预热**（无定时任务）：回测 / 批量评分 / 大批量因子预取 / `/api/screen` 等重入口调 `AnalyticsWarmup` → `AnalyticsExportService.ensureAnalyticsReady`，manifest 缺失/stale 时后台异步触发导出（本次不等待，继续 SQLite）；Python 缺 duckdb 时自动建 `<DATA_DIR>/analytics/venv` 安装。源表修订号 `analytics_source_revision` 触发器（INSERT/UPDATE/DELETE）把 `|rev=<n>` 追加进 sourceFingerprint.extra（`trading_calendar` 复用 kline_daily），补 `universe_history` 同日覆盖等聚合指纹盲区。详见 `docs/analytics-export.md`、`docs/analytics-coverage.md`、`docs/analytics-benchmark.md`。
 
 **Diagnosis 两条执行策略：**
 - **PM 编排**（`PmLoopDiagnosis`）— **不跑 DAG**：一次工具循环里 PM 自己决定查什么数据、问哪几个分析师（`ask_analyst` 有次数上限），直接给结论。用于对话诊股（"分析下 X"）。产出 `orchestration=pm-loop`，落诊断账本但**带编排标记**——`existsToday`/`loadToday` 只认 DAG 条目，quick 结果不进批量跳过/当日回显/复盘序列（同日同配置去重）。无投资计划/仓位，缺失效条件 → `degraded`。**禁止用于回测/批量**（必须逐日可复现）。
@@ -217,9 +217,9 @@ free-harness-testkit/  TestDbs（测试临时 SQLite）
 
 ## Storage
 
-SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享）/ 用户级 `HARNESS_DATA_DIR`（per-OS-user，默认 `~/.free-harness`）。所有路径经 `kernel.DataLayout` 单一真源，SQLite 连接串统一 `DataLayout.sqliteUrl`。
+SQLite 多库 + **三段布局**（`kernel.DataLayout` 单一真源，SQLite 连接串统一 `DataLayout.sqliteUrl`）：**HOME** 固定 `~/.free-harness`（用户级，per-OS-user，不可配置）/ **APP_DIR** 探测（部署=jar 安装根；开发=仓库主根，worktree 解析回主仓库根）/ **DATA_DIR** = `HARNESS_DATA_DIR`（目录本体）或 `<APP_DIR>/data`。旧布局（XDG / 旧 `HARNESS_DATA_DIR` 语义 / 旧 HOME 数据池）由 `kernel.LayoutMigration` 启动时幂等收编。详见 `STORAGE.md`。
 
-- **app 级 `<install>/data/market.db`** — 公共/可再生：kline_*/factor_daily/fin_data/corporate_events/universe/universe_history/data_coverage/documents（GB 级，不按 OS 用户复制）。目录自检一次定死：`HARNESS_APP_DIR` → 部署安装目录 → 部署用户池 `$HARNESS_DATA_DIR/data` → 首启（安装目录可写则自包含，否则用户池）；开发态恒 `$HARNESS_DATA_DIR/data`。选中目录必须可写，否则启动失败并给出 `chown` / `HARNESS_APP_DIR` 两条出路；`boot.json` 记 `appDataDir`，与本次解析不一致视为首启重新自举。
+- **DATA_DIR 下的市场类数据** — 公共/可再生：`market.db`（kline_*/factor_daily/fin_data/corporate_events/universe/universe_history/data_coverage/documents）、`experiments.db`、`memory/`、`cache/`、`analytics/`。目录必须可写，否则启动失败并提示 `HARNESS_DATA_DIR=<可写目录>` 出路；`boot.json` 记 `dataDir`（兼容读旧 `appDataDir`），与本次解析不一致视为首启重新自举。
 - **app 级 `experiments.db`** — backtest_runs（凭据跨重启）+ invalidation_tickets + calibration_proposals（proposed→approved|rejected 一次定型）。
 - **app 级 `memory/`** — agent 记忆分片（markdown shard 真源 + FTS）。
 - **用户级 `accounts/{id}.db`** — account_info + account_state + watchlist/holdings/trades；文件即账号，**目录扫描即注册表（`AccountDbManager.storedIds`）**；成交 = trade+holdings+cash 单文件事务。
@@ -235,7 +235,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 - **Freeway IoC wiring:** `ModuleEx.bind(Binder)` — `b.bind(Iface.class).to(Impl.class)`；`@Inject` constructors。Binding 只有两态：`.to(Class)`（构造注入够用时的首选）与 provider `.to(c -> ...)`（freeway **没有 `.to(instance)`**）。扩展点贡献：实例 `.add(value)` / `.add(id, value)`；类与工厂 `.addDeferred(Class)` / `.addDeferred(id, factory)`（deferred drain 期构造；跨模块聚合用 `Supplier<List<T>>` 惰性读）。经 `.to(Class)` 绑定的构造器一律标 `@Inject`（freeway 选择顺序：@Inject → 无参 → 最多参）。跨模块 hook 排序用 `beforeIfPresent/afterIfPresent`（指向未安装 id 会启动失败）。
 - **Freeway 2.0.0 HTTP:** handler 签名是 `HttpExchange`；`ErrorMapper.map(ex) → Optional<ErrorResponse>`（只映射不写响应）；`HealthCheck.check() → HealthResult`；`List<T>`/`Map<String,T>` 消费 contribution（`Extension<T>` 不可注入）；`Container` 不可注入（只经 RuntimeHook/provider 取，hook 交付实例字段）。`DataFeed` 注入 `Supplier<List<SourceAdapter>>` 惰性取适配器。
 - **Logging:** SLF4J → JUL；配置在 `free-harness-app/src/main/resources/logging.properties`。Root INFO；`com.jujin.freeway`=WARNING；`com.jujin.harness`=INFO。DEBUG ↔ FINE。
-- **Tests:** 默认 hermetic 且显式串行（各模块 `junit-platform.properties` 关闭 parallel；不用 `@ResourceLock`）；本地/CI 干净环境用 `./scripts/test-clean-env.sh`（临时 HOME/XDG、清 HARNESS_*/FREEWAY_*/JENO_*、保留工具链/GITHUB_*）。优先真实集成、不 mock 业务依赖，但**触网/启动子进程的用例必须** `@Tag("live")` + `HARNESS_LIVE` 门控。整容器启动的测试必须设 `harness.data.dir`/`harness.app.dir` 沙箱，否则会写进真实数据目录；测试不得静默跳过（假绿）。
+- **Tests:** 默认 hermetic 且显式串行（各模块 `junit-platform.properties` 关闭 parallel；不用 `@ResourceLock`）；本地/CI 干净环境用 `./scripts/test-clean-env.sh`（临时 HOME/XDG、清 HARNESS_*/FREEWAY_*/JENO_*、保留工具链/GITHUB_*）。优先真实集成、不 mock 业务依赖，但**触网/启动子进程的用例必须** `@Tag("live")` + `HARNESS_LIVE` 门控。整容器启动的测试必须设 `harness.home`/`harness.data.dir` 沙箱，否则会写进真实数据目录；测试不得静默跳过（假绿）。
 - **Multi-account:** `AccountStore`；账户绑定 investStyle（诊断风格随账户）；**universe（采集域，bootstrap 全市场同步）与 account_watchlist（用户自选）语义分离**——采集/评分/新鲜度吃 universe，诊断面吃账户自选。API `?account=` 缺省 default 账户；chat 用户 id 与 web/TUI 同源（`ChatAgent.DEFAULT_USER_ID`）；诊断入口同样吃 `?account=`——accountId 随 run 进 FlowContext（`KEY.ACCOUNT_ID`），长期记忆按账户召回（缺省账户并集）。
 - **Prompt 工程纪律（三条）：**
   1. **前缀稳定性** — system prompt 前缀保持字节级稳定（动态内容一律后置：数据/风格/记忆块放 user 消息或 system 尾部）。前缀漂移打穿上游 prompt 缓存，成本与时延双输。
@@ -302,7 +302,7 @@ SQLite 多库 + **两层所有权**：app 级 `HARNESS_APP_DIR`（机器共享�
 
 **数据源与补数**
 
-- 源恶化直补脚本驻 `scripts/`：`backfill_cn_kline_sina*.py`（新浪→sqlite NONE 口径，只补 `trade_date > db_max`；重叠区价格 0.1% 零容忍 + 逐股量纲探测）与 `backfill_cn_index_sina.py`（指数，量纲 /100）。统一经 `scripts/harness_layout.py` 解析库路径（与 Java `kernel.DataLayout` 同一套语义：`HARNESS_APP_DIR` 覆盖 → 部署/开发态解析；旧 `store/sqlite/*.db` 仅只读回退并告警）。**不要写死路径。** 补完必须 `POST /api/data/periods/rebuild` 重建周/月线（异步，GET 轮询）。
+- 源恶化直补脚本驻 `scripts/`：`backfill_cn_kline_sina*.py`（新浪→sqlite NONE 口径，只补 `trade_date > db_max`；重叠区价格 0.1% 零容忍 + 逐股量纲探测）与 `backfill_cn_index_sina.py`（指数，量纲 /100）。统一经 `scripts/harness_layout.py` 解析库路径（与 Java `kernel.DataLayout` 同口径：HOME 固定 `~/.free-harness`；DATA_DIR = `HARNESS_DATA_DIR` 或 `<APP_DIR>/data`；旧 `store/sqlite/*.db` 仅只读回退并告警）。**不要写死路径。** 补完必须 `POST /api/data/periods/rebuild` 重建周/月线（异步，GET 轮询）。
 - 新浪 money 接口有惩罚窗口：burst 并发（≥3 worker）后 ~10 分钟全返回空 json，慢速（1req/2s）可绕过；尾部 empty 大半是停牌/退市股，需 `sina最新<=db_max` 甄别。
 - **第二锚点降级（自动）**：腾讯熔断（`isBlocked`）或返回空时，`SinaKLineClient` raw 增量自动补齐有基准的代码——经 `AnchorValidator` 重叠区校验（OHLC 0.1% + 量纲）通过才写 NONE，校验不过留待主源（宁缺勿污染）；`-Dcollect.sinaFallback=false` 关闭。量纲按板块：主板/创业板 新浪按股→手（/100），**科创板 688 新浪与腾讯同为股（不要 /100）**。实时报价：`QuoteService` 腾讯→`SinaQuoteClient`→本地 PE/PB 补齐；估值分位/股息率走 `get_valuation_history`（`ValuationService`：本地财报 TTM×前复权价，送转摊薄校正；股息率合并本地 `corporate_events` + 东财分红明细，同日去重，12 个月窗口只计已除权现金分红）。
 - 920xxx（北交所）：日线采集与周/月线派生已全量覆盖（新浪 `bj` 前缀 + rebuild 实测可派生 92 前缀）；主源限流时增量走第二锚点自动降级 + 慢补脚本 + 源恶化 webhook 告警前置。新日期无 factor_daily 行时 QFQ 读取降级（factor=1），由 `forceSyncFromRatio`/`syncFromEvents` 自愈。

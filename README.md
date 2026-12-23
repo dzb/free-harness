@@ -34,7 +34,7 @@ jeno build                                    # 日常：workspace 内全模块�
 jeno test                                     # 全模块测试（live 集用 HARNESS_LIVE=1 开启）
 
 cd free-harness-app && jeno package --uber    # 前后端一体 uber jar → target/dist/
-cd free-harness-app && jeno run               # 启动后端（随机端口，见 runtime/http.port 或 $XDG_RUNTIME_DIR/free-harness/http.port）
+cd free-harness-app && jeno run               # 启动后端（随机端口，见 ~/.free-harness/runtime/http.port）
 
 ./scripts/build-frontend.sh                   # 前端 + 后端一体 jar → dist/bin/free-harness.jar
 ./scripts/check-structure.sh                  # 结构门禁（CI 同款，检查项见脚本）
@@ -50,6 +50,13 @@ Windows 上提供同名 `.ps1` 薄封装（与 `.sh` 并存，仅转发参数/�
 .\scripts\check-structure.ps1
 .\scripts\test-clean-env.ps1
 .\scripts\build-release.ps1 v0.1.13          # 参数透传给 scripts/build-release.sh
+
+# 运行入口（与 dist/bin/*.sh 同目录的薄封装）
+$env:HARNESS_DATA_DIR='D:\FH-DATA'           # 可选：指定市场类数据目录（market.db 直接在里面）
+.\dist\bin\free.ps1                          # 等价 dist/bin/free.sh（TUI；后端没起自动拉起）
+.\dist\bin\free.ps1 web                      # WebUI
+.\dist\bin\start.ps1                         # 仅后台启动
+.\dist\bin\stop.ps1 status                   # 状态 / 停止
 ```
 
 前置：安装 Git for Windows（封装会自动查找 `bash.exe`；也可设置 `HARNESS_BASH` 指向 `bash.exe`）。
@@ -60,7 +67,7 @@ Unix/macOS 与 CI 继续直接使用 `.sh` 入口。
 
 ## 配置
 
-配置目录由 `DataLayout.configDir()` 决定：老用户沿用 `~/.free-harness/`，新装走 XDG（`${XDG_CONFIG_HOME:-~/.config}/free-harness/`）；也可用 `HARNESS_CONFIG_DIR` 显式指定。`config.toml` 优先于 `config.json`。最小可用只需一把 LLM key：
+配置目录固定为 `~/.free-harness/`（HOME，与 `DataLayout.configDir()` 同口径，不可配置）：`config.toml`（优先）或 `config.json`。最小可用只需一把 LLM key：
 
 ```bash
 export LLM_API_KEY=sk-xxxx        # 或 DEEPSEEK_API_KEY
@@ -70,19 +77,18 @@ export LLM_API_KEY=sk-xxxx        # 或 DEEPSEEK_API_KEY
 
 ## 数据目录
 
-两层所有权，路径由 `DataLayout` 在启动时定死一次：
+三段模型，路径由 `DataLayout` 在启动时定死一次：
 
-- **app 级**（公共，~1.9GB 行情/财务/因子）：按顺序命中即停——`HARNESS_APP_DIR` 显式设置 →
-  用它；部署态安装目录 `data/market.db` 已有 → 用它；用户池 `~/.free-harness/data` 已有 →
-  用它；两处都没库（首启）→ 安装目录 `data/` 可写就落那里，否则落用户池。
-  开发运行（无 jar / `target/` 下）恒落 `~/.free-harness/data`
-- 选中的目录**必须可写**，不可写直接启动失败并给出 `chown` / `HARNESS_APP_DIR` 两条出路
-- **用户级**（per-OS-user）：数据根 `HARNESS_DATA_DIR`（缺省：老用户 `~/.free-harness/`，新装 XDG
-  `${XDG_DATA_HOME:-~/.local/share}/free-harness/`）下的 `accounts/`、`sessions/`、`diagnosis/`、
-  `outputs/`；runtime/logs 新装走 XDG（`XDG_RUNTIME_DIR/free-harness`、`XDG_STATE_HOME/free-harness/logs`）
+- **HOME**（用户级，固定 `~/.free-harness/`，per-OS-user，不可配置）：`accounts/`、`sessions/`、`diagnosis/`、
+  `profiles/`、`outputs/`、`factors/`、`audit/`、`config.toml`/`config.json`、`logs/`、`runtime/`（含 `http.port`）
+- **APP_DIR**（探测，不可配置）：部署态 = jar 安装根（`bin/` 的父目录）；开发态 = 仓库主根
+  （git worktree 解析回主仓库根，共用主仓 `data/`）
+- **DATA_DIR**（市场类数据目录本体：`market.db` / `experiments.db` / `memory/` / `cache/` / `analytics/`）：
+  `HARNESS_DATA_DIR` 显式设置 → 就是该目录本身；未设 → `<APP_DIR>/data`
+- 选中的目录**必须可写**，不可写直接启动失败并提示 `HARNESS_DATA_DIR=<可写目录>` 出路
+- 旧布局（XDG / 旧 `HARNESS_DATA_DIR` 语义 / 旧 `~/.free-harness/data` 池）由 `LayoutMigration` 启动时一次性收编
 
-可用环境变量重定向：`HARNESS_DATA_DIR`（用户级数据根，开发态的公共池也跟着它走）、
-`HARNESS_APP_DIR`（app 级强制覆盖，压过一切探查）。细则见 [STORAGE.md](STORAGE.md)。
+唯一可配置的环境变量：`HARNESS_DATA_DIR`（市场类数据目录）。细则见 [STORAGE.md](STORAGE.md)。
 
 ## 文档
 

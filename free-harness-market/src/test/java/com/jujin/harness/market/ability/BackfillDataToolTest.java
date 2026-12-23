@@ -75,11 +75,11 @@ class BackfillDataToolTest {
         // 地板单一口径：工具拒绝文案里的日期就是 CollectSettings 的地板
         assertEquals(LocalDate.of(2015, 1, 1),
             com.jujin.harness.kernel.CollectSettings.klineEarliest());
-        assertEquals(List.of("override", "install", "home-pool", "first-run-install", "first-run-home"),
+        assertEquals(List.of("override", "app-dir"),
             List.of(com.jujin.harness.kernel.DataLayout.SOURCE_OVERRIDE,
-                com.jujin.harness.kernel.DataLayout.SOURCE_INSTALL,
-                com.jujin.harness.kernel.DataLayout.SOURCE_HOME_POOL,
-                com.jujin.harness.kernel.DataLayout.SOURCE_FIRST_RUN_INSTALL,
-                com.jujin.harness.kernel.DataLayout.SOURCE_FIRST_RUN_HOME));
+                com.jujin.harness.kernel.DataLayout.SOURCE_APP_DIR));
+        assertEquals(List.of("install", "dev"),
+            List.of(com.jujin.harness.kernel.DataLayout.APP_SOURCE_INSTALL,
+                com.jujin.harness.kernel.DataLayout.APP_SOURCE_DEV));
     }
 }

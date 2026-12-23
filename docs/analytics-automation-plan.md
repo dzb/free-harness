@@ -14,7 +14,7 @@
 
 ## 1. 背景：这次更新带来了什么
 
-- 新增只读分析层 `<appDataDir>/analytics/v1`：Parquet 分区 + JSON manifest，SQLite 仍是唯一事务真源。
+- 新增只读分析层 `<DATA_DIR>/analytics/v1`：Parquet 分区 + JSON manifest，SQLite 仍是唯一事务真源。
 - `scripts/analytics_export.py` 导出 18 个数据集；Java `DuckDbAnalyticsReader` 在 `analytics.duckdb.enabled=auto` 下经 `duckdb_jdbc` 优先读 Parquet。
 - 15 个 Store 的读取入口切到分析层（K 线/指数/因子/财务/事件/主数据/富化/行业/宇宙/面板/评分缓存/自定义面板/分钟线/宏观/研报），
   manifest 校验失败、stale 或查询异常时回退 SQLite / JSONL / gz。
@@ -74,7 +74,7 @@
 
 1. 探测解释器：`analytics.export.python` → `ANALYTICS_EXPORT_PYTHON` → `python3` / `python`（Windows）。
 2. 试跑 `python -c "import duckdb"`；已装则直接用。
-3. 缺包则自动在应用自己的数据目录创建 venv（如 `<appDataDir>/analytics/venv`），
+3. 缺包则自动在应用自己的数据目录创建 venv（如 `<DATA_DIR>/analytics/venv`），
    `pip install -r scripts/requirements-analytics.txt`（固定版本范围 `duckdb>=2.0,<3`）。
    **不要要求用户手动 pip install**。
 4. 离线/内网：发行包附带对应平台的 wheel，改用 `--no-index --find-links <wheels>`；
@@ -179,7 +179,7 @@ sha256、目录遍历、gzip 解压、原子 replace、硬链接/复制、增量
 已落地：
 
 - `AnalyticsPythonRuntime`：探测已有的可用 Python/venv；缺 duckdb 时自动创建
-  `<appDataDir>/analytics/venv` 并 pip install requirements（支持 `analytics.export.wheelhouse`
+  `<DATA_DIR>/analytics/venv` 并 pip install requirements（支持 `analytics.export.wheelhouse`
   离线目录）；失败落为 job failed，不阻塞主流程。
 - `AnalyticsExportService.ensureAnalyticsReady(reason)`：缺失 manifest → 全量导出，
   有 stale 数据集 → 只导出 stale 清单；TTL（默认 30s）/失败退避（默认 300s）/单飞；

@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """free-harness 数据布局解析（脚本侧单一真源，对齐 Java `kernel.DataLayout`）。
 
-**为什么需要它**：2026-11-06~11-08 数据布局连改三版
-（`store/sqlite/freeway.db` → `harness.db` → 拆库 → `<appDataDir>/market.db`），
-补数脚本里硬编码的旧路径全部失效（`store/` 目录已不存在），跑起来直接
-`unable to open database file`。凡是要读写行情库的脚本都应该走这里，别再写死路径。
+三段模型（与 Java 侧完全同口径）：
 
-落点语义与 Java 侧一致（`kernel.DataLayout.appDataDir()` + `marketDb()`），**按顺序命中即停**：
+  HOME     = ~/.free-harness                        固定（用户级：accounts/sessions/diagnosis/
+                                                    outputs/factors/config/logs/runtime …）
+  APP_DIR  = 探测（不可配置）                        开发态=仓库主根（git worktree 解析回主仓库根）；
+                                                    发行包=安装根（本文件位于 <app>/scripts/）
+  DATA_DIR = $HARNESS_DATA_DIR 或 <APP_DIR>/data     市场类数据目录本体：market.db / experiments.db /
+                                                    memory/ / cache/ / analytics/
 
-1. `HARNESS_APP_DIR`（最高优先级，运维重定向；压过以下全部）
-2. 部署态（Java 侧；`<install>` = jar 所在 `bin/` 的父目录）：安装目录 `data/market.db` 已有 → 用它；
-   否则用户池 `$HARNESS_DATA_DIR/data/market.db` 已有 → 用它；两处都没库（首启）→ 安装目录
-   `data/` 可写则自包含，否则落用户池
-3. 开发态（无 JAR / `target|build` 下 / `.m2` 依赖）→ 恒 `$HARNESS_DATA_DIR/data`
-   （缺省 `~/.free-harness/data`）。本脚本恒住仓库内 = 开发态，因此只走这一支，不模拟部署态两支
-4. 只读回退：旧库 `store/sqlite/{market,harness,freeway}.db`（存在才用，并打印告警）——仅脚本侧有此分支，Java 无
+说明：
+- `HARNESS_DATA_DIR`（env）或 `HARNESS_DATA_DIR_PROP`（脚本测试沙箱，对应 Java -Dharness.data.dir）
+  显式覆盖 DATA_DIR——它就是目录本体（market.db 直接在里面）。
+- `HARNESS_HOME`（脚本测试沙箱，对应 Java -Dharness.home）显式覆盖 HOME；运行期不需要设置。
+- 旧库只读回退：<HOME>/store/sqlite/{market,harness,freeway}.db（存在才用，并打印告警）。
 
 用法：
 
@@ -30,44 +30,63 @@ from pathlib import Path
 
 # 与 Java FactorPanelStore.PANEL_VERSION 同步。
 FACTOR_PANEL_VERSION = "v9"
-_DEFAULT_DATA_ROOT = Path.home() / ".free-harness"
 
 
-def _explicit_data_root() -> Path | None:
-    env = os.environ.get("HARNESS_DATA_DIR")
-    prop = os.environ.get("HARNESS_DATA_DIR_PROP")  # 对齐 Java harness.data.dir sysprop（脚本约定）
-    root = prop or env
-    return Path(root) if root else None
+def _app_dir() -> Path:
+    """APP_DIR 探测：本文件在 <app>/scripts/harness_layout.py → <app> = 上上级目录。
+
+    开发态是仓库根（git worktree 的 `.git` 是文件，解析 `gitdir:` 指回主仓库根，
+    与主仓共用数据池）；发行包是安装根（无 `.git`，原样返回）。
+    """
+    app = Path(__file__).resolve().parent.parent
+    git = app / ".git"
+    if git.is_file():
+        try:
+            for line in git.read_text(encoding="utf-8").splitlines():
+                if line.lower().startswith("gitdir:"):
+                    gd = Path(line.split(":", 1)[1].strip())
+                    if not gd.is_absolute():
+                        gd = (app / gd).resolve()
+                    for p in (gd, *gd.parents):
+                        if p.name == ".git":
+                            return p.parent
+                    break
+        except OSError:
+            pass
+    return app
+
+
+def home_dir() -> Path:
+    """HOME = ~/.free-harness（固定）。脚本沙箱可用 HARNESS_HOME 覆盖（Java: -Dharness.home）。"""
+    override = os.environ.get("HARNESS_HOME")
+    if override and override.strip():
+        return Path(override)
+    return Path.home() / ".free-harness"
 
 
 def data_root() -> Path:
-    """用户级数据根：显式覆盖 > 已存在的 legacy ~/.free-harness > XDG。
+    """兼容旧名：用户级数据根 = HOME。"""
+    return home_dir()
 
-    与 Java DataLayout 的 legacy 检测一致：老用户只要 ~/.free-harness 还在，
-    就不能因为环境里恰好有 XDG_DATA_HOME 而跑去空目录。
-    """
-    explicit = _explicit_data_root()
-    if explicit is not None:
-        return explicit
-    legacy = _DEFAULT_DATA_ROOT
-    if legacy.is_dir():
-        return legacy
-    xdg = os.environ.get("XDG_DATA_HOME")
-    base = Path(xdg) if xdg else Path.home() / ".local" / "share"
-    return base / "free-harness"
+
+def data_dir() -> Path:
+    """DATA_DIR — 市场类数据目录本体（market.db 直接在里面）。"""
+    prop = os.environ.get("HARNESS_DATA_DIR_PROP")  # 对齐 Java -Dharness.data.dir（脚本测试约定）
+    env = os.environ.get("HARNESS_DATA_DIR")
+    explicit = (prop or env or "").strip()
+    if explicit:
+        return Path(explicit)
+    return _app_dir() / "data"
+
+
+def app_data_dir() -> Path:
+    """兼容旧名：DATA_DIR（市场类数据目录本体）。"""
+    return data_dir()
 
 
 def port_file_candidates() -> list[Path]:
-    """与 DataLayout.ephemeralDir 同序：显式 runtime > XDG_RUNTIME_DIR > runtime/。"""
-    out: list[Path] = []
-    explicit = os.environ.get("HARNESS_RUNTIME_DIR") or os.environ.get("HARNESS_RUNTIME_DIR_PROP")
-    if explicit:
-        out.append(Path(explicit) / "http.port")
-    xdg = os.environ.get("XDG_RUNTIME_DIR")
-    if xdg:
-        out.append(Path(xdg) / "free-harness" / "http.port")
-    out.append(runtime_dir() / "http.port")
-    return out
+    """http.port：固定在 HOME/runtime/http.port。"""
+    return [runtime_dir() / "http.port"]
 
 
 def factor_panel_dir() -> Path:
@@ -85,29 +104,18 @@ def factor_panel_dir() -> Path:
 
 
 def cache_dir() -> Path:
-    """app 级缓存目录（stock_info/sectors/news 等）。"""
-    return app_data_dir() / "cache"
-
-
-def app_data_dir() -> Path:
-    """app 级数据目录，落点见模块文档（显式覆盖 > 部署态自包含 > 开发态固定池）。"""
-    env = os.environ.get("HARNESS_APP_DIR") or os.environ.get("HARNESS_APP_DIR_PROP")
-    if env and env.strip():
-        return Path(env)
-
-    # 脚本恒住仓库内 = 开发态 → 恒用户级固定池
-    # （部署态自包含分支不模拟：那是 jar 所在 bin/ 的父目录，由 Java isDeployCodeSource 判定）
-    return data_root() / "data"
+    """公共缓存目录（stock_info/sectors/news 等）。"""
+    return data_dir() / "cache"
 
 
 def market_db() -> Path:
-    """行情/因子/财务/事件库（1.9GB，机器共享一份）。"""
-    db = app_data_dir() / "market.db"
+    """行情/因子/财务/事件库（DATA_DIR 本体，机器共享一份）。"""
+    db = data_dir() / "market.db"
     if db.is_file():
         return db
     # 旧布局只读回退 — 迁移完成前的老机器仍能跑，但要显式提示
     for legacy in ("market.db", "harness.db", "freeway.db"):
-        old = data_root() / "store" / "sqlite" / legacy
+        old = home_dir() / "store" / "sqlite" / legacy
         if old.is_file():
             print(f"[harness_layout] 使用旧布局库 {old} — 建议启动一次应用完成迁移",
                   file=sys.stderr)
@@ -116,19 +124,19 @@ def market_db() -> Path:
 
 
 def experiments_db() -> Path:
-    return app_data_dir() / "experiments.db"
+    return data_dir() / "experiments.db"
 
 
 def runtime_dir() -> Path:
-    return data_root() / "runtime"
+    return home_dir() / "runtime"
 
 
 def outputs_dir() -> Path:
-    return data_root() / "outputs"
+    return home_dir() / "outputs"
 
 
 def factors_dir() -> Path:
-    return data_root() / "factors"
+    return home_dir() / "factors"
 
 
 def analytics_dir() -> Path:
@@ -136,11 +144,12 @@ def analytics_dir() -> Path:
     override = os.environ.get("HARNESS_ANALYTICS_DIR") or os.environ.get("ANALYTICS_DUCKDB_DIR")
     if override and override.strip():
         return Path(override)
-    return app_data_dir() / "analytics" / "v1"
+    return data_dir() / "analytics" / "v1"
 
 
 if __name__ == "__main__":
-    print(f"data_root      = {data_root()}")
-    print(f"app_data_dir   = {app_data_dir()}")
+    print(f"home_dir       = {home_dir()}")
+    print(f"app_dir        = {_app_dir()}")
+    print(f"data_dir       = {data_dir()}")
     print(f"market_db      = {market_db()}  exists={market_db().is_file()}")
     print(f"experiments_db = {experiments_db()}  exists={experiments_db().is_file()}")

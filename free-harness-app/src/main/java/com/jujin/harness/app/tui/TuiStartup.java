@@ -64,7 +64,7 @@ final class TuiStartup {
     }
     static String discoverBaseUrl() {
         try {
-            Path f = DataLayout.ephemeralDir().resolve("http.port");
+            Path f = DataLayout.runtimeDir().resolve("http.port");
             if (Files.exists(f)) return "http://127.0.0.1:" + Files.readString(f).strip();
         } catch (Exception ignored) { }
         return "http://127.0.0.1:8080";

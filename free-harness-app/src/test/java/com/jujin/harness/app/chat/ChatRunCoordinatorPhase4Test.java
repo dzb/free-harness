@@ -365,20 +365,15 @@ class ChatRunCoordinatorPhase4Test {
     @Test
     void chatAgentRunControlDelegatesWithoutRegression(@TempDir Path dir) throws Exception {
         List<String> managed = List.of(
-            "harness.app.dir", "harness.data.dir", "harness.config.dir",
-            "harness.runtime.dir", "harness.log.dir",
-            "freeway.db.url", "freeway.db.username", "freeway.db.password",
+            "harness.data.dir", "harness.home", "freeway.db.url", "freeway.db.username", "freeway.db.password",
             "freeway.data.firstboot.skip", "freeway.data.warmup.skip",
             "freeway.data.catchup.skip", "freeway.data.universe.autoseed",
             "freeway.scheduler.daily.skip", "LLM_API_KEY");
         Map<String, String> previous = new LinkedHashMap<>();
         for (String key : managed) previous.put(key, System.getProperty(key));
 
-        System.setProperty("harness.app.dir", dir.resolve("app").toString());
-        System.setProperty("harness.data.dir", dir.resolve("data").toString());
-        System.setProperty("harness.config.dir", dir.resolve("config").toString());
-        System.setProperty("harness.runtime.dir", dir.resolve("runtime").toString());
-        System.setProperty("harness.log.dir", dir.resolve("logs").toString());
+        System.setProperty("harness.data.dir", dir.resolve("app").toString());
+        System.setProperty("harness.home", dir.resolve("data").toString());
         System.setProperty("freeway.db.url",
             "jdbc:sqlite:" + dir.resolve("m.db") + "?busy_timeout=10000");
         System.setProperty("freeway.db.username", "sa");

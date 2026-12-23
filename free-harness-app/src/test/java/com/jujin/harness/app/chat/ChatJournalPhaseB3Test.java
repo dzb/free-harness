@@ -28,8 +28,8 @@ class ChatJournalPhaseB3Test {
 
     @AfterEach
     void restoreDataDir() {
-        if (previousDataDir == null) System.clearProperty("harness.data.dir");
-        else System.setProperty("harness.data.dir", previousDataDir);
+        if (previousDataDir == null) System.clearProperty("harness.home");
+        else System.setProperty("harness.home", previousDataDir);
     }
 
     @Test
@@ -203,8 +203,8 @@ class ChatJournalPhaseB3Test {
 
     @Test
     void chatAgentTruncateAndClearDelegateToJournalService() throws Exception {
-        previousDataDir = System.getProperty("harness.data.dir");
-        System.setProperty("harness.data.dir", dir.toString());
+        previousDataDir = System.getProperty("harness.home");
+        System.setProperty("harness.home", dir.toString());
         var sessions = new ChatSessionStore(true);
         String sid = sessions.getOrCreateSession("journalDelegate");
         sessions.addMessage(sid, ChatMessage.user("旧问题"));

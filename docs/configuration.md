@@ -71,7 +71,7 @@ cd free-harness-app && jeno run
 | `collect.tencent.minIntervalMs` | 腾讯全局限速的**基础间隔**（钳 200–5000）；显式配置才覆盖限流器（未配置沿用 `ratelimit.tencentMinIntervalMs`）。恢复期用 `-Dcollect.tencent.minIntervalMs=1000` 以 1 req/s 慢速补齐，避免把唯一可用入口打到 501 | `500` |
 | `collect.backfill.source` | 强制深补源：`tencent`/`eastmoney`/`tickflow`（空=按优先级自动） | 空 |
 | `collect.eastmoney.banWindowMs` | 东财（`source=eastmoney`）封禁恢复窗口，按 `(source, op)` 分槽、只作用于被记录失败的 op；钳 1 分钟–24 小时，到期重探仍失败 → 6h→12h→24h 顺延。2026-11-21 实测阻断为**单接口签名级**（`kline/get`、行业 `clist?fs=m:90+t:2` 被封；同 host 其它接口正常） | `21600000`（6h） |
-| `TICKFLOW_API_KEY` | TickFlow 深源密钥。优先读 `DataLayout.configJson()`（legacy `~/.free-harness/config.json` / 新装 XDG 配置目录，600 权限），env/sysprop 兜底；**任何日志不输出** | 空（无 key 时 TickFlow 不可用） |
+| `TICKFLOW_API_KEY` | TickFlow 深源密钥。优先读 `DataLayout.configJson()`（`~/.free-harness/config.json`，600 权限），env/sysprop 兜底；**任何日志不输出** | 空（无 key 时 TickFlow 不可用） |
 | `minute.store.enabled` | 分钟线文件存储开关（`$DATA/store/minute`）；关闭时不读不写不建目录。分钟线只用于事后校验/诊断佐证，不影响回测 | `true` |
 
 ### 2. 诊断行为(全可选,有默认)
@@ -89,7 +89,7 @@ cd free-harness-app && jeno run
 | `SEARCH_API_BASE` | DeepSeek search/fetch 端点（与 LLM_BASE_URL 解耦——网关可能不代理） | `https://api.deepseek.com` |
 | `SEARCH_API_KEY` | search/fetch 专用 key。**不回退** `LLM_API_KEY`（搜索端点与 LLM 网关不是同一个服务，拿网关 key 打必然 401）；没配 → deepseek 后端跳过，只剩 ddg | 空 |
 | `MCP_ENABLED` | MCP 外部工具总开关 | `true` |
-| `MCP_CONFIG_FILE` | mcp.json 路径（空=缺省 `DataLayout.mcpJson()`：legacy `~/.free-harness/mcp.json` / 新装 XDG 配置目录） | 空 |
+| `MCP_CONFIG_FILE` | mcp.json 路径（空=缺省 `DataLayout.mcpJson()`：`~/.free-harness/mcp.json`） | 空 |
 | `MCP_SERVERS` | 内联 MCP 配置 JSON（容器化部署；非空则忽略文件） | 空 |
 | `MCP_MAX_TOOLS` | MCP 工具数安全天花板（防失控；细粒度降级自动进行） | `200` |
 | `MCP_APPROVAL` | MCP 外部工具审批：`ask`（缺省，fail-closed，全部待审批）/ `allow`（显式放行只读与写入） | `ask` |
@@ -183,7 +183,7 @@ TUI 里 `/trace on|off` 会写回当前配置文件（`config.toml` 优先），
 
 | 配置项 | 作用 | 默认 |
 |---|---|---|
-| `freeway.http.server.port` | 监听端口 | `0`（随机；实际端口写入 `runtime/http.port`） |
+| `freeway.http.server.port` | 监听端口 | `0`（随机；实际端口写入 `~/.free-harness/runtime/http.port`） |
 | `freeway.http.server.host` | 监听地址 | `127.0.0.1` |
 | `HARNESS_ADMIN_TOKEN` | 网络访问 token（env / `-D` / `config.json`）：**非 loopback** 来源访问全部 `/api/**` 必须带 `Authorization: Bearer <token>`（含 admin/MCP/chat/账户/回测等）；loopback 来源信任本机 OS 用户，免 token（保证本机 Web/TUI 可用）。非 loopback 绑定未配置 token 时启动 fail-fast | 空（仅 loopback 可用） |
 
@@ -205,50 +205,26 @@ TUI 里 `/trace on|off` 会写回当前配置文件（`config.toml` 优先），
 
 ### 4.2 数据目录(环境变量)
 
-> 完整解析顺序、两种布局的实际目录树、以及「当前用的是哪种」的确认方法，见 `STORAGE.md` §「XDG 布局与老用户兼容」。本节只列环境变量与优先级速查。
+> 三段模型的目录树、一次性收编规则与确认方法，见 `STORAGE.md` §「布局解析（HOME / APP_DIR / DATA_DIR）」。本节只列环境变量与优先级速查。
 
-数据目录不走 `config.json`,由 `DataLayout` 在启动时探查一次并定死(`System.getenv` 与同名系统属性均可)。两层所有权:
+数据目录不走 `config.json`,由 `DataLayout` 在启动时解析一次并定死(`System.getenv` 与同名系统属性均可)。**HOME 固定 `~/.free-harness`；唯一可配置的是市场类数据目录 `HARNESS_DATA_DIR`**：
+
+| 概念 | 解析 | 说明 |
+|---|---|---|
+| **HOME** | 固定 `~/.free-harness`（`user.home` 下） | 用户级不可配置：`accounts/ sessions/ diagnosis/ profiles/ audit/ factors/ strategies/ outputs/ notes/ thesis/ config.* mcp.json logs/ runtime/`（含 `http.port`/`app.pid`/`boot.json`）。沙箱仅 `-Dharness.home` |
+| **APP_DIR** | 探测（不可配置） | 部署态 = jar 安装根（`bin/` 的父目录或 jar 所在目录）；开发态 = 仓库主根（沿 codeSource 向上找 `.git`/`jeno.ws.toml`；`.git` 是文件时解析 `gitdir:` 指回主仓库根，worktree 共用主仓 `data/`） |
+| **DATA_DIR** | `-Dharness.data.dir` > `HARNESS_DATA_DIR` > `<APP_DIR>/data` | 市场类数据目录**本体**：`market.db` / `experiments.db` / `memory/` / `cache/` / `analytics/` 直接放在里面（不再拼 `/data`） |
 
 | 变量 | 作用 | 默认 |
 |---|---|---|
-| `HARNESS_DATA_DIR` | 用户级数据根(账户/会话/诊断/输出/持久运行态) | `~/.free-harness` |
-| `HARNESS_APP_DIR` | app 级(公共)数据目录**强制覆盖**,压过下面的一切探查；`-Dharness.app.dir` 优先于该 env | 不设 |
-| `HARNESS_RUNTIME_DIR` | **易失目录**(`http.port`/`app.pid`)强制覆盖;不可写 → 启动失败 | 见下 |
+| `HARNESS_DATA_DIR` | 市场类数据目录本体（`market.db` 直接在里面）；目录必须可写，不可写 → 启动失败并提示该变量出路 | `<APP_DIR>/data` |
 
-XDG 布局(新装默认走 XDG;检测到 `~/.free-harness` 的老用户沿用旧布局):
+已删除（不再是配置面）：`XDG_DATA_HOME`/`XDG_CONFIG_HOME`/`XDG_STATE_HOME`/`XDG_RUNTIME_DIR` 的读取；`HARNESS_APP_DIR`、`HARNESS_CONFIG_DIR`、`HARNESS_LOG_DIR`、`HARNESS_RUNTIME_DIR` 及其 `-Dharness.*` 系统属性（仅测试沙箱保留 `-Dharness.home` / `-Dharness.data.dir`）。
 
-**用户数据根**,按顺序命中即停:
+旧布局（XDG / 旧 `HARNESS_DATA_DIR` 语义（旧用户根）/ 旧 `~/.free-harness/data` 数据池）启动时由 `LayoutMigration` 收编（幂等、不覆盖已存在目标，部分失败后下次启动继续收编残余）：旧 XDG 目录仅用于定位、HOME 已有数据时不迁；设置 `-Dharness.home` 沙箱时跳过旧 XDG 收编。
 
-1. `HARNESS_DATA_DIR` / `harness.data.dir`(显式意图,永远最高)
-2. `~/.free-harness` 存在且是目录(老用户,布局保持不变)
-3. `${XDG_DATA_HOME:-$HOME/.local/share}/free-harness`(新装)
-
-**legacy 检测优先于"环境里恰好有 XDG_DATA_HOME"**:桌面发行版常导出这类变量,若按 XDG
-优先,老用户一升级就被指向空目录(看起来像数据全丢),而 2GB 行情库不会自己搬过去。
-只有显式 `HARNESS_DATA_DIR` 能盖过 legacy 检测;显式设置时 config/logs 也跟随该数据根。
-
-| 用途 | 1. 显式覆盖(永远最高) | 2. legacy(老用户) | 3. 新装(xdg) |
-|---|---|---|---|
-| 用户数据根 | `HARNESS_DATA_DIR`/`harness.data.dir` | `~/.free-harness` | `${XDG_DATA_HOME:-$HOME/.local/share}/free-harness` |
-| config(`config.toml` 优先 / `config.json`、`mcp.json`) | `HARNESS_CONFIG_DIR`/`harness.config.dir` | 用户数据根 | `${XDG_CONFIG_HOME:-$HOME/.config}/free-harness` |
-| logs | `HARNESS_LOG_DIR`/`harness.log.dir` | `<用户数据根>/logs` | `${XDG_STATE_HOME:-$HOME/.local/state}/free-harness/logs` |
-| 易失 `http.port`/`app.pid` | `HARNESS_RUNTIME_DIR`/`harness.runtime.dir` | `<用户数据根>/runtime` | `$XDG_RUNTIME_DIR/free-harness`(0700) → 回落 `<用户数据根>/runtime` |
-
-**"显式 > legacy > XDG"**:legacy 模式下环境里被动导出的 `XDG_CONFIG_HOME`/`XDG_STATE_HOME`
-**一律忽略**(否则老用户的 config 被引到 `~/.config/free-harness` 而 key 在 `~/.free-harness`,
-看起来像"API key 丢了");单独挪 config/logs 用新变量 `HARNESS_CONFIG_DIR`/`HARNESS_LOG_DIR`。
-新装(xdg)无既有数据会被孤立,仍按规范认 XDG 变量。
-
-`XDG_RUNTIME_DIR` 只认**已存在且可写**的目录(cron/ssh 下通常没有 → 回落到
-`<用户数据根>/runtime`,与旧行为一致)。`bin/free.sh` 镜像同一套解析(含 `last-launch`
-指针与日志路径),设了 `XDG_RUNTIME_DIR` 后 `free.sh --stop` 仍能正确找到实例。
-
-启动 banner 会打印最终落点与来源(`data: app=… | user=… | source=…`,source ∈
-`override|install|home-pool|first-run-install|first-run-home`),并另起一行打印布局模式:
-`数据布局: legacy(检测到 …，沿用旧布局)` / `数据布局: xdg(新装，data=… config=… state=…)`。
-`GET /api/boot/status` 的 `layout` 字段同口径,另带 `mode`(`legacy|xdg`)、
-`ephemeralDir`/`ephemeralSource`(∈ `override|xdg-runtime|runtime-fallback`)、
-`configDir`/`logsDir`,可用于确认命中了哪一级、port/pid 落在哪。
+启动 banner 打印实际落点：`数据布局: HOME=… | APP_DIR=… (install|dev) | DATA_DIR=… (override|app-dir)`。
+`GET /api/boot/status` 的 `layout` 同口径：`homeDir` / `appDir` / `appDirSource` / `dataDir` / `dataSource` / `configDir` / `logsDir` / `runtimeDir`。
 
 ### 5. 日志
 
@@ -293,7 +269,7 @@ com.jujin.harness.backtest.level = FINE
 | 10 | 环境变量 | `FREEWAY_` 前缀映射进 `freeway.*` 命名空间(如 `FREEWAY_HTTP_SERVER_PORT` → `freeway.http.server.port`) |
 | 15 | 应用补全 | `LLM_API_KEY` / `NOTIFY_WEBHOOK_URL` 经 `ConfigBootstrap` 全级联解析(含 `DEEPSEEK_API_KEY` 回退) |
 | 20 | 配置文件 | `application.*`(classpath → 工作目录 → profile 变体,热重载) |
-| 30 | 应用配置 | `DataLayout.configDir()` 下 `config.toml`（优先）或 `config.json`（legacy `~/.free-harness` / 新装 XDG，嵌套扁平 + `UPPER_SNAKE` 别名，最低层） |
+| 30 | 应用配置 | `DataLayout.configDir()`（`~/.free-harness`）下 `config.toml`（优先）或 `config.json`（嵌套扁平 + `UPPER_SNAKE` 别名，最低层） |
 
 此外:
 

@@ -96,20 +96,22 @@ def post_backtest(base: str, strategy: str, start: date, end: date,
 
 
 def run_variant(name: str, props: dict[str, str], args, out_dir: Path) -> dict:
-    # 每个变体用独立 HARNESS_RUNTIME_DIR：不碰正在运行的服务的 port 文件，
-    # 也能在不同数据布局（legacy/XDG）下稳定找到本变体端口。
-    runtime_dir = out_dir / f".runtime-{name}"
-    shutil.rmtree(runtime_dir, ignore_errors=True)
+    # 每个变体用独立 HOME（-Dharness.home → HOME/runtime/http.port）：不碰正在运行的服务
+    # （~/.free-harness/runtime）的 port 文件，也能稳定找到本变体端口。
+    variant_home = out_dir / f".home-{name}"
+    shutil.rmtree(variant_home, ignore_errors=True)
+    runtime_dir = variant_home / "runtime"
     runtime_dir.mkdir(parents=True, exist_ok=True)
     port_file = runtime_dir / "http.port"
     base_props = {
         "freeway.scheduler.daily.skip": "true",
         "freeway.data.warmup.skip": "true",
+        "harness.home": str(variant_home),
     }
     base_props.update(props)
     opts = " ".join(f"-D{k}={v}" for k, v in base_props.items())
     env = os.environ.copy()
-    env["HARNESS_RUNTIME_DIR"] = str(runtime_dir)
+    env.pop("HARNESS_RUNTIME_DIR", None)
     env["JAVA_TOOL_OPTIONS"] = ((env.get("JAVA_TOOL_OPTIONS", "") + " " + opts).strip())
     log_path = out_dir / f"{name}.log"
     started = time.time()
@@ -135,7 +137,7 @@ def run_variant(name: str, props: dict[str, str], args, out_dir: Path) -> dict:
                        "error": f"{type(e).__name__}: {e}"}
         finally:
             kill_tree(proc)
-            shutil.rmtree(runtime_dir, ignore_errors=True)
+            shutil.rmtree(variant_home, ignore_errors=True)
     (out_dir / f"{name}.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2),
                                           encoding="utf-8")
     return payload

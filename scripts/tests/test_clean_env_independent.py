@@ -23,8 +23,8 @@ def parse_env(output):
 def base_env(tmp_parent, **extra):
     env = dict(os.environ)
     env.update({
-        "HARNESS_DATA_DIR": "/tmp/poison-data",
-        "HARNESS_APP_DIR": "/tmp/poison-app",
+        "HARNESS_HOME": "/tmp/poison-data",
+        "HARNESS_DATA_DIR": "/tmp/poison-app",
         "HARNESS_CONFIG_DIR": "/tmp/poison-config",
         "HARNESS_ADMIN_TOKEN": "poison-token",
         "FREEWAY_HTTP_PORT": "9999",
@@ -115,7 +115,12 @@ class CleanEnvIndependentTest(unittest.TestCase):
         jeno.write_text(f"#!/bin/sh\necho \"$@\" > '{marker.as_posix()}'\nexit 0\n")
         jeno.chmod(jeno.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
         path = str(fake_bin) + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin")
-        env_in = base_env(tmp_parent, PATH=path)
+        # Git Bash 启动时会把 `$HOME/bin` 前置到 PATH（Windows 上即 /c/Users/<u>/bin）：
+        # 若真实用户 HOME/bin 里恰好有 jeno shim（如开发机自建的 ~/bin/jeno），它会压过
+        # fake-bin 里的 stub → 测试会真的跑起 jeno test。把 HOME 也指到临时目录规避。
+        sandbox_home = Path(tmp_parent) / "home"
+        sandbox_home.mkdir(exist_ok=True)
+        env_in = base_env(tmp_parent, PATH=path, HOME=str(sandbox_home))
         r = subprocess.run([BASH, str(SCRIPT)], capture_output=True, text=True, env=env_in)
         return r, marker
 

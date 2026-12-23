@@ -33,15 +33,15 @@ class BatchReadPoolTest {
     void teardown() {
         if (pool != null) pool.close();
         if (shared != null) try { shared.close(); } catch (Exception ignored) { }
-        System.clearProperty("harness.app.dir");
         System.clearProperty("harness.data.dir");
+        System.clearProperty("harness.home");
     }
 
     @Test
     void readsSucceedWhileForeignThreadHoldsTransaction() throws Exception {
-        System.setProperty("harness.app.dir", dir.resolve("app").toString());
-        System.setProperty("harness.data.dir", dir.resolve("data").toString());
-        Files.createDirectories(DataLayout.appDataDir());
+        System.setProperty("harness.data.dir", dir.resolve("app").toString());
+        System.setProperty("harness.home", dir.resolve("data").toString());
+        Files.createDirectories(DataLayout.dataDir());
 
         pool = new BatchReadPool();
         // 懒建：首次取 store 才开池
@@ -82,9 +82,9 @@ class BatchReadPoolTest {
 
     @Test
     void closeReleasesAndReopensLazily() throws Exception {
-        System.setProperty("harness.app.dir", dir.resolve("app").toString());
-        System.setProperty("harness.data.dir", dir.resolve("data").toString());
-        Files.createDirectories(DataLayout.appDataDir());
+        System.setProperty("harness.data.dir", dir.resolve("app").toString());
+        System.setProperty("harness.home", dir.resolve("data").toString());
+        Files.createDirectories(DataLayout.dataDir());
 
         pool = new BatchReadPool();
         pool.klineStore();

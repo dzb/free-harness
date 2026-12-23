@@ -36,14 +36,14 @@ class KLineStoreDbRejectionTest {
     @AfterEach
     void teardown() {
         if (shared != null) try { shared.close(); } catch (Exception ignored) { }
-        System.clearProperty("harness.app.dir");
         System.clearProperty("harness.data.dir");
+        System.clearProperty("harness.home");
     }
 
     private void sandbox() throws Exception {
-        System.setProperty("harness.app.dir", dir.resolve("app").toString());
-        System.setProperty("harness.data.dir", dir.resolve("data").toString());
-        Files.createDirectories(DataLayout.appDataDir());
+        System.setProperty("harness.data.dir", dir.resolve("app").toString());
+        System.setProperty("harness.home", dir.resolve("data").toString());
+        Files.createDirectories(DataLayout.dataDir());
         shared = Database.create(PoolConfig.defaults(
             DataLayout.sqliteUrl(DataLayout.marketDb()), "sa", ""));
         var factors = new AdjustmentFactorStore(shared);

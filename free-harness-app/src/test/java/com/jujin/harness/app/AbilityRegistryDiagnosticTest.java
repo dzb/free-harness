@@ -30,8 +30,8 @@ class AbilityRegistryDiagnosticTest {
         System.clearProperty("freeway.db.url");
         System.clearProperty("freeway.db.username");
         System.clearProperty("freeway.db.password");
+        System.clearProperty("harness.home");
         System.clearProperty("harness.data.dir");
-        System.clearProperty("harness.app.dir");
         System.clearProperty("freeway.data.warmup.skip");
         System.clearProperty("freeway.data.catchup.skip");
         System.clearProperty("freeway.scheduler.daily.skip");
@@ -39,8 +39,8 @@ class AbilityRegistryDiagnosticTest {
 
     @Test
     void registryContainsAllCrossModuleAbilities(@TempDir Path dir) {
-        System.setProperty("harness.data.dir", dir.resolve("data").toString());
-        System.setProperty("harness.app.dir", dir.resolve("app").toString());
+        System.setProperty("harness.home", dir.resolve("data").toString());
+        System.setProperty("harness.data.dir", dir.resolve("app").toString());
         System.setProperty("freeway.db.url", "jdbc:sqlite:" + dir.resolve("m.db") + "?busy_timeout=10000");
         System.setProperty("freeway.db.username", "sa");
         System.setProperty("freeway.db.password", "");

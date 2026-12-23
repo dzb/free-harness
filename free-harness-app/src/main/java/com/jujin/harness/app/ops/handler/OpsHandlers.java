@@ -64,7 +64,7 @@ public final class OpsHandlers {
             } catch (Exception e) {
                 ctx.sendJson(400, Map.of("error", "非法路径: " + path)); return;
             }
-            var dataRoot = com.jujin.harness.kernel.DataLayout.dataRoot().toAbsolutePath().normalize();
+            var dataRoot = com.jujin.harness.kernel.DataLayout.homeDir().toAbsolutePath().normalize();
             if (!candidate.startsWith(dataRoot)) {
                 ctx.sendJson(403, Map.of("error",
                     "只允许导入 " + dataRoot + " 下的文件", "path", path));

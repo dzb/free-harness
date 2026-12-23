@@ -30,7 +30,7 @@ class MinuteStoreAnalyticsReadTest {
     @TempDir
     Path dir;
 
-    private final String[] keys = {"harness.app.dir", "harness.data.dir", "harness.runtime.dir",
+    private final String[] keys = {"harness.data.dir", "harness.home", "harness.runtime.dir",
         "harness.config.dir", "harness.log.dir", "analytics.duckdb.enabled",
         "analytics.duckdb.dir", "analytics.duckdb.freshnessTtlSeconds"};
 
@@ -95,8 +95,8 @@ class MinuteStoreAnalyticsReadTest {
             Path data = dir.resolve("data");
             Path app = dir.resolve("app");
             Path root = app.resolve("analytics/v1");
-            System.setProperty("harness.app.dir", app.toString());
-            System.setProperty("harness.data.dir", data.toString());
+            System.setProperty("harness.data.dir", app.toString());
+            System.setProperty("harness.home", data.toString());
             System.setProperty("harness.runtime.dir", dir.resolve("runtime").toString());
             System.setProperty("harness.config.dir", dir.resolve("config").toString());
             System.setProperty("harness.log.dir", dir.resolve("logs").toString());

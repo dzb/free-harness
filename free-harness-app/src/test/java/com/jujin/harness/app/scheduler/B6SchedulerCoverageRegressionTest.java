@@ -53,8 +53,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class B6SchedulerCoverageRegressionTest {
 
     private static final List<String> KEYS = List.of(
-        "harness.app.dir", "harness.data.dir", "harness.runtime.dir",
-        "harness.config.dir", "harness.log.dir");
+        "harness.data.dir", "harness.home");
 
     @TempDir
     Path dir;
@@ -65,11 +64,8 @@ class B6SchedulerCoverageRegressionTest {
     @BeforeEach
     void setUp() throws Exception {
         for (String k : KEYS) oldProps.put(k, System.getProperty(k));
-        System.setProperty("harness.app.dir", dir.resolve("app").toString());
-        System.setProperty("harness.data.dir", dir.resolve("data").toString());
-        System.setProperty("harness.runtime.dir", dir.resolve("runtime").toString());
-        System.setProperty("harness.config.dir", dir.resolve("config").toString());
-        System.setProperty("harness.log.dir", dir.resolve("logs").toString());
+        System.setProperty("harness.data.dir", dir.resolve("app").toString());
+        System.setProperty("harness.home", dir.resolve("data").toString());
         Files.createDirectories(DataLayout.cacheDir());
         db = Database.create(PoolConfig.defaults(
             "jdbc:sqlite:" + dir.resolve("sched.db") + "?busy_timeout=10000", "sa", ""));

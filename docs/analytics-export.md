@@ -6,7 +6,7 @@
 
 ## 目录布局
 
-默认根：`$APP_DIR/analytics/v1`（与 `DataLayout.appDataDir()` 对齐，可用 `--out` 覆盖）。
+默认根：`<DATA_DIR>/analytics/v1`（与 `DataLayout.dataDir()` 对齐，可用 `--out` 覆盖）。
 
 ```text
 analytics/v1/
@@ -84,7 +84,7 @@ analytics/v1/
 
 ```bash
 pip install -r scripts/requirements-analytics.txt
-python scripts/analytics_export.py                               # 全量导出到 <appDataDir>/analytics/v1
+python scripts/analytics_export.py                               # 全量导出到 <DATA_DIR>/analytics/v1
 python scripts/analytics_export.py --datasets kline_daily,factor_daily --out /path/to/analytics/v1
 python scripts/analytics_export.py --datasets factor_panel,score_cache --outputs /path/to/outputs
 python scripts/analytics_export.py --threads 4 --memory-limit 2GB
@@ -133,7 +133,7 @@ Java 侧通过 `free-harness-market` 的 `DuckDbAnalyticsReader` 读取分析层
 - 开关：
   - `-Danalytics.duckdb.enabled=auto`（默认）— 分析层存在 `manifest.json` 时启用，否则用 SQLite；
   - `-Danalytics.duckdb.enabled=true|false` — 强制启停；
-  - `-Danalytics.duckdb.dir=<path>` — 覆盖默认 `DataLayout.analyticsDir()`（`<appDataDir>/analytics/v1`）。
+  - `-Danalytics.duckdb.dir=<path>` — 覆盖默认 `DataLayout.analyticsDir()`（`<DATA_DIR>/analytics/v1`）。
 - 已切换读取入口（其他读取路径保持 SQLite；任一次 DuckDB 读取失败自动回退 SQLite 并 WARN）：
   - `KLineStore.query*`（raw / QFQ / HFQ / PIT asOf）、`batchQuery`、`anchorFactors`
   - `AdjustmentFactorStore.factors`（含 `factors(code, market, from, to)` 区间重载）
@@ -201,7 +201,7 @@ Java 侧通过 `free-harness-market` 的 `DuckDbAnalyticsReader` 读取分析层
   Parquet 分区组（`panel_version/lag/revision`）优先匹配 `runtime/factor-panel.revision`，
   否则取排序最后的一组。
 - 环境覆盖：`HARNESS_ANALYTICS_DIR`（或 `ANALYTICS_DUCKDB_DIR`）可覆盖默认
-  `<appDataDir>/analytics/v1`；与 Java 侧 `-Danalytics.duckdb.dir` 对齐。
+  `<DATA_DIR>/analytics/v1`；与 Java 侧 `-Danalytics.duckdb.dir` 对齐。
 - 边界：`audit_data_consistency.py` 属真源审计脚本，继续直读 SQLite 账本/事实表，
   不经分析层；研究脚本输出 meta 增加 `panelBackend`（`parquet`/`gz`）便于核对。
 
@@ -542,7 +542,7 @@ python scripts/analytics_export.py --full                  # 强制全量重建
 
 1. 依次探测配置的 `analytics.export.python`（或 `ANALYTICS_EXPORT_PYTHON`）→ 平台默认
    `python3` / `python` / `py`；已能 `import duckdb` 就直接用。
-2. 缺 duckdb 时在 `<appDataDir>/analytics/venv` 建 venv，并
+2. 缺 duckdb 时在 `<DATA_DIR>/analytics/venv` 建 venv，并
    `<venv>/bin/python -m pip install -r scripts/requirements-analytics.txt`（缺文件则装
    `duckdb>=2.0,<3`）；已有可用 venv 优先复用。
 3. 离线：`-Danalytics.export.wheelhouse=<dir>` 或 `ANALYTICS_EXPORT_WHEELHOUSE`，或把 wheel

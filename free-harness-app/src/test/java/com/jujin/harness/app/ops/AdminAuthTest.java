@@ -14,7 +14,7 @@ class AdminAuthTest {
     @org.junit.jupiter.api.AfterEach
     void clearToken() {
         System.clearProperty(AdminAuth.TOKEN_KEY);
-        System.clearProperty("harness.data.dir");
+        System.clearProperty("harness.home");
     }
 
     private static com.jujin.freeway.ioc.symbol.SymbolSource symbols(String value) {
@@ -51,8 +51,8 @@ class AdminAuthTest {
     @Test
     void fallsBackToConfigJson(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
             throws Exception {
-        // ConfigBootstrap.resolve 的最后一档是 config.json（路径随 harness.data.dir 走）
-        System.setProperty("harness.data.dir", dir.toString());
+        // ConfigBootstrap.resolve 的最后一档是 config.json（路径随 harness.home 走）
+        System.setProperty("harness.home", dir.toString());
         java.nio.file.Files.writeString(dir.resolve("config.json"),
             "{\"" + AdminAuth.TOKEN_KEY + "\":\"from-file\"}");
         assertEquals("from-file", AdminAuth.resolveToken(symbols(null)));
@@ -60,7 +60,7 @@ class AdminAuthTest {
 
     @Test
     void noTokenAnywhereMeansNoOp(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
-        System.setProperty("harness.data.dir", dir.toString());
+        System.setProperty("harness.home", dir.toString());
         assertNull(AdminAuth.resolveToken(symbols(null)),
             "三处都没有 → null → require 退化为 no-op（loopback 单机默认安全）");
         assertFalse(new AdminAuth((String) null).configured());

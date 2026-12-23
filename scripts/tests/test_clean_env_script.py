@@ -13,7 +13,7 @@ class CleanEnvScriptTest(unittest.TestCase):
     def test_print_clean_env_strips_injected_vars_and_uses_temp_home(self):
         env = dict(os.environ)
         env.update({
-            "HARNESS_DATA_DIR": "/tmp/poison", "HARNESS_APP_DIR": "/tmp/poison",
+            "HARNESS_HOME": "/tmp/poison", "HARNESS_DATA_DIR": "/tmp/poison",
             "HARNESS_CONFIG_DIR": "/tmp/poison", "FREEWAY_HTTP_PORT": "9999",
             "XDG_CONFIG_HOME": "/tmp/poison", "JENO_HOME": "/tmp/poison",
         })

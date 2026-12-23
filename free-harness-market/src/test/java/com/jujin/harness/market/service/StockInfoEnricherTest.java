@@ -19,13 +19,13 @@ class StockInfoEnricherTest {
 
     @Test
     void warmupImportsLegacyJsonlOnceThenLoadsFromDb(@TempDir Path dir) throws Exception {
-        String[] keys = {"harness.app.dir", "harness.data.dir", "harness.runtime.dir",
+        String[] keys = {"harness.data.dir", "harness.home", "harness.runtime.dir",
             "harness.config.dir", "harness.log.dir"};
         var old = new LinkedHashMap<String, String>();
         for (String k : keys) old.put(k, System.getProperty(k));
         try {
-            System.setProperty("harness.app.dir", dir.resolve("app").toString());
-            System.setProperty("harness.data.dir", dir.resolve("data").toString());
+            System.setProperty("harness.data.dir", dir.resolve("app").toString());
+            System.setProperty("harness.home", dir.resolve("data").toString());
             System.setProperty("harness.runtime.dir", dir.resolve("runtime").toString());
             System.setProperty("harness.config.dir", dir.resolve("config").toString());
             System.setProperty("harness.log.dir", dir.resolve("logs").toString());

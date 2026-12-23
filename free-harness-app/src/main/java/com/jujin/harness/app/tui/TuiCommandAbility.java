@@ -98,7 +98,7 @@ public final class TuiCommandAbility implements Ability {
     }
 
     private String get(String path) throws Exception {
-        Path portFile = DataLayout.ephemeralDir().resolve("http.port");
+        Path portFile = DataLayout.runtimeDir().resolve("http.port");
         if (!Files.isRegularFile(portFile)) return "本地服务端口未知（http.port 不存在）";
         String port = Files.readString(portFile).strip();
         URI uri = URI.create("http://127.0.0.1:" + port + path);

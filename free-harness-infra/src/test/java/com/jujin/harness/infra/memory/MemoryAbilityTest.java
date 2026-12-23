@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** 记忆工具面：search 合并了「按类型列表」视图。 */
 class MemoryAbilityTest {
 
+    private static String oldHome;
     private static String oldDataDir;
     private static MemoryStore store;
     private static MemoryAbility ability;
@@ -24,8 +25,11 @@ class MemoryAbilityTest {
 
     @BeforeAll
     static void setUp(@TempDir Path dir) {
+        oldHome = System.getProperty("harness.home");
         oldDataDir = System.getProperty("harness.data.dir");
-        System.setProperty("harness.data.dir", dir.toString());
+        System.setProperty("harness.home", dir.toString());
+        // memoryDir 在 DATA_DIR 下（<DATA_DIR>/memory）
+        System.setProperty("harness.data.dir", dir.resolve("data").toString());
         db = TestDbs.tempSqlite(dir);
         store = new MemoryStore(db);
         ability = new MemoryAbility(store);
@@ -37,6 +41,8 @@ class MemoryAbilityTest {
     static void tearDown() {
         // Windows 上必须显式关连接：@TempDir 删除时 SQLite 句柄未释放会 EBUSY
         if (db != null) db.close();
+        if (oldHome != null) System.setProperty("harness.home", oldHome);
+        else System.clearProperty("harness.home");
         if (oldDataDir != null) System.setProperty("harness.data.dir", oldDataDir);
         else System.clearProperty("harness.data.dir");
     }

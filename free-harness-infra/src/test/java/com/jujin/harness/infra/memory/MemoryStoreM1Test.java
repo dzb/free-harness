@@ -12,18 +12,21 @@ import com.jujin.harness.testkit.TestDbs;
 
 /**
  * M1 验收（memory-design §6）：账户写入隔离 / 混合排序序 / hits 强化 / builder 格式与预算。
- * 沙箱 = harness.data.dir 系统属性（shard 真源在 memoryDir 下）。
+ * 沙箱 = harness.home + harness.data.dir（shard 真源 memoryDir 在 DATA_DIR 下）。
  */
 class MemoryStoreM1Test {
 
+    private static String oldHome;
     private static String oldDataDir;
     private static MemoryStore store;
     private static com.jujin.freeway.db.Database db;
 
     @BeforeAll
     static void setUp(@TempDir Path dir) {
+        oldHome = System.getProperty("harness.home");
         oldDataDir = System.getProperty("harness.data.dir");
-        System.setProperty("harness.data.dir", dir.toString());
+        System.setProperty("harness.home", dir.toString());
+        System.setProperty("harness.data.dir", dir.resolve("data").toString());
         db = TestDbs.tempSqlite(dir);
         store = new MemoryStore(db);
     }
@@ -32,6 +35,8 @@ class MemoryStoreM1Test {
     static void tearDown() {
         // Windows 上必须显式关连接：@TempDir 删除时 SQLite 句柄未释放会 EBUSY
         if (db != null) db.close();
+        if (oldHome != null) System.setProperty("harness.home", oldHome);
+        else System.clearProperty("harness.home");
         if (oldDataDir != null) System.setProperty("harness.data.dir", oldDataDir);
         else System.clearProperty("harness.data.dir");
     }
@@ -181,7 +186,7 @@ class MemoryStoreM1Test {
         store.write("stock", key, "删除测试", "内容正文", 5, "value");
         // shard 应存在
         try (var s = java.nio.file.Files.list(java.nio.file.Path.of(
-                System.getProperty("harness.data.dir"), "data", "memory"))) {
+                System.getProperty("harness.data.dir"), "memory"))) {
             assertTrue(s.anyMatch(p -> p.getFileName().toString().endsWith(".md")),
                 "写入后 shard 应存在");
         } catch (Exception e) { fail(e); }
@@ -190,7 +195,7 @@ class MemoryStoreM1Test {
 
         // 该 key 的 shard 必须被删（旧实现 resolve("*_"+hash) 是字面星号 → 永不匹配 → 孤儿）
         try (var s = java.nio.file.Files.list(java.nio.file.Path.of(
-                System.getProperty("harness.data.dir"), "data", "memory"))) {
+                System.getProperty("harness.data.dir"), "memory"))) {
             assertTrue(s.noneMatch(p -> p.getFileName().toString().contains("del_test")),
                 "删除后 shard 必须同步删除，不得留孤儿");
         } catch (Exception e) { fail(e); }

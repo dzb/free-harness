@@ -35,10 +35,10 @@ public final class BootState {
     public List<String> skipped = new ArrayList<>();
     public String error;
     /**
-     * 上次落盘时解析出的 app 数据目录。本次启动若与它不一致，说明数据落点变了
-     * （换安装目录 / 改 HARNESS_APP_DIR / 用户池新增或消失）——视为首启重新自举。
+     * 上次落盘时解析出的 DATA_DIR（旧字段名 appDataDir，读取时兼容旧 boot.json）。
+     * 本次启动若与它不一致，说明数据落点变了（换安装目录 / 改 HARNESS_DATA_DIR）——视为首启重新自举。
      */
-    public String appDataDir;
+    public String dataDir;
     /** 后台全量补数：pending / scheduled / running / done / failed。 */
     public String backgroundStage = "pending";
     public String backgroundSinceDate;
@@ -56,7 +56,7 @@ public final class BootState {
         m.put("watchlist", List.copyOf(watchlist));
         m.put("skipped", List.copyOf(skipped));
         if (error != null) m.put("error", error);
-        if (appDataDir != null) m.put("appDataDir", appDataDir);
+        if (dataDir != null) m.put("dataDir", dataDir);
         m.put("backgroundStage", backgroundStage);
         if (backgroundSinceDate != null) m.put("backgroundSinceDate", backgroundSinceDate);
         if (backgroundCompletedAt != null) m.put("backgroundCompletedAt", backgroundCompletedAt);
@@ -75,7 +75,8 @@ public final class BootState {
         s.startedAt = o.getString("startedAt");
         s.completedAt = o.getString("completedAt");
         s.error = o.getString("error");
-        s.appDataDir = o.getString("appDataDir");
+        // 兼容旧 boot.json 的字段名 appDataDir
+        s.dataDir = o.getString("dataDir") != null ? o.getString("dataDir") : o.getString("appDataDir");
         readList(o.getArray("watchlist"), s.watchlist);
         readList(o.getArray("skipped"), s.skipped);
         String bgStage = o.getString("backgroundStage");
@@ -105,11 +106,11 @@ public final class BootState {
         }
     }
 
-    /** 落盘前盖章本次启动解析出的 app 数据目录（下次启动据此判断数据是否搬过家）。 */
+    /** 落盘前盖章本次启动解析出的 DATA_DIR（下次启动据此判断数据是否搬过家）。 */
     public void save(Path file) throws Exception {
         if (file == null) return;
         try {
-            appDataDir = com.jujin.harness.kernel.DataLayout.appDataDir().toString();
+            dataDir = com.jujin.harness.kernel.DataLayout.dataDir().toString();
         } catch (RuntimeException e) {
             // 解析失败由启动路径自己报（不可写会直接失败），这里不拦
         }

@@ -15,7 +15,7 @@
   python scripts/analytics_export.py [--db <market.db>] [--out <analytics/v1>]
       [--datasets kline_daily,factor_daily,...] [--threads 4] [--memory-limit 2GB]
 
-默认输出目录：`$APP_DIR/analytics/v1`（与 Java DataLayout.appDataDir 对齐）。
+默认输出目录：`<DATA_DIR>/analytics/v1`（与 Java DataLayout.analyticsDir() 对齐）。
 """
 
 from __future__ import annotations
@@ -1492,7 +1492,7 @@ def export(db: Path, out: Path, datasets: list[str] | None = None,
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="market.db → Parquet 分区 + manifest（DuckDB 分析层）")
     parser.add_argument("--db", default=None, help="源 market.db（默认按 DataLayout 解析）")
-    parser.add_argument("--out", default=None, help="分析层目录（默认 <appDataDir>/analytics/v1）")
+    parser.add_argument("--out", default=None, help="分析层目录（默认 <DATA_DIR>/analytics/v1）")
     parser.add_argument("--outputs", default=None,
                         help="outputs 根目录（因子面板/评分缓存，默认 DataLayout.outputsDir()）")
     parser.add_argument("--datasets", default=None,

@@ -421,9 +421,7 @@ class AcpPhaseD1Test {
     // ── 入口：stdout 纯净、不启 HTTP、EOF 关容器 ─────────────────
 
     private static final List<String> MANAGED = List.of(
-        "harness.app.dir", "harness.data.dir", "harness.config.dir",
-        "harness.runtime.dir", "harness.log.dir",
-        "freeway.db.url", "freeway.db.username", "freeway.db.password",
+        "harness.data.dir", "harness.home", "freeway.db.url", "freeway.db.username", "freeway.db.password",
         "freeway.data.firstboot.skip", "freeway.data.warmup.skip",
         "freeway.data.catchup.skip", "freeway.data.universe.autoseed",
         "freeway.scheduler.daily.skip", "LLM_API_KEY");
@@ -438,11 +436,8 @@ class AcpPhaseD1Test {
         var stdout = new ByteArrayOutputStream();
         var stderr = new ByteArrayOutputStream();
         try {
-            System.setProperty("harness.app.dir", sandbox.resolve("app").toString());
-            System.setProperty("harness.data.dir", sandbox.resolve("data").toString());
-            System.setProperty("harness.config.dir", sandbox.resolve("config").toString());
-            System.setProperty("harness.runtime.dir", sandbox.resolve("runtime").toString());
-            System.setProperty("harness.log.dir", sandbox.resolve("logs").toString());
+            System.setProperty("harness.data.dir", sandbox.resolve("app").toString());
+            System.setProperty("harness.home", sandbox.resolve("data").toString());
             System.setProperty("freeway.db.url",
                 "jdbc:sqlite:" + sandbox.resolve("market.db") + "?busy_timeout=10000");
             System.setProperty("freeway.db.username", "sa");
@@ -484,7 +479,7 @@ class AcpPhaseD1Test {
             assertTrue(AcpJsonRpc.parse(lines.get(1)).getObject("result")
                 .getString("sessionId").startsWith("acp-"));
 
-            Path portFile = sandbox.resolve("runtime").resolve("http.port");
+            Path portFile = sandbox.resolve("data").resolve("runtime").resolve("http.port");
             assertFalse(Files.exists(portFile), "acp 入口不得启动 HTTP/写端口文件");
         } finally {
             System.setIn(oldIn);

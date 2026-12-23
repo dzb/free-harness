@@ -25,22 +25,20 @@ import static org.junit.jupiter.api.Assertions.*;
  * （缺失 binding / 端口 / 数据目录错误）只能靠人工 smoke 发现。本测试在 CI 里
  * 拉起与 {@code AgentApp.main} 相同的 14 个模块组合（不含 BootModule）：
  * <ul>
- *   <li>沙箱数据目录（harness.data.dir / harness.app.dir → @TempDir）；</li>
+ *   <li>沙箱数据目录（harness.home / harness.data.dir → @TempDir）；</li>
  *   <li>禁网：firstboot.skip / warmup.skip / catchup.skip / universe.autoseed=false，
  *       并预置 stocks.jsonl 缓存（StockInfoIndex 读缓存不触网）；</li>
  *   <li>端口 0（随机）；断言端口 &gt; 0 且 /healthz 200；</li>
  *   <li>close() 走完整停机路径（scheduler/executor/缓存关闭 hook 全部触发）。</li>
  * </ul>
- * 不触网、不写真实数据目录——hermetic，进 CI gate。前置：`HARNESS_RUNTIME_DIR` /
- * `HITHINK_FINANCE_API_KEY` / `FREEWAY_DB_*` / `FREEWAY_HTTP_SERVER_PORT`
+ * 不触网、不写真实数据目录——hermetic，进 CI gate。前置：`HITHINK_FINANCE_API_KEY` /
+ * `FREEWAY_DB_*` / `FREEWAY_HTTP_SERVER_PORT`
  * 环境变量必须未设置（env 优先于 sysprop，无法从测试内覆盖）。
  */
 class AgentAppSmokeTest {
 
     private static final java.util.List<String> MANAGED_PROPS = java.util.List.of(
-        "harness.app.dir", "harness.data.dir", "harness.config.dir",
-        "harness.runtime.dir", "harness.log.dir",
-        "freeway.db.url", "freeway.db.username", "freeway.db.password",
+        "harness.data.dir", "harness.home", "freeway.db.url", "freeway.db.username", "freeway.db.password",
         "freeway.http.server.port",
         "freeway.data.firstboot.skip", "freeway.data.warmup.skip",
         "freeway.data.catchup.skip", "freeway.data.universe.autoseed",
@@ -522,11 +520,6 @@ class AgentAppSmokeTest {
         for (String key : MANAGED_PROPS) {
             if (!savedProps.containsKey(key)) savedProps.put(key, System.getProperty(key));
         }
-        String envRuntime = System.getenv("HARNESS_RUNTIME_DIR");
-        if (envRuntime != null && !envRuntime.isBlank()) {
-            fail("HARNESS_RUNTIME_DIR 环境变量优先于 sysprop，无法保证 smoke 沙箱；"
-                + "请用 `env -u HARNESS_RUNTIME_DIR jeno test` 运行");
-        }
         String envHithink = System.getenv("HITHINK_FINANCE_API_KEY");
         if (envHithink != null && !envHithink.isBlank()) {
             fail("HITHINK_FINANCE_API_KEY 会让启动期日历同步触网；"
@@ -539,11 +532,9 @@ class AgentAppSmokeTest {
                 fail(key + " 环境变量会击穿 smoke 沙箱；请用 `env -u " + key + " jeno test` 运行");
             }
         }
-        System.setProperty("harness.app.dir", dir.resolve("app").toString());
-        System.setProperty("harness.data.dir", dir.resolve("data").toString());
-        System.setProperty("harness.config.dir", dir.resolve("config").toString());
-        System.setProperty("harness.runtime.dir", dir.resolve("runtime").toString());
-        System.setProperty("harness.log.dir", dir.resolve("logs").toString());
+        // 布局沙箱：harness.data.dir → DATA_DIR（市场类数据）；harness.home → HOME（用户级）
+        System.setProperty("harness.data.dir", dir.resolve("app").toString());
+        System.setProperty("harness.home", dir.resolve("data").toString());
         // freeway.db.* 不设 sysprop——由 AppConfigLoader 的 AppDefaultsProvider tier
         // 兜底（F2 端到端验证：完整 composition 下默认值 provider 生效且零 sysprop 泄漏）。
         // 禁网开关（值等于生产语义：跳过自举采集，不改变装配）
@@ -557,15 +548,14 @@ class AgentAppSmokeTest {
         // 让 regenerate 的成功路径可达；测试不会真正发起 LLM 请求。
         System.setProperty("LLM_API_KEY", "sk-test");
 
-        // 镜像 AgentApp.initDataDirs 的最小前置：app 级数据目录先建出来
-        // （DataLayout.applyDataDir 把 harness.app.dir 原样作为 appDataDir）
+        // 镜像 AgentApp.initDataDirs 的最小前置：DATA_DIR（harness.data.dir 原样作目录本体）与 HOME 先建出来
         Files.createDirectories(dir.resolve("app"));
         Files.createDirectories(dir.resolve("data"));
 
         // 预置股票索引缓存 → 直接使用读取侧 DataLayout.cacheDir()，避免路径漂移触网
         Path cacheDir = com.jujin.harness.kernel.DataLayout.cacheDir();
         assertEquals(dir.resolve("app").resolve("cache"), cacheDir,
-            "cacheDir 必须使用 app 级覆盖并落在 @TempDir 沙箱");
+            "cacheDir 必须落在 DATA_DIR（harness.data.dir）沙箱下");
         Files.createDirectories(cacheDir);
         Files.writeString(cacheDir.resolve("stocks.jsonl"),
             "{\"code\":\"600519\",\"name\":\"贵州茅台\",\"market\":\"CN\","
