@@ -67,14 +67,21 @@ public final class BatchScoreEngine {
         return scoreAll(maxStocks, strategy, () -> false);
     }
 
+    /** Compatibility: build policy from the built-in profile; new callers use the policy overload. */
+    public List<StockScore> scoreAll(int maxStocks, String strategy,
+                                     java.util.function.BooleanSupplier cancelled) {
+        return scoreAll(maxStocks, StrategyScoringPolicy.forProfile(ScoringProfile.require(strategy)),
+            cancelled);
+    }
+
     /**
      * 可取消评分（审计 F-25）— 全市场 5500+ 只需数分钟，旧实现 DELETE /api/batch
      * 之后仍要等整轮 scoreAll 跑完才见效果。每码检查取消位，取消即带部分结果返回。
      */
-    public List<StockScore> scoreAll(int maxStocks, String strategy,
+    public List<StockScore> scoreAll(int maxStocks, StrategyScoringPolicy policy,
                                      java.util.function.BooleanSupplier cancelled) {
         var all = stockInfoIndex.allCnCodes();
-        var def = ScoringProfile.require(strategy);
+        String strategy = policy.profile().id();
         LOG.info("Scoring {} CN stocks, strategy={}...", all.size(), strategy);
 
         // 私有池懒建在首次评分时（采集持事务也只会让建池 DDL 等 busy_timeout，不会串）
@@ -98,7 +105,7 @@ public final class BatchScoreEngine {
                 var identity = stockInfoIndex.getIdentity(code, asOf);
                 if (identity == null) continue;
                 // 与批量回测面板同口径：VALUE/AIGU 剔除北交所，MOMENTUM/GARP 保留。
-                if (excludesBse(def) && UniverseFilter.isBseCode(code)) continue;
+                if (policy.excludeBse() && UniverseFilter.isBseCode(code)) continue;
                 if (isStStock(identity.name())) continue;
                 // 一次取够因子窗口的 K 线，流动性过滤复用同一批（旧实现要查两次）
                 var bars = kline.query(code, Market.CN, KLineStore.Period.DAILY,
@@ -106,8 +113,8 @@ public final class BatchScoreEngine {
                 if (!UniverseFilter.isLiquid(code, asOf, bars)) continue;
                 // 严格版：被拒时抛 DbRejectedException，而不是静默返回空列表被当成"没财报"
                 var fundLines = fin.queryHistoryStrict(code, asOf, 90, 16);
-                if (!qualityGateOk(def, fundLines)) continue;
-                var score = scoreStock(identity, asOf, bars, fundLines, def);
+                if (!qualityGateOk(policy, fundLines)) continue;
+                var score = scoreStock(identity, asOf, bars, fundLines, policy);
                 if (score != null) results.add(score);
             } catch (DbContention.DbRejectedException e) {
                 // 查询被并发写事务拒 → 单独计数；不再伪装成"未通过流动性/质量门"
@@ -120,7 +127,7 @@ public final class BatchScoreEngine {
             }
         }
 
-        if (def == ScoringProfile.VALUE) {
+        if (policy.applyIndustryNormalization()) {
             results = new ArrayList<>(normalizeValueScores(results,
                 code -> sectorHeatService != null
                     ? sectorHeatService.getConceptTags(code, asOf) : List.of()));
@@ -282,7 +289,7 @@ public final class BatchScoreEngine {
     /** 用已取好的 K 线 + 基本面计算（批处理主路径：一次查询，流动性过滤与因子共用）。 */
     private StockScore scoreStock(StockIdentity stock, LocalDate asOf,
                                   List<? extends KLineBar> bars, List<String> fundLines,
-                                  ScoringProfile def) {
+                                  StrategyScoringPolicy policy) {
         // 行业 = 本地口径（peekCache → 地区降级），**零 API**：缓存未命中时不再触发
         // 东财 f127 在线富化 —— 全市场打分对每个缺缓存代码都会走一次 push2（CDN 偶发
         // 慢/超时），实测把整轮 run 拖成数小时并长期占住 HTTP worker；行业在此仅作展示/
@@ -301,7 +308,7 @@ public final class BatchScoreEngine {
 
         if (factors.available() < 3) return null;
         // VALUE 与批量回测同口径：先过价值类别门，再做同行估值调整。
-        if (def == ScoringProfile.VALUE && !GateRules.valueClassPass(factors)) return null;
+        if (policy != null && !policy.factorsPass().test(factors)) return null;
 
         double valueScore    = ScoringProfile.VALUE.score(factors);
         double garpScore     = ScoringProfile.GARP.score(factors);
@@ -340,12 +347,8 @@ public final class BatchScoreEngine {
             coverage, missing, contributions);
     }
 
-    private static boolean qualityGateOk(ScoringProfile def, List<String> fundLines) {
-        // VALUE 不做规模门控 — 与 ValueStrategy.gatesPass 口径一致(宽候选池)
-        // AIGU 与 MOMENTUM 同用宽松动量门禁 — 与 BatchFactorPipeline～ValueStrategy 口径一致
-        if (def == ScoringProfile.MOMENTUM || def == ScoringProfile.AIGU)
-            return GateRules.momentumQualityPass(fundLines);
-        return GateRules.valueQualityPass(fundLines);
+    private static boolean qualityGateOk(StrategyScoringPolicy policy, List<String> fundLines) {
+        return policy.gatesPass().test(fundLines);
     }
 
     private static double mean(StockFactors f, Factor... fs) {

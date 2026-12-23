@@ -95,7 +95,11 @@ public final class BatchFactorPipeline {
      * @return 按策略分降序排列的评分列表
      */
     public List<Map.Entry<StockScore, Double>> computeAsOf(LocalDate asOf, ScoringProfile def) {
-        return computeAsOf(asOf, def, 90);
+        return computeAsOf(asOf, StrategyScoringPolicy.forProfile(def), 90);
+    }
+
+    public List<Map.Entry<StockScore, Double>> computeAsOf(LocalDate asOf, StrategyScoringPolicy policy) {
+        return computeAsOf(asOf, policy, 90);
     }
 
     /**
@@ -106,6 +110,11 @@ public final class BatchFactorPipeline {
      */
     public List<Map.Entry<StockScore, Double>> computeAsOf(LocalDate asOf, ScoringProfile def,
                                                            int publishLagDays) {
+        return computeAsOf(asOf, StrategyScoringPolicy.forProfile(def), publishLagDays);
+    }
+
+    public List<Map.Entry<StockScore, Double>> computeAsOf(LocalDate asOf, StrategyScoringPolicy policy,
+                                                           int publishLagDays) {
         long t0 = System.nanoTime();
         valueClassMissing.set(0);
         valueClassOutOfRange.set(0);
@@ -114,7 +123,7 @@ public final class BatchFactorPipeline {
         if (panelStore.enabled() && panelEligible(asOf)) {
             var panel = ensurePanel(asOf, publishLagDays);
             if (panel != null) {
-                return finish(scoreFromPanel(panel, def, asOf), t0);
+                return finish(scoreFromPanel(panel, policy, asOf), t0);
             }
         }
 
@@ -142,8 +151,7 @@ public final class BatchFactorPipeline {
         for (String code : allCodes) {
             var id = stockInfoIndex.getIdentity(code, asOf);
             if (id == null) continue;
-            if ((def == ScoringProfile.VALUE || def == ScoringProfile.AIGU)
-                    && UniverseFilter.isBseCode(code)) {
+            if (policy.excludeBse() && UniverseFilter.isBseCode(code)) {
                 bseExcluded++;
                 continue;
             }
@@ -152,7 +160,7 @@ public final class BatchFactorPipeline {
             // 流动性过滤（使用批量 K 线数据）
             if (!UniverseFilter.isLiquid(code, asOf, klineBatch.forCode(code))) { illiquid++; continue; }
             // 门禁过滤（使用批量数据+fundamentals）
-            if (!qualityGateOk(def, code, klineBatch, asOf, publishLagDays)) { gateFail++; continue; }
+            if (!qualityGateOk(policy, code, klineBatch, asOf, publishLagDays)) { gateFail++; continue; }
             filtered.add(code);
         }
 
@@ -160,14 +168,14 @@ public final class BatchFactorPipeline {
             allCodes.size(), filtered.size(), st, bseExcluded, illiquid, gateFail);
 
         // ══ Phase 3: 并行计算因子 ══
-        var scored = computeFactorsParallel(filtered, klineBatch, asOf, def, publishLagDays);
+        var scored = computeFactorsParallel(filtered, klineBatch, asOf, policy, publishLagDays);
 
         // ══ Phase 4: 行业标准化(价值) + 排序 ══
         // 与顺序管线同一口径（IndustryScoreNormalizer），否则价值回测排名失真。
         // 归一化开关在 TradingStrategy 上，管线侧按当前事实映射（仅 VALUE 开启）：
         // 新增开启的策略需同步此处。
         List<Map.Entry<StockScore, Double>> ranked = scored;
-        if (def == ScoringProfile.VALUE) {
+        if (policy.applyIndustryNormalization()) {
             ranked = IndustryScoreNormalizer.normalize(scored,
                 code -> sectorHeatService.getConceptTags(code, asOf));
         }
@@ -517,7 +525,7 @@ public final class BatchFactorPipeline {
      * 逻辑与冷路径的「过滤 → 因子 → 分数」逐项对应。
      */
     private List<Map.Entry<StockScore, Double>> scoreFromPanel(FactorPanel panel,
-                                                                ScoringProfile def,
+                                                                StrategyScoringPolicy policy,
                                                                 LocalDate asOf) {
         var scored = new ArrayList<Map.Entry<StockScore, Double>>();
         int gatePassed = 0;
@@ -530,13 +538,10 @@ public final class BatchFactorPipeline {
             if (!members.contains(row.code())) continue;
             var id = stockInfoIndex.getIdentity(row.code(), asOf);
             if (id == null) continue;
-            if ((def == ScoringProfile.VALUE || def == ScoringProfile.AIGU) && row.bse()) continue;
+            if (policy.excludeBse() && row.bse()) continue;
             if (UniverseFilter.isStStock(id.name()) || !row.liquid()) continue;
 
-            boolean gate = switch (def) {
-                case VALUE, GARP -> row.valueGatePass();
-                case MOMENTUM, AIGU -> row.momentumGatePass();
-            };
+            boolean gate = panelGatePass(policy, row);
             if (!gate) continue;
 
             var f = new EnumMap<Factor, Double>(Factor.class);
@@ -548,22 +553,18 @@ public final class BatchFactorPipeline {
             if (factors.available() < 3) continue;
             gatePassed++;
 
-            if (def == ScoringProfile.VALUE) {
-                var reason = GateRules.valueClassRejectReason(factors);
-                if (reason != GateRules.ValueClassReject.PASS
-                        && reason != GateRules.ValueClassReject.OFF) {
-                    countValueReject(reason);
-                    continue;
-                }
+            if (!policy.factorsPass().test(factors)) {
+                if (policy.valueClassGate()) countValueReject(GateRules.valueClassRejectReason(factors));
+                continue;
             }
-            double custom = def.score(factors);
+            double custom = policy.score().applyAsDouble(factors);
             var ss = StockScore.fromFactors(row.code(), id.name(), industryOf(id, industryAsOf), factors);
             scored.add(new AbstractMap.SimpleEntry<>(ss, custom));
         }
         lastGatePassCount = gatePassed;
 
         List<Map.Entry<StockScore, Double>> ranked = scored;
-        if (def == ScoringProfile.VALUE) {
+        if (policy.applyIndustryNormalization()) {
             ranked = IndustryScoreNormalizer.normalize(scored,
                 code -> sectorHeatService.getConceptTags(code, asOf));
         }
@@ -595,7 +596,7 @@ public final class BatchFactorPipeline {
 
     private List<Map.Entry<StockScore, Double>> computeFactorsParallel(
             List<String> codes, KLineStore.BatchResult klineBatch, LocalDate asOf,
-            ScoringProfile def, int publishLagDays) {
+            StrategyScoringPolicy policy, int publishLagDays) {
         var scored = new CopyOnWriteArrayList<Map.Entry<StockScore, Double>>();
         var fundCache = new ConcurrentHashMap<String, List<String>>();
         var skipped = new java.util.concurrent.atomic.AtomicInteger();
@@ -631,16 +632,14 @@ public final class BatchFactorPipeline {
                         if (factors.available() < 3) return;
                         gatePassed.incrementAndGet();   // 资产类别门禁之前的可用数 = 数据覆盖度
                         // 资产类别门禁（价值池与回测同口径，避免评分榜 ≠ 可买清单）
-                        if (def == ScoringProfile.VALUE) {
-                            var reason = GateRules.valueClassRejectReason(factors);
-                            if (reason != GateRules.ValueClassReject.PASS
-                                    && reason != GateRules.ValueClassReject.OFF) {
-                                countValueReject(reason);
-                                return;
+                        if (!policy.factorsPass().test(factors)) {
+                            if (policy.valueClassGate()) {
+                                countValueReject(GateRules.valueClassRejectReason(factors));
                             }
+                            return;
                         }
 
-                        double custom = def.score(factors);
+                        double custom = policy.score().applyAsDouble(factors);
                         var ss = StockScore.fromFactors(code, identity.name(),
                             industryOf(identity, industryAsOf), factors);
                         scored.add(new AbstractMap.SimpleEntry<>(ss, custom));
@@ -674,19 +673,18 @@ public final class BatchFactorPipeline {
 
     /** 门禁检查（简化版，使用批量数据）。
      * VALUE 不做规模门控 — 与 ValueStrategy.gatesPass 口径一致(宽候选池 ~1000 只)。 */
-    private boolean qualityGateOk(ScoringProfile def, String code,
+    private boolean qualityGateOk(StrategyScoringPolicy policy, String code,
                                    KLineStore.BatchResult batch, LocalDate asOf,
                                    int publishLagDays) {
-        if (def == ScoringProfile.VALUE || def == ScoringProfile.GARP) {
-            var fundLines = finDataStore.queryHistory(code, asOf, publishLagDays, 16);
-            return GateRules.valueQualityPass(fundLines);
-        }
-        if (def == ScoringProfile.MOMENTUM || def == ScoringProfile.AIGU) {
-            var fundLines = finDataStore.queryHistory(code, asOf, publishLagDays,
-                def == ScoringProfile.AIGU ? 16 : 2);
-            return GateRules.momentumQualityPass(fundLines);
-        }
-        return true;
+        var fundLines = finDataStore.queryHistory(code, asOf, publishLagDays, 16);
+        return policy.gatesPass().test(fundLines);
+    }
+
+    private static boolean panelGatePass(StrategyScoringPolicy policy, FactorPanel.Row row) {
+        return switch (policy.profile()) {
+            case VALUE, GARP -> row.valueGatePass();
+            case MOMENTUM, AIGU -> row.momentumGatePass();
+        };
     }
 
     private String industryOf(StockIdentity id, Map<String, String> industryAsOf) {
