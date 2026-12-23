@@ -5,6 +5,7 @@ import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.agent.ability.Ability;
+import com.jujin.harness.agent.approval.ApprovalDecision;
 import com.jujin.harness.agent.approval.ApprovalMode;
 import com.jujin.harness.agent.approval.ApprovalScope;
 import com.jujin.harness.agent.util.CanonicalJson;
@@ -71,11 +72,19 @@ public final class ToolRuntime {
         public final String toolName;
         public final JsonObject args;
         public final String reason;
+        public final boolean readOnly;
+        public final boolean alwaysAsk;
         public PendingApprovalException(String toolName, JsonObject args, String reason) {
+            this(toolName, args, reason, false, false);
+        }
+        public PendingApprovalException(String toolName, JsonObject args, String reason,
+                                        boolean readOnly, boolean alwaysAsk) {
             super(reason);
             this.toolName = toolName;
             this.args = args;
             this.reason = reason;
+            this.readOnly = readOnly;
+            this.alwaysAsk = alwaysAsk;
         }
     }
 
@@ -145,7 +154,12 @@ public final class ToolRuntime {
      * through the same ToolRuntime/preflight/guard/audit as a direct call. Only the
      * approval scope + whether the outer call was explicitly user-approved is needed.
      */
-    private record InvocationContext(ApprovalScope scope, boolean callerApproved) {}
+    private record InvocationContext(ApprovalScope scope, boolean callerApproved,
+                                     Map<String, ApprovalDecision> nestedApprovals) {
+        InvocationContext {
+            nestedApprovals = nestedApprovals == null ? Map.of() : Map.copyOf(nestedApprovals);
+        }
+    }
     private final ThreadLocal<InvocationContext> invocationContext = new ThreadLocal<>();
     private static final int ABANDONED_MAX = 32;
     private final ThreadLocal<RunState> runState = new ThreadLocal<>();
@@ -259,7 +273,7 @@ public final class ToolRuntime {
     /** 同上（带会话审批上下文：模式 + 本会话「总是允许」记忆）。 */
     public DispatchResult dispatchWithVerdict(ToolFace face, String toolName, JsonObject args,
                                               boolean suspendOnAsk, ApprovalScope scope) {
-        return dispatchCore(face, toolName, args, suspendOnAsk, null, scope);
+        return dispatchCore(face, toolName, args, suspendOnAsk, null, scope, Map.of());
     }
 
     /** 恢复路径：带预决策与审批上下文。 */
@@ -267,7 +281,17 @@ public final class ToolRuntime {
                                               boolean suspendOnAsk,
                                               PermissionEngine.Decision preDecision,
                                               ApprovalScope scope) {
-        return dispatchCore(face, toolName, args, suspendOnAsk, preDecision, scope);
+        return dispatchCore(face, toolName, args, suspendOnAsk, preDecision, scope, Map.of());
+    }
+
+    /** Nested resume path: approved decisions for inner tools discovered by an outer proxy. */
+    public DispatchResult dispatchWithVerdict(ToolFace face, String toolName, JsonObject args,
+                                              boolean suspendOnAsk,
+                                              PermissionEngine.Decision preDecision,
+                                              ApprovalScope scope,
+                                              Map<String, ApprovalDecision> nestedApprovals) {
+        return dispatchCore(face, toolName, args, suspendOnAsk, preDecision, scope,
+            nestedApprovals);
     }
 
     /**
@@ -304,7 +328,7 @@ public final class ToolRuntime {
     public ToolReply dispatchReply(ToolFace face, String toolName, JsonObject args,
                                    boolean suspendOnAsk, PermissionEngine.Decision preDecision,
                                    ApprovalScope scope) {
-        var raw = dispatchCore(face, toolName, args, suspendOnAsk, preDecision, scope);
+        var raw = dispatchCore(face, toolName, args, suspendOnAsk, preDecision, scope, Map.of());
         // legacy 行为保持：SUSPECTED 把静态警告注入结果让 LLM 自纠（复核层接线前缺省）
         if (raw.verdict().kind() == ToolLoopGuard.Kind.SUSPECTED) {
             String decorated = raw.reply().text() + "\n\n⚠️ [循环守卫] " + raw.verdict().reason()
@@ -333,12 +357,49 @@ public final class ToolRuntime {
                 ToolErrorKind.INVALID_ARGUMENT);
         }
         Preflight pf = preflight(face, toolName, args, ctx.scope());
-        if (pf.decision() == PermissionEngine.Decision.ASK
-                && pf.ruleName() == null && ctx.callerApproved()) {
-            return dispatchWithVerdict(face, toolName, args, false,
-                PermissionEngine.Decision.ALLOW, ctx.scope()).reply();
+        if (pf.decision() == PermissionEngine.Decision.ASK) {
+            var approved = ctx.nestedApprovals().get(nestedApprovalKey(toolName, args));
+            if (approved != null) {
+                if (!approved.approved()) {
+                    var denied = dispatchWithVerdict(face, toolName, args, false,
+                        PermissionEngine.Decision.DENY, ctx.scope()).reply();
+                    return approved.comment().isBlank() ? denied
+                        : denied.withText(denied.text() + "：" + approved.comment());
+                }
+                var effective = mergeApprovedArgs(args, approved.modifiedArgs());
+                var reply = dispatchWithVerdict(face, toolName, effective, false,
+                    PermissionEngine.Decision.ALLOW, ctx.scope()).reply();
+                if (approved.remember() && pf.def() != null && !pf.def().alwaysAsk()) {
+                    ctx.scope().remember(toolName, effective != null ? effective.toMap() : Map.of());
+                }
+                return approved.comment().isBlank() ? reply
+                    : reply.withText(reply.text() + "\n\n[批准备注] " + approved.comment());
+            }
+            if (pf.ruleName() == null && ctx.callerApproved()) {
+                return dispatchWithVerdict(face, toolName, args, false,
+                    PermissionEngine.Decision.ALLOW, ctx.scope()).reply();
+            }
+            audit(toolName, pf.def(), args, ToolAuditEvent.Status.APPROVAL_REQUIRED, null, 0L,
+                null, pf.reason());
+            throw new PendingApprovalException(toolName, args, pf.reason(),
+                pf.def() != null && pf.def().readOnly(),
+                pf.def() != null && pf.def().alwaysAsk());
         }
         return dispatchWithVerdict(face, toolName, args, false, null, ctx.scope()).reply();
+    }
+
+    /** Stable lookup key used to match a nested approval card to its exact inner call. */
+    public static String nestedApprovalKey(String toolName, JsonObject args) {
+        return toolName + "|" + CanonicalJson.of(args != null ? args.toMap() : Map.of());
+    }
+
+    private static JsonObject mergeApprovedArgs(JsonObject base, Map<String, Object> overrides) {
+        if (overrides == null || overrides.isEmpty()) return base;
+        var map = new java.util.LinkedHashMap<String, Object>();
+        if (base != null) map.putAll(base.toMap());
+        map.putAll(overrides);
+        return com.jujin.freeway.commons.json.JsonUtils.parseObject(
+            com.jujin.freeway.commons.json.JsonUtils.toJson(map));
     }
 
     /**
@@ -441,7 +502,8 @@ public final class ToolRuntime {
     /** 分发核心 — 产出未装饰结果 + 守卫判定；HARD 抛 {@link AbortedException}（红线不变）。 */
     private DispatchResult dispatchCore(ToolFace face, String toolName, JsonObject args,
                                         boolean suspendOnAsk, PermissionEngine.Decision preDecision,
-                                        ApprovalScope scope) {
+                                        ApprovalScope scope,
+                                        Map<String, ApprovalDecision> nestedApprovals) {
         var run = state();
         if (run.aborted.get()) {
             audit(toolName, face != null ? face.tool(toolName) : null, args,
@@ -502,7 +564,7 @@ public final class ToolRuntime {
         ToolReply reply;
         String errorCategory = null;
         var previousInvocation = invocationContext.get();
-        invocationContext.set(new InvocationContext(scope, callerApproved));
+        invocationContext.set(new InvocationContext(scope, callerApproved, nestedApprovals));
         try {
             reply = executeWithRetry(def, args);
         } catch (CancelledException e) {
@@ -514,6 +576,10 @@ public final class ToolRuntime {
             // the tool loop, never be wrapped into an ordinary error reply.
             audit(toolName, def, args, ToolAuditEvent.Status.CANCELLED, null,
                 System.currentTimeMillis() - t0, null, "guard_aborted");
+            throw e;
+        } catch (PendingApprovalException e) {
+            // A proxy may discover an inner ASK only while executing. Let it reach
+            // AgentRunner as a recoverable suspension instead of an error text.
             throw e;
         } catch (Exception e) {
             reply = ToolReply.error("Error: " + e.getMessage(), ToolErrorClassifier.classify(e));
@@ -823,7 +889,9 @@ public final class ToolRuntime {
                                  String why, boolean suspendOnAsk) {
         LOG.info("Tool {} awaits approval ({})", toolName, why);
         if (suspendOnAsk) {
-            throw new PendingApprovalException(toolName, args, why);
+            var def = face != null ? face.tool(toolName) : null;
+            throw new PendingApprovalException(toolName, args, why,
+                def != null && def.readOnly(), def != null && def.alwaysAsk());
         }
         return "工具调用待人工审批（" + why + "）"
             + " — 请改用其他数据源或直接给出结论";

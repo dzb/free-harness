@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -864,6 +865,65 @@ class AgentRunnerTest {
         assertEquals("恢复后结论", r.answer());
         assertTrue(r.toolsUsed().contains("t1"), "挂起前用过的工具应透传累计");
         assertTrue(r.toolsUsed().contains("w1"), "批准的写调用已执行");
+    }
+
+    @Test
+    void nestedExplicitAskSuspendsAgainAndResumesAfterOuterApproval() throws Exception {
+        var chat = new ScriptedChat();
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(
+            PermissionEngine.Rule.of("ask-inner", "inner_write",
+                PermissionEngine.Decision.ASK, 10, "inner explicit ask")),
+            PermissionEngine.Decision.ALLOW));
+        var faceRef = new AtomicReference<AbilityRegistry.ToolFace>();
+        var ran = new AtomicInteger();
+        var inner = ToolDef.builder("inner_write").description("inner")
+            .executor(args -> { ran.incrementAndGet(); return "inner-ran:" + args.get("v"); }).build();
+        var proxy = ToolDef.builder("mcp_call_tool").description("proxy").heavy()
+            .param("tool", "inner tool name")
+            .param("args", "object", false, "inner args")
+            .executor(args -> runtime.dispatchNested(faceRef.get(), args.getString("tool"),
+                args.getObject("args"))).build();
+        var nested = new Ability() {
+            @Override public String id() { return "test"; }
+            @Override public String title() { return "T"; }
+            @Override public String whenToUse() { return "W"; }
+            @Override public List<ToolDef> tools(Bindings run) { return List.of(inner, proxy); }
+        };
+        var registry = new AbilityRegistry(List.of(nested));
+        faceRef.set(registry.resolve(SPEC, Ability.Bindings.NONE));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(4));
+        chat.turns.add(new TurnChat.TurnReply(null, List.of(new TurnChat.ToolCall("c1",
+            "mcp_call_tool", JsonUtils.parseObject("{\"tool\":\"inner_write\",\"args\":{\"v\":1}}"))), null));
+        var opts = new AgentRunner.Options("preamble", null, true);
+        var outer = assertThrows(AgentRunner.Suspended.class,
+            () -> runner.run(SPEC, Ability.Bindings.NONE, "任务", opts));
+        assertEquals("mcp_call_tool", outer.toolName);
+        assertEquals(0, ran.get());
+
+        // Outer approval alone does not silently approve the explicit per-tool ASK.
+        var nestedSuspension = assertThrows(AgentRunner.Suspended.class,
+            () -> runner.resume(SPEC, Ability.Bindings.NONE, opts, outer,
+                Map.of("c1", ApprovalDecision.approve())));
+        assertEquals(1, nestedSuspension.pendingApprovals.size());
+        var card = nestedSuspension.pendingApprovals.get(0);
+        assertEquals("inner_write", card.toolName());
+        assertTrue(card.callId().startsWith("c1#nested"), card.callId());
+        assertTrue(nestedSuspension.batch.stream()
+            .anyMatch(c -> c.kind() == AgentRunner.CallKind.NESTED_CONTINUATION));
+        assertEquals(0, ran.get(), "nested ASK must not execute before its own approval");
+
+        chat.turns.add(reply("嵌套工具已执行"));
+        var report = runner.resume(SPEC, Ability.Bindings.NONE, opts, nestedSuspension,
+            Map.of(card.callId(), ApprovalDecision.approve()));
+        assertEquals(AgentRunner.StopReason.ANSWERED, report.reason());
+        assertEquals("嵌套工具已执行", report.answer());
+        assertEquals(1, ran.get(), "approved inner tool executes once after nested resume");
+        assertTrue(report.toolsUsed().contains("mcp_call_tool"));
+
+        // A second nested approval must not duplicate the rejected prefix or count as a new
+        // user turn: the continuation snapshot carries the original call id.
+        assertEquals(0, nestedSuspension.turn);
     }
 
     @Test

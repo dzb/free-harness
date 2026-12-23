@@ -29,6 +29,15 @@ Builder：`.resource(...)` `.sideEffect(...)` `.heavy()` `.network()` `.financia
 - `fromRawSchema`：只读→`LIGHT/READ`；非只读→`HEAVY/WRITE`
 - `degraded()` 保留全部治理字段（只换描述/schema）
 
+### >100 MCP 代理的嵌套审批
+
+- `mcp_call_tool` 通过 `ToolRuntime.dispatchNested` 走真实 inner 工具 preflight/守卫/审计。
+- 若 inner 预检为 ASK（尤其是 `permissions.json` 明示的逐工具 ASK），在已批准外层后不会用
+  “外层批准”静默放行：`dispatchNested` 抛 `PendingApprovalException`，AgentRunner 生成新的
+  `Suspended`（含 `NESTED_CONTINUATION` 外层续跑 + `NESTED_APPROVAL` 内层审批卡）。
+- 内层审批按 `nestedApprovalKey(toolName,args)` 绑定原调用；批准后 resume 完成外层 call id 的
+  tool 消息。拒绝/跳过则不执行；支持修改参数、备注与 remember。外层已完成的前序调用和预算不重放。
+
 ## 第一批显式分类
 
 - **HEAVY**：`backfill_data` `ensure_data` `refresh_data` `batch_analyze` `run_diagnosis`

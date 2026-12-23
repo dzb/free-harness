@@ -1,5 +1,9 @@
 # 变更日志
 
+## Unreleased — P3 架构债（进行中）
+
+- KD-10：MCP >100 代理内层显式 ASK 支持可恢复嵌套审批（AgentRunner 二次 Suspended + 内层审批卡 + 继续外层 call）。
+
 ## Unreleased — P2 架构债（进行中）
 
 - KD-05：`StockScoreCodec` 统一 StockScore JSON 字段表与 strict 解码（JSONL / analytics `ScoreCacheEntry` 共用）；`StockScore.toJson/fromJson` 委托 codec；`ScoringProfile.require()`，`StockScore.compositeFor` 与评分入口对未知 profile fail-fast，不再静默回落 VALUE。

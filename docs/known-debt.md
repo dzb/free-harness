@@ -11,9 +11,11 @@
 编号只用于追踪，不是执行顺序；每项按触发条件决定是否进入下一轮。
 
 - **KD-09 (P3) 文档/版本门禁** — 跨语言 doc API 路径和历史计数没有自动对拍；版本 marker 未全部纳入版本 bump 门禁。触发：新审计/发布前。
-- **KD-10 (P3) MCP >100 代理的逐工具 ASK 边界** — `permissions.json` 对真实工具名的 DENY 会阻断代理，但 ASK 规则在代理内层只能 fail-closed 返回待审批文本，不能生成嵌套 HITL 卡。触发：需要为 >100 MCP 工具配置逐工具 ASK 时。退出：设计可恢复的嵌套审批（外层已批准与真实工具审批上下文打通）。
 
 
+## 已清记录（2026-12-23 P3 收尾）
+
+- **KD-10 MCP >100 代理的逐工具 ASK 边界**：`ToolRuntime.dispatchNested` 在 inner 预检 ASK（非仅 HEAVY 缺省）时抛 `PendingApprovalException` 带只读/alwaysAsk 元数据；AgentRunner 在当前外层批准已消耗后生成新的 `Suspended`（`NESTED_CONTINUATION` + `NESTED_APPROVAL` 合成批次，内层卡片 callId=`parent#nested`）。 resumes 时以 `nestedApprovalKey` 绑定 inner 审批，支持批准/拒绝/参数修改/备注/remember，外层批准不绕过显式 ASK；不丢失已完成的批次消息和预算，继续用原 callId 完成 tool 消息。
 ## 已清记录（2026-12-23 P2 收尾）
 
 - **KD-07 鉴权未路由级声明**：删除 84 处 handler 手写 `AdminAuth.require*` 与旧 require/requireStrict 语义；`ApiAuthFilter` 成为唯一 `/api/**` 鉴权入口（loopback 信任 / 非 loopback token），handler 只做业务；结构门禁禁止 handler 再调用 AdminAuth.require*，鉴权回归迁到 filter。

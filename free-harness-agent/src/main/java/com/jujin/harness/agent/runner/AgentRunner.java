@@ -195,7 +195,8 @@ public final class AgentRunner {
     }
 
     /** 挂起批次里的一次工具调用（含内部笔记/长尾目录调用）。 */
-    public enum CallKind { NOTES, DIRECTORY_SEARCH, DIRECTORY_INVOKE, TOOL }
+    public enum CallKind { NOTES, DIRECTORY_SEARCH, DIRECTORY_INVOKE, TOOL,
+        NESTED_CONTINUATION, NESTED_APPROVAL }
 
     /**
      * 挂起批次的调用快照 — 预检结果冻结在此。
@@ -435,6 +436,8 @@ public final class AgentRunner {
             batchRun = executeBatch(suspension.batch, face, directoryFace, messages,
                 suspension.scratchpad, toolsUsed, toolTrace, suspension.gaveUp,
                 decisions != null ? decisions : Map.of(), scopeOf(opts), spec, opts);
+        } catch (NestedApprovalRequired n) {
+            throw toSuspended(n, 0, System.currentTimeMillis() - batchStarted);
         } catch (ToolRuntime.CancelledException e) {
             return cancelledReport(0, suspension.scratchpad, toolsUsed, toolTrace, null);
         }
@@ -836,6 +839,8 @@ public final class AgentRunner {
             throw e;
         } catch (IOException e) {
             throw e;   // LLM 失败原样上抛——调用方失败路径，不落缓存
+        } catch (NestedApprovalRequired n) {
+            throw toSuspended(n, turn, System.currentTimeMillis() - t0);
         } catch (Suspended e) {
             throw e;   // 挂起原样上抛——消费方走审批流
         } catch (ToolRuntime.CancelledException e) {
@@ -966,6 +971,31 @@ public final class AgentRunner {
     private record BatchRun(String scratchpad, boolean gaveUp, String giveUpInstruction,
                             boolean notesUpdated) {}
 
+    /** Internal signal: a proxy discovered an inner ASK after its outer call was approved. */
+    private static final class NestedApprovalRequired extends RuntimeException {
+        final List<Map<String, Object>> messages;
+        final List<SuspendedCall> batch;
+        final List<ApprovalRequest> pendingApprovals;
+        final String scratchpad;
+        final List<String> toolsUsed;
+        final List<ToolUse> toolTrace;
+        final boolean gaveUp;
+
+        NestedApprovalRequired(List<Map<String, Object>> messages, List<SuspendedCall> batch,
+                               List<ApprovalRequest> pendingApprovals, String scratchpad,
+                               List<String> toolsUsed, List<ToolUse> toolTrace,
+                               boolean gaveUp) {
+            super("nested approval required");
+            this.messages = messages;
+            this.batch = batch;
+            this.pendingApprovals = pendingApprovals;
+            this.scratchpad = scratchpad;
+            this.toolsUsed = toolsUsed;
+            this.toolTrace = toolTrace;
+            this.gaveUp = gaveUp;
+        }
+    }
+
     /**
      * 按原顺序执行一批调用 — 挂起恢复与正常循环共用同一条路径。
      *
@@ -984,11 +1014,14 @@ public final class AgentRunner {
         boolean gaveUp = gaveUp0;
         boolean notesUpdated = false;
         String giveUpInstruction = null;
+        var nestedByParent = nestedDecisions(batch, decisions);
 
-        for (var call : batch) {
+        for (int callIndex = 0; callIndex < batch.size(); callIndex++) {
+            var call = batch.get(callIndex);
             if (isCancelled(opts)) {
                 throw new ToolRuntime.CancelledException("工具批次被停止");
             }
+            if (call.kind() == CallKind.NESTED_APPROVAL) continue;
             if (call.kind() == CallKind.NOTES) {
                 if (call.args() != null && call.args().get("notes") != null) {
                     scratchpad = call.args().get("notes").toString();
@@ -1043,13 +1076,27 @@ public final class AgentRunner {
                 continue;
             }
 
+            var nestedGrants = nestedByParent.get(call.callId());
+            boolean nestedContinuation = call.kind() == CallKind.NESTED_CONTINUATION;
+            if (nestedContinuation && nestedGrants != null) {
+                var deniedGrant = nestedGrants.values().stream()
+                    .filter(d -> !d.approved()).findFirst().orElse(null);
+                if (deniedGrant != null) {
+                    String out = "用户拒绝执行该嵌套工具" + commentSuffix(deniedGrant.comment())
+                        + "。请直接向用户说明并给出替代方案。";
+                    recordSkipped(toolTrace, opts, call, out);
+                    messages.add(toolMsg(call.callId(), out));
+                    continue;
+                }
+            }
             JsonObject effectiveArgs = call.args();
             if (decision != null && decision.approved() && !decision.modifiedArgs().isEmpty()) {
                 effectiveArgs = mergeArgs(call.args(), decision.modifiedArgs());
             }
 
             PermissionEngine.Decision pre = decision != null && decision.approved()
-                ? PermissionEngine.Decision.ALLOW : null;
+                ? PermissionEngine.Decision.ALLOW
+                : (nestedContinuation ? PermissionEngine.Decision.ALLOW : null);
             if (pre == null) {
                 // 自动放行的调用在续跑时重新预检：审批期间用户可能改了 permissions.json /
                 // 切了只读模式。规则变严就不执行，给模型一条可解释的 observation。
@@ -1078,9 +1125,12 @@ public final class AgentRunner {
             ToolRuntime.DispatchResult dr;
             try {
                 dr = toolRuntime.dispatchWithVerdict(face, call.toolName(), effectiveArgs,
-                    false, pre, scope);
+                    false, pre, scope, nestedGrants != null ? nestedGrants : Map.of());
             } catch (ToolRuntime.AbortedException e) {
                 throw e;   // 守卫 HARD 是红线，交给调用方终止整轮
+            } catch (ToolRuntime.PendingApprovalException pending) {
+                throw nestedRequired(call, pending, batch, callIndex, messages, scratchpad,
+                    toolsUsed, toolTrace, gaveUp);
             }
             long elapsed = System.currentTimeMillis() - start;
             toolsUsed.add(call.toolName());
@@ -1122,6 +1172,47 @@ public final class AgentRunner {
             }
         }
         return new BatchRun(scratchpad, gaveUp, giveUpInstruction, notesUpdated);
+    }
+
+    private static Map<String, Map<String, ApprovalDecision>> nestedDecisions(
+            List<SuspendedCall> batch, Map<String, ApprovalDecision> decisions) {
+        var out = new LinkedHashMap<String, Map<String, ApprovalDecision>>();
+        if (decisions == null || decisions.isEmpty()) return out;
+        for (var c : batch) {
+            if (c.kind() != CallKind.NESTED_APPROVAL || c.callId() == null) continue;
+            int split = c.callId().lastIndexOf("#nested");
+            if (split <= 0) continue;
+            var decision = decisions.get(c.callId());
+            if (decision == null) continue;
+            out.computeIfAbsent(c.callId().substring(0, split), k -> new LinkedHashMap<>())
+                .put(ToolRuntime.nestedApprovalKey(c.toolName(), c.args()), decision);
+        }
+        return out;
+    }
+
+    private static NestedApprovalRequired nestedRequired(
+            SuspendedCall call, ToolRuntime.PendingApprovalException pending,
+            List<SuspendedCall> batch, int index, List<Map<String, Object>> messages,
+            String scratchpad, List<String> toolsUsed, List<ToolUse> toolTrace, boolean gaveUp) {
+        var remaining = new ArrayList<SuspendedCall>();
+        remaining.add(new SuspendedCall(call.callId(), call.toolName(), call.args(),
+            CallKind.NESTED_CONTINUATION, PermissionEngine.Decision.ALLOW, call.reason()));
+        for (int i = index + 1; i < batch.size(); i++) {
+            if (batch.get(i).kind() != CallKind.NESTED_APPROVAL) remaining.add(batch.get(i));
+        }
+        String nestedId = call.callId() + "#nested";
+        remaining.add(new SuspendedCall(nestedId, pending.toolName, pending.args,
+            CallKind.NESTED_APPROVAL, PermissionEngine.Decision.ASK, pending.reason));
+        var requests = List.of(new ApprovalRequest(nestedId, pending.toolName,
+            pending.args != null ? JsonUtils.toJson(pending.args) : "{}", pending.reason,
+            pending.readOnly, pending.alwaysAsk));
+        return new NestedApprovalRequired(new ArrayList<>(messages), remaining, requests,
+            scratchpad, List.copyOf(toolsUsed), List.copyOf(toolTrace), gaveUp);
+    }
+
+    private static Suspended toSuspended(NestedApprovalRequired n, int turn, long elapsedMs) {
+        return new Suspended(n.messages, n.batch, n.pendingApprovals, n.scratchpad,
+            n.toolsUsed, n.toolTrace, n.gaveUp, turn, elapsedMs);
     }
 
     private void recordSkipped(List<ToolUse> toolTrace, Options opts, SuspendedCall call,
