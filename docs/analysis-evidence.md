@@ -25,6 +25,7 @@
 | `missingFactors` / `flags` | 缺失因子、low-coverage、score-unavailable、analytics-manifest-* 等 |
 | `analyticsGeneratedAt` | DuckDB manifest 的生成时间，报告可显示数据快照新鲜度 |
 | `crossSection` | DuckDB 最新 ~30 个交易日的收益横截面：个股 5/20 日收益、全市场及同行业 20 日分位、市场中位/上涨占比/P90-P10、同行业样本数；缺数据时显式 flag |
+| `customFactors` | 已发布/已校验 Factor DSL 因子在 `panelDate`、默认参数（空 params）自定义面板中，该股的 0–100 值及截面分位；带 ref/name/status/sourceHash；读 custom_factor_panel Parquet（失败回退原 JSON） |
 
 `flags` 不是错误：`analytics-manifest-missing` 表示本轮分数来自 SQLite 回退路径，
 `score-engine-unavailable` 表示宿主的评分器没有装配（最小测试容器）。任何证据缺失都
@@ -73,8 +74,10 @@ LLM 的引用规则写入 prompt：以上是宿主固定证据，不是最终结
 - 细粒度 claim → 因子/evidence_id 引用、情景表、上一份报告 diff：下一小步。
 - `factor_validate` 的 IC/分层收益/换手/稳定性报告：P1。
 - 诊断 outcome / calibration：P1。
-- 自定义因子（Factor DSL）进入 `AnalysisEvidencePack`：当前只接入内置评分画像；
-  P1 将读取 `CustomFactorPanelStore` 的 PIT 面板并把 custom ref 加入 factors。
+- ~~自定义因子（Factor DSL）进入 `AnalysisEvidencePack`~~ **已完成首版**：
+  `buildCustomFactors` 枚举 `published` / `validated` 因子，在最新横截面日期用**默认
+  参数（空 params）**的 `CustomFactorPanelStore` 面板读该股值并算同日期截面分位；
+  只收录在面板中找到的因子，不虚构。非默认 params 的面板暂无法枚举（key 不可逆）。
 - `pm-loop`（quick）当前先生成答案后附加 pack，尚未把 pack 注入它的工具循环 prompt。
 - 历史回测 date 直调 `DiagnosisGraph` 的路径不经过 `DiagnosisRunService` 时无 pack；
   P1 会用诊断时点的 PIT 评分生成（不得拿今天的分数冒充历史）。

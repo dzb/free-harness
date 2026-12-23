@@ -55,6 +55,18 @@ class AnalysisEvidencePackTest {
     }
 
     @Test
+    void customFactorEvidenceRoundTrips() {
+        var cf = new AnalysisEvidencePack.CustomFactorEvidence("custom:quality_x@1", "质量X",
+            "published", "sha-src", 80.0, 75.0, "2026-12-23");
+        var p = new AnalysisEvidencePack(AnalysisEvidencePack.SCHEMA_VERSION, "600519",
+            "2026-12-23", "value", "snap-cf", 71.0, 0.9, Map.of(), Map.of(),
+            List.of(), "", List.of(), null, List.of(cf));
+        var back = AnalysisEvidencePack.fromJsonString(p.toJsonString());
+        assertEquals(p, back);
+        assertTrue(p.promptText().contains("custom:quality_x@1"));
+    }
+
+    @Test
     void unavailablePackCannotPretendToHaveScore() {
         var p = AnalysisEvidencePack.unavailable("600519", "2026-12-23", "value",
             List.of("analytics-manifest-missing"));

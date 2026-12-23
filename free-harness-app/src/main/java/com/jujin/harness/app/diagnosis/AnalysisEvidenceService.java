@@ -6,6 +6,9 @@ import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.market.TimeUtils;
 import com.jujin.harness.market.store.KLineStore;
+import com.jujin.harness.factor.dsl.DslArtifact;
+import com.jujin.harness.factor.dsl.FactorDslRegistry;
+import com.jujin.harness.factor.panel.CustomFactorPanelStore;
 import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import com.jujin.harness.strategy.BatchScoreEngine;
 import com.jujin.harness.strategy.StockScore;
@@ -80,7 +83,11 @@ public final class AnalysisEvidenceService {
         }
 
         var crossSection = buildCrossSection(code, market, asOf);
-        return fromScore(code, asOf, styleId, normalizedStyle, score, generatedAt, flags, crossSection);
+        String panelDate = crossSection != null && crossSection.asOf() != null && !crossSection.asOf().isBlank()
+            ? crossSection.asOf() : asOf.toString();
+        var customFactors = buildCustomFactors(code, panelDate, flags);
+        return fromScore(code, asOf, styleId, normalizedStyle, score, generatedAt, flags, crossSection,
+            customFactors);
     }
 
     /** Pure mapping from an already-computed score (also used by tests). */
@@ -94,6 +101,15 @@ public final class AnalysisEvidenceService {
                                           String normalizedStyle, StockScore score,
                                           String generatedAt, List<String> initialFlags,
                                           AnalysisEvidencePack.CrossSectionContext crossSection) {
+        return fromScore(code, asOf, styleId, normalizedStyle, score, generatedAt, initialFlags,
+            crossSection, List.of());
+    }
+
+    static AnalysisEvidencePack fromScore(String code, LocalDate asOf, String styleId,
+                                          String normalizedStyle, StockScore score,
+                                          String generatedAt, List<String> initialFlags,
+                                          AnalysisEvidencePack.CrossSectionContext crossSection,
+                                          List<AnalysisEvidencePack.CustomFactorEvidence> customFactors) {
         var flags = new ArrayList<String>(initialFlags == null ? List.of() : initialFlags);
         var dims = new LinkedHashMap<String, Double>();
         dims.put("technical", score.techScore());
@@ -121,11 +137,64 @@ public final class AnalysisEvidenceService {
         String seed = code + "|" + asOf + "|" + styleId + "|" + normalizedStyle + "|"
             + composite + "|" + coverage + "|" + generatedAt + "|" + sorted(contributions)
             + "|" + sorted(dims) + "|" + missing + "|"
-            + (crossSection == null ? "" : crossSection.snapshotSeed());
+            + (crossSection == null ? "" : crossSection.snapshotSeed()) + "|"
+            + (customFactors == null ? "" : customFactors.stream()
+                .map(AnalysisEvidencePack.CustomFactorEvidence::snapshotSeed)
+                .collect(java.util.stream.Collectors.joining("||")));
         String snapshot = DiagnosisFingerprint.sha256(seed);
         return new AnalysisEvidencePack(AnalysisEvidencePack.SCHEMA_VERSION, code, asOf.toString(),
             styleId, snapshot, composite, coverage, dims, contributions, missing, generatedAt,
-            List.copyOf(flags), crossSection);
+            List.copyOf(flags), crossSection, customFactors);
+    }
+
+    /**
+     * 已发布/已校验 Factor DSL 因子在 {@code panelDate}、默认参数（空 params）面板里的值。
+     * 只读 custom_factor_panel（DuckDB Parquet，失败回退原 JSON 文件）；没有面板的因子不展示。
+     */
+    static List<AnalysisEvidencePack.CustomFactorEvidence> buildCustomFactors(
+            String code, String panelDate, List<String> flags) {
+        try {
+            return buildCustomFactors(code, panelDate, flags,
+                new FactorDslRegistry(), new CustomFactorPanelStore());
+        } catch (Exception e) {
+            LOG.warn("custom factor evidence unavailable: {}", e.getMessage());
+            if (flags != null) flags.add("custom-factor-unavailable");
+            return List.of();
+        }
+    }
+
+    static List<AnalysisEvidencePack.CustomFactorEvidence> buildCustomFactors(
+            String code, String panelDate, List<String> flags,
+            FactorDslRegistry registry, CustomFactorPanelStore panels) {
+        var arts = new ArrayList<DslArtifact>();
+            arts.addAll(registry.list("published", null, FactorDslRegistry.MAX_LIST));
+            arts.addAll(registry.list("validated", null, FactorDslRegistry.MAX_LIST));
+            var out = new ArrayList<AnalysisEvidencePack.CustomFactorEvidence>();
+            for (var art : arts) {
+                try {
+                    String ref = "custom:" + art.id() + "@" + art.version();
+                    var key = panels.key(ref, Map.of(), "CN");
+                    var values = panels.read(key, panelDate);
+                    if (values == null || values.isEmpty()) continue;
+                    Double v = values.get(code);
+                    if (v == null) continue;
+                    out.add(new AnalysisEvidencePack.CustomFactorEvidence(ref, art.name(),
+                        art.status().wire(), art.sourceHash(), v, percentileIn(values, v), panelDate));
+                } catch (Exception e) {
+                    LOG.debug("custom factor evidence skipped {}: {}", art.ref(), e.getMessage());
+                }
+            }
+        out.sort(java.util.Comparator.comparing(AnalysisEvidencePack.CustomFactorEvidence::ref));
+        return out;
+    }
+
+    private static double percentileIn(Map<String, Double> values, double v) {
+        int less = 0, equal = 0;
+        for (double x : values.values()) {
+            if (x < v) less++;
+            else if (x == v) equal++;
+        }
+        return values.isEmpty() ? 0 : (less + 0.5 * equal) * 100.0 / values.size();
     }
 
     /** Load 30 latest A-share closes and industry snapshot through DuckDB, then compute context.

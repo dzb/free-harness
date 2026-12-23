@@ -29,7 +29,8 @@ public record AnalysisEvidencePack(
     List<String> missingFactors,
     String analyticsGeneratedAt,
     List<String> flags,
-    CrossSectionContext crossSection
+    CrossSectionContext crossSection,
+    List<CustomFactorEvidence> customFactors
 ) {
     public static final String SCHEMA_VERSION = "analysis-evidence-v1";
 
@@ -45,6 +46,7 @@ public record AnalysisEvidencePack(
         style = style == null ? "" : style;
         snapshotId = snapshotId == null ? "" : snapshotId;
         analyticsGeneratedAt = analyticsGeneratedAt == null ? "" : analyticsGeneratedAt;
+        customFactors = customFactors == null ? List.of() : List.copyOf(customFactors);
     }
 
     /** 兼容无横截面上下文（旧记录/单测）的构造。 */
@@ -56,6 +58,18 @@ public record AnalysisEvidencePack(
                                 List<String> flags) {
         this(schemaVersion, code, asOf, style, snapshotId, compositeScore, coverage,
             dimensionScores, factorContributions, missingFactors, analyticsGeneratedAt, flags, null);
+    }
+
+    /** 兼容无自定义因子（旧记录/纯结构测试）的构造。 */
+    public AnalysisEvidencePack(String schemaVersion, String code, String asOf, String style,
+                                String snapshotId, Double compositeScore, Double coverage,
+                                Map<String, Double> dimensionScores,
+                                Map<String, Double> factorContributions,
+                                List<String> missingFactors, String analyticsGeneratedAt,
+                                List<String> flags, CrossSectionContext crossSection) {
+        this(schemaVersion, code, asOf, style, snapshotId, compositeScore, coverage,
+            dimensionScores, factorContributions, missingFactors, analyticsGeneratedAt, flags,
+            crossSection, null);
     }
 
     /** 同市场/同行业的只读横截面参考（DuckDB 聚合；缺数据时全为 null）。 */
@@ -86,6 +100,30 @@ public record AnalysisEvidencePack(
                 + return5d + "|" + return20d + "|" + marketPercentile20d + "|"
                 + industryPercentile20d + "|" + marketMedian20d + "|" + marketBreadth20d + "|"
                 + marketDispersion20d + "|" + industryMedian20d + "|" + industryBreadth20d + "|" + flags;
+        }
+    }
+
+    /** 已发布/已校验 Factor DSL 因子在本轮日期、默认参数面板中的值（0–100 normalized score）。 */
+    public record CustomFactorEvidence(
+        String ref,
+        String name,
+        String status,
+        String sourceHash,
+        Double value,
+        Double percentile,
+        String panelDate
+    ) {
+        public CustomFactorEvidence {
+            ref = ref == null ? "" : ref;
+            name = name == null ? "" : name;
+            status = status == null ? "" : status;
+            sourceHash = sourceHash == null ? "" : sourceHash;
+            panelDate = panelDate == null ? "" : panelDate;
+        }
+
+        public String snapshotSeed() {
+            return ref + "|" + name + "|" + status + "|" + sourceHash + "|" + value + "|"
+                + percentile + "|" + panelDate;
         }
     }
 
@@ -150,6 +188,18 @@ public record AnalysisEvidencePack(
             if (!c.flags().isEmpty()) sb.append("\n横截面标记: ").append(String.join(", ", c.flags()));
             sb.append('\n');
         }
+        if (!customFactors.isEmpty()) {
+            sb.append("自定义因子(默认参数面板, 0-100): ");
+            boolean first = true;
+            for (var c : customFactors) {
+                if (!first) sb.append(" | ");
+                first = false;
+                sb.append(c.ref()).append("=").append(c.value() == null ? "-" : fmt(c.value()));
+                if (c.percentile() != null) sb.append("(分位").append(fmt(c.percentile())).append(")");
+                if (c.name() != null && !c.name().isBlank()) sb.append(" ").append(c.name());
+            }
+            sb.append('\n');
+        }
         sb.append("规则: 以上为本轮固定证据，不是最终结论；引用时保留数值，不得自行重算或补造未列出的因子。");
         return sb.toString();
     }
@@ -186,6 +236,21 @@ public record AnalysisEvidencePack(
             c.put("flags", crossSection.flags());
             m.put("crossSection", c);
         }
+        if (!customFactors.isEmpty()) {
+            var list = new ArrayList<Map<String, Object>>();
+            for (var cf : customFactors) {
+                var cm = new LinkedHashMap<String, Object>();
+                cm.put("ref", cf.ref());
+                cm.put("name", cf.name());
+                cm.put("status", cf.status());
+                cm.put("sourceHash", cf.sourceHash());
+                if (cf.value() != null) cm.put("value", cf.value());
+                if (cf.percentile() != null) cm.put("percentile", cf.percentile());
+                cm.put("panelDate", cf.panelDate());
+                list.add(cm);
+            }
+            m.put("customFactors", list);
+        }
         return m;
     }
 
@@ -213,7 +278,21 @@ public record AnalysisEvidencePack(
             readStrings(m.getArray("missingFactors")),
             m.getString("analyticsGeneratedAt"),
             readStrings(m.getArray("flags")),
-            readCrossSection(m.getObject("crossSection")));
+            readCrossSection(m.getObject("crossSection")),
+            readCustomFactors(m.getArray("customFactors")));
+    }
+
+    private static List<CustomFactorEvidence> readCustomFactors(com.jujin.freeway.commons.json.JsonArray a) {
+        if (a == null || a.size() == 0) return List.of();
+        var out = new ArrayList<CustomFactorEvidence>();
+        for (int i = 0; i < a.size(); i++) {
+            JsonObject c = a.getObject(i);
+            if (c == null) continue;
+            out.add(new CustomFactorEvidence(c.getString("ref"), c.getString("name"),
+                c.getString("status"), c.getString("sourceHash"), c.getDouble("value"),
+                c.getDouble("percentile"), c.getString("panelDate")));
+        }
+        return out;
     }
 
     private static CrossSectionContext readCrossSection(JsonObject c) {

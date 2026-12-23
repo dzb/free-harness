@@ -4,6 +4,10 @@ import com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.strategy.StockScore;
+import com.jujin.harness.factor.dsl.FactorDslRegistry;
+import com.jujin.harness.factor.panel.CustomFactorPanelStore;
+import org.junit.jupiter.api.io.TempDir;
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
@@ -16,6 +20,30 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class AnalysisEvidenceServiceTest {
+
+    @TempDir
+    Path tmp;
+
+    @Test
+    void customFactorPanelBecomesEvidenceWithCrossSectionPercentile() throws Exception {
+        var registry = new FactorDslRegistry(tmp.resolve("factors"));
+        assertTrue(registry.createDraft("quality_x", "质量X", "",
+            "factor quality_x { value: close; }", List.of(), "test").ok());
+        assertTrue(registry.markValidated("quality_x", 1, "validation-1").ok());
+        assertTrue(registry.publish("quality_x", 1).ok());
+        var panels = new CustomFactorPanelStore(tmp.resolve("panels"), registry, () -> "r-test");
+        var key = panels.key("custom:quality_x@1", Map.of(), "CN");
+        panels.write(key, "2026-12-23", Map.of("600519", 80.0, "000001", 20.0));
+
+        var out = AnalysisEvidenceService.buildCustomFactors("600519", "2026-12-23",
+            new ArrayList<>(), registry, panels);
+        assertEquals(1, out.size());
+        assertEquals("custom:quality_x@1", out.get(0).ref());
+        assertEquals("质量X", out.get(0).name());
+        assertEquals("published", out.get(0).status());
+        assertEquals(80.0, out.get(0).value(), 1e-9);
+        assertEquals(75.0, out.get(0).percentile(), 1e-9);
+    }
 
     @Test
     void styleMappingMatchesScoringProfiles() {
