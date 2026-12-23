@@ -7,7 +7,6 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.harness.app.ops.AdminAuth;
 import com.jujin.harness.app.ops.AnalyticsExportService;
 import com.jujin.harness.app.ops.MaintenanceGuard;
 import java.util.ArrayList;
@@ -22,11 +21,8 @@ public final class AnalyticsHandlers {
     /** GET /api/analytics/status — manifest / 新鲜度 / 导出器 / 任务状态（admin 鉴权）。 */
     public static final class Status implements RouteHandler {
         private final AnalyticsExportService svc;
-        private final AdminAuth admin;
-
-        public Status(@Inject AnalyticsExportService svc, @Inject AdminAuth admin) {
+        public Status(@Inject AnalyticsExportService svc) {
             this.svc = svc;
-            this.admin = admin;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
@@ -38,11 +34,8 @@ public final class AnalyticsHandlers {
     /** POST /api/admin/analytics/export — 触发异步导出（可选 datasets 子集）。 */
     public static final class Export implements RouteHandler {
         private final AnalyticsExportService svc;
-        private final AdminAuth admin;
-
-        public Export(@Inject AnalyticsExportService svc, @Inject AdminAuth admin) {
+        public Export(@Inject AnalyticsExportService svc) {
             this.svc = svc;
-            this.admin = admin;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {

@@ -8,7 +8,6 @@ import com.jujin.harness.app.chat.ChatAgent;
 import com.jujin.harness.app.chat.ChatMessage;
 import com.jujin.harness.app.chat.ChatSessionStore;
 import com.jujin.harness.app.chat.MessageBlock;
-import com.jujin.harness.app.ops.AdminAuth;
 import com.jujin.harness.app.web.HandlerSupport;
 import com.jujin.harness.diagnosis.store.JsonlDiagnosisStore;
 import com.jujin.harness.kernel.DataLayout;
@@ -30,7 +29,7 @@ import java.util.Map;
 /**
  * 数据导出面 — 对话/诊断/组合/最近回测，输出附件下载。
  *
- * <p>所有端点走 {@link AdminAuth#require}（loopback 或 admin token）；文件名固定 ASCII，
+ * <p>所有端点由全局 ApiAuthFilter 保护（loopback 或 admin token）；文件名固定 ASCII，
  * 内容 UTF-8。CSV 带 BOM，Excel 直接打开中文不乱码；单元格做公式注入转义。
  */
 public final class ExportHandlers {
@@ -40,10 +39,8 @@ public final class ExportHandlers {
     /** GET /api/export/chat?sessionId=&userId=&accountId=&format=md|json */
     public static final class ChatExport implements RouteHandler {
         private final ChatAgent chatAgent;
-        private final AdminAuth admin;
-        public ChatExport(@Inject ChatAgent chatAgent, @Inject AdminAuth admin) {
+        public ChatExport(@Inject ChatAgent chatAgent) {
             this.chatAgent = chatAgent;
-            this.admin = admin;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -84,10 +81,8 @@ public final class ExportHandlers {
     /** GET /api/export/diagnosis?code=&style=&limit=&scope=&format=csv|json */
     public static final class DiagnosisExport implements RouteHandler {
         private final JsonlDiagnosisStore store;
-        private final AdminAuth admin;
-        public DiagnosisExport(@Inject JsonlDiagnosisStore store, @Inject AdminAuth admin) {
+        public DiagnosisExport(@Inject JsonlDiagnosisStore store) {
             this.store = store;
-            this.admin = admin;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -124,10 +119,8 @@ public final class ExportHandlers {
     /** GET /api/export/portfolio?account=&format=csv|json */
     public static final class PortfolioExport implements RouteHandler {
         private final AccountStore accounts;
-        private final AdminAuth admin;
-        public PortfolioExport(@Inject AccountStore accounts, @Inject AdminAuth admin) {
+        public PortfolioExport(@Inject AccountStore accounts) {
             this.accounts = accounts;
-            this.admin = admin;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -178,8 +171,7 @@ public final class ExportHandlers {
 
     /** GET /api/export/backtest?format=json|csv — 最近一份回测结果。 */
     public static final class BacktestExport implements RouteHandler {
-        private final AdminAuth admin;
-        public BacktestExport(@Inject AdminAuth admin) { this.admin = admin; }
+        public BacktestExport() { }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
             Path latest = latestBacktest();

@@ -77,4 +77,12 @@ public interface TradingStrategy {
 
     /** 综合分 — 策略自身实现（通常委派其私有定义）。 */
     double score(StockFactors factors);
+
+    /**
+     * FactorPanel 快照里的门禁判定能力；null = panel 没有表达该策略的 gatesPass，
+     * 调用方必须回退冷路径逐股计算，不能拿另一种 profile 的 gate 冒充。
+     * 内置策略覆盖本方法保持面板快路径；新策略默认保守走冷路径。
+     */
+    default java.util.function.Predicate<com.jujin.harness.strategy.FactorPanel.Row>
+            panelGate() { return null; }
 }

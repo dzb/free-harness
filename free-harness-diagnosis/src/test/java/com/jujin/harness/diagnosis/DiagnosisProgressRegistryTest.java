@@ -59,6 +59,31 @@ class DiagnosisProgressRegistryTest {
     }
 
     @Test
+    void cancelAndFinishRaceNeverLeavesActiveRunOrBlocksNextLease() throws Exception {
+        for (int i = 0; i < 200; i++) {
+            var run = DiagnosisProgressRegistry.begin("CN", "300750", "momentum", "race" + i,
+                60_000L);
+            var start = new java.util.concurrent.CountDownLatch(1);
+            var canceller = Thread.ofVirtual().start(() -> {
+                try { start.await(); } catch (InterruptedException ignored) { }
+                run.requestCancel();
+            });
+            var finisher = Thread.ofVirtual().start(() -> {
+                try { start.await(); } catch (InterruptedException ignored) { }
+                DiagnosisProgressRegistry.finish(run, "succeeded", null);
+            });
+            start.countDown();
+            canceller.join(10_000);
+            finisher.join(10_000);
+            assertFalse(run.active(), "terminal transition must win over requestCancel at i=" + i);
+            var next = DiagnosisProgressRegistry.tryBegin("CN", "300750", "momentum",
+                "race" + i, 60_000L);
+            assertNotNull(next, "finished run must release single-flight key at i=" + i);
+            DiagnosisProgressRegistry.finish(next, "succeeded", null);
+        }
+    }
+
+    @Test
     void modeFilteredCancelOnlyTouchesRequestedMode() {
         var full = DiagnosisProgressRegistry.begin("CN", "300750", "momentum", "full", 60_000L);
         var light = DiagnosisProgressRegistry.begin("CN", "300750", "momentum", "light", 60_000L);

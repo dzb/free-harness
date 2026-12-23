@@ -78,15 +78,12 @@ public final class ToolHandlers {
         private final AbilityRegistry abilities;
         private final com.jujin.harness.agent.tool.ToolRuntime toolRuntime;
         private final com.jujin.harness.agent.tool.PermissionEngine userRules;
-        private final com.jujin.harness.app.ops.AdminAuth auth;
         public Invoke(@Inject AbilityRegistry abilities,
                       @Inject com.jujin.harness.agent.tool.ToolRuntime toolRuntime,
-                      @Inject com.jujin.harness.agent.tool.PermissionEngine userRules,
-                      @Inject com.jujin.harness.app.ops.AdminAuth auth) {
+                      @Inject com.jujin.harness.agent.tool.PermissionEngine userRules) {
             this.abilities = abilities;
             this.toolRuntime = toolRuntime;
             this.userRules = userRules;
-            this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -191,11 +188,8 @@ public final class ToolHandlers {
     /** 改完 mcp.json 后热重载（重连所有 server、重发现工具）。 */
     public static final class McpReload implements RouteHandler {
         private final McpToolsService mcp;
-        private final com.jujin.harness.app.ops.AdminAuth admin;
-        public McpReload(@Inject McpToolsService mcp,
-                         @Inject com.jujin.harness.app.ops.AdminAuth admin) {
+        public McpReload(@Inject McpToolsService mcp) {
             this.mcp = mcp;
-            this.admin = admin;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -211,11 +205,8 @@ public final class ToolHandlers {
      */
     public static final class McpAddServer implements RouteHandler {
         private final McpToolsService mcp;
-        private final com.jujin.harness.app.ops.AdminAuth admin;
-        public McpAddServer(@Inject McpToolsService mcp,
-                            @Inject com.jujin.harness.app.ops.AdminAuth admin) {
+        public McpAddServer(@Inject McpToolsService mcp) {
             this.mcp = mcp;
-            this.admin = admin;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -247,11 +238,8 @@ public final class ToolHandlers {
     /** 移除一个 MCP server（持久化 + 热重载）。 */
     public static final class McpRemoveServer implements RouteHandler {
         private final McpToolsService mcp;
-        private final com.jujin.harness.app.ops.AdminAuth admin;
-        public McpRemoveServer(@Inject McpToolsService mcp,
-                               @Inject com.jujin.harness.app.ops.AdminAuth admin) {
+        public McpRemoveServer(@Inject McpToolsService mcp) {
             this.mcp = mcp;
-            this.admin = admin;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 

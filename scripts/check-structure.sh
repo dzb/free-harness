@@ -193,6 +193,9 @@ done
 if [ -n "$tool_ver" ]; then
   dup=$(grep -n "$tool_ver" build.sh .github/workflows/ci.yml .github/workflows/live-release.yml 2>/dev/null || true)
   [ -n "$dup" ] && tool_bad="${tool_bad}toolchain 版本字面量重复:\n${dup}\n"
+  dup_docs=$(grep -nE 'releases/download/v[0-9]+\.[0-9]+\.[0-9]+' README.md AGENTS.md 2>/dev/null || true)
+  [ -n "$tool_ver" ] && dup_docs="${dup_docs}$(grep -n "$tool_ver" README.md AGENTS.md 2>/dev/null || true)"
+  [ -n "$dup_docs" ] && tool_bad="${tool_bad}README/AGENTS 仍硬编码 jeno 版本:\n${dup_docs}\n"
 fi
 if [ -n "$tool_bad" ]; then
   bad "jeno toolchain 版本未单源:"
@@ -200,13 +203,16 @@ if [ -n "$tool_bad" ]; then
 else ok "jeno toolchain 版本单源: $tool_ver"; fi
 
 say "== 10b. API 鉴权唯一入口 = ApiAuthFilter（KD-07）=="
-# handler 不得再手写 AdminAuth.require/requireStrict；新增路由天然被 /api/** 全局 filter 覆盖。
+# handler 不得再持有/调用 AdminAuth（它只属于全局 filter 与启动装配）；
+# 新增路由天然被 /api/** 全局 filter 覆盖。
+auth_owner_bad=$(grep -rl 'AdminAuth' --include='*.java' free-harness-app/src/main/java 2>/dev/null \
+    | grep -vE '/(AgentApp|ApiAuthFilter|AppModule|AdminAuth|OpsModule)\.java$' || true)
 auth_call_bad=$(grep -rnE '\.(require|requireStrict)\(ctx\)' --include='*.java' \
     free-harness-app/src/main/java 2>/dev/null || true)
-if [ -n "$auth_call_bad" ]; then
-  bad "handler 仍有 AdminAuth.require* 调用（应只靠全局 ApiAuthFilter）:"
-  printf '%s\n' "$auth_call_bad"
-else ok "API 鉴权唯一入口 = ApiAuthFilter"; fi
+if [ -n "$auth_owner_bad" ] || [ -n "$auth_call_bad" ]; then
+  bad "handler 仍有 AdminAuth 依赖/调用（应只靠全局 ApiAuthFilter）:"
+  printf '%s\n%s\n' "$auth_owner_bad" "$auth_call_bad"
+else ok "API 鉴权唯一入口 = ApiAuthFilter（handler 无 AdminAuth 残留）"; fi
 
 say "== 11. 文档 API 路径 / 机器计数 / 版本 marker 对拍（KD-09）=="
 if doc_out=$(python3 scripts/check_doc_gates.py 2>&1); then

@@ -112,6 +112,9 @@ public final class MomentumStrategy implements TradingStrategy {
         return GateRules.momentumQualityPass(fundLines);
     }
 
+    @Override public java.util.function.Predicate<com.jujin.harness.strategy.FactorPanel.Row>
+            panelGate() { return row -> row.momentumGatePass(); }
+
     @Override
     public List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,
                                  List<Position> holdings, double availableCash,

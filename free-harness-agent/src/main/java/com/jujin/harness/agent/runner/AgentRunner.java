@@ -207,7 +207,14 @@ public final class AgentRunner {
      */
     public record SuspendedCall(String callId, String toolName, JsonObject args, CallKind kind,
                                 PermissionEngine.Decision preflight,
-                                String reason) {}
+                                String reason, String approvalComment,
+                                boolean approvalRemember) {
+        /** Compatibility constructor for callers/tests that have no carried approval metadata. */
+        public SuspendedCall(String callId, String toolName, JsonObject args, CallKind kind,
+                             PermissionEngine.Decision preflight, String reason) {
+            this(callId, toolName, args, kind, preflight, reason, "", false);
+        }
+    }
 
     /**
      * HITL 挂起 — 携带续跑所需全部状态。
@@ -1130,7 +1137,7 @@ public final class AgentRunner {
                 throw e;   // 守卫 HARD 是红线，交给调用方终止整轮
             } catch (ToolRuntime.PendingApprovalException pending) {
                 throw nestedRequired(call, pending, batch, callIndex, messages, scratchpad,
-                    toolsUsed, toolTrace, gaveUp);
+                    toolsUsed, toolTrace, gaveUp, face, decisions, effectiveArgs, decision);
             }
             long elapsed = System.currentTimeMillis() - start;
             toolsUsed.add(call.toolName());
@@ -1148,6 +1155,18 @@ public final class AgentRunner {
                 }
                 if (!decision.modifiedArgs().isEmpty()) {
                     out = out + "\n\n[参数已按人工审批修正] " + JsonUtils.toJson(decision.modifiedArgs());
+                }
+            }
+            if (nestedContinuation) {
+                if (!call.approvalComment().isBlank()) {
+                    out = out + "\n\n[批准备注] " + call.approvalComment();
+                }
+                if (call.approvalRemember()) {
+                    var outerDef = face.tool(call.toolName());
+                    if (outerDef != null && !outerDef.alwaysAsk()) {
+                        scope.remember(call.toolName(),
+                            effectiveArgs != null ? effectiveArgs.toMap() : Map.of());
+                    }
                 }
             }
             if (dr.verdict().kind() == ToolLoopGuard.Kind.SUSPECTED) {
@@ -1180,7 +1199,7 @@ public final class AgentRunner {
         if (decisions == null || decisions.isEmpty()) return out;
         for (var c : batch) {
             if (c.kind() != CallKind.NESTED_APPROVAL || c.callId() == null) continue;
-            int split = c.callId().lastIndexOf("#nested");
+            int split = c.callId().indexOf("#nested-");
             if (split <= 0) continue;
             var decision = decisions.get(c.callId());
             if (decision == null) continue;
@@ -1190,22 +1209,42 @@ public final class AgentRunner {
         return out;
     }
 
-    private static NestedApprovalRequired nestedRequired(
+    private NestedApprovalRequired nestedRequired(
             SuspendedCall call, ToolRuntime.PendingApprovalException pending,
             List<SuspendedCall> batch, int index, List<Map<String, Object>> messages,
-            String scratchpad, List<String> toolsUsed, List<ToolUse> toolTrace, boolean gaveUp) {
+            String scratchpad, List<String> toolsUsed, List<ToolUse> toolTrace, boolean gaveUp,
+            AbilityRegistry.ToolFace face, Map<String, ApprovalDecision> decisions,
+            JsonObject effectiveArgs, ApprovalDecision outerDecision) {
         var remaining = new ArrayList<SuspendedCall>();
-        remaining.add(new SuspendedCall(call.callId(), call.toolName(), call.args(),
-            CallKind.NESTED_CONTINUATION, PermissionEngine.Decision.ALLOW, call.reason()));
+        remaining.add(new SuspendedCall(call.callId(), call.toolName(), effectiveArgs,
+            CallKind.NESTED_CONTINUATION, PermissionEngine.Decision.ALLOW, call.reason(),
+            outerDecision != null ? outerDecision.comment() : "",
+            outerDecision != null && outerDecision.remember()));
         for (int i = index + 1; i < batch.size(); i++) {
             if (batch.get(i).kind() != CallKind.NESTED_APPROVAL) remaining.add(batch.get(i));
         }
-        String nestedId = call.callId() + "#nested";
+        int nestedSeq = 0;
+        for (var c : batch) {
+            if (c.kind() == CallKind.NESTED_APPROVAL && c.callId() != null
+                    && c.callId().startsWith(call.callId() + "#nested-")) nestedSeq++;
+        }
+        String nestedId = call.callId() + "#nested-" + nestedSeq;
         remaining.add(new SuspendedCall(nestedId, pending.toolName, pending.args,
             CallKind.NESTED_APPROVAL, PermissionEngine.Decision.ASK, pending.reason));
-        var requests = List.of(new ApprovalRequest(nestedId, pending.toolName,
+        var requests = new ArrayList<ApprovalRequest>();
+        requests.add(new ApprovalRequest(nestedId, pending.toolName,
             pending.args != null ? JsonUtils.toJson(pending.args) : "{}", pending.reason,
             pending.readOnly, pending.alwaysAsk));
+        // The caller's decisions for later calls in the same batch have already been
+        // consumed once. They stay pending after this new suspension, so re-ask for
+        // them instead of silently dropping their approval/rejection.
+        for (int i = index + 1; i < batch.size(); i++) {
+            var later = batch.get(i);
+            if (later.kind() == CallKind.TOOL
+                    && later.preflight() == PermissionEngine.Decision.ASK) {
+                requests.add(approvalRequest(later, face));
+            }
+        }
         return new NestedApprovalRequired(new ArrayList<>(messages), remaining, requests,
             scratchpad, List.copyOf(toolsUsed), List.copyOf(toolTrace), gaveUp);
     }

@@ -11,24 +11,14 @@ import java.security.MessageDigest;
 import java.util.Map;
 
 /**
- * 管理端点鉴权（审计 2026-11-19 R4 · A16）。
+ * 全局 /api 鉴权（审计 2026-11-19 R4 A16 / KD-07）。
  *
- * <p>威胁模型：平台默认只绑 loopback（freeway {@code HttpServerConfig.DEFAULT_HOST}）。
- * 一旦显式设 {@code freeway.http.server.host} 到非 loopback，{@code /api/admin/**}
- * （DataPack 导入导出）和 MCP server 管理面就暴露到局域网——这些端点能替换市场库、
- * 能登记会启动外部进程的 MCP server。
+ * <p>平台默认只绑 loopback；显式改 {@code freeway.http.server.host} 到非 loopback 时，
+ * 必须配置 {@code HARNESS_ADMIN_TOKEN}，否则启动 fail-fast。{@link com.jujin.harness.app.ApiAuthFilter}
+ * 对所有 /api/** 统一调用 {@link #requireApi}：loopback 信任本机 OS 用户，非 loopback 必须带
+ * {@code Authorization: Bearer <token>}。handler 不再手写鉴权。
  *
- * <p>规则：
- * <ul>
- *   <li>配置了 {@value #TOKEN_KEY}（env / -D / config.json）→ <b>非 loopback</b> 客户端
- *       必须带 {@code Authorization: Bearer <token>}；loopback 客户端免 token，
- *       否则本机 Web UI 的管理按钮会全部失效。</li>
- *   <li>未配置 token → 维持现状（loopback 单机默认安全），由 {@code AgentApp}
- *       在非 loopback 绑定下启动告警。</li>
- * </ul>
- *
- * <p>反代在 loopback 上转发远程流量时会被当作本机（trust-loopback-proxy）。若这样
- * 部署，请在反代层鉴权，或把 {@link #tokenRequirementApplies} 改成对所有来源生效。
+ * <p>反代在 loopback 上转发远程流量时会按本机信任；这类部署须在反代层鉴权。
  */
 public final class AdminAuth {
 
@@ -49,7 +39,7 @@ public final class AdminAuth {
      * <p><b>为什么必须有这条兜底</b>：配置级联只认 {@code FREEWAY_*} 前缀的环境变量，
      * 裸 {@code HARNESS_ADMIN_TOKEN} 不在其中。只读 SymbolSource 时，
      * 按文档 {@code export HARNESS_ADMIN_TOKEN=xxx} 的人会得到 null token ——
-     * {@link #requireApi} 退化成 no-op 放行，**看起来配了保护其实没有**（安全语义问题，不是文档问题）。
+     * 非 loopback 绑定被 fail-fast 拒绝，必须完整读取级联配置。
      */
     static String resolveToken(SymbolSource symbols) {
         String fromSymbols = symbols != null ? symbols.resolve(TOKEN_KEY, null) : null;
@@ -64,11 +54,6 @@ public final class AdminAuth {
 
     public boolean configured() {
         return token != null;
-    }
-
-    /** token 已配置时，只对非 loopback 来源生效。 */
-    static boolean tokenRequirementApplies(boolean tokenConfigured, String remoteAddress) {
-        return tokenConfigured && !isLoopback(remoteAddress);
     }
 
     /** 纯比较逻辑（供测试）：token 未配置 → 放行；否则要求 Bearer 匹配（常量时间）。 */

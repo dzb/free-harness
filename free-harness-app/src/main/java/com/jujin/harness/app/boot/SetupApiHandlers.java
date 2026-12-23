@@ -6,7 +6,6 @@ import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.symbol.SymbolSource;
-import com.jujin.harness.app.ops.AdminAuth;
 import com.jujin.harness.diagnosis.LlmRuntimeConfig;
 import com.jujin.harness.infra.web.SearchCredentials;
 import com.jujin.harness.kernel.DataLayout;
@@ -38,7 +37,7 @@ import java.util.Map;
  *   <li>{@code POST /api/setup/test} — 连通性自检（llm | search | fetch），永不回显 key</li>
  * </ul>
  *
- * <p>鉴权：读端点 {@code admin.require}，写端点 {@code admin.requireStrict}（A16）。
+ * <p>鉴权：全局 {@code ApiAuthFilter} 统一覆盖全部 {@code /api/**}（loopback 免 token，非 loopback 需 Bearer）。
  */
 public final class SetupApiHandlers {
 
@@ -49,14 +48,11 @@ public final class SetupApiHandlers {
         private final LlmRuntimeConfig llm;
         private final SearchCredentials search;
         private final SymbolSource symbols;
-        private final AdminAuth admin;
-
         public Status(@Inject LlmRuntimeConfig llm, @Inject SearchCredentials search,
-                      @Inject SymbolSource symbols, @Inject AdminAuth admin) {
+                      @Inject SymbolSource symbols) {
             this.llm = llm;
             this.search = search;
             this.symbols = symbols;
-            this.admin = admin;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
@@ -117,16 +113,13 @@ public final class SetupApiHandlers {
     public static final class Models implements RouteHandler {
         private final LlmRuntimeConfig llm;
         private final HttpClientFacade http;
-        private final AdminAuth admin;
         private volatile List<String> cached;
         private volatile long cachedAt;
         private static final long TTL_MS = 60_000;
 
-        public Models(@Inject LlmRuntimeConfig llm, @Inject HttpClientFacade http,
-                      @Inject AdminAuth admin) {
+        public Models(@Inject LlmRuntimeConfig llm, @Inject HttpClientFacade http) {
             this.llm = llm;
             this.http = http;
-            this.admin = admin;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
@@ -186,9 +179,7 @@ public final class SetupApiHandlers {
 
     /** GET /api/setup/providers — 内置 LLM 供应商目录（只读）。 */
     public static final class Providers implements RouteHandler {
-        private final AdminAuth admin;
-
-        public Providers(@Inject AdminAuth admin) { this.admin = admin; }
+        public Providers() { }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -215,13 +206,9 @@ public final class SetupApiHandlers {
     public static final class ModelsProbe implements RouteHandler {
         private final LlmRuntimeConfig llm;
         private final HttpClientFacade http;
-        private final AdminAuth admin;
-
-        public ModelsProbe(@Inject LlmRuntimeConfig llm, @Inject HttpClientFacade http,
-                           @Inject AdminAuth admin) {
+        public ModelsProbe(@Inject LlmRuntimeConfig llm, @Inject HttpClientFacade http) {
             this.llm = llm;
             this.http = http;
-            this.admin = admin;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
@@ -300,11 +287,8 @@ public final class SetupApiHandlers {
      */
     public static final class WebStatus implements RouteHandler {
         private final SearchCredentials search;
-        private final AdminAuth admin;
-
-        public WebStatus(@Inject SearchCredentials search, @Inject AdminAuth admin) {
+        public WebStatus(@Inject SearchCredentials search) {
             this.search = search;
-            this.admin = admin;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
@@ -323,11 +307,8 @@ public final class SetupApiHandlers {
 
     public static final class Search implements RouteHandler {
         private final SearchCredentials search;
-        private final AdminAuth admin;
-
-        public Search(@Inject SearchCredentials search, @Inject AdminAuth admin) {
+        public Search(@Inject SearchCredentials search) {
             this.search = search;
-            this.admin = admin;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
@@ -409,12 +390,8 @@ public final class SetupApiHandlers {
      */
     public static final class WebProbe implements RouteHandler {
         private final com.jujin.harness.infra.web.WebToolsService web;
-        private final AdminAuth admin;
-
-        public WebProbe(@Inject com.jujin.harness.infra.web.WebToolsService web,
-                        @Inject AdminAuth admin) {
+        public WebProbe(@Inject com.jujin.harness.infra.web.WebToolsService web) {
             this.web = web;
-            this.admin = admin;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
@@ -443,14 +420,11 @@ public final class SetupApiHandlers {
         private final LlmRuntimeConfig llm;
         private final SearchCredentials search;
         private final HttpClientFacade http;
-        private final AdminAuth admin;
-
         public Test(@Inject LlmRuntimeConfig llm, @Inject SearchCredentials search,
-                    @Inject HttpClientFacade http, @Inject AdminAuth admin) {
+                    @Inject HttpClientFacade http) {
             this.llm = llm;
             this.search = search;
             this.http = http;
-            this.admin = admin;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {

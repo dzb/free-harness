@@ -120,7 +120,7 @@ public final class BatchFactorPipeline {
         valueClassOutOfRange.set(0);
 
         // ══ Phase 0: 因子面板命中/惰性构建 → 跳过普通批量路径 ══
-        if (panelStore.enabled() && panelEligible(asOf)) {
+        if (panelStore.enabled() && panelEligible(asOf) && policy.panelGate() != null) {
             var panel = ensurePanel(asOf, publishLagDays);
             if (panel != null) {
                 return finish(scoreFromPanel(panel, policy, asOf), t0);
@@ -172,8 +172,8 @@ public final class BatchFactorPipeline {
 
         // ══ Phase 4: 行业标准化(价值) + 排序 ══
         // 与顺序管线同一口径（IndustryScoreNormalizer），否则价值回测排名失真。
-        // 归一化开关在 TradingStrategy 上，管线侧按当前事实映射（仅 VALUE 开启）：
-        // 新增开启的策略需同步此处。
+        // 归一化开关由 policy 的 TradingStrategy capability 提供（applyIndustryNormalization），
+        // 新增策略无需在宿主按 id 同步此处。
         List<Map.Entry<StockScore, Double>> ranked = scored;
         if (policy.applyIndustryNormalization()) {
             ranked = IndustryScoreNormalizer.normalize(scored,
@@ -541,8 +541,7 @@ public final class BatchFactorPipeline {
             if (policy.excludeBse() && row.bse()) continue;
             if (UniverseFilter.isStStock(id.name()) || !row.liquid()) continue;
 
-            boolean gate = panelGatePass(policy, row);
-            if (!gate) continue;
+            if (!policy.panelGate().test(row)) continue;
 
             var f = new EnumMap<Factor, Double>(Factor.class);
             f.putAll(row.factors());
@@ -678,13 +677,6 @@ public final class BatchFactorPipeline {
                                    int publishLagDays) {
         var fundLines = finDataStore.queryHistory(code, asOf, publishLagDays, 16);
         return policy.gatesPass().test(fundLines);
-    }
-
-    private static boolean panelGatePass(StrategyScoringPolicy policy, FactorPanel.Row row) {
-        return switch (policy.profile()) {
-            case VALUE, GARP -> row.valueGatePass();
-            case MOMENTUM, AIGU -> row.momentumGatePass();
-        };
     }
 
     private String industryOf(StockIdentity id, Map<String, String> industryAsOf) {

@@ -10,7 +10,6 @@ import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.RuntimeHook;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.symbol.SymbolSource;
-import com.jujin.harness.app.ops.AdminAuth;
 import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.harness.market.store.AccountStore;
@@ -172,10 +171,8 @@ public final class BootModule implements ModuleEx {
     /** POST /api/boot/start — body 可传 {codes:[...], sinceYears:N}；空 = 用现有自选。 */
     public static final class Start implements RouteHandler {
         private final BootstrapService bootstrap;
-        private final AdminAuth admin;
-        public Start(@Inject BootstrapService bootstrap, @Inject AdminAuth admin) {
+        public Start(@Inject BootstrapService bootstrap) {
             this.bootstrap = bootstrap;
-            this.admin = admin;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
@@ -214,17 +211,13 @@ public final class BootModule implements ModuleEx {
      * POST /api/boot/defer — 用户跳过准备页（P2-A）：{@code bootstrap.background.delaySeconds}
      * 后仍未就绪则自动快速采集。无 body。
      *
-     * <p>鉴权与 {@code /api/boot/start} 同级：两者都挂 {@code AdminAuth.require}——token 未配置
-     * 时 no-op、loopback 永远放行，只有「配了 {@code HARNESS_ADMIN_TOKEN} 且非 loopback」才 401。
-     * 这三个 boot 写端点（start / defer / skip-stock）属管理写入口（A16），非 loopback 暴露时
-     * 不该裸奔；{@code GET /api/boot/status} 是只读，不加。
+     * <p>{@code ApiAuthFilter} 全局覆盖所有 /api 路由：loopback 免 token；非 loopback 必须有
+     * 配置的 {@code HARNESS_ADMIN_TOKEN}（缺失时进程拒绝非 loopback 绑定）。Handler 不再手写鉴权。
      */
     public static final class Defer implements RouteHandler {
         private final BootstrapService bootstrap;
-        private final AdminAuth admin;
-        public Defer(@Inject BootstrapService bootstrap, @Inject AdminAuth admin) {
+        public Defer(@Inject BootstrapService bootstrap) {
             this.bootstrap = bootstrap;
-            this.admin = admin;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
@@ -240,11 +233,8 @@ public final class BootModule implements ModuleEx {
     /** GET /api/setup/llm — 脱敏信息（loopback 或 admin token）。 */
     public static final class LlmStatus implements RouteHandler {
         private final LlmSetupService setup;
-        private final AdminAuth admin;
-
-        public LlmStatus(@Inject LlmSetupService setup, @Inject AdminAuth admin) {
+        public LlmStatus(@Inject LlmSetupService setup) {
             this.setup = setup;
-            this.admin = admin;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
@@ -260,11 +250,8 @@ public final class BootModule implements ModuleEx {
     /** POST /api/setup/llm — {apiKey, baseUrl?, providerId?, fastModel?, deepModel?}；保存即热生效。 */
     public static final class LlmSave implements RouteHandler {
         private final LlmSetupService setup;
-        private final AdminAuth admin;
-
-        public LlmSave(@Inject LlmSetupService setup, @Inject AdminAuth admin) {
+        public LlmSave(@Inject LlmSetupService setup) {
             this.setup = setup;
-            this.admin = admin;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
@@ -291,12 +278,8 @@ public final class BootModule implements ModuleEx {
     /** GET /api/settings/tui — TUI 偏好（当前只有工具轨迹展开开关）。 */
     public static final class TuiSettingsGet implements RouteHandler {
         private final com.jujin.harness.app.tui.TuiSettingsService settings;
-        private final AdminAuth admin;
-
-        public TuiSettingsGet(@Inject com.jujin.harness.app.tui.TuiSettingsService settings,
-                              @Inject AdminAuth admin) {
+        public TuiSettingsGet(@Inject com.jujin.harness.app.tui.TuiSettingsService settings) {
             this.settings = settings;
-            this.admin = admin;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
@@ -309,12 +292,8 @@ public final class BootModule implements ModuleEx {
     /** POST /api/settings/tui — {traceExpanded:boolean}；合并写回当前配置文件。 */
     public static final class TuiSettingsSave implements RouteHandler {
         private final com.jujin.harness.app.tui.TuiSettingsService settings;
-        private final AdminAuth admin;
-
-        public TuiSettingsSave(@Inject com.jujin.harness.app.tui.TuiSettingsService settings,
-                               @Inject AdminAuth admin) {
+        public TuiSettingsSave(@Inject com.jujin.harness.app.tui.TuiSettingsService settings) {
             this.settings = settings;
-            this.admin = admin;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
@@ -346,10 +325,8 @@ public final class BootModule implements ModuleEx {
     /** POST /api/boot/skip-stock/{code} — 采不到数据的自选标记降级，不阻塞进入。 */
     public static final class SkipStock implements RouteHandler {
         private final BootstrapService bootstrap;
-        private final AdminAuth admin;
-        public SkipStock(@Inject BootstrapService bootstrap, @Inject AdminAuth admin) {
+        public SkipStock(@Inject BootstrapService bootstrap) {
             this.bootstrap = bootstrap;
-            this.admin = admin;
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {

@@ -66,6 +66,8 @@ final class SuspensionCodec {
             b.put("kind", c.kind() != null ? c.kind().name() : null);
             b.put("preflight", c.preflight() != null ? c.preflight().name() : null);
             b.put("reason", c.reason());
+            b.put("approvalComment", c.approvalComment());
+            b.put("approvalRemember", c.approvalRemember());
             batch.add(b);
         }
         o.put("batch", batch);
@@ -109,7 +111,9 @@ final class SuspensionCodec {
                         b.getObject("args"),
                         AgentRunner.CallKind.valueOf(b.getString("kind")),
                         PermissionEngine.Decision.valueOf(b.getString("preflight")),
-                        b.getString("reason")));
+                        b.getString("reason"),
+                        b.getString("approvalComment") != null ? b.getString("approvalComment") : "",
+                        Boolean.TRUE.equals(b.getBoolean("approvalRemember"))));
                 }
             }
 

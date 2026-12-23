@@ -42,7 +42,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** A5 SchedulerModule.runBacktest：走 descriptor.createScoringProvider 并附加 universeCoverage。 */
+/** A5 SchedulerTasks.runBacktest：走 descriptor.createScoringProvider 并附加 universeCoverage。 */
 class B6SchedulerCoverageRegressionTest {
 
     private static final List<String> KEYS = List.of(
@@ -149,7 +149,7 @@ class B6SchedulerCoverageRegressionTest {
         // 硬编码 2025-01-01→2026-07-24；空股票上下文 + 完整基准数据使真实 engine 可跑完。
         assertDoesNotThrow(() -> SchedulerTasks.runBacktest(container));
         assertTrue(spy.createScoringProviderCalled,
-            "SchedulerModule.runBacktest 必须走 descriptor.createScoringProvider（不能 new 具体 provider）");
+            "SchedulerTasks.runBacktest 必须走 descriptor.createScoringProvider（不能 new 具体 provider）");
 
         Path outRoot = dataRoot.resolve("outputs/backtest");
         Path persisted = null;

@@ -54,6 +54,9 @@ public final class GarpStrategy implements TradingStrategy {
         return GateRules.valueQualityPass(fundLines);
     }
 
+    @Override public java.util.function.Predicate<com.jujin.harness.strategy.FactorPanel.Row>
+            panelGate() { return row -> row.valueGatePass(); }
+
     /** 入场为有意义的首仓(单票上限×此比例), 加仓由 BacktestPortfolio 金字塔接管。 */
     private static final double FIRST_ENTRY_RATIO = 0.5;
 

@@ -5,7 +5,6 @@ import com.jujin.harness.app.chat.ChatSessionStore;
 import com.jujin.harness.app.chat.event.ChatBlockEmitter;
 import com.jujin.harness.app.chat.event.ChatEventSink;
 import com.jujin.harness.app.chat.event.SseChatEventSink;
-import com.jujin.harness.app.ops.AdminAuth;
 import com.jujin.harness.app.web.HandlerSupport;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -22,10 +21,8 @@ public final class ChatApprovalHandlers {
     /** POST /api/chat/hitl/respond — 审批决定（approve/reject/skip，可带备注/记住/参数修正）。 */
     public static final class RespondHitl implements RouteHandler {
         private final ChatAgent chatAgent;
-        private final AdminAuth auth;
-        public RespondHitl(@Inject ChatAgent chatAgent, @Inject AdminAuth auth) {
+        public RespondHitl(@Inject ChatAgent chatAgent) {
             this.chatAgent = chatAgent;
-            this.auth = auth;
         }
         @Override
         @SuppressWarnings("unchecked")
@@ -118,10 +115,8 @@ public final class ChatApprovalHandlers {
     /** GET /api/chat/hitl/pending?sessionId= — 当前会话未决批次（刷新/重启 TUI 后恢复）。 */
     public static final class PendingHitl implements RouteHandler {
         private final ChatAgent chatAgent;
-        private final AdminAuth auth;
-        public PendingHitl(@Inject ChatAgent chatAgent, @Inject AdminAuth auth) {
+        public PendingHitl(@Inject ChatAgent chatAgent) {
             this.chatAgent = chatAgent;
-            this.auth = auth;
         }
         @Override
         public void handle(HttpExchange ctx) throws Exception {
@@ -166,10 +161,8 @@ public final class ChatApprovalHandlers {
     /** GET /api/chat/approval/mode?sessionId= — 会话审批模式与记忆条数。 */
     public static final class GetApprovalMode implements RouteHandler {
         private final ChatAgent chatAgent;
-        private final AdminAuth auth;
-        public GetApprovalMode(@Inject ChatAgent chatAgent, @Inject AdminAuth auth) {
+        public GetApprovalMode(@Inject ChatAgent chatAgent) {
             this.chatAgent = chatAgent;
-            this.auth = auth;
         }
         @Override
         public void handle(HttpExchange ctx) throws Exception {
@@ -193,10 +186,8 @@ public final class ChatApprovalHandlers {
     /** POST /api/chat/approval/mode — {sessionId, mode: ask|auto|readonly}。 */
     public static final class SetApprovalMode implements RouteHandler {
         private final ChatAgent chatAgent;
-        private final AdminAuth auth;
-        public SetApprovalMode(@Inject ChatAgent chatAgent, @Inject AdminAuth auth) {
+        public SetApprovalMode(@Inject ChatAgent chatAgent) {
             this.chatAgent = chatAgent;
-            this.auth = auth;
         }
         @Override
         public void handle(HttpExchange ctx) throws Exception {

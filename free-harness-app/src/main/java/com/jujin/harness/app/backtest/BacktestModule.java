@@ -194,7 +194,7 @@ public final class BacktestModule implements ModuleEx {
             com.jujin.harness.app.factor.FactorLifecycleHandlers.Retire.class));
         routes.add(Route.delete("/api/factors/{id}/draft",
             com.jujin.harness.app.factor.FactorLifecycleHandlers.DeleteDraft.class));
-        // E6 StrategySpec 管理面（AdminAuth.requireStrict；不新增 chat 工具）
+        // E6 StrategySpec 管理面（全局 ApiAuthFilter；不新增 chat 工具）
         routes.add(Route.get("/api/strategies",
             com.jujin.harness.app.factor.StrategyHandlers.ListStrategies.class));
         routes.add(Route.post("/api/strategies",

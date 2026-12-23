@@ -22,11 +22,8 @@ public final class OpsHandlers {
     /** POST /api/admin/export-datapack — 导出公共数据 zip。 */
     public static final class DataPackExport implements RouteHandler {
         private final com.jujin.harness.app.ops.DataPackService svc;
-        private final com.jujin.harness.app.ops.AdminAuth admin;
-        public DataPackExport(@Inject com.jujin.harness.app.ops.DataPackService svc,
-                              @Inject com.jujin.harness.app.ops.AdminAuth admin) {
+        public DataPackExport(@Inject com.jujin.harness.app.ops.DataPackService svc) {
             this.svc = svc;
-            this.admin = admin;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -43,11 +40,8 @@ public final class OpsHandlers {
     /** POST /api/admin/import-datapack — 导入 data-pack zip（body: {path: "..."}）。 */
     public static final class DataPackImport implements RouteHandler {
         private final com.jujin.harness.app.ops.DataPackService svc;
-        private final com.jujin.harness.app.ops.AdminAuth admin;
-        public DataPackImport(@Inject com.jujin.harness.app.ops.DataPackService svc,
-                              @Inject com.jujin.harness.app.ops.AdminAuth admin) {
+        public DataPackImport(@Inject com.jujin.harness.app.ops.DataPackService svc) {
             this.svc = svc;
-            this.admin = admin;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
 
@@ -122,10 +116,7 @@ public final class OpsHandlers {
      * （successRate / p50 / p95 / 连续失败 / 冷却 / available）。
      */
     public static final class SourceHealthStatus implements RouteHandler {
-        private final com.jujin.harness.app.ops.AdminAuth admin;
-
-        public SourceHealthStatus(@Inject com.jujin.harness.app.ops.AdminAuth admin) {
-            this.admin = admin;
+        public SourceHealthStatus() {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {

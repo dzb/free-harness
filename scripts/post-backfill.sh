@@ -19,7 +19,7 @@ if [ "$status" = "running" ]; then
 fi
 echo "回补状态: $status ✓"
 
-# 步骤 2（清理 value_v6 评分缓存）已删——Java ScoringSignalProvider.cleanupStaleScoreCaches() 每日接管
+# 步骤 2（清理 value_v6 评分缓存）已删——Java ScoreCacheStore.cleanupStaleScoreCaches() 每日接管
 
 echo "── 3. 四策略回归 $START → $END ──"
 mkdir -p "$OUT"

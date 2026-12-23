@@ -77,6 +77,21 @@ class SuspensionCodecTest {
     }
 
     @Test
+    void nestedContinuationCarriesApprovalMetadataAcrossRestart() {
+        var args = JsonUtils.parseObject("{\"k\":\"v\"}");
+        var batch = List.of(new AgentRunner.SuspendedCall("c1#nested-0", "memory_write", args,
+            AgentRunner.CallKind.NESTED_CONTINUATION, PermissionEngine.Decision.ALLOW,
+            "continuation", "outer note", true));
+        var suspended = AgentRunner.Suspended.restore(List.of(), batch, List.of(), "",
+            List.of(), List.of(), false);
+        var restored = SuspensionCodec.fromJson(SuspensionCodec.toJson(suspended));
+        assertNotNull(restored);
+        assertEquals(AgentRunner.CallKind.NESTED_CONTINUATION, restored.batch.get(0).kind());
+        assertEquals("outer note", restored.batch.get(0).approvalComment());
+        assertTrue(restored.batch.get(0).approvalRemember());
+    }
+
+    @Test
     void malformedSnapshotFallsBackToNull() {
         var broken = JsonUtils.parseObject("{\"messages\":[],\"batch\":[{\"callId\":\"c1\"}]}");
         assertNull(SuspensionCodec.fromJson(broken), "缺 kind/preflight → 不构造半成品");

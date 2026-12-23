@@ -302,7 +302,7 @@ public final class BatchScoreEngine {
         StockFactors factors = factorEngine.compute(stock, asOf, bars, fundLines);
 
         if (factors.available() < 3) return null;
-        // VALUE 与批量回测同口径：先过价值类别门，再做同行估值调整。
+        // 与批量回测同口径：先过 policy 的因子级门禁，再做同行估值调整。
         if (policy != null && !policy.factorsPass().test(factors)) return null;
 
         double valueScore    = ScoringProfile.VALUE.score(factors);

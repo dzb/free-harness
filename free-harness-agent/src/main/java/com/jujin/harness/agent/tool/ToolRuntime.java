@@ -155,7 +155,8 @@ public final class ToolRuntime {
      * approval scope + whether the outer call was explicitly user-approved is needed.
      */
     private record InvocationContext(ApprovalScope scope, boolean callerApproved,
-                                     Map<String, ApprovalDecision> nestedApprovals) {
+                                     Map<String, ApprovalDecision> nestedApprovals,
+                                     boolean nestedSuspend) {
         InvocationContext {
             nestedApprovals = nestedApprovals == null ? Map.of() : Map.copyOf(nestedApprovals);
         }
@@ -273,7 +274,7 @@ public final class ToolRuntime {
     /** 同上（带会话审批上下文：模式 + 本会话「总是允许」记忆）。 */
     public DispatchResult dispatchWithVerdict(ToolFace face, String toolName, JsonObject args,
                                               boolean suspendOnAsk, ApprovalScope scope) {
-        return dispatchCore(face, toolName, args, suspendOnAsk, null, scope, Map.of());
+        return dispatchCore(face, toolName, args, suspendOnAsk, null, scope, Map.of(), false);
     }
 
     /** 恢复路径：带预决策与审批上下文。 */
@@ -281,7 +282,7 @@ public final class ToolRuntime {
                                               boolean suspendOnAsk,
                                               PermissionEngine.Decision preDecision,
                                               ApprovalScope scope) {
-        return dispatchCore(face, toolName, args, suspendOnAsk, preDecision, scope, Map.of());
+        return dispatchCore(face, toolName, args, suspendOnAsk, preDecision, scope, Map.of(), false);
     }
 
     /** Nested resume path: approved decisions for inner tools discovered by an outer proxy. */
@@ -291,7 +292,7 @@ public final class ToolRuntime {
                                               ApprovalScope scope,
                                               Map<String, ApprovalDecision> nestedApprovals) {
         return dispatchCore(face, toolName, args, suspendOnAsk, preDecision, scope,
-            nestedApprovals);
+            nestedApprovals, true);
     }
 
     /**
@@ -328,7 +329,7 @@ public final class ToolRuntime {
     public ToolReply dispatchReply(ToolFace face, String toolName, JsonObject args,
                                    boolean suspendOnAsk, PermissionEngine.Decision preDecision,
                                    ApprovalScope scope) {
-        var raw = dispatchCore(face, toolName, args, suspendOnAsk, preDecision, scope, Map.of());
+        var raw = dispatchCore(face, toolName, args, suspendOnAsk, preDecision, scope, Map.of(), false);
         // legacy 行为保持：SUSPECTED 把静态警告注入结果让 LLM 自纠（复核层接线前缺省）
         if (raw.verdict().kind() == ToolLoopGuard.Kind.SUSPECTED) {
             String decorated = raw.reply().text() + "\n\n⚠️ [循环守卫] " + raw.verdict().reason()
@@ -375,9 +376,15 @@ public final class ToolRuntime {
                 return approved.comment().isBlank() ? reply
                     : reply.withText(reply.text() + "\n\n[批准备注] " + approved.comment());
             }
-            if (pf.ruleName() == null && ctx.callerApproved()) {
+            if (pf.ruleName() == null && ctx.callerApproved()
+                    && defaultAskCoveredByOuter(pf)) {
                 return dispatchWithVerdict(face, toolName, args, false,
                     PermissionEngine.Decision.ALLOW, ctx.scope()).reply();
+            }
+            if (!ctx.nestedSuspend()) {
+                // Non-recoverable tool loops (diagnosis/research) keep the old text fallback.
+                return dispatchWithVerdict(face, toolName, args, false, null,
+                    ctx.scope()).reply();
             }
             audit(toolName, pf.def(), args, ToolAuditEvent.Status.APPROVAL_REQUIRED, null, 0L,
                 null, pf.reason());
@@ -386,6 +393,12 @@ public final class ToolRuntime {
                 pf.def() != null && pf.def().alwaysAsk());
         }
         return dispatchWithVerdict(face, toolName, args, false, null, ctx.scope()).reply();
+    }
+
+    /** A proxy-approved outer covers a default inner ASK, but never alwaysAsk/TRADE. */
+    private static boolean defaultAskCoveredByOuter(Preflight pf) {
+        var def = pf.def();
+        return def != null && !def.alwaysAsk() && def.sideEffect() != ToolDef.SideEffect.TRADE;
     }
 
     /** Stable lookup key used to match a nested approval card to its exact inner call. */
@@ -503,7 +516,8 @@ public final class ToolRuntime {
     private DispatchResult dispatchCore(ToolFace face, String toolName, JsonObject args,
                                         boolean suspendOnAsk, PermissionEngine.Decision preDecision,
                                         ApprovalScope scope,
-                                        Map<String, ApprovalDecision> nestedApprovals) {
+                                        Map<String, ApprovalDecision> nestedApprovals,
+                                        boolean nestedSuspend) {
         var run = state();
         if (run.aborted.get()) {
             audit(toolName, face != null ? face.tool(toolName) : null, args,
@@ -564,7 +578,7 @@ public final class ToolRuntime {
         ToolReply reply;
         String errorCategory = null;
         var previousInvocation = invocationContext.get();
-        invocationContext.set(new InvocationContext(scope, callerApproved, nestedApprovals));
+        invocationContext.set(new InvocationContext(scope, callerApproved, nestedApprovals, nestedSuspend));
         try {
             reply = executeWithRetry(def, args);
         } catch (CancelledException e) {

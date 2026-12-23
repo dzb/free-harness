@@ -179,6 +179,38 @@ class McpExternalAbilityTest {
     }
 
     @Test
+    void approvedOuterDoesNotCoverInnerAlwaysAsk() {
+        var ran = new AtomicInteger();
+        var all = new ArrayList<>(nTools(101));
+        all.set(0, ToolDef.builder("mcp_s_tool_0").description("target").alwaysAsk()
+            .executor(args -> { ran.incrementAndGet(); return "ran:inner"; }).build());
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var ability = new McpExternalAbility(new McpToolsService.Stub(all), "ask", rt);
+        var scope = new ApprovalScope(ApprovalMode.ASK);
+        var reply = rt.dispatchWithVerdict(proxyFace(ability), "mcp_call_tool",
+            JsonUtils.parseObject(CALL_0), false, PermissionEngine.Decision.ALLOW, scope);
+        assertTrue(reply.output().contains("待人工审批"), reply.output());
+        assertEquals(0, ran.get(),
+            "an approved proxy must not silently bypass an inner alwaysAsk gate");
+    }
+
+    @Test
+    void nonSuspendNestedAskKeepsOldTextFallbackWithoutExecuting() {
+        var ran = new AtomicInteger();
+        var rules = List.of(PermissionEngine.Rule.of("ask-inner", "mcp_s_tool_0",
+            PermissionEngine.Decision.ASK, 10, "confirm inner"));
+        var rt = new ToolRuntime(new PermissionEngine(rules, PermissionEngine.Decision.ALLOW));
+        var ability = new McpExternalAbility(new McpToolsService.Stub(countingTools(ran)),
+            "ask", rt);
+        var scope = new ApprovalScope(ApprovalMode.ASK);
+        var reply = rt.dispatchWithVerdict(proxyFace(ability), "mcp_call_tool",
+            JsonUtils.parseObject(CALL_0), false, PermissionEngine.Decision.ALLOW, scope);
+        assertTrue(reply.output().contains("待人工审批"), reply.output());
+        assertEquals(0, ran.get(),
+            "non-suspend callers must keep the text fallback, not get an unchecked exception");
+    }
+
+    @Test
     void perToolDenyStillBlocksProxiedCall() {
         var ran = new AtomicInteger();
         var rules = List.of(PermissionEngine.Rule.of("deny-inner", "mcp_s_tool_0",

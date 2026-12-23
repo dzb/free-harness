@@ -25,8 +25,4 @@ public record StrategyPlanOptions(
     public static StrategyPlanOptions defaults() {
         return new StrategyPlanOptions(Map.of(), null, null, null, Map.of(), false);
     }
-
-    public static StrategyPlanOptions fromParams(Map<String, Object> params) {
-        return new StrategyPlanOptions(params, null, null, null, Map.of(), false);
-    }
 }

@@ -134,6 +134,9 @@ public final class AiguEngine implements TradingStrategy {
         return GateRules.momentumQualityPass(fundLines);
     }
 
+    @Override public java.util.function.Predicate<com.jujin.harness.strategy.FactorPanel.Row>
+            panelGate() { return row -> row.momentumGatePass(); }
+
     // ── 纯函数（保留旧测试可见性）────────────────────────────────
 
     public static double composeEts(double baseScore, double confidence,

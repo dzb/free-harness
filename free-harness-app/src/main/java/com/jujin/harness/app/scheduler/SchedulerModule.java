@@ -1,41 +1,13 @@
 package com.jujin.harness.app.scheduler;
-import com.jujin.harness.market.collector.CorporateEventSyncService;
-import com.jujin.harness.app.backtest.ParameterCalibrationService;
-import com.jujin.harness.app.diagnosis.DiagnosisRunService;
-import com.jujin.harness.backtest.report.BacktestResultWriter;
 
-import com.jujin.harness.app.diagnosis.BatchDiagnosisService;
-import com.jujin.harness.diagnosis.DiagnosisGraph;
-import com.jujin.harness.backtest.engine.BacktestConfig;
-import com.jujin.harness.backtest.guard.BacktestGuard;
-import com.jujin.harness.backtest.engine.BacktestEngine;
-import com.jujin.harness.strategy.adapter.KLineMarketDataAccess;
-import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
-import com.jujin.harness.backtest.plugin.StrategyPluginRegistry;
-import com.jujin.harness.strategy.adapter.ScoringSignalProvider;
-import com.jujin.harness.strategy.plugin.StrategyProvider;
 import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.market.collector.DataCollector;
-import com.jujin.harness.market.store.FundamentalsStore;
-import com.jujin.harness.market.collector.IndexKLineCollector;
-import com.jujin.harness.market.store.KLineStore;
-import com.jujin.harness.market.collector.SectorCollector;
-import com.jujin.harness.market.Market;
-import com.jujin.harness.market.service.FundamentalsRefreshService;
-import com.jujin.harness.market.service.SectorDerivedService;
-import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.harness.market.store.AccountStore;
-import com.jujin.harness.strategy.FactorEngine;
-import com.jujin.harness.strategy.SectorHeatService;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.RuntimeHook;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.util.concurrent.Executors;
@@ -403,15 +375,11 @@ public final class SchedulerModule implements ModuleEx {
     public static final class TriggerHandler implements com.jujin.freeway.http.route.RouteHandler {
         private final SchedulerAdmin admin;
         private final SchedulerState state;
-        private final com.jujin.harness.app.ops.AdminAuth auth;
 
         public TriggerHandler(@com.jujin.freeway.ioc.annotation.Inject SchedulerAdmin admin,
-                              @com.jujin.freeway.ioc.annotation.Inject SchedulerState state,
-                              @com.jujin.freeway.ioc.annotation.Inject
-                              com.jujin.harness.app.ops.AdminAuth auth) {
+                              @com.jujin.freeway.ioc.annotation.Inject SchedulerState state) {
             this.admin = admin;
             this.state = state;
-            this.auth = auth;
         }
 
         @Override public void handle(com.jujin.freeway.http.HttpExchange ctx) throws Exception {

@@ -1,5 +1,4 @@
 package com.jujin.harness.strategy.adapter;
-import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import com.jujin.harness.strategy.policy.TradingStrategy;
 
 import com.jujin.harness.backtest.execution.MarketSnapshot;
@@ -19,18 +18,14 @@ import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.market.TradingCalendar;
 import com.jujin.harness.strategy.BatchFactorPipeline;
 import com.jujin.harness.strategy.FactorEngine;
-import com.jujin.harness.strategy.Factor;
 import com.jujin.harness.strategy.SectorHeatService;
 import com.jujin.harness.strategy.StockFactors;
 import com.jujin.harness.strategy.StockScore;
-import com.jujin.harness.strategy.StockScoreCodec;
 import com.jujin.harness.strategy.ScoringProfile;
 import com.jujin.harness.factor.score.CustomBacktestScoreService;
 import com.jujin.harness.factor.score.CustomFactorScorer;
 import com.jujin.harness.factor.score.CustomScoringProfile;
 import com.jujin.harness.factor.panel.CustomFactorPanelStore;
-import com.jujin.freeway.commons.json.JsonUtils;
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
