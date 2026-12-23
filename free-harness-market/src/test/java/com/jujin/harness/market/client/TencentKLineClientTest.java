@@ -1,6 +1,7 @@
 package com.jujin.harness.market.client;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -50,13 +51,18 @@ class TencentKLineClientTest {
 
     @Test
     void testFetchDay_rawDiffersFromQfq() {
-        var raw = client.fetchDay("600183", LocalDate.of(2024, 1, 1), LocalDate.now());
+        // Only compare completed sessions. During trading hours the raw and
+        // qfq requests are two snapshots seconds apart, so the latest close can
+        // legitimately move by a tick between them (the production client is
+        // fine; comparing two live latest prices was the flaky assertion).
+        var to = LocalDate.now(ZoneId.of("Asia/Shanghai")).minusDays(1);
+        var raw = client.fetchDay("600183", LocalDate.of(2024, 1, 1), to);
         assumeUpstreamUsable(raw);
         assertFalse(raw.isEmpty(), "600183 raw 日线应有数据");
-        var qfq = client.fetchQfq("600183", LocalDate.of(2024, 1, 1), LocalDate.now());
+        var qfq = client.fetchQfq("600183", LocalDate.of(2024, 1, 1), to);
         assumeUpstreamUsable(qfq);
         assertFalse(qfq.isEmpty(), "600183 qfq 应有数据");
-        // 同一日期：raw ≠ qfq（历史分红使 qfq 压缩），最新日相同（qfq 锚点）
+        // 同一日期：raw ≠ qfq（历史分红使 qfq 压缩），区间最后一日相同（qfq 锚点）
         assertEquals(raw.get(raw.size() - 1).date(), qfq.get(qfq.size() - 1).date());
         assertEquals(0, raw.get(raw.size() - 1).close().compareTo(qfq.get(qfq.size() - 1).close()),
             "最新日 raw 与 qfq 应相等（锚点）");

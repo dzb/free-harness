@@ -21,13 +21,15 @@ import org.slf4j.LoggerFactory;
 /**
  * 腾讯行情 K 线客户端 — 前复权（qfq）全量历史拉取。
  *
- * <p>接口：{@code web.ifzq.gtimg.cn/appstock/app/fqkline/get}，
+ * <p>接口：{@code web.ifzq.gtimg.cn/appstock/app/newfqkline/get}（2026-12-23 从旧
+ * {@code fqkline/get} 切到新路径：新路径三入口可用、字段结构相同；旧接口曾间歇
+ * 501 且有「缓存历史 + 当天实时价」拼接的问题）。统一响应仍为 qfqday/day，
  * 支持日期区间分段（每段最多 ~640 根）。qfq 为前复权口径（以最新价为准绳，
  * 历史价随除权滚动调整）；腾讯服务端对前复权为负的历史 K 线（长期高分红股
  * 早期被摊薄为负价）直接不返回，因此有效历史深度即正价区间。
  *
- * <p>注意：腾讯 qfq 响应无成交额字段（{@link TencentBar#amount()} 恒为 ZERO）——
- * 消费方如需 amount 需从其他源（如本地存量数据）合并。
+ * <p>注意：本客户端当前未消费腾讯返回的成交额字段（{@link TencentBar#amount()}
+ * 恒为 ZERO）——消费方如需 amount 需从其他源（如本地存量数据）合并。
  */
 public final class TencentKLineClient {
 
@@ -46,7 +48,7 @@ public final class TencentKLineClient {
         "https://web.ifzq.gtimg.cn",
         "https://proxy.finance.qq.com/ifzqgtimg",
         "https://ifzq.gtimg.cn");
-    private static final String FQKLINE_PATH = "/appstock/app/fqkline/get";
+    private static final String FQKLINE_PATH = "/appstock/app/newfqkline/get";
 
     /** 单入口失败后的冷却时长（参考项目实测：120s 后换回）。 */
     static final long DEFAULT_HOST_COOLDOWN_MS = 120_000L;
@@ -214,6 +216,11 @@ public final class TencentKLineClient {
         if (!complete) {
             throw new PartialFetchException("tencent kline pagination exceeded MAX_PAGES: " + code);
         }
+        // First page is intentionally requested without dates (to include today's
+        // live bar), so a historical `to` would otherwise leak future bars back to
+        // callers that asked for an old window. Keep the public range contract.
+        result.removeIf(b -> (from != null && b.date().isBefore(from))
+            || (to != null && b.date().isAfter(to)));
         return result;
     }
 
@@ -460,6 +467,8 @@ public final class TencentKLineClient {
         if (!complete) {
             throw new PartialFetchException("tencent index pagination exceeded MAX_PAGES: " + code);
         }
+        result.removeIf(b -> (from != null && b.date().isBefore(from))
+            || (to != null && b.date().isAfter(to)));
         return result;
     }
 

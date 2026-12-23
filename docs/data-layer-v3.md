@@ -220,6 +220,10 @@ agent 工具共用同一份实现）。
   `ifzq.gtimg.cn` 同后端、限流独立；单入口约 600 次后返回空/501，**只冷却该入口 120s**
   再换下一个，三者都不可用才抛错。入口 501 是 WAF 限流**不是 IP 封禁**，不升全局熔断
   （否则另两个可用入口一起判死）。健康台账仍记 source=tencent，日志标注实际命中 host。
+- **分钟线入口顺序**（2026-12-23）：`web.ifzq.gtimg.cn` 的 `mkline` 返回 301 →
+  `web3.ifzq.gtimg.cn`（该域名 NXDOMAIN），另两个镜像仍直接 200。`TencentMinuteClient`
+  先走 `ifzq.gtimg.cn` → `proxy.finance.qq.com/ifzqgtimg`，把 `web.ifzq` 留作末位兜底；
+  冷却台账仍与日线共享（同一组网关，风控不分开算）。
 - **埋点位置**（记录真实结果，不猜）：`TencentKLineClient`（day/qfq/index）、
   `SinaKLineClient.fetchDay`、`QuoteService`（实时单码/批量 + 新浪兜底）、
   `FundamentalsClient.fetch`（eastmoney-datacenter）、`MarketDataAbility` 新闻（eastmoney-news）、
@@ -283,8 +287,8 @@ agent 工具共用同一份实现）。
 
 | 源（health source） | 端点 / 子域 | 限流特征 | 单位口径 | 深度 | 封禁 / 恢复 | 降级顺序 |
 |---|---|---|---|---|---|---|
-| 腾讯 K 线（`tencent`） | `web.ifzq.gtimg.cn` / `proxy.finance.qq.com/ifzqgtimg` / `ifzq.gtimg.cn` 的 `/appstock/app/fqkline/get` | 三入口限流独立；单入口约 600 次后空 JSON / WAF 501；本项目 500ms+抖动配速 | 量：688/689=股，其余=手；**无成交额**（`AmountUnit.NONE`，写库前 `mergeAmounts` 保留库内旧额） | 640 根/段、可分页全史；无北交所 | **入口级**：失败入口冷却 120s，换下一个；三者都不可用才抛错 | → 东财 → TickFlow |
-| 腾讯分钟线（`tencent`，op `minute_*`） | 三入口的 `/appstock/app/kline/mkline?param=<sym>,m5,,640` | 与日线共用 `TencentRateLimiter` 与入口冷却台账 | 量=手；第 8 字段≈换手率×100；**不复权**、无成交额 | 单次 ≤640 根：m1≈2.7 日、m5≈13 日、m15≈40 日、m30≈80 日、m60≈160 日；无北交所 | 同腾讯日线（入口冷却 120s，三入口不可用才失败） | 旁路数据，无降级源 |
+| 腾讯 K 线（`tencent`） | `web.ifzq.gtimg.cn` / `proxy.finance.qq.com/ifzqgtimg` / `ifzq.gtimg.cn` 的 `/appstock/app/newfqkline/get` | 三入口限流独立；单入口约 600 次后空 JSON / WAF 501；本项目 500ms+抖动配速 | 量：688/689=股，其余=手；当前不消费接口的成交额字段（`AmountUnit.NONE`，写库前 `mergeAmounts` 保留库内旧额） | 640 根/段、可分页全史（新接口忽略 start，按 end 回退并过滤 `[from,to]`）；无北交所 | **入口级**：失败入口冷却 120s，换下一个；三者都不可用才抛错 | → 东财 → TickFlow |
+| 腾讯分钟线（`tencent`，op `minute_*`） | 三入口的 `/appstock/app/kline/mkline?param=<sym>,m5,,640`（优先 `ifzq` → `proxy`，`web.ifzq` 末位） | 与日线共用 `TencentRateLimiter` 与入口冷却台账 | 量=手；第 8 字段≈换手率×100；**不复权**、无成交额 | 单次 ≤640 根：m1≈2.7 日、m5≈13 日、m15≈40 日、m30≈80 日、m60≈160 日；无北交所 | 同腾讯日线（入口冷却 120s，三入口不可用才失败） | 旁路数据，无降级源 |
 | 腾讯报价（`tencent`） | `qt.gtimg.cn/q=` | 500ms 闸 + 30/120/600s 熔断 | 股/手按板块（client 出口 canonical）、元 | 实时 | 限流 → 熔断（冷却期不发请求） | → 新浪 → 本地 |
 | 新浪 K 线（`sina`） | `quotes.sina.cn`/`money.finance.sina.com.cn` | 1500ms 全局闸（惩罚敏感） | 量=股（688 同为股）；出口 `lotsFromShares` 转 canonical；无成交额 | ≈500 根（`LIMITED_500`） | 短时限流 | 深补不用它（深度不足） |
 | 新浪报价（`sina`） | `hq.sinajs.cn/list=`（必须 `Referer: finance.sina.com.cn`） | 与 K 线共用 1500ms 闸；批量 ≤50 只/请求 | 量=股 → 手 | 实时 | 短时限流 | 报价第二源 → 逐码 |
