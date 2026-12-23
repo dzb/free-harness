@@ -328,7 +328,7 @@ class AnalyticsOutputReadTest {
                 fp, "2024-01-02");
             writeGlobalManifest(root, Map.of("score_cache", Map.of("watermark", "2024-01-02")));
 
-            List<StockScore> rows = ScoringSignalProvider.loadScoreCacheFromAnalytics(
+            List<StockScore> rows = ScoreCacheStore.loadFromAnalytics(
                 "aigu2", "v19", "prof123", "cal_rev_uU_taxT_lag90",
                 LocalDate.of(2024, 1, 2));
             assertNotNull(rows);
@@ -348,11 +348,11 @@ class AnalyticsOutputReadTest {
             Path extra = scoreDir.resolve(
                 "aigu2_v19_prof123_cal_rev_uU_taxT_lag90_2024-01-03.jsonl");
             Files.writeString(extra, "{}\n", StandardCharsets.UTF_8);
-            assertNull(ScoringSignalProvider.loadScoreCacheFromAnalytics(
+            assertNull(ScoreCacheStore.loadFromAnalytics(
                 "aigu2", "v19", "prof123", "cal_rev_uU_taxT_lag90",
                 LocalDate.of(2024, 1, 2)), "输出清单变化应判定 stale 并回退文件路径");
             Files.delete(extra);
-            assertNotNull(ScoringSignalProvider.loadScoreCacheFromAnalytics(
+            assertNotNull(ScoreCacheStore.loadFromAnalytics(
                 "aigu2", "v19", "prof123", "cal_rev_uU_taxT_lag90",
                 LocalDate.of(2024, 1, 2)));
         } finally {

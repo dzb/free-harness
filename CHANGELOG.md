@@ -4,6 +4,7 @@
 
 - KD-05：`StockScoreCodec` 统一 StockScore JSON 字段表与 strict 解码（JSONL / analytics `ScoreCacheEntry` 共用）；`StockScore.toJson/fromJson` 委托 codec；`ScoringProfile.require()`，`StockScore.compositeFor` 与评分入口对未知 profile fail-fast，不再静默回落 VALUE。
 - KD-07：删除 84 处 handler 内 `AdminAuth.require*` 与旧 require/requireStrict 语义；`ApiAuthFilter` 成为唯一 `/api/**` 鉴权入口，结构门禁禁止 handler 再调用；直接 handler 的鉴权测试迁到 filter。
+- KD-06（触发式收口）：抽出 `ScoreCacheStore`（评分缓存 I/O 从 ScoringSignalProvider 移出）、`SchedulerTasks`（调度任务体从 SchedulerModule 移出）、`ChatPrompts`（ChatAgent system prompt 独立 + 测试）；无行为变化。
 - KD-08：`CollectSettings` 迁到 `market.collect`；applier 的 @Symbol 默认值引用常量；DeepSeek base/model 默认只在 `LlmProviders`；新增 `scripts/tool-versions.env` 供 build.sh/CI 使用并加单源门禁。
 - KD-04：新增 `StrategyScoringPolicy`（从 `TradingStrategy` 能力位构造，保留 profile 兼容工厂）；`BatchFactorPipeline` / `BatchScoreEngine` / `ScoringSignalProvider` 共用 policy，删除 profile-specific gate/BSE/标准化分支；新增 `StrategyPlanFactory` 统一策略构造/评分源/组合/override/custom scoring/warmPanels，`BacktestRunService` / `ParameterCalibrationService` / `SchedulerModule` / `StrategyProvider.create` 改走单一装配入口。
 ## Unreleased — P1 架构债收尾

@@ -422,9 +422,7 @@ class ScoringSignalProviderCustomPathTest {
     void customCacheFileVersionAndCleanup() throws Exception {
         Path customDir = DataLayout.outputsDir().resolve("score-cache").resolve("custom");
         Files.createDirectories(customDir);
-        var versionField = ScoringSignalProvider.class.getDeclaredField("SCORE_CACHE_VERSION");
-        versionField.setAccessible(true);
-        String currentVersion = (String) versionField.get(null);
+        String currentVersion = ScoreCacheStore.VERSION;
 
         Path current = customDir.resolve(currentVersion + "_" + "a".repeat(64) + ".jsonl");
         Path oldVersion = customDir.resolve("v0_" + "b".repeat(64) + ".jsonl");
@@ -435,7 +433,7 @@ class ScoringSignalProviderCustomPathTest {
         Files.writeString(noVersion, "{}\n");
         Files.writeString(keepOther, "keep\n");
 
-        int deleted = ScoringSignalProvider.cleanupStaleScoreCaches();
+        int deleted = ScoreCacheStore.cleanupStaleScoreCaches();
         assertTrue(deleted >= 2, "应删除旧版本/无版本 custom 缓存: deleted=" + deleted);
         assertTrue(Files.exists(current), "当前版本 custom 缓存必须保留: " + current);
         assertFalse(Files.exists(oldVersion), "旧版本 custom 缓存必须删除: " + oldVersion);

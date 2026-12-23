@@ -147,7 +147,7 @@ class B6SchedulerCoverageRegressionTest {
             });
 
         // 硬编码 2025-01-01→2026-07-24；空股票上下文 + 完整基准数据使真实 engine 可跑完。
-        assertDoesNotThrow(() -> SchedulerModule.runBacktest(container));
+        assertDoesNotThrow(() -> SchedulerTasks.runBacktest(container));
         assertTrue(spy.createScoringProviderCalled,
             "SchedulerModule.runBacktest 必须走 descriptor.createScoringProvider（不能 new 具体 provider）");
 

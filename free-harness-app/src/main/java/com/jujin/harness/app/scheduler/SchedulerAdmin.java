@@ -28,6 +28,6 @@ public final class SchedulerAdmin {
     public void runTask(String name) {
         var c = container;
         if (c == null) throw new IllegalStateException("container not ready");
-        SchedulerModule.runTask(name, c);
+        SchedulerTasks.runTask(name, c);
     }
 }
