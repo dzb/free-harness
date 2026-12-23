@@ -1,5 +1,9 @@
 # 变更日志
 
+## 0.1.15 — 2026-12-23
+
+- 修复分析层按需导出状态竞态：`lastSuccessAt` / `lastFailureAt` 在 job 进入终态前发布，避免 `status()` 看到 `state=succeeded` 但 `lastSuccessAt=null` 的撕裂快照；补充 40 轮时序回归。
+
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 

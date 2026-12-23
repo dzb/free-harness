@@ -1,6 +1,6 @@
 [project]
 name = "free-harness-agent"
-version = "0.1.14"
+version = "0.1.15"
 
 [java]
 version = 25

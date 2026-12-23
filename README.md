@@ -49,7 +49,7 @@ Windows 上提供同名 `.ps1` 薄封装（与 `.sh` 并存，仅转发参数/�
 .\scripts\build-frontend.ps1
 .\scripts\check-structure.ps1
 .\scripts\test-clean-env.ps1
-.\scripts\build-release.ps1 v0.1.14          # 参数透传给 scripts/build-release.sh
+.\scripts\build-release.ps1 v0.1.15          # 参数透传给 scripts/build-release.sh
 
 # 运行入口（与 dist/bin/*.sh 同目录的薄封装）
 $env:HARNESS_DATA_DIR='D:\FH-DATA'           # 可选：指定市场类数据目录（market.db 直接在里面）

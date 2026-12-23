@@ -82,35 +82,35 @@ meta-sha256 = "a9053a57115869488d2bcefd8bed77f6cd9ccc0e472fb8039545c2a45bf55534"
 depth = 2
 [[artifacts]]
 id = "free-harness-agent"
-version = "0.1.14"
+version = "0.1.15"
 source = "local:../vendor"
-url = "file:../vendor/free-harness-agent/0.1.14/free-harness-agent-0.1.14.jar"
-sha256 = "d91453fa4f1c9d9cf7b7e5d11cf791c6eac64ecd635b794592afac46fe20d027"
-meta-sha256 = "cb56a87e4009fb8fc30f6c5d28d0bab1c3d9c062c66e4b4f5ef72d2de35f958e"
+url = "file:../vendor/free-harness-agent/0.1.15/free-harness-agent-0.1.15.jar"
+sha256 = "fabcc8426afb991a66200457a7e34c2e51ddbf90e77393625d8841f9d7b0e252"
+meta-sha256 = "c6dacd7aec764bc73417ba2d61d9627a551df2b94b64f771b48eef1bbd4b9618"
 depth = 1
 [[artifacts]]
 id = "free-harness-kernel"
-version = "0.1.14"
+version = "0.1.15"
 source = "local:../vendor"
-url = "file:../vendor/free-harness-kernel/0.1.14/free-harness-kernel-0.1.14.jar"
-sha256 = "70a969184df7357a5d680fd1719d620fb83a2104f3669a0b234e265084bcce7f"
-meta-sha256 = "2ba2f5b2e2d0f1d5d79a1969b7cfdaba7e06b87ac9049731e5863d12a368f88d"
+url = "file:../vendor/free-harness-kernel/0.1.15/free-harness-kernel-0.1.15.jar"
+sha256 = "38b52cd5230a356870578348cfce0a8ecead294952ebba67c6b36978065b41e7"
+meta-sha256 = "aff38d69912289d8633597918d93e012011a1b96ee26be3f664e57604f6f9f23"
 depth = 1
 [[artifacts]]
 id = "free-harness-market"
-version = "0.1.14"
+version = "0.1.15"
 source = "local:../vendor"
-url = "file:../vendor/free-harness-market/0.1.14/free-harness-market-0.1.14.jar"
-sha256 = "f8dfa8b60dee4cc564cf8830b11eb4d0e00bb8b4e60d01969e5d708c5acb9e31"
-meta-sha256 = "1949b75774bf1dd6a2c424ef7f2daea2a8c89361ad84245614df8b3b058afd4b"
+url = "file:../vendor/free-harness-market/0.1.15/free-harness-market-0.1.15.jar"
+sha256 = "384552faed02bb8b483f0797e14a50a792f80e30935ee8c0503418d055cbe89e"
+meta-sha256 = "0d1051a0d682d450782b42b23d898654eb713b7f9c3c41e83726026e6fabd29a"
 depth = 1
 [[artifacts]]
 id = "free-harness-testkit"
-version = "0.1.14"
+version = "0.1.15"
 source = "local:../vendor"
-url = "file:../vendor/free-harness-testkit/0.1.14/free-harness-testkit-0.1.14.jar"
-sha256 = "c84325f3e9d84bd9b0d19495c77cba47ee52902f2462d523c9069a7533de9b42"
-meta-sha256 = "f8711c231cf2167e1f46177323f1640a219d36b95cf612d090c5a8ef8a3e95e7"
+url = "file:../vendor/free-harness-testkit/0.1.15/free-harness-testkit-0.1.15.jar"
+sha256 = "1070e24ca428823b259c452feeda2f253312055595c1703446d78a92f14885a4"
+meta-sha256 = "432fd89f9246a2b247d290cbb1a75543c601d46ef657b6e6118c105ade723cf0"
 depth = 1
 scope = "dev"
 [[artifacts]]
