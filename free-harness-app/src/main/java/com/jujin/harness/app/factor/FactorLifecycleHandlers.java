@@ -124,7 +124,7 @@ public final class FactorLifecycleHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String status = ctx.queryParam("status").orElse(null);
             if (status != null && !status.isBlank()
                 && com.jujin.harness.factor.dsl.DslStatus.parse(status) == null) {
@@ -165,7 +165,7 @@ public final class FactorLifecycleHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = DataUtils.pathVar(ctx, "id");
             Integer version;
             try { version = versionOf(ctx, null); }
@@ -190,7 +190,7 @@ public final class FactorLifecycleHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             JsonObject b;
             try { b = body(ctx); }
             catch (IllegalArgumentException e) {
@@ -248,7 +248,7 @@ public final class FactorLifecycleHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = DataUtils.pathVar(ctx, "id");
             JsonObject b;
             try { b = body(ctx); }
@@ -301,7 +301,7 @@ public final class FactorLifecycleHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = DataUtils.pathVar(ctx, "id");
             Integer version;
             try { version = versionOf(ctx, null); }
@@ -334,7 +334,7 @@ public final class FactorLifecycleHandlers {
             this.reg = reg; this.validation = validation; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = DataUtils.pathVar(ctx, "id");
             JsonObject b;
             Integer v;
@@ -392,7 +392,7 @@ public final class FactorLifecycleHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = DataUtils.pathVar(ctx, "id");
             JsonObject b;
             Integer v;
@@ -416,7 +416,7 @@ public final class FactorLifecycleHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = DataUtils.pathVar(ctx, "id");
             JsonObject b;
             Integer v;
@@ -442,7 +442,7 @@ public final class FactorLifecycleHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = DataUtils.pathVar(ctx, "id");
             JsonObject b;
             Integer v;
@@ -468,7 +468,7 @@ public final class FactorLifecycleHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = DataUtils.pathVar(ctx, "id");
             Integer version;
             try { version = versionOf(ctx, null); }
@@ -502,7 +502,7 @@ public final class FactorLifecycleHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = DataUtils.pathVar(ctx, "id");
             JsonObject b;
             Integer v;
@@ -526,7 +526,7 @@ public final class FactorLifecycleHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = DataUtils.pathVar(ctx, "id");
             JsonObject b;
             Integer v;
@@ -550,7 +550,7 @@ public final class FactorLifecycleHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = DataUtils.pathVar(ctx, "id");
             JsonObject b;
             Integer v;
@@ -576,7 +576,7 @@ public final class FactorLifecycleHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             ctx.sendJson(200, reg.purge(true, "admin"));
         }
     }
@@ -588,7 +588,7 @@ public final class FactorLifecycleHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             JsonObject b;
             try { b = body(ctx); }
             catch (IllegalArgumentException e) {
@@ -611,7 +611,7 @@ public final class FactorLifecycleHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             JsonObject b;
             try { b = body(ctx); }
             catch (IllegalArgumentException e) {

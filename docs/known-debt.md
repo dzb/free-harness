@@ -11,7 +11,6 @@
 编号只用于追踪，不是执行顺序；每项按触发条件决定是否进入下一轮。
 
 - **KD-06 (P2) 巨型类拆分** — ChatAgent / SchedulerModule / ScoringSignalProvider 等；多职责和长构造器让接缝随依赖增长。触发：在这些文件加功能前先抽一个可单测协作者（ScoreCacheStore / ChatDiagnosisCommands / SchedulerTasks 等），不做为拆而拆的全量重构。
-- **KD-07 (P2) 鉴权未路由级声明** — auth 在 handler 手写 3 种语义，全局 ApiAuthFilter 仍兜底。触发：权限语义/路由前缀变更前。退出：Route 级 auth metadata + 单 filter 统一执行，覆盖所有写路由测试。
 - **KD-08 (P2) kernel/market 配置单源** — CollectSettings 仍在 kernel；@Symbol 默认值与常量两份；LLM 默认模型与版本/toolchain 标记多处字面量。触发：增采集源或改默认值时。退出：配置常量与注入默认单源，版本 bump 用脚本。
 - **KD-09 (P3) 文档/版本门禁** — 跨语言 doc API 路径和历史计数没有自动对拍；版本 marker 未全部纳入版本 bump 门禁。触发：新审计/发布前。
 - **KD-10 (P3) MCP >100 代理的逐工具 ASK 边界** — `permissions.json` 对真实工具名的 DENY 会阻断代理，但 ASK 规则在代理内层只能 fail-closed 返回待审批文本，不能生成嵌套 HITL 卡。触发：需要为 >100 MCP 工具配置逐工具 ASK 时。退出：设计可恢复的嵌套审批（外层已批准与真实工具审批上下文打通）。
@@ -19,6 +18,7 @@
 
 ## 已清记录（2026-12-23 P2 进行中）
 
+- **KD-07 鉴权未路由级声明**：删除 84 处 handler 手写 `ApiAuthFilter*` 与旧 require/requireStrict 语义；`ApiAuthFilter` 成为唯一 `/api/**` 鉴权入口（loopback 信任 / 非 loopback token），handler 只做业务；结构门禁禁止 handler 再调用 ApiAuthFilter*，鉴权回归迁到 filter。
 - **KD-04 策略装配/评分门禁重复**：`StrategyScoringPolicy` 由 `TradingStrategy` 能力位构造（profile 兼容工厂仅给旧调用/测试）；`ScoringSignalProvider`、`BatchFactorPipeline`、`BatchScoreEngine` 共用同一 policy，删除 profile-specific gate/BSE/标准化分支；`BatchDiagnosisService` 经插件 registry 取 policy。`StrategyPlanFactory` 统一策略构造/评分源/组合/override/custom scoring/warmPanels，`BacktestRunService`、`ParameterCalibrationService`、`SchedulerModule` 及 `StrategyProvider.create` 共用，宿主不再按 `value`/id 猜参数。
 - **KD-05 StockScore DTO 与未知策略语义**：新增 `StockScoreCodec` 单字段表 + strict 解码，JSONL 与 analytics `ScoreCacheEntry` 共用；`StockScore.toJson/fromJson` 委托 codec；`ScoringProfile.require` 在 `StockScore.compositeFor` 与评分入口 fail-fast，不再把未知 profile 静默当 VALUE。
 

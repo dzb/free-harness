@@ -180,7 +180,7 @@ public final class BootModule implements ModuleEx {
 
         @Override public void handle(HttpExchange ctx) throws Exception {
             // 管理写入口（A16）：配了 token 且非 loopback 时要求 Bearer；loopback / 未配 token 放行
-            if (!admin.require(ctx)) return;
+
             try {
                 List<String> codes = null;
                 Integer sinceYears = null;
@@ -228,7 +228,7 @@ public final class BootModule implements ModuleEx {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.require(ctx)) return;
+
             try {
                 ctx.sendJson(200, bootstrap.defer());
             } catch (Exception e) {
@@ -248,7 +248,7 @@ public final class BootModule implements ModuleEx {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.require(ctx)) return;
+
             try {
                 ctx.sendJson(200, setup.status());
             } catch (Exception e) {
@@ -268,7 +268,7 @@ public final class BootModule implements ModuleEx {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.requireStrict(ctx)) return;   // 敏感写入口：仅 loopback / token
+
             try {
                 var body = JsonUtils.parseObject(ctx.bodyText());
                 String apiKey = body != null ? body.getString("apiKey") : null;
@@ -300,7 +300,7 @@ public final class BootModule implements ModuleEx {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.require(ctx)) return;
+
             ctx.sendJson(200, Map.of("traceExpanded", settings.traceExpanded(),
                 "activeAccount", settings.activeAccount(), "theme", settings.theme()));
         }
@@ -318,7 +318,7 @@ public final class BootModule implements ModuleEx {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.requireStrict(ctx)) return;
+
             try {
                 var body = JsonUtils.parseObject(ctx.bodyText());
                 Boolean expanded = body != null ? body.getBoolean("traceExpanded") : null;
@@ -353,7 +353,7 @@ public final class BootModule implements ModuleEx {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.require(ctx)) return;
+
             try {
                 String code = DataUtils.pathVar(ctx, "code");
                 ctx.sendJson(200, bootstrap.skipStock(code));

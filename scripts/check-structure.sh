@@ -183,6 +183,15 @@ if [ -n "$crlf_bad" ]; then
   printf '%s\n' "$crlf_bad"
 else ok "文本文件行尾统一为 LF"; fi
 
+say "== 10b. API 鉴权唯一入口 = ApiAuthFilter（KD-07）=="
+# handler 不得再手写 AdminAuth.require/requireStrict；新增路由天然被 /api/** 全局 filter 覆盖。
+auth_call_bad=$(grep -rnE '\.(require|requireStrict)\(ctx\)' --include='*.java' \
+    free-harness-app/src/main/java 2>/dev/null || true)
+if [ -n "$auth_call_bad" ]; then
+  bad "handler 仍有 AdminAuth.require* 调用（应只靠全局 ApiAuthFilter）:"
+  printf '%s\n' "$auth_call_bad"
+else ok "API 鉴权唯一入口 = ApiAuthFilter"; fi
+
 say ""
 if [ "$fail" -gt 0 ]; then
   say "结构检查失败：$fail 项"

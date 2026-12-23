@@ -30,7 +30,7 @@ public final class ChatApprovalHandlers {
         @Override
         @SuppressWarnings("unchecked")
         public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;   // 审批是安全操作：仅 loopback 或 admin token
+
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             String toolCallId = (String) body.get("toolCallId");
             String decision = (String) body.get("decision");
@@ -125,7 +125,7 @@ public final class ChatApprovalHandlers {
         }
         @Override
         public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String sessionId = ctx.queryParam("sessionId").orElse("");
             if (sessionId == null || sessionId.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "sessionId 必填"));
@@ -173,7 +173,7 @@ public final class ChatApprovalHandlers {
         }
         @Override
         public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String sessionId = ctx.queryParam("sessionId").orElse("");
             if (sessionId == null || sessionId.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "sessionId 必填"));
@@ -200,7 +200,7 @@ public final class ChatApprovalHandlers {
         }
         @Override
         public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             String sessionId = (String) body.get("sessionId");
             String mode = (String) body.get("mode");

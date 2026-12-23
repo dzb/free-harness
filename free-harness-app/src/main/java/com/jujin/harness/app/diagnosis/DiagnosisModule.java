@@ -325,7 +325,7 @@ public final class DiagnosisModule implements ModuleEx {
         }
 
         @Override public void handle(com.jujin.freeway.http.HttpExchange ctx) throws Exception {
-            if (!admin.require(ctx)) return;
+
             long after = 0;
             try {
                 String raw = com.jujin.harness.market.DataUtils.queryParam(ctx, "after");

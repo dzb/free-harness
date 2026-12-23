@@ -26,7 +26,7 @@ public final class ToolAuditHandlers {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String sessionId = ctx.queryParam("sessionId").orElse(null);
             String tool = ctx.queryParam("tool").orElse(null);
             String status = ctx.queryParam("status").orElse(null);

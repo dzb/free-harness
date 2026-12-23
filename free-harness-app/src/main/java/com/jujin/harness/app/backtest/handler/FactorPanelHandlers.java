@@ -24,7 +24,7 @@ public final class FactorPanelHandlers {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.require(ctx)) return;
+
             try {
                 String from = ctx.queryParam("from").orElse(null);
                 String to = ctx.queryParam("to").orElse(null);
@@ -57,7 +57,7 @@ public final class FactorPanelHandlers {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.require(ctx)) return;
+
             var job = service.current();
             ctx.sendJson(200, job != null ? job.toJson() : Map.of("job", null));
         }
@@ -74,7 +74,7 @@ public final class FactorPanelHandlers {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.require(ctx)) return;
+
             try {
                 ctx.sendJson(200, service.status(intParam(ctx, "lag", 90)));
             } catch (Exception e) {
@@ -94,7 +94,7 @@ public final class FactorPanelHandlers {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.require(ctx)) return;
+
             try {
                 ctx.sendJson(200, service.invalidate());
             } catch (IllegalStateException busy) {
@@ -117,7 +117,7 @@ public final class FactorPanelHandlers {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.require(ctx)) return;
+
             long maxBytes;
             String raw = ctx.queryParam("maxBytes").orElse(null);
             if (raw == null) {

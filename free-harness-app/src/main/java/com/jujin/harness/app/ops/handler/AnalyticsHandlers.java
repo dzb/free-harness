@@ -30,7 +30,7 @@ public final class AnalyticsHandlers {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.require(ctx)) return;
+
             ctx.sendJson(200, svc.status());
         }
     }
@@ -46,7 +46,7 @@ public final class AnalyticsHandlers {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.require(ctx)) return;
+
             List<String> datasets;
             try {
                 datasets = parseDatasets(ctx);

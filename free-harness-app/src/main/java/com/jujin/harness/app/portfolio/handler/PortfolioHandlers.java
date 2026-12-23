@@ -38,7 +38,7 @@ public final class PortfolioHandlers {
             this.accounts = accounts; this.store = store; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             Market m = Market.parse(pathVar(ctx, "market"));
             String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
             var stocks = accounts.watchlist(account);
@@ -67,7 +67,7 @@ public final class PortfolioHandlers {
             this.feed = feed; this.store = store; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String code = pathVar(ctx, "code");
             Market market = Market.detect(code);
             var pulse = new LinkedHashMap<String, Object>();
@@ -99,7 +99,7 @@ public final class PortfolioHandlers {
             this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             Market m = Market.parse(pathVar(ctx, "market"));
             String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
             var stocks = accounts.watchlist(account);
@@ -142,7 +142,7 @@ public final class PortfolioHandlers {
             this.pf = pf; this.accounts = accounts; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
             if (accounts.account(account) == null) {
                 ctx.sendJson(400, Map.of("error", "账户不存在: " + account)); return;
@@ -171,7 +171,7 @@ public final class PortfolioHandlers {
             this.attribution = attribution; this.accounts = accounts; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
             if (accounts.account(account) == null) {
                 ctx.sendJson(400, Map.of("error", "账户不存在: " + account)); return;
@@ -210,7 +210,7 @@ public final class PortfolioHandlers {
             this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             if (!HandlerSupport.requireLlm(ctx, llm)) return;
             String rawCode = queryParam(ctx, "code");
             if (rawCode == null || rawCode.isBlank()) {

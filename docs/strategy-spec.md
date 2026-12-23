@@ -54,7 +54,7 @@ FactorDslRegistry dslRegistry)`；默认构造 `DataLayout.strategiesDir()`（�
   `spec.strategyParams` 先摊平再叠加 overrides（`strategySpecId` 不写入结果）；其它运行参数/
   `start/end/capital/warmupDays` 可覆盖。
 
-## HTTP（`StrategyHandlers`，`AdminAuth.requireStrict`）
+## HTTP（`StrategyHandlers`，`ApiAuthFilter`）
 
 - `POST /api/strategies` → 201 `{ok,strategy}`；重复 409；非法（含 malformed JSON body）400。
 - `GET /api/strategies` → 200 `{ok,count,strategies:[...]}`。
@@ -139,7 +139,7 @@ FactorDslRegistry dslRegistry)`；默认构造 `DataLayout.strategiesDir()`（�
 - 审计：`auditFile()` = strategies 同级 `audit/strategies.jsonl`（root 无 parent 时 root/audit/...），
   0600 JSONL；字段 `{action,id,version,status,oldStatus,newStatus,actor,ts}`，无源码；action：
   created/updated/version_created/published/retired/deleted/purged；追加失败 WARN。
-- HTTP（AdminAuth.requireStrict；静态 `gc` 路由先于 `/{id}`）：
+- HTTP（ApiAuthFilter；静态 `gc` 路由先于 `/{id}`）：
   `POST /api/strategies` 201 DRAFT；`GET /api/strategies` 全部版本；`GET /api/strategies/{id}[?version=N]`
   默认最新；`PUT /{id}` update 语义 200；`DELETE /{id}` 仅最新 DRAFT（否则 400）；
   `POST /{id}/versions`（body 可空/字段叠加最新版本，改 profileId/params 未显式给指纹时重算）201；

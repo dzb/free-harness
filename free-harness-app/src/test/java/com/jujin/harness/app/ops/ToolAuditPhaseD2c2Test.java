@@ -2,6 +2,7 @@ package com.jujin.harness.app.ops;
 
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpExchange;
+import com.jujin.harness.app.ApiAuthFilter;
 import com.jujin.harness.agent.tool.ToolAuditEvent;
 import com.jujin.harness.agent.tool.ToolDef;
 import com.jujin.harness.app.audit.ToolAudit;
@@ -165,6 +166,7 @@ class ToolAuditPhaseD2c2Test {
             (proxy, method, args) -> {
                 switch (method.getName()) {
                     case "remoteAddress": return remote;
+                    case "path": return "/api/audit/tools";
                     case "header":
                         String name = String.valueOf(args[0]);
                         return "Authorization".equalsIgnoreCase(name) && authHeader != null
@@ -186,6 +188,15 @@ class ToolAuditPhaseD2c2Test {
                         return null;
                 }
             });
+    }
+
+    private Captured callFiltered(ToolAuditHandlers.QueryTools handler, String remote,
+                                  String authHeader, Map<String, String> params) throws Exception {
+        var cap = new Captured[1];
+        new ApiAuthFilter(new AdminAuth("tok")).doFilter(
+            exchange(remote, authHeader, params, cap), handler::handle);
+        assertNotNull(cap[0], "filter/handler 没有写响应");
+        return cap[0];
     }
 
     private Captured call(ToolAuditHandlers.QueryTools handler, String remote,
@@ -211,10 +222,10 @@ class ToolAuditPhaseD2c2Test {
         assertEquals(3, loop.body().get("count"));
         assertEquals(3, ((List<?>) loop.body().get("items")).size());
 
-        // 非 loopback：无/错 token 403，正确 token 200
-        assertEquals(403, call(handler, "10.0.0.8", null, Map.of()).status());
-        assertEquals(403, call(handler, "10.0.0.8", "Bearer wrong", Map.of()).status());
-        assertEquals(200, call(handler, "10.0.0.8", "Bearer tok", Map.of()).status());
+        // 鉴权唯一入口是 ApiAuthFilter（handler 不再重复 require）：非 loopback 401/200
+        assertEquals(401, callFiltered(handler, "10.0.0.8", null, Map.of()).status());
+        assertEquals(401, callFiltered(handler, "10.0.0.8", "Bearer wrong", Map.of()).status());
+        assertEquals(200, callFiltered(handler, "10.0.0.8", "Bearer tok", Map.of()).status());
 
         // 过滤 + limit + 倒序
         var filtered = call(handler, "127.0.0.1", null,

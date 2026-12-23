@@ -106,7 +106,7 @@ public final class StrategyHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             var list = reg.list();
             var items = new ArrayList<Map<String, Object>>();
             for (var s : list) items.add(s.toJson());
@@ -125,7 +125,7 @@ public final class StrategyHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = DataUtils.pathVar(ctx, "id");
             Integer version;
             try { version = versionOf(ctx); }
@@ -149,7 +149,7 @@ public final class StrategyHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             StrategySpec spec;
             try {
                 spec = specOf(readBody(ctx), null);
@@ -168,7 +168,7 @@ public final class StrategyHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = DataUtils.pathVar(ctx, "id");
             StrategySpec spec;
             try {
@@ -188,7 +188,7 @@ public final class StrategyHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = DataUtils.pathVar(ctx, "id");
             var r = reg.delete(id);
             if (r.ok()) {
@@ -211,7 +211,7 @@ public final class StrategyHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = DataUtils.pathVar(ctx, "id");
             var latest = reg.get(id);
             if (latest == null) { notFound(ctx, "策略不存在: " + id); return; }
@@ -254,7 +254,7 @@ public final class StrategyHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = DataUtils.pathVar(ctx, "id");
             Integer version;
             try { version = versionOf(ctx); }
@@ -283,7 +283,7 @@ public final class StrategyHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = DataUtils.pathVar(ctx, "id");
             Integer version;
             try { version = versionOf(ctx); }
@@ -304,7 +304,7 @@ public final class StrategyHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             ctx.sendJson(200, reg.gcPreview());
         }
     }
@@ -316,7 +316,7 @@ public final class StrategyHandlers {
             this.reg = reg; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             JsonObject b;
             try { b = readBody(ctx); }
             catch (IllegalArgumentException e) { bad(ctx, e.getMessage()); return; }

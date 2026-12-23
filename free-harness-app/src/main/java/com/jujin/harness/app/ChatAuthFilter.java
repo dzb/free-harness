@@ -28,7 +28,7 @@ public final class ChatAuthFilter implements HttpFilter {
             next.handle(ctx);
             return;
         }
-        if (!auth.requireStrict(ctx)) return;
+
         next.handle(ctx);
     }
 

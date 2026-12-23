@@ -191,7 +191,7 @@ custom ref `{custom:fa@1:{w:10}}`，与 factor_run/回测同义），executor �
   - 遍历时 `stats()`/`cleanup()` 用 `NOFOLLOW_LINKS` 判断 root（root 为 symlink 时不遍历，stats
     空统计/cleanup 无操作）及 key 目录/文件，跳过 symlink（不遍历/不删除外部目标）；`freedBytes`
     仅计被删面板文件字节。
-- HTTP `POST /api/admin/factor-panel/cleanup[?maxBytes=N]`（AdminAuth.require）：
+- HTTP `POST /api/admin/factor-panel/cleanup[?maxBytes=N]`（ApiAuthFilter）：
   `maxBytes` 缺省取 `factor.customPanel.maxBytes`（缺省/负数/非数字回落 512MB，与启动 hook 共用
   `CustomFactorPanelStore.configuredMaxBytes()`）；显式 query 必须为非负整数（空白按 strip 后解析，
   `+5` 合法；负数/非数字/小数/空白 → 400 `{error}`）；结果含 `skipped` → 409 `{error}`；否则 200 返回 cleanup JSON。
@@ -216,7 +216,7 @@ custom ref `{custom:fa@1:{w:10}}`，与 factor_run/回测同义），executor �
   `scoring-profile/profile:<id>`（fail-closed：写入前校验 refs，usage 失败回滚画像文件并抛可观测异常；1 参构造 registry=null）；回测
   submit/同步 execute 登记 historical `backtest-run`；全市场 factor_run 写面板后登记
   historical `factor-panel`。
-- HTTP（AdminAuth.requireStrict，不新增 chat 工具，工具面仍 89）：`/api/factors`（列表/创建）、
+- HTTP（ApiAuthFilter，不新增 chat 工具，工具面仍 89）：`/api/factors`（列表/创建）、
   `/api/factors/{id}`、`/api/factors/{id}/usage`、`/api/factors/{id}/{publish,deprecate,
   restore,disable,retire}`、`DELETE /api/factors/{id}/draft`、`/api/factors/purge/preview`、
   `POST /api/factors/purge`、`POST /api/factors/gc`（dryRun 必须显式 boolean）；详见

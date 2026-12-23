@@ -46,7 +46,7 @@ public final class ExportHandlers {
             this.admin = admin;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.require(ctx)) return;
+
             String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
             String account = ctx.queryParam("accountId").orElse(ChatSessionStore.DEFAULT_ACCOUNT);
             String sessionId = ctx.queryParam("sessionId").orElse("");
@@ -90,7 +90,7 @@ public final class ExportHandlers {
             this.admin = admin;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.require(ctx)) return;
+
             String code = ctx.queryParam("code").orElse("").strip();
             if (!code.matches("\\d{6}")) {
                 ctx.sendJson(400, Map.of("error", "code 必须是 6 位 A 股代码"));
@@ -130,7 +130,7 @@ public final class ExportHandlers {
             this.admin = admin;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.require(ctx)) return;
+
             String account = ctx.queryParam("account").orElse(AccountStore.DEFAULT_ID);
             if (!DataUtils.isSafeId(account)) {
                 ctx.sendJson(400, Map.of("error", "account 非法"));
@@ -181,7 +181,7 @@ public final class ExportHandlers {
         private final AdminAuth admin;
         public BacktestExport(@Inject AdminAuth admin) { this.admin = admin; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.require(ctx)) return;
+
             Path latest = latestBacktest();
             if (latest == null) {
                 ctx.sendJson(404, Map.of("error", "没有回测结果"));

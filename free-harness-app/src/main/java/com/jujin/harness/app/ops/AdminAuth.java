@@ -49,7 +49,7 @@ public final class AdminAuth {
      * <p><b>为什么必须有这条兜底</b>：配置级联只认 {@code FREEWAY_*} 前缀的环境变量，
      * 裸 {@code HARNESS_ADMIN_TOKEN} 不在其中。只读 SymbolSource 时，
      * 按文档 {@code export HARNESS_ADMIN_TOKEN=xxx} 的人会得到 null token ——
-     * {@link #require} 退化成 no-op 放行，**看起来配了保护其实没有**（安全语义问题，不是文档问题）。
+     * {@link #requireApi} 退化成 no-op 放行，**看起来配了保护其实没有**（安全语义问题，不是文档问题）。
      */
     static String resolveToken(SymbolSource symbols) {
         String fromSymbols = symbols != null ? symbols.resolve(TOKEN_KEY, null) : null;
@@ -64,29 +64,6 @@ public final class AdminAuth {
 
     public boolean configured() {
         return token != null;
-    }
-
-    /** 端点入口：false = 已写 401，调用方直接 return。 */
-    public boolean require(HttpExchange ctx) throws Exception {
-        if (!tokenRequirementApplies(token != null, ctx.remoteAddress())) return true;
-        String header = ctx.header("Authorization", String.class).orElse("");
-        if (allowsConfiguredToken(token, header)) return true;
-        ctx.sendJson(401, Map.of(
-            "error", "admin token required",
-            "hint", "Authorization: Bearer <" + TOKEN_KEY + ">"));
-        return false;
-    }
-
-    /**
-     * 敏感写入口（如 /api/setup/llm 写密钥）：只允许 loopback，
-     * 或已配置 token 且 Bearer 匹配——不做「未配置即放行」。
-     */
-    public boolean requireStrict(HttpExchange ctx) throws Exception {
-        if (isLoopback(ctx.remoteAddress())) return true;
-        String header = ctx.header("Authorization", String.class).orElse("");
-        if (token != null && allowsConfiguredToken(token, header)) return true;
-        ctx.sendJson(403, Map.of("error", "loopback or admin token required"));
-        return false;
     }
 
     /** token 已配置时，只对非 loopback 来源生效。 */
