@@ -50,8 +50,8 @@ class FlowDriverWiringTest {
 
     @Test
     void duplicateContributorFailsFast(@TempDir Path dir) {
-        System.setProperty("harness.data.dir", dir.resolve("data").toString());
-        System.setProperty("harness.app.dir", dir.resolve("app").toString());
+        System.setProperty("harness.home", dir.resolve("data").toString());
+        System.setProperty("harness.data.dir", dir.resolve("app").toString());
         System.setProperty("freeway.db.url", "jdbc:sqlite:" + dir.resolve("m.db") + "?busy_timeout=10000");
         System.setProperty("freeway.db.username", "sa");
         System.setProperty("freeway.db.password", "");
@@ -62,8 +62,8 @@ class FlowDriverWiringTest {
             assertTrue(e.getMessage().contains("Duplicate contribution id default"),
                 "必须显式失败而不是静默覆盖: " + e.getMessage());
         } finally {
+            System.clearProperty("harness.home");
             System.clearProperty("harness.data.dir");
-            System.clearProperty("harness.app.dir");
             System.clearProperty("freeway.db.url");
             System.clearProperty("freeway.db.username");
             System.clearProperty("freeway.db.password");
@@ -73,8 +73,8 @@ class FlowDriverWiringTest {
     /** 复核收口：容器 stop → FlowExecutor 关闭（生命周期由容器拥有，非静态引用）。 */
     @Test
     void flowExecutorShutsDownWithContainer(@TempDir Path dir) {
-        System.setProperty("harness.data.dir", dir.resolve("data").toString());
-        System.setProperty("harness.app.dir", dir.resolve("app").toString());
+        System.setProperty("harness.home", dir.resolve("data").toString());
+        System.setProperty("harness.data.dir", dir.resolve("app").toString());
         System.setProperty("freeway.db.url", "jdbc:sqlite:" + dir.resolve("m.db") + "?busy_timeout=10000");
         System.setProperty("freeway.db.username", "sa");
         System.setProperty("freeway.db.password", "");
@@ -91,8 +91,8 @@ class FlowDriverWiringTest {
                 c.close();   // 幂等兜底（断言失败路径也不留活容器）
             }
         } finally {
+            System.clearProperty("harness.home");
             System.clearProperty("harness.data.dir");
-            System.clearProperty("harness.app.dir");
             System.clearProperty("freeway.db.url");
             System.clearProperty("freeway.db.username");
             System.clearProperty("freeway.db.password");

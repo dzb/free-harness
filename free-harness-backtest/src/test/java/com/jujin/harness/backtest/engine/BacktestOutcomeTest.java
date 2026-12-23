@@ -25,12 +25,12 @@ class BacktestOutcomeTest {
 
     @BeforeAll
     static void sandbox(@TempDir Path tmp) {
-        System.setProperty("harness.data.dir", tmp.toString());
+        System.setProperty("harness.home", tmp.toString());
     }
 
     @AfterAll
     static void unsandbox() {
-        System.clearProperty("harness.data.dir");
+        System.clearProperty("harness.home");
     }
 
     @Test

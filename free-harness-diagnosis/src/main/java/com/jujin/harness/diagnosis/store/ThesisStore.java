@@ -30,7 +30,7 @@ public final class ThesisStore {
     private final Path dir;
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public ThesisStore() { this(DataLayout.dataRoot().resolve("thesis")); }
+    public ThesisStore() { this(DataLayout.homeDir().resolve("thesis")); }
 
     /** 单测构造。 */
     public ThesisStore(Path dir) {

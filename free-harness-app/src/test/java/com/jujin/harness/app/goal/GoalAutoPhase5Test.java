@@ -449,14 +449,14 @@ class GoalAutoPhase5Test {
 
     @Test
     void chatFaceHas77ToolsAndGoalAuto(@TempDir Path dir) throws Exception {
-        List<String> managed = List.of("harness.data.dir", "harness.app.dir", "freeway.db.url",
+        List<String> managed = List.of("harness.home", "harness.data.dir", "freeway.db.url",
             "freeway.db.username", "freeway.db.password",
             "freeway.data.warmup.skip", "freeway.data.catchup.skip",
             "freeway.scheduler.daily.skip");
         Map<String, String> previous = new LinkedHashMap<>();
         for (String key : managed) previous.put(key, System.getProperty(key));
-        System.setProperty("harness.data.dir", dir.resolve("data").toString());
-        System.setProperty("harness.app.dir", dir.resolve("app").toString());
+        System.setProperty("harness.home", dir.resolve("data").toString());
+        System.setProperty("harness.data.dir", dir.resolve("app").toString());
         System.setProperty("freeway.db.url",
             "jdbc:sqlite:" + dir.resolve("m.db") + "?busy_timeout=10000");
         System.setProperty("freeway.db.username", "sa");

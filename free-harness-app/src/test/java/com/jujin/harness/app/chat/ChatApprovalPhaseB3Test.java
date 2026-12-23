@@ -239,7 +239,7 @@ class ChatApprovalPhaseB3Test {
     @Test
     void chatAgentApprovalSurfaceDelegatesWithoutRegression(@TempDir Path dir) throws Exception {
         List<String> managed = List.of(
-            "harness.app.dir", "harness.data.dir", "harness.config.dir",
+            "harness.data.dir", "harness.home", "harness.config.dir",
             "harness.runtime.dir", "harness.log.dir",
             "freeway.db.url", "freeway.db.username", "freeway.db.password",
             "freeway.data.firstboot.skip", "freeway.data.warmup.skip",
@@ -247,8 +247,8 @@ class ChatApprovalPhaseB3Test {
             "freeway.scheduler.daily.skip", "LLM_API_KEY");
         Map<String, String> previous = new LinkedHashMap<>();
         for (String key : managed) previous.put(key, System.getProperty(key));
-        System.setProperty("harness.app.dir", dir.resolve("app").toString());
-        System.setProperty("harness.data.dir", dir.resolve("data").toString());
+        System.setProperty("harness.data.dir", dir.resolve("app").toString());
+        System.setProperty("harness.home", dir.resolve("data").toString());
         System.setProperty("harness.config.dir", dir.resolve("config").toString());
         System.setProperty("harness.runtime.dir", dir.resolve("runtime").toString());
         System.setProperty("harness.log.dir", dir.resolve("logs").toString());

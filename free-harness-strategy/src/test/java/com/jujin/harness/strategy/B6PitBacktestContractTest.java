@@ -59,7 +59,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class B6PitBacktestContractTest {
 
     private static final List<String> SANDBOX_KEYS = List.of(
-        "harness.app.dir", "harness.data.dir", "harness.runtime.dir",
+        "harness.data.dir", "harness.home", "harness.runtime.dir",
         "harness.config.dir", "harness.log.dir", "factor.panel.enabled");
     private static final List<String> CAL_KEYS = List.of(
         "value.valuationMin", "value.classOn", "value.classDiv", "value.classCheap",
@@ -83,8 +83,8 @@ class B6PitBacktestContractTest {
     @BeforeEach
     void setUp() throws Exception {
         for (String k : concat(SANDBOX_KEYS, CAL_KEYS)) oldProps.put(k, System.getProperty(k));
-        System.setProperty("harness.app.dir", dir.resolve("app").toString());
-        System.setProperty("harness.data.dir", dir.resolve("data").toString());
+        System.setProperty("harness.data.dir", dir.resolve("app").toString());
+        System.setProperty("harness.home", dir.resolve("data").toString());
         System.setProperty("harness.runtime.dir", dir.resolve("runtime").toString());
         System.setProperty("harness.config.dir", dir.resolve("config").toString());
         System.setProperty("harness.log.dir", dir.resolve("logs").toString());

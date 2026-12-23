@@ -25,13 +25,16 @@ class SectorHeatServiceTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        System.setProperty("harness.data.dir", tmp.toString());
-        sectorDir = Files.createDirectories(DataLayout.appDataDir().resolve("cache/sectors"));
-        infoFile = DataLayout.appDataDir().resolve("cache/stock_info.jsonl");
+        System.setProperty("harness.home", tmp.toString());
+        // cacheDir 在 DATA_DIR 下（<DATA_DIR>/cache）
+        System.setProperty("harness.data.dir", tmp.resolve("data").toString());
+        sectorDir = Files.createDirectories(DataLayout.dataDir().resolve("cache/sectors"));
+        infoFile = DataLayout.dataDir().resolve("cache/stock_info.jsonl");
     }
 
     @AfterEach
     void tearDown() {
+        System.clearProperty("harness.home");
         System.clearProperty("harness.data.dir");
     }
 

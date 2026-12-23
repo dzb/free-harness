@@ -105,7 +105,7 @@ class ChatBlockModelTest {
 
     @Test
     void sessionRoundTripPreservesBlocks(@TempDir Path dir) {
-        System.setProperty("harness.data.dir", dir.toString());
+        System.setProperty("harness.home", dir.toString());
         try {
             var store = new ChatSessionStore(true);
             String sid = store.getOrCreateSession("blockUser");
@@ -123,13 +123,13 @@ class ChatBlockModelTest {
                 .anyMatch(b -> b instanceof MessageBlock.ToolResult r
                     && "get_quote".equals(r.name()) && "abc123.txt".equals(r.detailRef())));
         } finally {
-            System.clearProperty("harness.data.dir");
+            System.clearProperty("harness.home");
         }
     }
 
     @Test
     void v1FileStillLoads(@TempDir Path dir) throws Exception {
-        System.setProperty("harness.data.dir", dir.toString());
+        System.setProperty("harness.home", dir.toString());
         try {
             Path sessions = dir.resolve("sessions");
             java.nio.file.Files.createDirectories(sessions);
@@ -144,13 +144,13 @@ class ChatBlockModelTest {
             assertEquals("旧回答", msgs.get(1).content());
             assertFalse(msgs.get(1).hasBlocks(), "v1 消息无块，回放回落 content");
         } finally {
-            System.clearProperty("harness.data.dir");
+            System.clearProperty("harness.home");
         }
     }
 
     @Test
     void blockStoreRoundTripAndGuard(@TempDir Path dir) throws Exception {
-        System.setProperty("harness.data.dir", dir.toString());
+        System.setProperty("harness.home", dir.toString());
         try {
             var bs = new ChatBlockStore(dir.resolve("sessions"));
             String longDetail = "x".repeat(5000);
@@ -200,7 +200,7 @@ class ChatBlockModelTest {
             bs.deleteSession("sess_a");
             assertNull(bs.load("sess_a", ref));
         } finally {
-            System.clearProperty("harness.data.dir");
+            System.clearProperty("harness.home");
         }
     }
 }

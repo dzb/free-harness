@@ -240,7 +240,7 @@
 
 | 端点 | 作用 |
 |---|---|
-| `GET /api/boot/status` | 聚合：stage / ready / llm / watchlist 逐股 / phases / background（phases 为精简进度：status/completed/total/errorCount，不含 doneCodes 与 errors 明细）；**`layout: {appDataDir, source}`**——source ∈ `override|install|home-pool|first-run-install|first-run-home`，与启动 banner 同口径 |
+| `GET /api/boot/status` | 聚合：stage / ready / llm / watchlist 逐股 / phases / background（phases 为精简进度：status/completed/total/errorCount，不含 doneCodes 与 errors 明细）；**`layout: {homeDir, appDir, appDirSource, dataDir, dataSource, configDir, logsDir, runtimeDir}`**——appDirSource ∈ `install|dev`、dataSource ∈ `override|app-dir`，与启动 banner 同口径 |
 | `POST /api/boot/start` | 启动快速初始化（默认 10 只 / `collect.historyYears` 年；可传 codes、sinceYears） |
 | `POST /api/boot/defer` | 跳过准备页：`bootstrap.background.delaySeconds`（默认 90s）后仍未就绪则自动快速采集；期间手动 start 使本次作废 |
 | `POST /api/boot/skip-stock/{code}` | 跳过失败自选（标记降级，不阻塞进入） |
@@ -248,7 +248,7 @@
 复用：`/api/data/backfill/progress`、`/api/data/readiness`、`/api/data/stats`、`/api/scheduler/status`。
 
 **持久化**：`~/.free-harness/runtime/boot.json`（stage、mode、sinceDate、startedAt、done、跳过列表、
-appDataDir——与本次解析不一致视为首启）。
+dataDir（兼容读旧字段 appDataDir）——与本次解析不一致视为首启）。
 首启判定 = `boot.json` 不存在；已完成用户直接进主界面。
 
 ## 10. 实施拆分

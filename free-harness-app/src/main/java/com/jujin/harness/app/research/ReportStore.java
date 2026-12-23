@@ -36,7 +36,7 @@ public final class ReportStore {
     private final Path dir;
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public ReportStore() { this(DataLayout.dataRoot().resolve("outputs/reports")); }
+    public ReportStore() { this(DataLayout.homeDir().resolve("outputs/reports")); }
 
     /** 单测构造。 */
     public ReportStore(Path dir) {

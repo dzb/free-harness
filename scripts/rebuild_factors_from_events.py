@@ -34,7 +34,7 @@ for candidate in port_file_candidates():
     except OSError:
         continue
 if not PORT:
-    print('http.port 不存在（已检查 HARNESS_RUNTIME_DIR/XDG/legacy）— 先启动应用', file=sys.stderr)
+    print('http.port 不存在（~/.free-harness/runtime/http.port）— 先启动应用', file=sys.stderr)
     sys.exit(1)
 DB = str(market_db())
 SAMPLES = ('2022-01-04', '2024-01-02', '2026-09-04')

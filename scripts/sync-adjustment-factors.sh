@@ -13,17 +13,10 @@ set -euo pipefail
 
 TMP="${TMPDIR:-/tmp}"
 DUCKDB="${1:-$TMP/duckdb}"
-PORT_FILE=""
-for d in "${HARNESS_RUNTIME_DIR:-}" "${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/free-harness}" "$HOME/.free-harness/runtime" "${XDG_DATA_HOME:-$HOME/.local/share}/free-harness/runtime"; do
-  [ -n "$d" ] && [ -f "$d/http.port" ] && { PORT_FILE="$d/http.port"; break; }
-done
-PORT="$(cat "${PORT_FILE:-/nonexistent}" 2>/dev/null || true)"
+PORT_FILE="$HOME/.free-harness/runtime/http.port"
+PORT="$(cat "${PORT_FILE}" 2>/dev/null || true)"
 API="${2:-http://127.0.0.1:${PORT:-8080}}"
-CONFIG="${HARNESS_CONFIG_DIR:-}"
-if [ -z "$CONFIG" ]; then
-  if [ -d "$HOME/.free-harness" ]; then CONFIG="$HOME/.free-harness"; else CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/free-harness"; fi
-fi
-CONFIG="$CONFIG/config.json"
+CONFIG="$HOME/.free-harness/config.json"
 WORK="$TMP/adjfactors"
 
 # 1) API key（不回显）

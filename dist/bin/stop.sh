@@ -2,13 +2,14 @@
 # free-harness 停止/状态脚本
 # 用法: bin/stop.sh | bin/stop.sh status
 set -euo pipefail
-# 与 start.sh / free.sh / DataLayout 同一口径：显式 > legacy > XDG
+APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+# 与 start.sh / free.sh / DataLayout 同一口径：DATA_DIR = HARNESS_DATA_DIR（显式）> <APP_DIR>/data；
+# DATA_DIR 环境变量为旧调用方兼容别名；HOME 固定 ~/.free-harness（runtime 在它下面）
 if [ -n "${HARNESS_DATA_DIR:-}" ]; then DATA_DIR="$HARNESS_DATA_DIR"
 elif [ -n "${DATA_DIR:-}" ]; then DATA_DIR="$DATA_DIR"
-elif [ -d "$HOME/.free-harness" ]; then DATA_DIR="$HOME/.free-harness"
-else DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/free-harness"; fi
-RUNTIME_DIR="${HARNESS_RUNTIME_DIR:-${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/free-harness}}"
-RUNTIME_DIR="${RUNTIME_DIR:-$DATA_DIR/runtime}"
+else DATA_DIR="$APP_DIR/data"; fi
+HOME_DIR="$HOME/.free-harness"
+RUNTIME_DIR="$HOME_DIR/runtime"
 PID_FILE="$RUNTIME_DIR/app.pid"
 PORT_FILE="$RUNTIME_DIR/http.port"
 

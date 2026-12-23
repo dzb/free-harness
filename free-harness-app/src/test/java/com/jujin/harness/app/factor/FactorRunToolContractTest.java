@@ -156,7 +156,7 @@ class FactorRunToolContractTest {
     void chatFaceHas89ToolsIncludingFactorRun() throws Exception {
         var dir = java.nio.file.Files.createTempDirectory("e2-face");
         var previous = new java.util.LinkedHashMap<String, String>();
-        for (String key : List.of("harness.app.dir", "harness.data.dir", "harness.config.dir",
+        for (String key : List.of("harness.data.dir", "harness.home", "harness.config.dir",
             "harness.runtime.dir", "harness.log.dir", "freeway.db.url",
             "freeway.db.username", "freeway.db.password", "freeway.data.firstboot.skip",
             "freeway.data.warmup.skip", "freeway.data.catchup.skip",
@@ -167,8 +167,8 @@ class FactorRunToolContractTest {
         com.jujin.harness.market.store.db.AppDatabases dbs = null;
         com.jujin.harness.market.store.AccountStore accounts = null;
         try {
-            System.setProperty("harness.app.dir", dir.resolve("app").toString());
-            System.setProperty("harness.data.dir", dir.resolve("data").toString());
+            System.setProperty("harness.data.dir", dir.resolve("app").toString());
+            System.setProperty("harness.home", dir.resolve("data").toString());
             System.setProperty("harness.config.dir", dir.resolve("config").toString());
             System.setProperty("harness.runtime.dir", dir.resolve("runtime").toString());
             System.setProperty("harness.log.dir", dir.resolve("logs").toString());

@@ -37,6 +37,11 @@ public final class AgentApp {
     public static AppRuntime start(String[] args, boolean http) throws Exception {
         var dl = DataLayout.class;
 
+        // ── 目录布局收编（幂等，必须先于下面依赖 HOME/DATA_DIR 路径的迁移）──
+        // ① 旧 HARNESS_DATA_DIR 语义（旧用户根）拆成 HOME + DATA_DIR
+        // ② 旧 XDG 布局 → HOME（仅 HOME 为空时） ③ 旧 HOME 数据池 → DATA_DIR
+        com.jujin.harness.kernel.LayoutMigration.run();
+
         // ── 存量迁移（freeway.db → harness.db → 拆库 → registry 吸收）──
         // 注意顺序：目录迁移必须先于 initDataDirs（否则新目录先建出来，migrateDir
         // 的"目标不存在"守卫永不触发，旧数据搬不过去）
@@ -114,24 +119,19 @@ public final class AgentApp {
         }
         // freeway 2.0.0 agentic API：运行时描述交付（F2 AgentView / 编码 agent 观测面）
         app.get(RuntimeInfoService.class).attachRuntime(app);
-        // 易失（重启即失效）：有 XDG_RUNTIME_DIR 时落 tmpfs，见 DataLayout.ephemeralDir()
-        java.nio.file.Path portFile = DataLayout.ephemeralDir().resolve("http.port");
+        // 易失（重启即失效）：落 HOME/runtime（DataLayout.runtimeDir()）
+        java.nio.file.Path portFile = DataLayout.runtimeDir().resolve("http.port");
         Files.createDirectories(portFile.getParent());
         Files.writeString(portFile, String.valueOf(port));
 
         System.out.println("Freeway Harness started on http://localhost:" + port);
-        // 用户级三目录（data/config/logs）确保存在；布局模式一次定死（legacy 老用户 / xdg 新装）
+        // HOME（~/.free-harness，固定）及其 logs/runtime 确保存在，并校验 DATA_DIR 可写
         DataLayout.ensureLayoutDirs();
         System.out.println("  数据布局: " + layoutBanner());
-        // legacy 下若 XDG 目录里有另一份 config.json（#82 期间可能被引导过去）→ 只告警，不搬迁
-        String configShadow = DataLayout.configShadowWarning();
-        if (configShadow != null) {
-            org.slf4j.LoggerFactory.getLogger(AgentApp.class).warn(configShadow);
-        }
-        // 数据路径一次定死 — 打印来源便于确认落点（override / install / home-pool / 首启两支）
-        System.out.println("  data: app=" + DataLayout.appDataDir()
-            + " | user=" + DataLayout.dataRoot()
-            + " | source=" + DataLayout.appDataDirSource());
+        // 数据路径一次定死 — 打印来源便于确认落点（HOME 固定 / APP_DIR 探测 / DATA_DIR 可配）
+        System.out.println("  data: home=" + DataLayout.homeDir()
+            + " | app=" + DataLayout.appDir() + " (" + DataLayout.appDirSource() + ")"
+            + " | data=" + DataLayout.dataDir() + " (" + DataLayout.dataDirSource() + ")");
         var llmKey = app.get(SymbolSource.class).resolve("LLM_API_KEY", null);
         System.out.println("  LLM: " +
             (llmKey != null && !llmKey.isBlank() ? "enabled" : "disabled"));
@@ -167,12 +167,14 @@ public final class AgentApp {
      * </pre>
      */
     private static void initDataDirs() {
-        // app 级（机器共享）
-        mk(DataLayout.appDataDir());
+        // 先走启动自检：HOME/logs/runtime 创建 + DATA_DIR 可写校验（不可写给出 HARNESS_DATA_DIR 出路）
+        DataLayout.ensureLayoutDirs();
+        // DATA_DIR（市场类数据：market.db / experiments.db / memory / cache / analytics）
+        mk(DataLayout.dataDir());
         mk(DataLayout.cacheDir());
         mk(DataLayout.memoryDir());
-        // 用户级
-        mk(DataLayout.dataRoot());
+        // HOME（用户级：~/.free-harness）
+        mk(DataLayout.homeDir());
         mk(DataLayout.runtimeDir());
         mk(DataLayout.logsDir());
         mk(DataLayout.outputsDir());
@@ -220,7 +222,7 @@ public final class AgentApp {
 
     /** layout 迁移 — 旧路径 → 新 DataLayout 路径（幂等）。 */
     private static void migrateLayout() {
-        var root = DataLayout.dataRoot();
+        var root = DataLayout.homeDir();
         boolean moved = false;
         moved |= DataLayout.migrateFile(
             root.resolve("store/sqlite/market.db"), DataLayout.marketDb());
@@ -256,16 +258,13 @@ public final class AgentApp {
     }
 
     /**
-     * 启动 banner 的布局口径：老用户一行说明"检测到 ~/.free-harness，沿用旧布局"，
-     * 新装列出三个 XDG 落点。运维据此确认没有被"被动存在的 XDG 变量"搬走。
+     * 启动 banner 的布局口径：HOME 固定 ~/.free-harness；APP_DIR 探测（安装根 / 仓库主根）；
+     * DATA_DIR = HARNESS_DATA_DIR 或 &lt;APP_DIR&gt;/data。运维据此确认落点。
      */
     private static String layoutBanner() {
-        if (DataLayout.layoutMode() == DataLayout.LayoutMode.LEGACY) {
-            return "legacy（检测到 " + DataLayout.dataRoot() + "，沿用旧布局）";
-        }
-        return "xdg（新装，data=" + DataLayout.dataRoot()
-            + " config=" + DataLayout.configDir()
-            + " state=" + DataLayout.logsDir() + "）";
+        return "HOME=" + DataLayout.homeDir()
+            + " | APP_DIR=" + DataLayout.appDir() + " (" + DataLayout.appDirSource() + ")"
+            + " | DATA_DIR=" + DataLayout.dataDir() + " (" + DataLayout.dataDirSource() + ")";
     }
 
 

@@ -34,7 +34,7 @@ class DuckDbAnalyticsReaderTest {
     @TempDir
     Path dir;
 
-    private final String[] keys = {"harness.app.dir", "harness.data.dir", "harness.runtime.dir",
+    private final String[] keys = {"harness.data.dir", "harness.home", "harness.runtime.dir",
         "harness.config.dir", "harness.log.dir",
         DuckDbAnalyticsReader.ENABLED_PROP, DuckDbAnalyticsReader.DIR_PROP};
 
@@ -231,8 +231,8 @@ class DuckDbAnalyticsReaderTest {
     }
 
     private void applyProps(Path app, String enabled) {
-        System.setProperty("harness.app.dir", app.toString());
-        System.setProperty("harness.data.dir", dir.resolve("data").toString());
+        System.setProperty("harness.data.dir", app.toString());
+        System.setProperty("harness.home", dir.resolve("data").toString());
         System.setProperty("harness.runtime.dir", dir.resolve("runtime").toString());
         System.setProperty("harness.config.dir", dir.resolve("config").toString());
         System.setProperty("harness.log.dir", dir.resolve("logs").toString());

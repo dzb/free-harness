@@ -93,8 +93,8 @@ class ResearchParquetReadTest(unittest.TestCase):
                     f.write(json.dumps({"c": code, "f": fac, "lq": True, "st": False,
                                         "bse": False}) + "\n")
 
-        env = {**os.environ, "HARNESS_APP_DIR": str(self.app),
-               "HARNESS_DATA_DIR": str(self.app)}
+        env = {**os.environ, "HARNESS_DATA_DIR": str(self.app),
+               "HARNESS_HOME": str(self.app)}
         proc = subprocess.run(
             [sys.executable, str(SCRIPTS / "analytics_export.py"),
              "--db", str(db), "--out", str(self.app / "analytics" / "v1"),
@@ -120,8 +120,8 @@ class ResearchParquetReadTest(unittest.TestCase):
         self.scores = scores
 
     def run_script(self, name, *args):
-        env = {**os.environ, "HARNESS_APP_DIR": str(self.app),
-               "HARNESS_DATA_DIR": str(self.app)}
+        env = {**os.environ, "HARNESS_DATA_DIR": str(self.app),
+               "HARNESS_HOME": str(self.app)}
         return subprocess.run(
             [sys.executable, str(SCRIPTS / name), *args],
             env=env, capture_output=True, text=True)
@@ -173,11 +173,11 @@ class ResearchParquetReadTest(unittest.TestCase):
 
     def test_stale_source_fingerprint_falls_back_to_old_source(self):
         import analytics_read
-        old_app = os.environ.get("HARNESS_APP_DIR")
-        old_data = os.environ.get("HARNESS_DATA_DIR")
+        old_app = os.environ.get("HARNESS_DATA_DIR")
+        old_data = os.environ.get("HARNESS_HOME")
         try:
-            os.environ["HARNESS_APP_DIR"] = str(self.app)
             os.environ["HARNESS_DATA_DIR"] = str(self.app)
+            os.environ["HARNESS_HOME"] = str(self.app)
             analytics_read.reset_cache()
             # setUp 已删除 market.db：无法计算源指纹 → 视为可验证性不足但保持可用
             self.assertTrue(analytics_read.load_bars(self.start, self.end))
@@ -206,23 +206,23 @@ class ResearchParquetReadTest(unittest.TestCase):
                             "源库缺失（无法比对）时保持可用")
         finally:
             if old_app is None:
-                os.environ.pop("HARNESS_APP_DIR", None)
-            else:
-                os.environ["HARNESS_APP_DIR"] = old_app
-            if old_data is None:
                 os.environ.pop("HARNESS_DATA_DIR", None)
             else:
-                os.environ["HARNESS_DATA_DIR"] = old_data
+                os.environ["HARNESS_DATA_DIR"] = old_app
+            if old_data is None:
+                os.environ.pop("HARNESS_HOME", None)
+            else:
+                os.environ["HARNESS_HOME"] = old_data
             analytics_read.reset_cache()
 
 
     def test_corrupt_manifest_or_parquet_invalidates_dataset_for_readers(self):
         import analytics_read
-        old_app = os.environ.get("HARNESS_APP_DIR")
-        old_data = os.environ.get("HARNESS_DATA_DIR")
+        old_app = os.environ.get("HARNESS_DATA_DIR")
+        old_data = os.environ.get("HARNESS_HOME")
         try:
-            os.environ["HARNESS_APP_DIR"] = str(self.app)
             os.environ["HARNESS_DATA_DIR"] = str(self.app)
+            os.environ["HARNESS_HOME"] = str(self.app)
             analytics_read.reset_cache()
             bars = analytics_read.load_bars(self.start, self.end)
             self.assertTrue(bars, "合法 manifest 应可读取 Parquet")
@@ -253,23 +253,23 @@ class ResearchParquetReadTest(unittest.TestCase):
             self.assertFalse(analytics_read.dataset_available("kline_daily"))
         finally:
             if old_app is None:
-                os.environ.pop("HARNESS_APP_DIR", None)
-            else:
-                os.environ["HARNESS_APP_DIR"] = old_app
-            if old_data is None:
                 os.environ.pop("HARNESS_DATA_DIR", None)
             else:
-                os.environ["HARNESS_DATA_DIR"] = old_data
+                os.environ["HARNESS_DATA_DIR"] = old_app
+            if old_data is None:
+                os.environ.pop("HARNESS_HOME", None)
+            else:
+                os.environ["HARNESS_HOME"] = old_data
             analytics_read.reset_cache()
 
     def test_daily_rows_reads_parquet_for_distribution_validation(self):
         import analytics_read
-        old_app = os.environ.get("HARNESS_APP_DIR")
-        old_data = os.environ.get("HARNESS_DATA_DIR")
+        old_app = os.environ.get("HARNESS_DATA_DIR")
+        old_data = os.environ.get("HARNESS_HOME")
         old_ana = os.environ.get("HARNESS_ANALYTICS_DIR")
         try:
-            os.environ["HARNESS_APP_DIR"] = str(self.app)
             os.environ["HARNESS_DATA_DIR"] = str(self.app)
+            os.environ["HARNESS_HOME"] = str(self.app)
             os.environ["HARNESS_ANALYTICS_DIR"] = str(self.app / "analytics" / "v1")
             analytics_read.reset_cache()
             rows = analytics_read.daily_rows(self.start, self.end)
@@ -282,13 +282,13 @@ class ResearchParquetReadTest(unittest.TestCase):
             self.assertEqual(set(self.codes), codes)
         finally:
             if old_app is None:
-                os.environ.pop("HARNESS_APP_DIR", None)
-            else:
-                os.environ["HARNESS_APP_DIR"] = old_app
-            if old_data is None:
                 os.environ.pop("HARNESS_DATA_DIR", None)
             else:
-                os.environ["HARNESS_DATA_DIR"] = old_data
+                os.environ["HARNESS_DATA_DIR"] = old_app
+            if old_data is None:
+                os.environ.pop("HARNESS_HOME", None)
+            else:
+                os.environ["HARNESS_HOME"] = old_data
             if old_ana is None:
                 os.environ.pop("HARNESS_ANALYTICS_DIR", None)
             else:

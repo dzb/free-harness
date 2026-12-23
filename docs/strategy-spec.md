@@ -27,7 +27,7 @@ baseStrategy/strategyParams 白名单与标量类型）。无 `profileId` 时 `p
 
 ## 存储（E8 版本化）
 
-- `strategies/{id}/v{version}.json`（`DataLayout.strategiesDir()`：`dataRoot()/strategies`），0600 原子写
+- `strategies/{id}/v{version}.json`（`DataLayout.strategiesDir()`：`~/.free-harness/strategies`），0600 原子写
   （`AtomicWrite.writePrivate` 写 pretty JSON）；旧 `strategies/{id}.json` 兼容只读视为 v1/PUBLISHED；
   并发版本分配/发布由 `.locks/{id}.lock` + 原子占位协调。
 - tombstone 落 `strategies/tombstones.jsonl`；生命周期审计落同级 `audit/strategies.jsonl`；

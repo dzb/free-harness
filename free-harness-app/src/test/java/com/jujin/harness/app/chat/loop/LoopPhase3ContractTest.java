@@ -97,8 +97,8 @@ class LoopPhase3ContractTest {
 
     @Test
     void persistFalseWritesNothing(@TempDir Path dir) {
-        String previous = System.getProperty("harness.data.dir");
-        System.setProperty("harness.data.dir", dir.toString());
+        String previous = System.getProperty("harness.home");
+        System.setProperty("harness.home", dir.toString());
         try {
             var memory = new LoopTaskStore(false);
             assertTrue(memory.create(task("s1", "a", 1)).ok());
@@ -112,8 +112,8 @@ class LoopPhase3ContractTest {
             assertTrue(Files.exists(dir.resolve("sessions").resolve("loops").resolve("s2.json")),
                 "persist=true 应落到 <data>/sessions/loops");
         } finally {
-            if (previous == null) System.clearProperty("harness.data.dir");
-            else System.setProperty("harness.data.dir", previous);
+            if (previous == null) System.clearProperty("harness.home");
+            else System.setProperty("harness.home", previous);
         }
     }
 
@@ -600,7 +600,7 @@ class LoopPhase3ContractTest {
     @Test
     void containerStopTerminatesLoopTickThread(@TempDir Path dir) throws Exception {
         List<String> managed = List.of(
-            "harness.app.dir", "harness.data.dir", "harness.config.dir",
+            "harness.data.dir", "harness.home", "harness.config.dir",
             "harness.runtime.dir", "harness.log.dir",
             "freeway.db.url", "freeway.db.username", "freeway.db.password",
             "freeway.data.firstboot.skip", "freeway.data.warmup.skip",
@@ -609,8 +609,8 @@ class LoopPhase3ContractTest {
         Map<String, String> previous = new LinkedHashMap<>();
         for (String key : managed) previous.put(key, System.getProperty(key));
 
-        System.setProperty("harness.app.dir", dir.resolve("app").toString());
-        System.setProperty("harness.data.dir", dir.resolve("data").toString());
+        System.setProperty("harness.data.dir", dir.resolve("app").toString());
+        System.setProperty("harness.home", dir.resolve("data").toString());
         System.setProperty("harness.config.dir", dir.resolve("config").toString());
         System.setProperty("harness.runtime.dir", dir.resolve("runtime").toString());
         System.setProperty("harness.log.dir", dir.resolve("logs").toString());

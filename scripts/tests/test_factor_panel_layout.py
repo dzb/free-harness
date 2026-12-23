@@ -15,7 +15,7 @@ from harness_layout import FACTOR_PANEL_VERSION, factor_panel_dir
 class FactorPanelLayoutTest(unittest.TestCase):
     def test_default_requires_current_formula_and_data_revision(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(
-            os.environ, {"HARNESS_DATA_DIR_PROP": directory}
+            os.environ, {"HARNESS_HOME": directory}
         ):
             root = Path(directory)
             base = root / "outputs" / "factor-panel"

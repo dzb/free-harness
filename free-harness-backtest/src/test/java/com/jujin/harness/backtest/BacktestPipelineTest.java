@@ -28,12 +28,12 @@ class BacktestPipelineTest {
      */
     @org.junit.jupiter.api.BeforeAll
     static void sandbox(@org.junit.jupiter.api.io.TempDir Path tmp) {
-        System.setProperty("harness.data.dir", tmp.toString());
+        System.setProperty("harness.home", tmp.toString());
     }
 
     @org.junit.jupiter.api.AfterAll
     static void unsandbox() {
-        System.clearProperty("harness.data.dir");
+        System.clearProperty("harness.home");
     }
 
     @Test

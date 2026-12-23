@@ -52,7 +52,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class B6FinalP1AppRegressionTest {
 
     private static final List<String> KEYS = List.of(
-        "harness.app.dir", "harness.data.dir", "harness.runtime.dir",
+        "harness.data.dir", "harness.home", "harness.runtime.dir",
         "harness.config.dir", "harness.log.dir", "factor.panel.enabled");
 
     @TempDir
@@ -70,8 +70,8 @@ class B6FinalP1AppRegressionTest {
     @BeforeEach
     void setUp() throws Exception {
         for (String k : KEYS) oldProps.put(k, System.getProperty(k));
-        System.setProperty("harness.app.dir", dir.resolve("app").toString());
-        System.setProperty("harness.data.dir", dir.resolve("data").toString());
+        System.setProperty("harness.data.dir", dir.resolve("app").toString());
+        System.setProperty("harness.home", dir.resolve("data").toString());
         System.setProperty("harness.runtime.dir", dir.resolve("runtime").toString());
         System.setProperty("harness.config.dir", dir.resolve("config").toString());
         System.setProperty("harness.log.dir", dir.resolve("logs").toString());

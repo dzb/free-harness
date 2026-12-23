@@ -38,10 +38,8 @@ cp -r "$TEMP_DIR/free-harness/bin" "$INSTALL_DIR/bin"
 cp "$TEMP_DIR/free-harness/config.example.json" "$INSTALL_DIR/config.example.json" 2>/dev/null || true
 chmod +x "$INSTALL_DIR/bin/"*.sh
 
-# 首次安装：生成配置骨架（配置目录与 DataLayout.configDir() 同口径，避免新装误触 legacy）
-if [ -n "${HARNESS_CONFIG_DIR:-}" ]; then CONFIG_DIR="$HARNESS_CONFIG_DIR"
-elif [ -n "${HARNESS_DATA_DIR:-}" ] || [ -d "$HOME/.free-harness" ]; then CONFIG_DIR="${HARNESS_DATA_DIR:-$HOME/.free-harness}"
-else CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/free-harness"; fi
+# 首次安装：生成配置骨架（配置目录固定 ~/.free-harness，与 DataLayout.configDir() 同口径）
+CONFIG_DIR="$HOME/.free-harness"
 CONFIG="$CONFIG_DIR/config.json"
 if [ ! -f "$CONFIG" ]; then
   mkdir -p "$CONFIG_DIR"
@@ -64,4 +62,4 @@ echo "  启动:   $INSTALL_DIR/bin/start.sh"
 echo "  状态:   $INSTALL_DIR/bin/stop.sh status"
 echo "  停止:   $INSTALL_DIR/bin/stop.sh"
 echo "  TUI:    $INSTALL_DIR/bin/free.sh"
-echo "  前端:   启动后访问 http://localhost:<port>（端口见运行日志/ runtime/http.port 或 XDG_RUNTIME_DIR/free-harness/http.port）"
+echo "  前端:   启动后访问 http://localhost:<port>（端口见 ~/.free-harness/runtime/http.port）"

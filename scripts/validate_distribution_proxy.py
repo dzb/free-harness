@@ -49,7 +49,7 @@ from datetime import datetime, date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from harness_layout import data_root, market_db, outputs_dir  # noqa: E402
+from harness_layout import data_root, market_db, outputs_dir, runtime_dir  # noqa: E402
 import analytics_read  # noqa: E402
 
 UPPER_SHADOW_RATIO = 0.60   # DistributionDayDetector.UPPER_SHADOW_RATIO
@@ -179,14 +179,12 @@ def intraday_shape(bars):
 # ── 分钟数据补齐 ────────────────────────────────────────────────────
 
 def http_port():
-    for p in (data_root() / "runtime" / "http.port",
-              Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
-              / "free-harness" / "http.port"):
-        if p.is_file():
-            try:
-                return int(p.read_text().strip())
-            except Exception:  # noqa: BLE001
-                continue
+    p = runtime_dir() / "http.port"
+    if p.is_file():
+        try:
+            return int(p.read_text().strip())
+        except Exception:  # noqa: BLE001
+            pass
     return None
 
 

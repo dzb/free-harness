@@ -27,11 +27,11 @@ class ChatAttachmentsTest {
 
     @AfterEach
     void clearSandbox() {
-        System.clearProperty("harness.data.dir");
+        System.clearProperty("harness.home");
     }
 
     private ChatAttachments store() {
-        System.setProperty("harness.data.dir", dir.toString());
+        System.setProperty("harness.home", dir.toString());
         return new ChatAttachments(dir.resolve("sessions"));
     }
 

@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * （缺失 binding / 端口 / 数据目录错误）只能靠人工 smoke 发现。本测试在 CI 里
  * 拉起与 {@code AgentApp.main} 相同的 14 个模块组合（不含 BootModule）：
  * <ul>
- *   <li>沙箱数据目录（harness.data.dir / harness.app.dir → @TempDir）；</li>
+ *   <li>沙箱数据目录（harness.home / harness.data.dir → @TempDir）；</li>
  *   <li>禁网：firstboot.skip / warmup.skip / catchup.skip / universe.autoseed=false，
  *       并预置 stocks.jsonl 缓存（StockInfoIndex 读缓存不触网）；</li>
  *   <li>端口 0（随机）；断言端口 &gt; 0 且 /healthz 200；</li>
@@ -38,7 +38,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class AgentAppSmokeTest {
 
     private static final java.util.List<String> MANAGED_PROPS = java.util.List.of(
-        "harness.app.dir", "harness.data.dir", "harness.config.dir",
+        "harness.data.dir", "harness.home", "harness.config.dir",
         "harness.runtime.dir", "harness.log.dir",
         "freeway.db.url", "freeway.db.username", "freeway.db.password",
         "freeway.http.server.port",
@@ -539,11 +539,9 @@ class AgentAppSmokeTest {
                 fail(key + " 环境变量会击穿 smoke 沙箱；请用 `env -u " + key + " jeno test` 运行");
             }
         }
-        System.setProperty("harness.app.dir", dir.resolve("app").toString());
-        System.setProperty("harness.data.dir", dir.resolve("data").toString());
-        System.setProperty("harness.config.dir", dir.resolve("config").toString());
-        System.setProperty("harness.runtime.dir", dir.resolve("runtime").toString());
-        System.setProperty("harness.log.dir", dir.resolve("logs").toString());
+        // 布局沙箱：harness.data.dir → DATA_DIR（市场类数据）；harness.home → HOME（用户级）
+        System.setProperty("harness.data.dir", dir.resolve("app").toString());
+        System.setProperty("harness.home", dir.resolve("data").toString());
         // freeway.db.* 不设 sysprop——由 AppConfigLoader 的 AppDefaultsProvider tier
         // 兜底（F2 端到端验证：完整 composition 下默认值 provider 生效且零 sysprop 泄漏）。
         // 禁网开关（值等于生产语义：跳过自举采集，不改变装配）
@@ -557,15 +555,14 @@ class AgentAppSmokeTest {
         // 让 regenerate 的成功路径可达；测试不会真正发起 LLM 请求。
         System.setProperty("LLM_API_KEY", "sk-test");
 
-        // 镜像 AgentApp.initDataDirs 的最小前置：app 级数据目录先建出来
-        // （DataLayout.applyDataDir 把 harness.app.dir 原样作为 appDataDir）
+        // 镜像 AgentApp.initDataDirs 的最小前置：DATA_DIR（harness.data.dir 原样作目录本体）与 HOME 先建出来
         Files.createDirectories(dir.resolve("app"));
         Files.createDirectories(dir.resolve("data"));
 
         // 预置股票索引缓存 → 直接使用读取侧 DataLayout.cacheDir()，避免路径漂移触网
         Path cacheDir = com.jujin.harness.kernel.DataLayout.cacheDir();
         assertEquals(dir.resolve("app").resolve("cache"), cacheDir,
-            "cacheDir 必须使用 app 级覆盖并落在 @TempDir 沙箱");
+            "cacheDir 必须落在 DATA_DIR（harness.data.dir）沙箱下");
         Files.createDirectories(cacheDir);
         Files.writeString(cacheDir.resolve("stocks.jsonl"),
             "{\"code\":\"600519\",\"name\":\"贵州茅台\",\"market\":\"CN\","

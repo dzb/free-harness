@@ -23,7 +23,7 @@ public final class UpstreamCourtesy {
         String port = null;
         try {
             // 与后端同一套易失目录解析（XDG_RUNTIME_DIR 存在时 port 在 tmpfs）
-            Path f = com.jujin.harness.kernel.DataLayout.ephemeralDir().resolve("http.port");
+            Path f = com.jujin.harness.kernel.DataLayout.runtimeDir().resolve("http.port");
             if (!Files.exists(f)) return;
             port = Files.readString(f).trim();
             if (port.isEmpty() || !port.chars().allMatch(Character::isDigit)) return;

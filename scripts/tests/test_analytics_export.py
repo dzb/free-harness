@@ -113,7 +113,7 @@ class AnalyticsExportTest(unittest.TestCase):
 
     def run_export(self, *args):
         args = (*args, "--outputs", str(self.root / "outputs"))
-        env = {**os.environ, "HARNESS_APP_DIR": str(self.app)}
+        env = {**os.environ, "HARNESS_DATA_DIR": str(self.app)}
         return subprocess.run(
             [sys.executable, str(SCRIPTS / "analytics_export.py"), *args],
             env=env, capture_output=True, text=True)
@@ -243,7 +243,7 @@ class AnalyticsExportTest(unittest.TestCase):
         con.close()
 
         out = self.root / "period_out"
-        env = {**os.environ, "HARNESS_APP_DIR": str(self.app)}
+        env = {**os.environ, "HARNESS_DATA_DIR": str(self.app)}
         proc = subprocess.run(
             [sys.executable, str(SCRIPTS / "analytics_export.py"), "--db", str(db),
              "--out", str(out), "--datasets", "kline_weekly,kline_monthly"],
@@ -472,8 +472,8 @@ class AnalyticsExportTest(unittest.TestCase):
         sc_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
         out = self.root / "analytics_out"
-        env = {**os.environ, "HARNESS_APP_DIR": str(self.app),
-               "HARNESS_DATA_DIR": str(self.root),
+        env = {**os.environ, "HARNESS_DATA_DIR": str(self.app),
+               "HARNESS_HOME": str(self.root),
                "HARNESS_ANALYTICS_DIR": str(out)}
         proc = subprocess.run(
             [sys.executable, str(SCRIPTS / "analytics_export.py"),
@@ -498,12 +498,12 @@ class AnalyticsExportTest(unittest.TestCase):
         self.assertEqual({"aigu2": ["ROE"]}, json.loads(row[3]))
         self.assertEqual({"aigu2": {"ROE": 0.2}}, json.loads(row[4]))
 
-        old_app = os.environ.get("HARNESS_APP_DIR")
-        old_data = os.environ.get("HARNESS_DATA_DIR")
+        old_app = os.environ.get("HARNESS_DATA_DIR")
+        old_data = os.environ.get("HARNESS_HOME")
         old_ana = os.environ.get("HARNESS_ANALYTICS_DIR")
         try:
-            os.environ["HARNESS_APP_DIR"] = str(self.app)
-            os.environ["HARNESS_DATA_DIR"] = str(self.root)
+            os.environ["HARNESS_DATA_DIR"] = str(self.app)
+            os.environ["HARNESS_HOME"] = str(self.root)
             os.environ["HARNESS_ANALYTICS_DIR"] = str(out)
             analytics_read.reset_cache()
             self.assertTrue(analytics_read.dataset_available("factor_panel"))
@@ -524,13 +524,13 @@ class AnalyticsExportTest(unittest.TestCase):
                              "score_cache 输出清单变化应判定 stale")
         finally:
             if old_app is None:
-                os.environ.pop("HARNESS_APP_DIR", None)
-            else:
-                os.environ["HARNESS_APP_DIR"] = old_app
-            if old_data is None:
                 os.environ.pop("HARNESS_DATA_DIR", None)
             else:
-                os.environ["HARNESS_DATA_DIR"] = old_data
+                os.environ["HARNESS_DATA_DIR"] = old_app
+            if old_data is None:
+                os.environ.pop("HARNESS_HOME", None)
+            else:
+                os.environ["HARNESS_HOME"] = old_data
             if old_ana is None:
                 os.environ.pop("HARNESS_ANALYTICS_DIR", None)
             else:
@@ -548,8 +548,8 @@ class AnalyticsExportTest(unittest.TestCase):
             json.dumps({"600519": 1.5, "000001": 2.0}) + "\n", encoding="utf-8")
 
         out = self.root / "analytics_custom"
-        env = {**os.environ, "HARNESS_APP_DIR": str(self.app),
-               "HARNESS_DATA_DIR": str(self.root),
+        env = {**os.environ, "HARNESS_DATA_DIR": str(self.app),
+               "HARNESS_HOME": str(self.root),
                "HARNESS_ANALYTICS_DIR": str(out)}
         proc = subprocess.run(
             [sys.executable, str(SCRIPTS / "analytics_export.py"),
@@ -583,12 +583,12 @@ class AnalyticsExportTest(unittest.TestCase):
         self.assertEqual(p2.returncode, 0, p2.stderr)
         self.assertIn("skip custom_factor_panel: unchanged", p2.stdout)
 
-        old_app = os.environ.get("HARNESS_APP_DIR")
-        old_data = os.environ.get("HARNESS_DATA_DIR")
+        old_app = os.environ.get("HARNESS_DATA_DIR")
+        old_data = os.environ.get("HARNESS_HOME")
         old_ana = os.environ.get("HARNESS_ANALYTICS_DIR")
         try:
-            os.environ["HARNESS_APP_DIR"] = str(self.app)
-            os.environ["HARNESS_DATA_DIR"] = str(self.root)
+            os.environ["HARNESS_DATA_DIR"] = str(self.app)
+            os.environ["HARNESS_HOME"] = str(self.root)
             os.environ["HARNESS_ANALYTICS_DIR"] = str(out)
             analytics_read.reset_cache()
             self.assertTrue(analytics_read.dataset_available("custom_factor_panel"))
@@ -599,13 +599,13 @@ class AnalyticsExportTest(unittest.TestCase):
                              "custom_factor_panel 输出清单变化应 stale")
         finally:
             if old_app is None:
-                os.environ.pop("HARNESS_APP_DIR", None)
-            else:
-                os.environ["HARNESS_APP_DIR"] = old_app
-            if old_data is None:
                 os.environ.pop("HARNESS_DATA_DIR", None)
             else:
-                os.environ["HARNESS_DATA_DIR"] = old_data
+                os.environ["HARNESS_DATA_DIR"] = old_app
+            if old_data is None:
+                os.environ.pop("HARNESS_HOME", None)
+            else:
+                os.environ["HARNESS_HOME"] = old_data
             if old_ana is None:
                 os.environ.pop("HARNESS_ANALYTICS_DIR", None)
             else:
@@ -625,8 +625,8 @@ class AnalyticsExportTest(unittest.TestCase):
                                 "c": 10.2, "v": 200}) + "\n")
 
         out = self.root / "analytics_minute"
-        env = {**os.environ, "HARNESS_APP_DIR": str(self.app),
-               "HARNESS_DATA_DIR": str(self.root),
+        env = {**os.environ, "HARNESS_DATA_DIR": str(self.app),
+               "HARNESS_HOME": str(self.root),
                "HARNESS_ANALYTICS_DIR": str(out)}
         proc = subprocess.run(
             [sys.executable, str(SCRIPTS / "analytics_export.py"),
@@ -653,12 +653,12 @@ class AnalyticsExportTest(unittest.TestCase):
         self.assertEqual(200, int(rows[1][6]))
         self.assertAlmostEqual(0.0, float(rows[1][7]))
 
-        old_app = os.environ.get("HARNESS_APP_DIR")
-        old_data = os.environ.get("HARNESS_DATA_DIR")
+        old_app = os.environ.get("HARNESS_DATA_DIR")
+        old_data = os.environ.get("HARNESS_HOME")
         old_ana = os.environ.get("HARNESS_ANALYTICS_DIR")
         try:
-            os.environ["HARNESS_APP_DIR"] = str(self.app)
-            os.environ["HARNESS_DATA_DIR"] = str(self.root)
+            os.environ["HARNESS_DATA_DIR"] = str(self.app)
+            os.environ["HARNESS_HOME"] = str(self.root)
             os.environ["HARNESS_ANALYTICS_DIR"] = str(out)
             analytics_read.reset_cache()
             self.assertTrue(analytics_read.dataset_available("minute_bars"))
@@ -670,13 +670,13 @@ class AnalyticsExportTest(unittest.TestCase):
                              "minute_bars 输出清单变化应 stale")
         finally:
             if old_app is None:
-                os.environ.pop("HARNESS_APP_DIR", None)
-            else:
-                os.environ["HARNESS_APP_DIR"] = old_app
-            if old_data is None:
                 os.environ.pop("HARNESS_DATA_DIR", None)
             else:
-                os.environ["HARNESS_DATA_DIR"] = old_data
+                os.environ["HARNESS_DATA_DIR"] = old_app
+            if old_data is None:
+                os.environ.pop("HARNESS_HOME", None)
+            else:
+                os.environ["HARNESS_HOME"] = old_data
             if old_ana is None:
                 os.environ.pop("HARNESS_ANALYTICS_DIR", None)
             else:
@@ -707,8 +707,8 @@ class AnalyticsExportTest(unittest.TestCase):
         con.close()
 
         out = self.root / "analytics_lookup"
-        env = {**os.environ, "HARNESS_APP_DIR": str(self.app),
-               "HARNESS_DATA_DIR": str(self.root),
+        env = {**os.environ, "HARNESS_DATA_DIR": str(self.app),
+               "HARNESS_HOME": str(self.root),
                "HARNESS_ANALYTICS_DIR": str(out)}
         proc = subprocess.run(
             [sys.executable, str(SCRIPTS / "analytics_export.py"),
@@ -735,12 +735,12 @@ class AnalyticsExportTest(unittest.TestCase):
         self.assertEqual("2024-05-01", report_rows[0][3].isoformat())
         self.assertAlmostEqual(10.5, float(report_rows[0][4]))
 
-        old_app = os.environ.get("HARNESS_APP_DIR")
-        old_data = os.environ.get("HARNESS_DATA_DIR")
+        old_app = os.environ.get("HARNESS_DATA_DIR")
+        old_data = os.environ.get("HARNESS_HOME")
         old_ana = os.environ.get("HARNESS_ANALYTICS_DIR")
         try:
-            os.environ["HARNESS_APP_DIR"] = str(self.app)
-            os.environ["HARNESS_DATA_DIR"] = str(self.root)
+            os.environ["HARNESS_DATA_DIR"] = str(self.app)
+            os.environ["HARNESS_HOME"] = str(self.root)
             os.environ["HARNESS_ANALYTICS_DIR"] = str(out)
             analytics_read.reset_cache()
             self.assertTrue(analytics_read.dataset_available("macro_series"))
@@ -756,13 +756,13 @@ class AnalyticsExportTest(unittest.TestCase):
             self.assertTrue(analytics_read.dataset_available("research_reports"))
         finally:
             if old_app is None:
-                os.environ.pop("HARNESS_APP_DIR", None)
-            else:
-                os.environ["HARNESS_APP_DIR"] = old_app
-            if old_data is None:
                 os.environ.pop("HARNESS_DATA_DIR", None)
             else:
-                os.environ["HARNESS_DATA_DIR"] = old_data
+                os.environ["HARNESS_DATA_DIR"] = old_app
+            if old_data is None:
+                os.environ.pop("HARNESS_HOME", None)
+            else:
+                os.environ["HARNESS_HOME"] = old_data
             if old_ana is None:
                 os.environ.pop("HARNESS_ANALYTICS_DIR", None)
             else:

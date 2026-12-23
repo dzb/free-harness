@@ -16,12 +16,12 @@ class ChatSessionStoreTest {
 
     @AfterEach
     void clearSandbox() {
-        System.clearProperty("harness.data.dir");
+        System.clearProperty("harness.home");
     }
 
     /** ChatSessionStore 直读 DataLayout.sessionsDir() —— 必须沙箱 dataRoot。 */
     private static Path sandbox(Path dir) {
-        System.setProperty("harness.data.dir", dir.toString());
+        System.setProperty("harness.home", dir.toString());
         return dir.resolve("sessions");
     }
 

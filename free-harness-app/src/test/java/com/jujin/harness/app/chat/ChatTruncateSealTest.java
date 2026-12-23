@@ -18,8 +18,8 @@ class ChatTruncateSealTest {
 
     @AfterEach
     void clearSandbox() {
-        if (prevDataDir == null) System.clearProperty("harness.data.dir");
-        else System.setProperty("harness.data.dir", prevDataDir);
+        if (prevDataDir == null) System.clearProperty("harness.home");
+        else System.setProperty("harness.home", prevDataDir);
     }
 
     private static ChatAgent agent(ChatSessionStore sessions) {
@@ -29,8 +29,8 @@ class ChatTruncateSealTest {
 
     @Test
     void failedTruncateKeepsJournalAndSuccessfulTruncateSealsIt() throws Exception {
-        prevDataDir = System.getProperty("harness.data.dir");
-        System.setProperty("harness.data.dir", dir.toString());
+        prevDataDir = System.getProperty("harness.home");
+        System.setProperty("harness.home", dir.toString());
         var sessions = new ChatSessionStore(true);
         String sid = sessions.getOrCreateSession("truncateSeal");
         sessions.addMessage(sid, ChatMessage.user("旧问题"));

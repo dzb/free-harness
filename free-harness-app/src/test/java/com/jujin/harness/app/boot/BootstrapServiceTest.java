@@ -27,13 +27,13 @@ class BootstrapServiceTest {
     @BeforeEach
     void isolateDataDir() {
         // status() 会读 DataLayout（数据落点 + layout 字段），沙箱隔离避免写进真实数据目录
-        System.setProperty("harness.data.dir", sandbox.toString());
+        System.setProperty("harness.home", sandbox.toString());
     }
 
     @AfterEach
     void clear() {
+        System.clearProperty("harness.home");
         System.clearProperty("harness.data.dir");
-        System.clearProperty("harness.app.dir");
     }
 
     private static BootstrapService bare(Path stateFile) {
@@ -156,17 +156,23 @@ class BootstrapServiceTest {
         @SuppressWarnings("unchecked")
         var layout = (Map<String, Object>) status.get("layout");
         assertNotNull(layout, "/api/boot/status 必须带 layout");
-        assertEquals(DataLayout.appDataDir().toString(), layout.get("appDataDir"));
-        assertEquals(DataLayout.appDataDirSource(), layout.get("source"));
+        assertEquals(DataLayout.homeDir().toString(), layout.get("homeDir"));
+        assertEquals(DataLayout.appDir().toString(), layout.get("appDir"));
+        assertEquals(DataLayout.appDirSource(), layout.get("appDirSource"));
+        assertEquals(DataLayout.dataDir().toString(), layout.get("dataDir"));
+        assertEquals(DataLayout.dataDirSource(), layout.get("dataSource"));
+        assertEquals(DataLayout.configDir().toString(), layout.get("configDir"));
+        assertEquals(DataLayout.logsDir().toString(), layout.get("logsDir"));
+        assertEquals(DataLayout.runtimeDir().toString(), layout.get("runtimeDir"));
     }
 
     @Test
     void movedDataDirResetsToFirstRun(@TempDir Path dir) throws Exception {
-        // boot.json 记的是另一个数据目录（换过安装目录 / 改过 HARNESS_APP_DIR）。
+        // boot.json 记的是另一个数据目录（换过安装目录 / 改过 HARNESS_DATA_DIR）。
         // 直接写 JSON：save() 会盖章当次解析结果，模拟不出「搬到别处」的旧文件。
         Path file = dir.resolve("boot.json");
         Files.writeString(file,
-            "{\"stage\":\"ready\",\"appDataDir\":\"/somewhere/else/data\"}");
+            "{\"stage\":\"ready\",\"dataDir\":\"/somewhere/else/data\"}");
 
         var status = bare(file).status();
 
@@ -174,7 +180,7 @@ class BootstrapServiceTest {
         assertEquals("pending", status.get("stage"));
         BootState reloaded = BootState.load(file);
         assertEquals("pending", reloaded.stage);
-        assertEquals(DataLayout.appDataDir().toString(), reloaded.appDataDir,
+        assertEquals(DataLayout.dataDir().toString(), reloaded.dataDir,
             "重置后必须盖章本次解析的目录，否则每次启动都会再判一次");
 
         // 第二次调用不再判为搬家（已盖章）→ 保持 pending 而不是反复重置

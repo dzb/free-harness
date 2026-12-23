@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """研究脚本的 Parquet 分析层只读访问（DuckDB）。
 
-优先级：`<appDataDir>/analytics/v1`（或 `HARNESS_ANALYTICS_DIR`）存在且包含对应
+优先级：`<DATA_DIR>/analytics/v1`（或 `HARNESS_ANALYTICS_DIR`）存在且包含对应
 数据集 Parquet 时使用；缺失/异常返回 None，由调用方回退原有 SQLite / JSONL / gz 路径。
 不改变 SQLite 真源地位；导出脚本 `scripts/analytics_export.py` 重建分析层。
 """

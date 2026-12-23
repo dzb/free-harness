@@ -16,11 +16,11 @@ Free-Harness 是**单用户、本地优先**的 A 股分析/回测工具，不�
   无浏览器头的 curl/TUI 放行。web_fetch 与远程 MCP 传输固定 DNS 解析结果，避免 rebinding。
 - HITL 审批：工具审批卡、记忆写入审批；`ChatHitlStore.take` 原子消费，同一 `toolCallId` 只能恢复一次；
   审批必须绑定发起会话 `sessionId`。
-- LLM key、Webhook、同花顺 key 只从环境变量或 `DataLayout` 配置目录读取（老用户
-  `~/.free-harness/config.toml|json`，新装 XDG `~/.config/free-harness/`），不写入代码/日志；
+- LLM key、Webhook、同花顺 key 只从环境变量或 `DataLayout` 配置目录（固定 `~/.free-harness/`）读取
+  （`config.toml` 优先 / `config.json`），不写入代码/日志；
   配置文件原子写并尽量限制为当前用户可读。
 - 本地数据（账户/持仓/成交、诊断历史、对话、长期记忆）是敏感数据；布局见
-  `STORAGE.md`（legacy `~/.free-harness/` 或 XDG `~/.local/share/free-harness/`），
+  `STORAGE.md`（用户级固定 `~/.free-harness/`；市场类数据在 DATA_DIR），
   请自行保护 OS 账户与备份。
 
 **明确不在范围内**：公网直接暴露、多用户共享、不可信插件/工具、在不受信任的机器上运行。
@@ -43,7 +43,7 @@ vulnerability），或私下联系维护者。请提供：
 - 不要把 `HARNESS_ADMIN_TOKEN`、LLM key、券商/数据源 key 提交到仓库。
 - 不要在公网监听 `freeway.http.server.host=0.0.0.0`；如必须，前置 TLS + 认证代理。
 - 备份数据目录时按敏感数据对待；`market.db` 之外的 `accounts/`、`sessions/`、
-  `diagnosis/` 尤其敏感。目录可能是 `~/.free-harness`（legacy）或 XDG 数据根。
+  `diagnosis/` 尤其敏感。用户级目录固定 `~/.free-harness`（市场类数据在 DATA_DIR，默认 `<APP_DIR>/data` 或 `HARNESS_DATA_DIR`）。
 - 只安装可信的 MCP server/策略插件；插件是启动期可信扩展，拥有进程权限。
 - 发现数据目录权限异常时，先停止服务再修权限，不要用 `chmod 777`。
 

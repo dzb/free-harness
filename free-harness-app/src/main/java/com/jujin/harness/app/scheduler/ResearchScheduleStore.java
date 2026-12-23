@@ -46,7 +46,7 @@ public final class ResearchScheduleStore {
 
     @com.jujin.freeway.ioc.annotation.Inject
     public ResearchScheduleStore() {
-        this(DataLayout.dataRoot().resolve("schedules/research-tasks.json"));
+        this(DataLayout.homeDir().resolve("schedules/research-tasks.json"));
     }
 
     /** 单测构造。 */

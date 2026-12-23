@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * M2 验收（memory-design §6）：提炼落桶正确 / digested 幂等 / 失败可重试 /
- * slug 白名单 / L2 升格门槛。沙箱 = harness.data.dir。
+ * slug 白名单 / L2 升格门槛。沙箱 = harness.home。
  */
 class SessionConsolidatorTest {
 
@@ -25,8 +25,8 @@ class SessionConsolidatorTest {
 
     @BeforeAll
     static void setUp(@TempDir Path dir) {
-        oldDataDir = System.getProperty("harness.data.dir");
-        System.setProperty("harness.data.dir", dir.toString());
+        oldDataDir = System.getProperty("harness.home");
+        System.setProperty("harness.home", dir.toString());
         sessions = new ChatSessionStore(true);
         db = com.jujin.freeway.db.Database.create(
             com.jujin.freeway.db.PoolConfig.defaults(
@@ -38,8 +38,8 @@ class SessionConsolidatorTest {
     static void tearDown() {
         // Windows：@TempDir 删除前必须释放 SQLite 句柄
         if (db != null) db.close();
-        if (oldDataDir != null) System.setProperty("harness.data.dir", oldDataDir);
-        else System.clearProperty("harness.data.dir");
+        if (oldDataDir != null) System.setProperty("harness.home", oldDataDir);
+        else System.clearProperty("harness.home");
     }
 
     /** app 模块本地 fake——chatStructured 返回固定 JSON（LlmClientFake 在 diagnosis test 作用域）。 */

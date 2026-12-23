@@ -57,7 +57,7 @@ class PortfolioBenchmarkTest(unittest.TestCase):
             [sys.executable, str(SCRIPT), "--from", self.signal, "--to", end or self.signal,
              "--step", "1", "--top", *top, "--filter", market_filter,
              "--panel-dir", str(self.root), "--out", str(output)],
-            env={**os.environ, "HARNESS_APP_DIR": str(self.root)},
+            env={**os.environ, "HARNESS_DATA_DIR": str(self.root)},
             text=True, capture_output=True,
         )
         return process, json.loads(output.read_text())["1"] if process.returncode == 0 else None

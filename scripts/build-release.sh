@@ -32,6 +32,10 @@ STAGE="free-harness-app/target/release-stage"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/free-harness/bin"
 cp dist/bin/*.sh dist/bin/*.service "$STAGE/free-harness/bin/"
+# Windows 运行入口薄封装（与 .sh 并存；lib 随带，ps1 只转发不复制逻辑）
+cp dist/bin/*.ps1 "$STAGE/free-harness/bin/"
+mkdir -p "$STAGE/free-harness/scripts/lib"
+cp scripts/lib/Invoke-HarnessBash.ps1 "$STAGE/free-harness/scripts/lib/"
 cp dist/config.example.json dist/config.example.toml dist/README.md "$STAGE/free-harness/"
 cp dist/bin/free-harness.jar "$STAGE/free-harness/bin/"
 # 分析层导出能力：发行包随带 Python 导出/读取脚本与依赖声明（不依赖仓库 checkout）

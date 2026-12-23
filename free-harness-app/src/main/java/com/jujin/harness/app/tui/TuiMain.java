@@ -156,7 +156,7 @@ public final class TuiMain {
             .terminal(terminal)
             .completer(tui.completer())
             .variable(LineReader.HISTORY_FILE,
-                DataLayout.dataRoot().resolve("tui_history"))
+                DataLayout.homeDir().resolve("tui_history"))
             .build();
         tui.approvals.setReader(reader0);
         tui.settingsCommands.setReader(reader0);

@@ -23,26 +23,29 @@ class TuiStartupTest {
     @TempDir
     Path dir;
 
-    private String prevRuntime;
-    private String prevLog;
+    private String prevHome;
+
+    /** 布局沙箱：HOME=dir（runtime/logs 固定在 HOME 下）。 */
+    private void sandboxHome() {
+        prevHome = System.getProperty("harness.home");
+        System.setProperty("harness.home", dir.toString());
+    }
 
     @AfterEach
     void restore() {
-        if (prevRuntime == null) System.clearProperty("harness.runtime.dir");
-        else System.setProperty("harness.runtime.dir", prevRuntime);
-        if (prevLog == null) System.clearProperty("harness.log.dir");
-        else System.setProperty("harness.log.dir", prevLog);
+        if (prevHome == null) System.clearProperty("harness.home");
+        else System.setProperty("harness.home", prevHome);
     }
 
     @Test
     void discoverBaseUrlReadsPortFile() throws Exception {
-        prevRuntime = System.getProperty("harness.runtime.dir");
-        System.setProperty("harness.runtime.dir", dir.toString());
-        Files.writeString(dir.resolve("http.port"), "12345\n");
+        sandboxHome();
+        Path runtime = Files.createDirectories(dir.resolve("runtime"));
+        Files.writeString(runtime.resolve("http.port"), "12345\n");
 
         assertEquals("http://127.0.0.1:12345", TuiStartup.discoverBaseUrl());
 
-        Files.deleteIfExists(dir.resolve("http.port"));
+        Files.deleteIfExists(runtime.resolve("http.port"));
         assertEquals("http://127.0.0.1:8080", TuiStartup.discoverBaseUrl(), "无端口文件回落默认 8080");
     }
 
@@ -77,9 +80,7 @@ class TuiStartupTest {
 
     @Test
     void reportFatalExitCodes() {
-        prevLog = System.getProperty("harness.log.dir");
-        System.setProperty("harness.log.dir", dir.resolve("logs").toString());
-
+        sandboxHome();
         assertEquals(1, TuiStartup.reportFatal(new RuntimeException("boom")), "普通致命错误 exit 1");
         assertEquals(2, TuiStartup.reportFatal(
             new TuiStartup.TerminalUnavailable("no terminal", null)), "终端不可用 exit 2");

@@ -26,7 +26,7 @@
 | 长期记忆 | `MemoryStore` | — |
 | 诊断复盘 | `DiagnosisMemory` | 不与 `MemoryStore` 混称 |
 | 对话会话 | `ChatSessionStore` | 不与 `DataFetchSnapshot`（抓取快照）混称 |
-| 数据目录 | `dataRoot`（用户级）/ `appDataDir`（app 级） | 禁用 `appDir` 参数名；`HARNESS_DATA_DIR`/`HARNESS_APP_DIR` 是外部契约不改 |
+| 数据目录 | `HOME`（固定 `~/.free-harness`）/ `APP_DIR`（探测）/ `DATA_DIR`（`HARNESS_DATA_DIR` 或 `<APP_DIR>/data`） | `DataLayout.homeDir()/appDir()/dataDir()`；唯一可配 env = `HARNESS_DATA_DIR`（旧 `HARNESS_APP_DIR` 已删除） |
 
 ## 2. 后缀职责表
 

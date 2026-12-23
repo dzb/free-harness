@@ -108,8 +108,8 @@ public final class DataModule implements ModuleEx {
     @Override
     public void bind(Binder b) {
         // 审计 2026-11-18 P2-1：绑定 id 由 "appDir" 改名 "dataRoot"——旧名看着像 app 级
-        // 目录，实际绑的是用户级 dataRoot()，新代码极易用错。app 级路径走 DataLayout.appDataDir()。
-        var dataRoot = com.jujin.harness.kernel.DataLayout.dataRoot();
+        // 目录，实际绑的是用户级 dataRoot()，新代码极易用错。app 级路径走 DataLayout.dataDir()。
+        var dataRoot = com.jujin.harness.kernel.DataLayout.homeDir();
 
         // DbModule 由 AgentApp 显式安装（非 SPI）。
         // DB 默认配置见 AgentApp.setDefault（SQLite + WAL）；application.properties

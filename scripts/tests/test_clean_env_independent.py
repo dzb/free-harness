@@ -23,8 +23,8 @@ def parse_env(output):
 def base_env(tmp_parent, **extra):
     env = dict(os.environ)
     env.update({
-        "HARNESS_DATA_DIR": "/tmp/poison-data",
-        "HARNESS_APP_DIR": "/tmp/poison-app",
+        "HARNESS_HOME": "/tmp/poison-data",
+        "HARNESS_DATA_DIR": "/tmp/poison-app",
         "HARNESS_CONFIG_DIR": "/tmp/poison-config",
         "HARNESS_ADMIN_TOKEN": "poison-token",
         "FREEWAY_HTTP_PORT": "9999",

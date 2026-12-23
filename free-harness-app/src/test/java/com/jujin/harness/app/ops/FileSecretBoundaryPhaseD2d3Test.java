@@ -135,7 +135,7 @@ class FileSecretBoundaryPhaseD2d3Test {
     // ── 3) 导出/上传路径参数 ─────────────────────────────────
 
     private static final List<String> MANAGED = List.of(
-        "harness.app.dir", "harness.data.dir", "harness.config.dir",
+        "harness.data.dir", "harness.home", "harness.config.dir",
         "harness.runtime.dir", "harness.log.dir",
         "freeway.db.url", "freeway.db.username", "freeway.db.password",
         "freeway.data.firstboot.skip", "freeway.data.warmup.skip",
@@ -145,8 +145,8 @@ class FileSecretBoundaryPhaseD2d3Test {
     private static Map<String, String> sandbox(Path dir) {
         var previous = new LinkedHashMap<String, String>();
         for (String key : MANAGED) previous.put(key, System.getProperty(key));
-        System.setProperty("harness.app.dir", dir.resolve("app").toString());
-        System.setProperty("harness.data.dir", dir.resolve("data").toString());
+        System.setProperty("harness.data.dir", dir.resolve("app").toString());
+        System.setProperty("harness.home", dir.resolve("data").toString());
         System.setProperty("harness.config.dir", dir.resolve("config").toString());
         System.setProperty("harness.runtime.dir", dir.resolve("runtime").toString());
         System.setProperty("harness.log.dir", dir.resolve("logs").toString());
@@ -247,13 +247,13 @@ class FileSecretBoundaryPhaseD2d3Test {
 
             // setup 写 config.toml 后 0600（TOML 为当前生效格式时才写 TOML）
             var llm = app.get(com.jujin.harness.app.boot.LlmSetupService.class);
-            Path configDir = dir.resolve("config");
+            Path configDir = com.jujin.harness.kernel.DataLayout.configDir();
             Files.createDirectories(configDir);
             Files.writeString(configDir.resolve("config.toml"), "",
                 StandardCharsets.UTF_8);
             llm.save("sk-live-secret-123456", null);
             Path config = null;
-            try (var walk = Files.walk(dir.resolve("config"))) {
+            try (var walk = Files.walk(configDir)) {
                 config = walk.filter(p -> p.getFileName().toString().endsWith(".toml"))
                     .findFirst().orElse(null);
             }

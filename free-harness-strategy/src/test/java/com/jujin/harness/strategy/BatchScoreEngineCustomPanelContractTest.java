@@ -59,12 +59,12 @@ class BatchScoreEngineCustomPanelContractTest {
     @BeforeEach
     void setUp() throws Exception {
         previous = new LinkedHashMap<>();
-        for (String key : List.of("harness.app.dir", "harness.data.dir", "harness.config.dir",
+        for (String key : List.of("harness.data.dir", "harness.home", "harness.config.dir",
             "harness.runtime.dir", "harness.log.dir")) {
             previous.put(key, System.getProperty(key));
         }
-        System.setProperty("harness.app.dir", dir.resolve("app").toString());
-        System.setProperty("harness.data.dir", dir.resolve("data").toString());
+        System.setProperty("harness.data.dir", dir.resolve("app").toString());
+        System.setProperty("harness.home", dir.resolve("data").toString());
         System.setProperty("harness.config.dir", dir.resolve("config").toString());
         System.setProperty("harness.runtime.dir", dir.resolve("runtime").toString());
         System.setProperty("harness.log.dir", dir.resolve("logs").toString());

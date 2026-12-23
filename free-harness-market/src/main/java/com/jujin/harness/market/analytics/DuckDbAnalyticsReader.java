@@ -235,7 +235,7 @@ public final class DuckDbAnalyticsReader {
         } else if (customPanel) {
             base = DataLayout.factorsDir().resolve("values").resolve("panels");
         } else if (minuteBars) {
-            base = DataLayout.dataRoot().resolve("store/minute");
+            base = DataLayout.homeDir().resolve("store/minute");
         } else {
             return null;
         }

@@ -30,7 +30,7 @@ public final class ResearchNoteStore {
     private final AtomicLong seq = new AtomicLong();
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public ResearchNoteStore() { this(DataLayout.dataRoot().resolve("notes/notes.jsonl")); }
+    public ResearchNoteStore() { this(DataLayout.homeDir().resolve("notes/notes.jsonl")); }
 
     /** 单测构造。 */
     public ResearchNoteStore(Path file) {

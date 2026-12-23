@@ -28,7 +28,7 @@ class DuckDbFactorReadPathTest {
 
     @Test
     void factorDataProviderReadsParquetThroughDuckDb() throws Exception {
-        String[] keys = {"harness.app.dir", "harness.data.dir", "harness.runtime.dir",
+        String[] keys = {"harness.data.dir", "harness.home", "harness.runtime.dir",
             "harness.config.dir", "harness.log.dir",
             DuckDbAnalyticsReader.ENABLED_PROP, DuckDbAnalyticsReader.DIR_PROP};
         var old = new LinkedHashMap<String, String>();
@@ -72,8 +72,8 @@ class DuckDbFactorReadPathTest {
             specs.put("fin_data_versions", List.of(
                 new Part("fin_data_versions/year=2024/part-00000.parquet", 1)));
             writeAnalyticsManifests(root, specs);
-            System.setProperty("harness.app.dir", app.toString());
-            System.setProperty("harness.data.dir", dir.resolve("data").toString());
+            System.setProperty("harness.data.dir", app.toString());
+            System.setProperty("harness.home", dir.resolve("data").toString());
             System.setProperty("harness.runtime.dir", dir.resolve("runtime").toString());
             System.setProperty("harness.config.dir", dir.resolve("config").toString());
             System.setProperty("harness.log.dir", dir.resolve("logs").toString());

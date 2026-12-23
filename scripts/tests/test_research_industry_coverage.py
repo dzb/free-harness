@@ -64,7 +64,7 @@ class ResearchIndustryCoverageTest(unittest.TestCase):
         proc = subprocess.run(
             [sys.executable, str(SCRIPTS / script), "--from", self.days[0], "--to", end or self.days[6],
              "--panel-dir", str(self.panel), "--step", "1", "--out", str(out), *options],
-            env={**os.environ, "HARNESS_APP_DIR": str(self.root)}, check=True,
+            env={**os.environ, "HARNESS_DATA_DIR": str(self.root)}, check=True,
             capture_output=True, text=True,
         )
         return json.loads(out.read_text()), json.loads(Path(str(out) + ".meta.json").read_text()), proc.stdout
