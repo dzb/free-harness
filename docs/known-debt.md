@@ -8,12 +8,15 @@
 
 ## 未决（2026-12-23 收尾后）
 
+当前已无未决项（KD-01～KD-10 已清）。
+
 编号只用于追踪，不是执行顺序；每项按触发条件决定是否进入下一轮。
 
-- **KD-09 (P3) 文档/版本门禁** — 跨语言 doc API 路径和历史计数没有自动对拍；版本 marker 未全部纳入版本 bump 门禁。触发：新审计/发布前。
 
 
 ## 已清记录（2026-12-23 P3 收尾）
+- **KD-09 文档/版本门禁**：新增 `scripts/check_doc_gates.py`（check-structure 第 11 组）——文档里的 API 路径与 `Route.*` 字面量对拍（组展开/前缀/外部示例 allowlist）、DAG 节点/角色/analytics 数据集计数从源解析对拍、全部 jeno.toml/package(-lock)/CHANGELOG/AGENTS 版本 marker 对拍。
+
 
 - **KD-10 MCP >100 代理的逐工具 ASK 边界**：`ToolRuntime.dispatchNested` 在 inner 预检 ASK（非仅 HEAVY 缺省）时抛 `PendingApprovalException` 带只读/alwaysAsk 元数据；AgentRunner 在当前外层批准已消耗后生成新的 `Suspended`（`NESTED_CONTINUATION` + `NESTED_APPROVAL` 合成批次，内层卡片 callId=`parent#nested`）。 resumes 时以 `nestedApprovalKey` 绑定 inner 审批，支持批准/拒绝/参数修改/备注/remember，外层批准不绕过显式 ASK；不丢失已完成的批次消息和预算，继续用原 callId 完成 tool 消息。
 ## 已清记录（2026-12-23 P2 收尾）

@@ -208,6 +208,14 @@ if [ -n "$auth_call_bad" ]; then
   printf '%s\n' "$auth_call_bad"
 else ok "API 鉴权唯一入口 = ApiAuthFilter"; fi
 
+say "== 11. 文档 API 路径 / 机器计数 / 版本 marker 对拍（KD-09）=="
+if doc_out=$(python3 scripts/check_doc_gates.py 2>&1); then
+  printf '%s\n' "$doc_out"
+else
+  printf '%s\n' "$doc_out"
+  bad "文档门禁失败（见上方明细）"
+fi
+
 say ""
 if [ "$fail" -gt 0 ]; then
   say "结构检查失败：$fail 项"

@@ -217,8 +217,7 @@ custom ref `{custom:fa@1:{w:10}}`，与 factor_run/回测同义），executor �
   submit/同步 execute 登记 historical `backtest-run`；全市场 factor_run 写面板后登记
   historical `factor-panel`。
 - HTTP（ApiAuthFilter，不新增 chat 工具，工具面仍 89）：`/api/factors`（列表/创建）、
-  `/api/factors/{id}`、`/api/factors/{id}/usage`、`/api/factors/{id}/{publish,deprecate,
-  restore,disable,retire}`、`DELETE /api/factors/{id}/draft`、`/api/factors/purge/preview`、
+  `/api/factors/{id}`、`/api/factors/{id}/usage`、`/api/factors/{id}/{publish,deprecate,restore,disable,retire}`、`DELETE /api/factors/{id}/draft`、`/api/factors/purge/preview`、
   `POST /api/factors/purge`、`POST /api/factors/gc`（dryRun 必须显式 boolean）；详见
   `docs/dsl-lifecycle.md` 第十三节。
 
