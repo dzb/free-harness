@@ -85,9 +85,14 @@ class ResearchOrchestrationAbilityTest {
     @Test
     void unknownRoleReadableError() throws Exception {
         var tool = askTool(registryWith("analyst-market", "技术面分析", new ArrayList<>()), null);
-        String out = tool.execute(JsonUtils.parseObject(
-            "{\"role\":\"ghost\",\"question\":\"?\"}"));
+        var args = JsonUtils.parseObject(
+            "{\"role\":\"ghost\",\"question\":\"?\"}");
+        String out = tool.execute(args);
         assertTrue(out.startsWith("未知分析师维度"), out);
+        var reply = tool.executeReply(args);
+        assertFalse(reply.ok());
+        assertEquals(com.jujin.harness.agent.tool.ToolErrorKind.INVALID_ARGUMENT,
+            reply.errorKind(), "business error must use structured ToolReply");
     }
 
     @Test

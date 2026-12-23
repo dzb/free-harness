@@ -21,18 +21,19 @@
 
 > **2026-12-23 收尾追加**：已知债务中 MCP 审批语义、后台 Executor 生命周期、
 > DocumentKnowledgeIndex 死 search/双 FTS、WebToolsService LlmTool 第二 DTO 已关闭；
-> 详见 `docs/known-debt.md` 的“已清记录（2026-12-23 收尾）”。其余未决项仍按本表触发条件处理。
+> 随后 P1 KD-01/02/03 也已关闭（诊断入口/生命周期、ToolRuntime RunScope、AgentRunner outcome）。
+> 详见 `docs/known-debt.md` 的已清记录。其余未决项仍按本表触发条件处理。
 
 ## 1. 模块体检
 
 | 模块 | 审计结论 | 本轮处理 | 剩余重点 |
 |---|---|---|---|
 | kernel | DataLayout/AtomicWrite/ConfigFile/CanonicalJson 是干净的第 0 层；但 `CollectSettings` 承载 A 股采集运维策略 | 保留 | 迁往 market；@Symbol 默认值与常量合并 |
-| agent | 工具唯一形状、审批 preflight、循环守卫、审计接缝是强项；仍含业务工具名/中文业务文案；运行级 ToolRuntime 状态为进程静态 | 长轮询名单补齐 `get_diagnosis_progress` / `factor_run_status` / `task_wait` | RunScope 化 static ABANDONED/reset；业务文案下沉；MCP 审批语义修复 |
+| agent | 工具唯一形状、审批 preflight、循环守卫、审计接缝是强项；原含业务工具名/中文业务文案、运行级静态状态 | KD-02 RunScope；KD-03 ToolReply outcome + prompt 域文案下沉 + 结构门禁；长轮询名单补齐 | 大型 AgentRunner/ChatAgent 协作拆分仍见 §3 P2 |
 | market | 存储/采集/路由依赖边界清楚；数据集清单与读取层能对齐；残留未用 flow/MCP 依赖 | 删无引用依赖；补 Java/Python 数据集注册表测试；analytics env 对齐 | MCP 代理审批与 runner 守卫是 infra/agent 重点；CollectSettings 归属 |
 | strategy | AIGU 单引擎双 preset 已收口；评分入口策略口径存在多处 def== 分支与手写 DTO | volume/fieldRegistry 已于 PR #215 收；本轮收敛 weeklyTrendConfirm、缓存排序 tie、style alias | StrategyPlugin.create 死接缝、统一策略评分 policy、StockScore codec、ScoringSignalProvider 拆分 |
 | backtest | 回测 PIT 不变量与单一插件入口方向清晰 | 保留 | create 死接缝/多入口装配仍是后续，与 strategy 一起做 |
-| diagnosis | 角色/图/节点契约、FORMAL 隔离、DAG/PM 双路径边界清楚；运行生命周期有三套登记 | quick/pm/pm-loop 在 Request 边界归一；report_url 修正；refresh/compare/batch 仍补过 evidence | 直调路径统一进 DiagnosisRunService、合并 run registry、result 事件唯一出口 |
+| diagnosis | 角色/图/节点契约、FORMAL 隔离、DAG/PM 双路径边界清楚；原运行生命周期有三套登记 | KD-01 B1/B2 已统一：runFresh 入口、DiagnosisTodayPolicy、ProgressRegistry.tryBegin 单 run 状态、result 事件归 service | 历史回测 date 直调 graph 仍按原 PIT 边界处理 |
 | infra | egress/Ssrf/memory/MCP 边界清晰；长期记忆“真源”文档打架 | 统一 SQLite memories 为唯一真源、md 为导出；修 stale MCP doc；closing 已清死 search/双 FTS 与 LlmTool 第二 DTO | — |
 | app | 分域模块装配 + 路由贡献结构成立；巨型类/多入口重复是主要复杂度来源 | 诊断入口 mode/report_url 一致性；weekly 默认；closing 已托管后台 executor | ChatAgent/SchedulerModule/BacktestRunService 首个协作者拆分；路由级鉴权 |
 | frontend/scripts/docs | API 路径面对齐；本轮发现 `/api/screen` payload 契约真实断裂与多处计数/路径漂移 | `/api/screen` envelope + signal 字段修复与 vitest；修 docs | 版本/toolchain 多份手写字面量；文档 API 门禁；旧文档批量去数字 |
@@ -71,9 +72,6 @@
 
 | 优先级 | 模块 | 问题 | 触发/退出条件 |
 |---|---|---|---|
-| P1 | app/diagnosis | batch / compare / report refresh 仍直调 graph（已有 evidencePack），缺 fingerprint/InFlight/Progress/落账统一语义 | 要扩大诊断入口/批量缓存复用：加 `DiagnosisRunService` 非缓存/持久化 Request 策略，handler 只渲染 |
-| P1 | agent | ToolRuntime 的 abandoned worker 为静态集合，resetRun 会影响并发 run；run lifecycle 由调用方手动 reset | 要并发多会话/多入口共用 ToolRuntime：RunScope 实例化，runner begin/close；禁止入口手动 reset |
-| P1 | agent | AgentRunner 成功/失败分类依赖中文业务文案；工具描述含诊断/回测等业务词 | 新 AgentSpec/新业务工具接入前：ToolReply 加结构化 outcome / ToolDef 声明 metadata，文案 fallthrough 只保留 legacy |
 | P2 | strategy/backtest | `StrategyPlugin.create` 死接缝，三个宿主重复装配/按 `garp`/`value` 猜参数；评分 gates/asset class 在串行/批量/引擎各硬编码一份 | 新增第 6 个插件或改评分能力位前：先落唯一的 StrategyScoringPolicy/Assembly 构建入口 |
 | P2 | strategy | `StockScore` 手工 DTO 映射 4 处；JSONL 严格/Parquet 宽松语义不同；compositeFor unknown 回落 VALUE | 增评分字段/接分析层 schema 时：做 StockScoreCodec + 单一字段清单 |
 | P2 | strategy/app | `ScoringSignalProvider` 混评分/cache/交易后处理，5 个 telescoping 构造；ChatAgent 2259 行/18 依赖；SchedulerModule 静态 Container.get | 下一次在这些文件加功能前：先抽一个可单测协作者（ScoreCacheStore / ChatDiagnosisCommands / SchedulerTasks） |

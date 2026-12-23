@@ -39,13 +39,34 @@ class ToolLedgerTest {
         assertEquals(AgentRunner.ToolUse.Status.FAILED,
             AgentRunner.classifyOutcome("参数缺失", 5, budget));
         assertEquals(AgentRunner.ToolUse.Status.FAILED,
-            AgentRunner.classifyOutcome("未知分析师维度: ghost（可选: ...）", 5, budget));
-        assertEquals(AgentRunner.ToolUse.Status.FAILED,
             AgentRunner.classifyOutcome("行情服务不可用", 5, budget));
-        assertEquals(AgentRunner.ToolUse.Status.FAILED,
-            AgentRunner.classifyOutcome("追问预算已用完（每次诊断最多 3 次）— 请基于已有信息综合并直接给出结论", 5, budget));
         assertEquals(AgentRunner.ToolUse.Status.OK,
             AgentRunner.classifyOutcome("000538 云南白药\n现价: 56.29", 5, budget));
+    }
+
+    @Test
+    void structuredOutcomeIgnoresBusinessWording() {
+        var budget = AgentRunner.RunBudget.of(10);
+        var unknownAnalyst = com.jujin.harness.agent.tool.ToolReply.error(
+            "未知分析师维度: ghost（可选: ...）",
+            com.jujin.harness.agent.tool.ToolErrorKind.INVALID_ARGUMENT);
+        assertEquals(AgentRunner.ToolUse.Status.FAILED,
+            AgentRunner.classifyOutcome(unknownAnalyst, unknownAnalyst.text(), 5, budget));
+        var budgetOut = com.jujin.harness.agent.tool.ToolReply.error(
+            "追问预算已用完 — 请基于已有信息综合并直接给出结论",
+            com.jujin.harness.agent.tool.ToolErrorKind.OTHER);
+        assertEquals(AgentRunner.ToolUse.Status.FAILED,
+            AgentRunner.classifyOutcome(budgetOut, budgetOut.text(), 5, budget));
+        var missing = com.jujin.harness.agent.tool.ToolReply.error(
+            "code 与 name 参数均必需",
+            com.jujin.harness.agent.tool.ToolErrorKind.MISSING_ARGUMENT);
+        assertEquals(AgentRunner.ToolUse.Status.FAILED,
+            AgentRunner.classifyOutcome(missing, missing.text(), 5, budget));
+        var success = com.jujin.harness.agent.tool.ToolReply.ok(
+            "返回说明里出现 不可用/未知分析师 字样，但显式状态是成功");
+        assertEquals(AgentRunner.ToolUse.Status.OK,
+            AgentRunner.classifyOutcome(success, success.text(), 5, budget),
+            "non-legacy ToolReply is authoritative; text must not flip status");
     }
 
     /**

@@ -6,6 +6,9 @@ import com.jujin.harness.diagnosis.DiagnosisEvent;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AnalysisAbilityRegistry;
 import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.agent.tool.ToolErrorClassifier;
+import com.jujin.harness.agent.tool.ToolErrorKind;
+import com.jujin.harness.agent.tool.ToolReply;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -59,17 +62,20 @@ public final class ResearchOrchestrationAbility implements Ability {
             .param("question", "具体追问（一句话，有指向）")
             .readOnly().timeoutMs(120_000)
             .executor(args -> {
-                if (args == null) return "参数缺失";
+                if (args == null) return ToolReply.error("参数缺失", ToolErrorKind.MISSING_ARGUMENT);
                 if (budget.decrementAndGet() < 0) {
-                    return "追问预算已用完（每次诊断最多 " + MAX_ASKS + " 次）— "
-                        + "请基于已有信息综合并直接给出结论";
+                    return ToolReply.error("追问预算已用完（每次诊断最多 " + MAX_ASKS + " 次）— "
+                        + "请基于已有信息综合并直接给出结论", ToolErrorKind.OTHER);
                 }
                 String roleKey = args.getString("role");
                 String question = args.getString("question");
                 var analyst = analysts.findFlexible(roleKey);
-                if (analyst == null) return "未知分析师维度: " + roleKey
-                    + "（可选: analyst_technical|analyst_fundamentals|analyst_sentiment|analyst_news|analyst_policy|analyst_lockup|analyst_hot_money）";
-                if (question == null || question.isBlank()) return "question 参数缺失";
+                if (analyst == null) return ToolReply.error("未知分析师维度: " + roleKey
+                    + "（可选: analyst_technical|analyst_fundamentals|analyst_sentiment|analyst_news|analyst_policy|analyst_lockup|analyst_hot_money）",
+                    ToolErrorKind.INVALID_ARGUMENT);
+                if (question == null || question.isBlank()) {
+                    return ToolReply.error("question 参数缺失", ToolErrorKind.MISSING_ARGUMENT);
+                }
 
                 String askNode = "ask_" + analyst.id().substring("analyst_".length());
                 String label = labelOf(analyst.id());
@@ -84,11 +90,12 @@ public final class ResearchOrchestrationAbility implements Ability {
                             "marketLabel", marketLabel != null ? marketLabel : "")));
                 } catch (Exception e) {
                     emit(listener, DiagnosisEvent.error(askNode, label, 52, e.getMessage()));
-                    return "追问失败: " + e.getMessage();
+                    return ToolReply.error("追问失败: " + e.getMessage(),
+                        ToolErrorClassifier.classify(e));
                 }
                 emit(listener, DiagnosisEvent.done(askNode, label, 55, "neutral",
                     answer.length() > 120 ? answer.substring(0, 120) + "…" : answer));
-                return answer;
+                return ToolReply.ok(answer);
             })
             .build();
         return List.of(ask);
