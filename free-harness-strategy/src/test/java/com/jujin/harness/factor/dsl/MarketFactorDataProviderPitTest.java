@@ -1,6 +1,7 @@
 package com.jujin.harness.factor.dsl;
 
 import com.jujin.harness.market.KLineBar;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.store.FinDataEntity;
 import org.junit.jupiter.api.Test;
 
@@ -87,5 +88,24 @@ class MarketFactorDataProviderPitTest {
         adjusted.setAccessible(true);
         assertEquals(10.0, (Double) adjusted.invoke(p, "no_factor", bar,
             LocalDate.parse("2026-03-01"), "close"), 1e-9);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void volumeIsNormalizedToSharesAcrossBoards() throws Exception {
+        var p = new MarketFactorDataProvider(null, null, null, List::of);
+        var d = LocalDate.of(2026, 2, 1);
+        p.beginRange(d.toString(), d.toString());
+        Field f = MarketFactorDataProvider.class.getDeclaredField("bars");
+        f.setAccessible(true);
+        var bars = (Map<String, List<KLineBar>>) f.get(p);
+        bars.put("600001", List.of(new KLineStore.Bar(d, BigDecimal.TEN, BigDecimal.TEN,
+            BigDecimal.TEN, BigDecimal.TEN, 1000L, BigDecimal.ZERO)));
+        bars.put("688001", List.of(new KLineStore.Bar(d, BigDecimal.TEN, BigDecimal.TEN,
+            BigDecimal.TEN, BigDecimal.TEN, 100_000L, BigDecimal.ZERO)));
+        assertEquals(100_000.0, p.value("600001", d.toString(), "volume"), 1e-9,
+            "non-688 canonical lots must convert to shares");
+        assertEquals(100_000.0, p.value("688001", d.toString(), "volume"), 1e-9,
+            "688 canonical shares stay shares");
     }
 }

@@ -102,9 +102,13 @@ public class CustomFactorPanelStore {
         DslArtifact artifact = registry.resolve(factorRef);
         if (artifact == null) throw new IllegalArgumentException("因子不存在: " + factorRef);
         String paramsHash = paramsHash(params);
+        // field contract upgrades (e.g. volume v2 = shares) must invalidate panels built
+        // from an older artifact snapshot even before the artifact is recreated.
+        int effectiveFieldRegistry = Math.max(artifact.fieldRegistry(),
+            FactorDslRegistry.FIELD_REGISTRY);
         return new PanelKey("custom:" + artifact.id() + "@" + artifact.version(),
             artifact.version(), artifact.sourceHash(),
-            artifact.dslVersion(), artifact.fieldRegistry(), paramsHash,
+            artifact.dslVersion(), effectiveFieldRegistry, paramsHash,
             universe == null || universe.isBlank() ? "CN"
                 : universe.strip().toUpperCase(java.util.Locale.ROOT),
             dataRevision.get());

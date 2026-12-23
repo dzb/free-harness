@@ -25,7 +25,7 @@ import java.util.UUID;
 public final class FactorDslRegistry {
 
     public static final int LANGUAGE_VERSION = 1;
-    public static final int FIELD_REGISTRY = 1;
+    public static final int FIELD_REGISTRY = 2; // v2: volume normalized to shares across boards
     public static final int MAX_LIST = 100;
 
     public record Result(boolean ok, DslArtifact artifact, String code, String message,
@@ -39,7 +39,8 @@ public final class FactorDslRegistry {
         }
     }
 
-    private static final class RegistryCorrupt extends RuntimeException {
+    /** registry.json 损坏且 artifact 也无法重建时抛出；读路径必须 fail-closed，不能伪装成空/不存在。 */
+    public static final class RegistryCorrupt extends RuntimeException {
         RegistryCorrupt(String m) { super(m); }
     }
 
@@ -110,8 +111,7 @@ public final class FactorDslRegistry {
 
     public DslArtifact get(String id, Integer version) {
         synchronized (lock) {
-            List<DslArtifact> all;
-            try { all = loadAll(false); } catch (RegistryCorrupt e) { return null; }
+            List<DslArtifact> all = loadAll(false);
             if (version != null) {
                 return all.stream().filter(a -> a.id().equals(id) && a.version() == version)
                     .findFirst().orElse(null);
@@ -139,8 +139,7 @@ public final class FactorDslRegistry {
 
     public List<DslArtifact> list(String status, String tag, Integer limit) {
         synchronized (lock) {
-            List<DslArtifact> all;
-            try { all = loadAll(false); } catch (RegistryCorrupt e) { return List.of(); }
+            List<DslArtifact> all = loadAll(false);
             DslStatus st = DslStatus.parse(status);
             return all.stream()
                 .filter(a -> st == null || a.status() == st)
@@ -475,8 +474,7 @@ public final class FactorDslRegistry {
         long retiredDays = daysProp("factor.gc.retiredDays", 730);
         long deletedDays = daysProp("factor.gc.deletedDays", 730);
         synchronized (lock) {
-            List<DslArtifact> all;
-            try { all = loadAll(false); } catch (RegistryCorrupt e) { all = List.of(); }
+            List<DslArtifact> all = loadAll(false);
             var candidates = new ArrayList<Map<String, Object>>();
             long cDelete = 0, cRetire = 0, cPurge = 0;
             var sorted = new ArrayList<>(all);

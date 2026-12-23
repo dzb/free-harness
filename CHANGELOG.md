@@ -1,5 +1,10 @@
 # 变更日志
 
+## Unreleased — registry 读路径 fail-closed 与成交量字段口径
+
+- `FactorDslRegistry.get/list/gcPreview` 在 registry.json 损坏且 artifact 无法重建时不再静默返回 null/空列表：抛出 `RegistryCorrupt`，HTTP 全局映射 500 `store_error`（artifact 完好时的只读重建保持原行为）。
+- DSL `volume` 统一换算为股（`Canonical.toShares`，688 与非 688 一致）；`fieldRegistry` 升至 2，custom factor panel key 用 `max(artifact.fieldRegistry,2)` 自动淘汰旧口径缓存并同步文档。
+
 ## Unreleased — DuckDB 后端一致性、预热自愈与原子发布
 
 - `analytics.duckdb.dir` 成为 reader/exporter/status/venv 共用的目录解析入口（生产构造函数不再硬编码默认目录）。

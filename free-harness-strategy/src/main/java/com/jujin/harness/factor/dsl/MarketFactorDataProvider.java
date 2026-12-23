@@ -313,7 +313,7 @@ public final class MarketFactorDataProvider implements FactorDataProvider {
             }
             case "volume" -> {
                 var bar = barOn(code, d);
-                return bar == null ? null : (double) bar.volume();
+                return bar == null ? null : (double) Canonical.toShares(code, bar.volume());
             }
             case "amount" -> {
                 var bar = barOn(code, d);

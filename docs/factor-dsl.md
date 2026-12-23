@@ -209,6 +209,7 @@ FLOAT  := [0-9]+ "\." [0-9]+ ([eE] [+-]? [0-9]+)?
 ## 五、字段注册表 v1
 
 字段是版本化契约；新增字段必须升级 DSL 字段版本，不能静默改变含义。
+当前 fieldRegistry=2：`volume` 统一换算为股（此前 v1 按各板块原始单位，跨板块不可比）；旧 artifacts 的 panel/scoring cache key 通过 `max(artifact.fieldRegistry, 2)` 自动失效。
 
 **v1 支持子集（生产数据视图）**：`open/high/low/close/pre_close/volume/amount/return_1d/vwap`、
 `roe/gross_margin/net_margin/debt_ratio/current_ratio/eps_growth/revenue_growth/revenue/net_profit`。
@@ -221,7 +222,7 @@ FLOAT  := [0-9]+ "\." [0-9]+ ([eE] [+-]? [0-9]+)?
 |---|---|---|
 | `open` / `high` / `low` / `close` | number | 前复权（QFQ）价格 |
 | `pre_close` | number | 前复权昨收 |
-| `volume` | number | 成交量（手） |
+| `volume` | number | 成交量（统一换算为股，688 亦为股；不再使用“手”） |
 | `amount` | number | 成交额（元） |
 | `turnover` | number | 换手率 |
 | `return_1d` | number | `close/pre_close - 1` |
