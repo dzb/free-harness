@@ -117,7 +117,11 @@ raw_return_pct/alpha_return_pct/direction_hit/holding_days。原文件仍是真�
   `buildCustomFactors` 枚举 `published` / `validated` 因子，在最新横截面日期用**默认
   参数（空 params）**的 `CustomFactorPanelStore` 面板读该股值并算同日期截面分位；
   只收录在面板中找到的因子，不虚构。非默认 params 的面板暂无法枚举（key 不可逆）。
+  证据最多保留 30 条（published 优先），超过时 flags 加 `custom-factors-truncated:<total>`；
+  单因子读取异常加 `custom-factor-error:<ref>`，不影响其它因子。
 - `pm-loop`（quick）当前先生成答案后附加 pack，尚未把 pack 注入它的工具循环 prompt。
-- 历史回测 date 直调 `DiagnosisGraph`、批量诊断 `/api/analysis/batch`、`/api/compare`、
-  报告 `?refresh=1` 的直调路径不经过 `DiagnosisRunService` 时无 pack；后续需用诊断时点
-  的 PIT 评分生成（不得拿今天的分数冒充历史）。
+- 批量诊断 `/api/analysis/batch`、`/api/compare`、报告 `?refresh=1` 已统一调用
+  `AnalysisEvidenceService.buildSafe` 并把 pack 传入 DiagnosisGraph（保存时 also 带 pack）；
+  `buildSafe` 异常时返回 null（不中断诊断，记录 no-evidence-pack）。
+- 仅剩**历史回测 date 直调 `DiagnosisGraph`** 的路径没有本轮 PIT evidencePack（不会把今天
+  的分数冒充历史）；后续用诊断时点的 PIT 评分生成。

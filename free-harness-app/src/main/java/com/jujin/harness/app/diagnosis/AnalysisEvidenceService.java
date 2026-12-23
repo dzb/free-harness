@@ -38,6 +38,8 @@ public final class AnalysisEvidenceService {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalysisEvidenceService.class);
 
+    static final int MAX_CUSTOM_FACTOR_EVIDENCE = 30;
+
     private final BatchScoreEngine scoreEngine;
     private final Database db;
 
@@ -55,6 +57,15 @@ public final class AnalysisEvidenceService {
     private static DuckDbAnalyticsReader analytics(Database db) {
         return db == null ? DuckDbAnalyticsReader.fromEnvironment()
             : DuckDbAnalyticsReader.fromEnvironment(db);
+    }
+
+    /** Best-effort wrapper for direct graph entry points: never throws, null means no pack. */
+    public AnalysisEvidencePack buildSafe(String code, Market market, String styleId) {
+        try { return build(code, market, styleId); }
+        catch (Exception e) {
+            LOG.warn("diagnosis evidence build failed for {}: {}", code, e.getMessage());
+            return null;
+        }
     }
 
     /** Build the pack for a diagnosis.  Never throws for scoring/data failures. */
@@ -294,8 +305,8 @@ public final class AnalysisEvidenceService {
             arts.addAll(registry.list("validated", null, FactorDslRegistry.MAX_LIST));
             var out = new ArrayList<AnalysisEvidencePack.CustomFactorEvidence>();
             for (var art : arts) {
+                String ref = "custom:" + art.id() + "@" + art.version();
                 try {
-                    String ref = "custom:" + art.id() + "@" + art.version();
                     var key = panels.key(ref, Map.of(), "CN");
                     var values = panels.read(key, panelDate);
                     if (values == null || values.isEmpty()) continue;
@@ -304,11 +315,19 @@ public final class AnalysisEvidenceService {
                     out.add(new AnalysisEvidencePack.CustomFactorEvidence(ref, art.name(),
                         art.status().wire(), art.sourceHash(), v, percentileIn(values, v), panelDate));
                 } catch (Exception e) {
-                    LOG.debug("custom factor evidence skipped {}: {}", art.ref(), e.getMessage());
+                    LOG.debug("custom factor evidence skipped {}: {}", ref, e.getMessage());
+                    if (flags != null) flags.add("custom-factor-error:" + ref);
                 }
             }
-        out.sort(java.util.Comparator.comparing(AnalysisEvidencePack.CustomFactorEvidence::ref));
-        return out;
+            out.sort(java.util.Comparator
+                .comparing((AnalysisEvidencePack.CustomFactorEvidence c) ->
+                    "published".equals(c.status()) ? 0 : 1)
+                .thenComparing(AnalysisEvidencePack.CustomFactorEvidence::ref));
+            if (out.size() > MAX_CUSTOM_FACTOR_EVIDENCE) {
+                if (flags != null) flags.add("custom-factors-truncated:" + out.size());
+                out = new ArrayList<>(out.subList(0, MAX_CUSTOM_FACTOR_EVIDENCE));
+            }
+            return out;
     }
 
     private static double percentileIn(Map<String, Double> values, double v) {

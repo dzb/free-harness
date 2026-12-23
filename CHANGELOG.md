@@ -1,5 +1,10 @@
 # 变更日志
 
+## Unreleased — 直调诊断入口证据补齐与自定义因子证据收敛
+
+- 批量诊断、`/api/compare`、报告 `?refresh=1` 的直调 DiagnosisGraph 路径统一经 `AnalysisEvidenceService.buildSafe` 生成并传入 evidencePack，保存记录也带 pack；buildSafe 异常返回 null、不阻断诊断。
+- 自定义因子证据逐项读取异常写 `custom-factor-error:<ref>`；证据上限 30 条（published 优先），溢出写 `custom-factors-truncated:<total>`；补上限/错误 flag 测试与文档。
+
 ## Unreleased — Factor 版本迭代与校验报告账本
 
 - 新增 `POST /api/factors/{id}/versions` → `FactorDslRegistry.createVersion`：从现有因子创建下一版本 DRAFT（同 id 单活跃 draft；旧版本保持不变；`factor_create` 仍 initial-only）。

@@ -69,6 +69,43 @@ class AnalysisEvidenceServiceTest {
     }
 
     @Test
+    void customFactorEvidenceIsCappedAndFlagsOverflow() throws Exception {
+        var registry = new FactorDslRegistry(tmp.resolve("many-factors"));
+        var panels = new CustomFactorPanelStore(tmp.resolve("many-panels"), registry, () -> "r-test");
+        for (int i = 0; i < AnalysisEvidenceService.MAX_CUSTOM_FACTOR_EVIDENCE + 1; i++) {
+            String id = String.format("f%02d", i);
+            assertTrue(registry.createDraft(id, id, "", "factor " + id + " { value: close; }",
+                List.of(), "test").ok());
+            assertTrue(registry.markValidated(id, 1, "v" + i).ok());
+            var key = panels.key("custom:" + id + "@1", Map.of(), "CN");
+            panels.write(key, "2026-12-23", Map.of("600519", (double) i));
+        }
+        var flags = new ArrayList<String>();
+        var out = AnalysisEvidenceService.buildCustomFactors("600519", "2026-12-23", flags,
+            registry, panels);
+        assertEquals(AnalysisEvidenceService.MAX_CUSTOM_FACTOR_EVIDENCE, out.size());
+        assertTrue(flags.contains("custom-factors-truncated:31"), flags.toString());
+    }
+
+    @Test
+    void customFactorArtifactFailureGetsItsOwnFlag() {
+        var registry = new FactorDslRegistry(tmp.resolve("bad-factor"));
+        assertTrue(registry.createDraft("badread", "bad", "", "factor badread { value: close; }",
+            List.of(), "test").ok());
+        assertTrue(registry.markValidated("badread", 1, "v").ok());
+        var panels = new CustomFactorPanelStore(tmp.resolve("bad-panels"), registry, () -> "r") {
+            @Override public CustomFactorPanelStore.PanelKey key(String factorRef, Map<String, Object> params, String universe) {
+                throw new IllegalStateException("boom");
+            }
+        };
+        var flags = new ArrayList<String>();
+        var out = AnalysisEvidenceService.buildCustomFactors("600519", "2026-12-23", flags,
+            registry, panels);
+        assertTrue(out.isEmpty());
+        assertTrue(flags.contains("custom-factor-error:custom:badread@1"), flags.toString());
+    }
+
+    @Test
     void expandingQuintilesDoNotLetFutureReturnsRelabelHistory() {
         double[] past = new double[30];
         java.util.Arrays.fill(past, Double.NaN);
