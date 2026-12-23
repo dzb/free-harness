@@ -46,7 +46,7 @@
 
 ## 鉴权与安全
 
-- `/api/setup/llm`、`/api/settings/web`、`/api/settings/tui` 写端点走 `AdminAuth.requireStrict`：
+- `/api/setup/llm`、`/api/settings/web`、`/api/settings/tui` 写端点走 `ApiAuthFilter`：
   loopback 可直接用；非 loopback 需 `HARNESS_ADMIN_TOKEN`；
 - Key 不进入前端日志、不回显；保存请求只发送新值/留空保留；
 - 配置文件权限 600；页面不展示完整 key。

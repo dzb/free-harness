@@ -29,7 +29,7 @@ public final class FactorProfileHandlers {
 
         @Override
         public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             JsonObject body;
             try {
                 body = JsonUtils.parseObject(ctx.bodyText());
@@ -81,7 +81,7 @@ public final class FactorProfileHandlers {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = com.jujin.harness.market.DataUtils.pathVar(ctx, "id");
             var profile = store.get(id);
             if (profile == null) {
@@ -105,7 +105,7 @@ public final class FactorProfileHandlers {
             this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = com.jujin.harness.market.DataUtils.pathVar(ctx, "id");
             JsonObject body;
             try {
@@ -163,7 +163,7 @@ public final class FactorProfileHandlers {
             this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = com.jujin.harness.market.DataUtils.pathVar(ctx, "id");
             boolean deleted = store.delete(id);
             if (!deleted) {
@@ -184,7 +184,7 @@ public final class FactorProfileHandlers {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             List<Map<String, Object>> items = store.list().stream()
                 .map(FactorProfileHandlers::json).toList();
             ctx.sendJson(200, Map.of("ok", true, "count", items.size(), "profiles", items));
@@ -201,7 +201,7 @@ public final class FactorProfileHandlers {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String profileId = ctx.queryParam("profileId").orElse("");
             String date = ctx.queryParam("date").orElse("");
             if (profileId.isBlank() || date.isBlank()) {

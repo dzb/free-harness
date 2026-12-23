@@ -89,7 +89,7 @@ public final class ToolHandlers {
             this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.require(ctx)) return;
+
             var body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
             String tool = body != null ? body.getString("tool") : null;
             if (tool == null || tool.isBlank()) { ctx.sendJson(400, Map.of("error", "tool required")); return; }
@@ -198,7 +198,7 @@ public final class ToolHandlers {
             this.admin = admin;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.require(ctx)) return;
+
             mcp.reload();
             ctx.sendJson(202, Map.of("reloading", true));
         }
@@ -218,7 +218,7 @@ public final class ToolHandlers {
             this.admin = admin;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.require(ctx)) return;
+
             JsonObject body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
             if (body == null) { ctx.sendJson(400, Map.of("error", "JSON body required")); return; }
             try {
@@ -254,7 +254,7 @@ public final class ToolHandlers {
             this.admin = admin;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.require(ctx)) return;
+
             String name = com.jujin.harness.market.DataUtils.pathVar(ctx, "name");
             try {
                 boolean removed = mcp.removeServer(name);

@@ -153,7 +153,7 @@ curl -s "$BASE/api/data/backfill/progress"
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/strategies` | 全部 id 所有版本 `{ok,count,strategies}`（AdminAuth.requireStrict） |
+| GET | `/api/strategies` | 全部 id 所有版本 `{ok,count,strategies}`（ApiAuthFilter） |
 | POST | `/api/strategies` | 创建 v1 DRAFT 201 `{ok,strategy}`；重复 id 409；非法 400 |
 | GET | `/api/strategies/{id}?version=N` | 缺省最新版本 / 指定版本；不存在 404 |
 | PUT | `/api/strategies/{id}` | 最新为 DRAFT 原地改，否则新建下一 DRAFT 版本；200；不存在 404；body id 不一致/非法 400 |

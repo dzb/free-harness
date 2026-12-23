@@ -33,7 +33,7 @@ D2c-1 的内存审计 seam 落盘为会话无关的 JSONL，并提供只读查�
 
 `GET /api/audit/tools?sessionId=&tool=&status=&since=&until=&limit=`
 
-- 严格鉴权（`AdminAuth.requireStrict`：loopback 或 Bearer token）
+- 严格鉴权（`ApiAuthFilter`：loopback 或 Bearer token）
 - 响应 `{count, items}`；不暴露文件路径或参数/结果原文
 - `limit` 非整数 → 400
 

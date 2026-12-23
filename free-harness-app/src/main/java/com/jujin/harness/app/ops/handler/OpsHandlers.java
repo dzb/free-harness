@@ -29,7 +29,7 @@ public final class OpsHandlers {
             this.admin = admin;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.require(ctx)) return;
+
             try {
                 var pack = svc.export();
                 ctx.sendJson(200, Map.of("exported", true, "path", pack.toString(),
@@ -50,7 +50,7 @@ public final class OpsHandlers {
             this.admin = admin;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.require(ctx)) return;
+
             var body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
             String path = body != null ? body.getString("path") : null;
             if (path == null || path.isBlank()) {
@@ -129,7 +129,7 @@ public final class OpsHandlers {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.require(ctx)) return;
+
             ctx.sendJson(200, java.util.Map.of("sources",
                 com.jujin.harness.market.health.SourceHealth.snapshot()));
         }

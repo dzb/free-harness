@@ -217,7 +217,7 @@ POST   /api/factors/purge               # admin；必须 dryRun 预演
 GET    /api/factors/purge/preview
 ```
 
-所有写操作走 `AdminAuth.requireStrict`（或现有 ChatAuthFilter 规则）；
+所有写操作走 `ApiAuthFilter`（或现有 ChatAuthFilter 规则）；
 `publish/deprecate/retire/purge` 带原因参数并写审计。
 
 ### 7.2 Agent 工具
@@ -375,7 +375,7 @@ factor_purge       # admin-only
   `backtest-run / backtest:<jobId>`，同步 execute 登记 `backtest:sync-<uuid>`；
   `DefaultFactorRunService` 全市场写面板后登记 historical
   `factor-panel / panel:<runId>`（均不 blocking purge）。
-- **HTTP**（`FactorLifecycleHandlers`，全部 `AdminAuth.requireStrict`，不新增 chat 工具；
+- **HTTP**（`FactorLifecycleHandlers`，全部 `ApiAuthFilter`，不新增 chat 工具；
   malformed/IO 错误 body 一律 400 且不继续状态迁移；`version` query/body 严格正整数（拒绝小数/
   非数字/溢出/负数/0）；usage 指定不存在 version → 404；列表未知 status/非法 limit → 400；
   create 校验 name 1-80/description≤500/tags≤10 且每个 1-32）：

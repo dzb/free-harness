@@ -10,7 +10,6 @@ import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-
 /**
  * 账户 CRUD 路由。账户绑定 investStyle（诊断风格与 TaskContract 约束的来源）；
  * 自选与持仓经账户隔离。资金安全：有持仓的账户拒绝删除。
@@ -37,7 +36,7 @@ public final class AccountHandlers {
             this.accounts = accounts; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             ctx.sendJson(200, Map.of("accounts", accounts.accounts().stream()
                 .map(AccountHandlers::view).toList()));
         }
@@ -50,7 +49,7 @@ public final class AccountHandlers {
             this.accounts = accounts; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = pathVar(ctx, "id");
             if (id == null || !id.equals(id.strip())) {
                 ctx.sendJson(404, Map.of("error", "account not found")); return;
@@ -68,7 +67,7 @@ public final class AccountHandlers {
             this.accounts = accounts; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             com.jujin.freeway.commons.json.JsonObject body;
             try {
                 body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
@@ -110,7 +109,7 @@ public final class AccountHandlers {
             this.accounts = accounts; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = pathVar(ctx, "id");
             if (id == null || !id.equals(id.strip()) || accounts.account(id) == null) {
                 ctx.sendJson(404, Map.of("error", "account not found")); return;
@@ -145,7 +144,7 @@ public final class AccountHandlers {
             this.accounts = accounts; this.auth = auth;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!auth.requireStrict(ctx)) return;
+
             String id = pathVar(ctx, "id");
             if (id == null || !id.equals(id.strip()) || accounts.account(id) == null) {
                 ctx.sendJson(404, Map.of("error", "account not found")); return;

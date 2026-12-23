@@ -23,7 +23,7 @@ GET /api/export/backtest?format=csv
 
 ## 鉴权与归属
 
-- 全部走 `AdminAuth.require`：loopback 直接可用；非 loopback 需要
+- 全部走 `ApiAuthFilter`：loopback 直接可用；非 loopback 需要
   `HARNESS_ADMIN_TOKEN`（`Authorization: Bearer ...`）；
 - 对话导出校验 `sessionOwner` 与 `accountId`，不能跨用户/账户导出；
 - 持仓导出校验账户存在；诊断/回测是全局研究数据，不按账户隔离；

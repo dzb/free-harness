@@ -60,7 +60,7 @@ public final class SetupApiHandlers {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.require(ctx)) return;
+
             ctx.sendJson(200, buildStatus(llm, search, symbols));
         }
     }
@@ -130,7 +130,7 @@ public final class SetupApiHandlers {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.require(ctx)) return;
+
             if (llm == null || !llm.configured()) {
                 ctx.sendJson(200, Map.of("readonly", false, "models", List.of(),
                     "error", "LLM 未配置：请在 /setup 配置 API Key"));
@@ -191,7 +191,7 @@ public final class SetupApiHandlers {
         public Providers(@Inject AdminAuth admin) { this.admin = admin; }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.require(ctx)) return;
+
             var list = new ArrayList<Map<String, Object>>();
             for (var p : LlmProviders.all()) {
                 var m = new LinkedHashMap<String, Object>();
@@ -225,7 +225,7 @@ public final class SetupApiHandlers {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.requireStrict(ctx)) return;
+
             String base = null;
             String key = null;
             try {
@@ -308,7 +308,7 @@ public final class SetupApiHandlers {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.require(ctx)) return;
+
             var m = new LinkedHashMap<String, Object>();
             m.put("enabled", search.enabled());
             m.put("source", search.enabledSource());
@@ -331,7 +331,7 @@ public final class SetupApiHandlers {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.requireStrict(ctx)) return;
+
             try {
                 var body = JsonUtils.parseObject(ctx.bodyText());
                 String apiKey = body != null ? body.getString("apiKey") : null;
@@ -418,7 +418,7 @@ public final class SetupApiHandlers {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.requireStrict(ctx)) return;
+
             String q = null;
             try { q = com.jujin.harness.market.DataUtils.queryParam(ctx, "q"); }
             catch (Exception ignored) { }
@@ -454,7 +454,7 @@ public final class SetupApiHandlers {
         }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!admin.requireStrict(ctx)) return;
+
             String target = "llm";
             try {
                 var body = JsonUtils.parseObject(ctx.bodyText());
@@ -527,7 +527,6 @@ public final class SetupApiHandlers {
                 "detail", explain(status, "POST /chat/completions", body),
                 "model", model);
         }
-
 
         private Map<String, Object> probeSearch() throws Exception {
             if (search == null || !search.configured()) {
