@@ -142,7 +142,7 @@ public final class AdjustmentFactorStore {
             }
         }
         var sql = new StringBuilder("SELECT trade_date, factor FROM " + TABLE
-            + " WHERE market = :m AND code = :c");
+            + " WHERE market = :m AND code = :c AND factor > 0");
         var args = new ArrayList<Object>();
         args.add(market.name());
         args.add(code);

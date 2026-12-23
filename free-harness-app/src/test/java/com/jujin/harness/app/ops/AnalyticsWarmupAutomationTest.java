@@ -233,4 +233,89 @@ class AnalyticsWarmupAutomationTest {
             restoreProps(old);
         }
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void unknownDatasetManifestTriggersRepairExport() throws Exception {
+        var old = saveProps();
+        try {
+            Path analytics = tmp.resolve("analytics-unknown");
+            System.setProperty(DuckDbAnalyticsReader.ENABLED_PROP, "auto");
+            System.setProperty(DuckDbAnalyticsReader.DIR_PROP, analytics.toString());
+            System.setProperty(AnalyticsExportService.AUTOMATION_PROP, "true");
+            System.setProperty(AnalyticsExportService.CHECK_TTL_PROP, "0");
+            DuckDbAnalyticsReader.resetSharedCache();
+            Files.createDirectories(analytics.resolve("_manifest"));
+            Files.writeString(analytics.resolve("manifest.json"), """
+                {"format":"free-harness-analytics","layerVersion":1,
+                 "generatorVersion":"test","generatedAt":"2024-01-01T00:00:00Z",
+                 "datasets":{"kline_daily":{"status":"partial"}}}
+                """);
+            var started = new CountDownLatch(1);
+            var captured = new AtomicReference<List<String>>();
+            AnalyticsExportService.Runner runner = (cmd, timeout) -> {
+                captured.set(List.copyOf(cmd));
+                started.countDown();
+                return new AnalyticsExportService.Result(0, "exported", false);
+            };
+            var svc = new AnalyticsExportService(analytics, tmp.resolve("market.db"),
+                tmp.resolve("outputs"), script(), "python3", 5000, null, runner);
+            svc.ensureAnalyticsReady("unit-unknown");
+            assertTrue(started.await(2, TimeUnit.SECONDS), "unknown dataset manifest should trigger repair");
+            int di = captured.get().indexOf("--datasets");
+            assertTrue(di > 0);
+            assertEquals("kline_daily", captured.get().get(di + 1));
+        } finally {
+            DuckDbAnalyticsReader.resetSharedCache();
+            restoreProps(old);
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void preflightFailureHonorsFailureBackoff() throws Exception {
+        var old = saveProps();
+        try {
+            Path analytics = tmp.resolve("analytics-backoff");
+            System.setProperty(DuckDbAnalyticsReader.ENABLED_PROP, "auto");
+            System.setProperty(DuckDbAnalyticsReader.DIR_PROP, analytics.toString());
+            System.setProperty(AnalyticsExportService.AUTOMATION_PROP, "true");
+            System.setProperty(AnalyticsExportService.CHECK_TTL_PROP, "0");
+            System.setProperty(AnalyticsExportService.FAILURE_BACKOFF_PROP, "300");
+            DuckDbAnalyticsReader.resetSharedCache();
+            var missingScript = tmp.resolve("missing-analytics-export.py");
+            var svc = new AnalyticsExportService(analytics, tmp.resolve("market.db"),
+                tmp.resolve("outputs"), missingScript, "python3", 5000, null,
+                (cmd, timeout) -> new AnalyticsExportService.Result(0, "", false));
+            svc.ensureAnalyticsReady("first");
+            var automation = (Map<String, Object>) svc.status().get("automation");
+            String outcome = String.valueOf(automation.get("lastEnsureOutcome"));
+            assertTrue(outcome.startsWith("error:"), outcome);
+            assertNotNull(automation.get("lastFailureAt"));
+            svc.ensureAnalyticsReady("second");
+            automation = (Map<String, Object>) svc.status().get("automation");
+            assertEquals("first", automation.get("lastEnsureReason"),
+                "failure backoff must suppress a second probe before retrying missing script");
+        } finally {
+            restoreProps(old);
+        }
+    }
+
+    @Test
+    void productionConstructorUsesReaderAnalyticsDirOverride() {
+        var old = saveProps();
+        try {
+            Path analytics = tmp.resolve("analytics-override");
+            System.setProperty(DuckDbAnalyticsReader.ENABLED_PROP, "auto");
+            System.setProperty(DuckDbAnalyticsReader.DIR_PROP, analytics.toString());
+            DuckDbAnalyticsReader.resetSharedCache();
+            var svc = new AnalyticsExportService(null);
+            assertEquals(analytics.toAbsolutePath().normalize(),
+                Path.of(String.valueOf(svc.status().get("analyticsDir"))).toAbsolutePath().normalize(),
+                "warmup/export/status must share the reader's analytics.duckdb.dir");
+        } finally {
+            DuckDbAnalyticsReader.resetSharedCache();
+            restoreProps(old);
+        }
+    }
 }

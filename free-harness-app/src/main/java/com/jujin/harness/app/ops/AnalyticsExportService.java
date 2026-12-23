@@ -141,9 +141,9 @@ public final class AnalyticsExportService {
 
     @Inject
     public AnalyticsExportService(Database db) {
-        this(DataLayout.analyticsDir(), DataLayout.marketDb(), DataLayout.outputsDir(),
+        this(DuckDbAnalyticsReader.configuredRoot(), DataLayout.marketDb(), DataLayout.outputsDir(),
             resolveScript(), resolvePython(), timeoutMs(), db, null,
-            defaultPythonRuntime(DataLayout.analyticsDir(), resolveScript()));
+            defaultPythonRuntime(DuckDbAnalyticsReader.configuredRoot(), resolveScript()));
     }
 
     /** 测试用：显式路径/命令执行器。 */
@@ -287,8 +287,7 @@ public final class AnalyticsExportService {
                     var report = reader.freshnessReport();
                     var stale = new ArrayList<String>();
                     for (var e : report.entrySet()) {
-                        if (e.getValue() instanceof Map<?, ?> m
-                                && "stale".equals(String.valueOf(m.get("state")))) {
+                        if (e.getValue() instanceof Map<?, ?> m && needsWarmupRepair(m)) {
                             stale.add(e.getKey());
                         }
                     }
@@ -310,12 +309,24 @@ public final class AnalyticsExportService {
                     LOG.debug("analytics on-demand warmup skipped ({}): {}", reason, ex.getMessage());
                 }
             } catch (Exception e) {
+                lastFailureNanos = now;
+                lastFailureAt = Instant.now().toString();
                 lastEnsureOutcome = "error: " + (e.getMessage() == null
                     ? e.getClass().getSimpleName() : e.getMessage());
                 LOG.debug("analytics on-demand readiness check failed ({}): {}",
                     reason, e.getMessage());
             }
         }
+    }
+
+    /** stale, or repairable unknown (bad/missing dataset manifest); source-less datasets are not retried. */
+    static boolean needsWarmupRepair(Map<?, ?> item) {
+        String state = String.valueOf(item.get("state"));
+        if ("stale".equals(state)) return true;
+        if (!"unknown".equals(state)) return false;
+        String reason = String.valueOf(item.get("reason"));
+        return !reason.contains("未绑定源数据库")
+            && !reason.contains("源表缺失/无法计算指纹");
     }
 
     private static boolean automationEnabled() {

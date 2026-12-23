@@ -828,5 +828,36 @@ class AnalyticsExportTest(unittest.TestCase):
         self.assertIn("skip diagnosis_outcomes: unchanged", proc2.stdout)
 
 
+    def test_publish_dir_rolls_back_and_recovers_orphan(self):
+        import analytics_export
+        from unittest import mock
+        target = self.root / "kline_daily"
+        target.mkdir()
+        (target / "marker").write_text("old", encoding="utf-8")
+        tmp = self.root / ".tmp-kline_daily-fault"
+        tmp.mkdir()
+        (tmp / "marker").write_text("new", encoding="utf-8")
+        real_replace = os.replace
+
+        def flaky(src, dst):
+            if Path(src) == tmp:
+                raise OSError("injected second rename failure")
+            return real_replace(src, dst)
+
+        with mock.patch("analytics_export.os.replace", side_effect=flaky):
+            with self.assertRaises(OSError):
+                analytics_export._publish_dir(tmp, target, "kline_daily")
+        self.assertEqual("old", (target / "marker").read_text(encoding="utf-8"),
+                         "failed swap must restore the previous dataset dir")
+
+        target2 = self.root / "factor_daily"
+        old = self.root / ".old-factor_daily-crashed"
+        old.mkdir()
+        (old / "marker").write_text("previous", encoding="utf-8")
+        self.assertEqual(1, analytics_export._recover_orphaned_publish_dirs(self.root))
+        self.assertEqual("previous", (target2 / "marker").read_text(encoding="utf-8"))
+        self.assertFalse(old.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

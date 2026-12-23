@@ -84,6 +84,10 @@ class DuckDbAnalyticsReaderTest {
             st.execute("INSERT INTO fin VALUES ('600519',DATE '2023-12-31',DATE '2024-01-15',"
                 + " 'r1',DATE '2024-01-15',DATE '2024-01-15',100,10,15,1.5,20,30,20,50,1.5,10,8,2,500,300,"
                 + " '2024-01-15T10:00:00Z')");
+            // Superseded revision fetched later: must not make the current view look newer.
+            st.execute("INSERT INTO fin VALUES ('600519',DATE '2023-12-31',DATE '2024-01-10',"
+                + " 'r0',DATE '2024-01-10',DATE '2024-01-10',90,9,14,1.4,20,30,20,50,1.5,10,8,2,500,300,"
+                + " '2024-12-31T10:00:00Z')");
             st.execute("COPY fin TO '" + finDir.resolve("part-00000.parquet").toString().replace("\\","/") + "' (FORMAT PARQUET)");
             st.execute("CREATE TABLE idx(code VARCHAR, trade_date DATE, open DOUBLE, high DOUBLE,"
                 + " low DOUBLE, close DOUBLE, volume BIGINT)");
@@ -308,7 +312,9 @@ class DuckDbAnalyticsReaderTest {
                 assertEquals(0, fin.missingPublishDateCount("600519"));
                 assertEquals(1, fin.count("600519"));
                 assertTrue(fin.totalCount() >= 1);
-                assertTrue(fin.latestFetchedAt("600519").isPresent());
+                assertEquals(java.time.Instant.parse("2024-01-15T10:00:00Z"),
+                    fin.latestFetchedAt("600519").orElseThrow(),
+                    "latestFetchedAt must consider the latest revision, not superseded fetched_at");
                 // K 线横截面/统计 API（/api/screen、/api/data/stats 等底层读取）
                 var two = kline.latestTwoCloses(Market.CN, KLineStore.Period.DAILY);
                 assertEquals(0, new BigDecimal("12").compareTo(two.get("600519")[0]));
@@ -337,7 +343,7 @@ class DuckDbAnalyticsReaderTest {
                 var idxStore = new com.jujin.harness.market.store.IndexKLineStore(db);
                 assertEquals(1, idxStore.recordCount("SH000906"));
                 var replay = fin.replayCoverage("600519");
-                assertEquals(1, replay.versions());
+                assertEquals(2, replay.versions(), "both revisions are retained for PIT replay");
                 assertEquals(0, replay.legacyRevisions());
                 // 宇宙历史快照读取（PIT）
                 assertTrue(reader.universeLatestOnOrBefore(LocalDate.of(2024, 1, 2)).isPresent(),
@@ -352,7 +358,7 @@ class DuckDbAnalyticsReaderTest {
                     universe.coverage(LocalDate.of(2024, 1, 2), LocalDate.of(2024, 1, 3)).status());
                 assertTrue(fin.queryHistory("600519", LocalDate.of(2024, 2, 1), 0, 5)
                     .get(0).contains("\"eps\":1.5"));
-                assertEquals(1, fin.loadAllRows().get("600519").size());
+                assertEquals(2, fin.loadAllRows().get("600519").size(), "both raw revisions are exported");
             } finally {
                 db.close();
             }
@@ -799,6 +805,43 @@ class DuckDbAnalyticsReaderTest {
             } finally {
                 db.close();
             }
+        } finally {
+            DuckDbAnalyticsReader.resetSharedCache();
+            for (var e : old.entrySet()) {
+                if (e.getValue() == null) System.clearProperty(e.getKey());
+                else System.setProperty(e.getKey(), e.getValue());
+            }
+        }
+    }
+
+    @Test
+    void queryRawFiltersInvalidParquetBarsLikeSqlite() throws Exception {
+        var old = new LinkedHashMap<String, String>();
+        for (String k : keys) old.put(k, System.getProperty(k));
+        try {
+            Path app = dir.resolve("badbar-app");
+            Path root = Files.createDirectories(app.resolve("analytics/v1"));
+            Path kd = Files.createDirectories(root.resolve("kline_daily/year=2024"));
+            try (Connection c = DriverManager.getConnection("jdbc:duckdb:");
+                 var st = c.createStatement()) {
+                st.execute("CREATE TABLE k(market VARCHAR, code VARCHAR, trade_date DATE,"
+                    + " open DOUBLE, high DOUBLE, low DOUBLE, close DOUBLE, volume BIGINT, amount DOUBLE)");
+                st.execute("INSERT INTO k VALUES"
+                    + " ('CN','600519',DATE '2024-01-02',10,11,9,10,1000,10000),"
+                    + " ('CN','600519',DATE '2024-01-03',10,9,11,10,1000,10000)");
+                st.execute("COPY k TO '" + kd.resolve("part-00000.parquet").toString()
+                    .replace("\\", "/") + "' (FORMAT PARQUET)");
+            }
+            writeAnalyticsManifests(root, Map.of("kline_daily",
+                List.of(new Part("kline_daily/year=2024/part-00000.parquet", 2))));
+            applyProps(app, "true");
+            DuckDbAnalyticsReader.resetSharedCache();
+            var reader = DuckDbAnalyticsReader.fromEnvironment();
+            assertNotNull(reader);
+            var rows = reader.queryRaw("600519", Market.CN, KLineStore.Period.DAILY,
+                LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 5));
+            assertEquals(1, rows.size(), "high<low invalid bar must be filtered in Parquet path");
+            assertEquals(LocalDate.of(2024, 1, 2), rows.get(0).date());
         } finally {
             DuckDbAnalyticsReader.resetSharedCache();
             for (var e : old.entrySet()) {

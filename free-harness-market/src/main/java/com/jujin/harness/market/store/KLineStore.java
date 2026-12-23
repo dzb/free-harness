@@ -464,11 +464,11 @@ public final class KLineStore {
             + " AND trade_date BETWEEN :required AND :start GROUP BY code";
         String factorPriorSql = "SELECT code, MIN(trade_date) AS first_f"
             + " FROM " + AdjustmentFactorStore.TABLE
-            + " WHERE market = 'CN' AND trade_date <= :required GROUP BY code";
+            + " WHERE market = 'CN' AND factor > 0 AND trade_date <= :required GROUP BY code";
         String factorWindowSql = "SELECT code, MIN(trade_date) AS first_f_win,"
             + " COUNT(*) AS f_days"
             + " FROM " + AdjustmentFactorStore.TABLE
-            + " WHERE market = 'CN' AND trade_date BETWEEN :required AND :start"
+            + " WHERE market = 'CN' AND factor > 0 AND trade_date BETWEEN :required AND :start"
             + " GROUP BY code";
         try {
             var factorFirst = new HashMap<String, LocalDate>();
@@ -527,7 +527,7 @@ public final class KLineStore {
         }
         try {
             var row = db.query("SELECT MIN(trade_date) AS d FROM "
-                + AdjustmentFactorStore.TABLE).one(Row.class);
+                + AdjustmentFactorStore.TABLE + " WHERE factor > 0").one(Row.class);
             return row.flatMap(r -> Optional.ofNullable(r.asLocalDate("d")));
         } catch (Exception e) {
             throw new IllegalStateException("复权因子覆盖查询失败", e);
@@ -864,7 +864,7 @@ public final class KLineStore {
         db.execute("DELETE FROM " + TABLE_FACTOR_COVERAGE + " WHERE market = :m", market.name());
         for (var r : db.query("SELECT code, MIN(trade_date) AS a, MAX(trade_date) AS b"
                 + " FROM " + AdjustmentFactorStore.TABLE
-                + " WHERE market = :m GROUP BY code", market.name()).list(Row.class)) {
+                + " WHERE market = :m AND factor > 0 GROUP BY code", market.name()).list(Row.class)) {
             String code = r.asString("code");
             long nextVersion = priorVersions.getOrDefault(code, 0L) + 1;
             db.execute("INSERT INTO " + TABLE_FACTOR_COVERAGE
@@ -1122,6 +1122,7 @@ public final class KLineStore {
             + "   (PARTITION BY code ORDER BY trade_date DESC) AS rn"
             + " FROM " + AdjustmentFactorStore.TABLE
             + " WHERE market = :market AND trade_date >= :since AND trade_date < :from"
+            + "   AND factor > 0"
             + ") WHERE rn = 1";
         try {
             var out = new HashMap<String, BigDecimal>();
@@ -1151,7 +1152,7 @@ public final class KLineStore {
             + " SELECT code, factor, ROW_NUMBER() OVER"
             + "   (PARTITION BY code ORDER BY trade_date DESC) AS rn"
             + " FROM " + AdjustmentFactorStore.TABLE
-            + " WHERE market = :market AND trade_date <= :asOf"
+            + " WHERE market = :market AND trade_date <= :asOf AND factor > 0"
             + ") WHERE rn = 1";
         try {
             var out = new HashMap<String, BigDecimal>();

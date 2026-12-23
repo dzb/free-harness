@@ -602,6 +602,61 @@ def _file_inventory_fingerprint(files: list[Path], base: Path, date_re: re.Patte
     return {"rows": str(len(files)), "watermark": latest, "extra": digest}
 
 
+def _publish_dir(tmp_dir: Path, target: Path, dataset: str) -> None:
+    """Swap a freshly-built dataset directory into place; restore target on failure."""
+    old = target.parent / f".old-{dataset}-{uuid.uuid4().hex[:8]}"
+    moved_old = False
+    try:
+        if target.exists():
+            os.replace(target, old)
+            moved_old = True
+        os.replace(tmp_dir, target)
+    except Exception:
+        if moved_old and not target.exists() and old.exists():
+            try:
+                os.replace(old, target)
+            except OSError as restore_error:
+                print(f"[analytics-export] rollback failed for {dataset}: {restore_error}",
+                      file=sys.stderr)
+        raise
+    else:
+        if old.exists():
+            shutil.rmtree(old, ignore_errors=True)
+
+
+def _recover_orphaned_publish_dirs(out: Path) -> int:
+    """Recover the old dataset directory when a crash happened between the two renames."""
+    try:
+        children = list(out.iterdir())
+    except OSError:
+        return 0
+    by_dataset: dict[str, list[Path]] = {}
+    for p in children:
+        if not p.is_dir() or not p.name.startswith(".old-"):
+            continue
+        rest = p.name[len(".old-"):]
+        dataset, sep, _suffix = rest.rpartition("-")
+        if sep and dataset:
+            by_dataset.setdefault(dataset, []).append(p)
+    recovered = 0
+    for dataset, dirs in by_dataset.items():
+        target = out / dataset
+        dirs.sort(key=lambda p: p.stat().st_mtime_ns, reverse=True)
+        if not target.exists():
+            try:
+                os.replace(dirs[0], target)
+                dirs = dirs[1:]
+                recovered += 1
+            except OSError:
+                continue
+        for d in dirs:
+            shutil.rmtree(d, ignore_errors=True)
+    if recovered:
+        print(f"[analytics-export] recovered {recovered} interrupted dataset publish(es)",
+              file=sys.stderr)
+    return recovered
+
+
 def _export_dataset(con, db: Path, out: Path, dataset: str, spec: dict,
                     source_fingerprint: dict | None = None,
                     previous_manifest: dict | None = None,
@@ -727,13 +782,7 @@ def _export_dataset(con, db: Path, out: Path, dataset: str, spec: dict,
             }
             if source_fingerprint is not None:
                 manifest["sourceFingerprint"] = source_fingerprint
-            target = out / dataset
-            old_dir = out / f".old-{dataset}-{uuid.uuid4().hex[:8]}"
-            if target.exists():
-                os.replace(target, old_dir)
-            os.replace(tmp_dir, target)
-            if old_dir.exists():
-                shutil.rmtree(old_dir, ignore_errors=True)
+            _publish_dir(tmp_dir, out / dataset, dataset)
             return manifest
         except Exception:
             shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -809,13 +858,7 @@ def _export_dataset(con, db: Path, out: Path, dataset: str, spec: dict,
         if source_fingerprint is not None:
             manifest["sourceFingerprint"] = source_fingerprint
 
-        target = out / dataset
-        old = out / f".old-{dataset}-{uuid.uuid4().hex[:8]}"
-        if target.exists():
-            os.replace(target, old)
-        os.replace(tmp_dir, target)
-        if old.exists():
-            shutil.rmtree(old, ignore_errors=True)
+        _publish_dir(tmp_dir, out / dataset, dataset)
         return manifest
     except Exception:
         shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -947,13 +990,7 @@ def _parquet_partitions_manifest(con, out: Path, dataset: str, select_sql: str,
         if source_fingerprint is not None:
             manifest["sourceFingerprint"] = source_fingerprint
 
-        target = out / dataset
-        old = out / f".old-{dataset}-{uuid.uuid4().hex[:8]}"
-        if target.exists():
-            os.replace(target, old)
-        os.replace(tmp_dir, target)
-        if old.exists():
-            shutil.rmtree(old, ignore_errors=True)
+        _publish_dir(tmp_dir, out / dataset, dataset)
         return manifest
     except Exception:
         shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -1473,6 +1510,7 @@ def export(db: Path, out: Path, datasets: list[str] | None = None,
     if unknown:
         raise ValueError(f"未知数据集: {', '.join(unknown)}")
     out.mkdir(parents=True, exist_ok=True)
+    _recover_orphaned_publish_dirs(out)
     _ensure_revision_tracking(db)
     tables = _source_tables(db)
     kline_dependent = {"kline_daily", "kline_weekly", "kline_monthly", "trading_calendar"}
