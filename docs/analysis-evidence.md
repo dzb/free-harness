@@ -47,11 +47,26 @@ DiagnosisRunService
 LLM 的引用规则写入 prompt：以上是宿主固定证据，不是最终结论；引用时保留数值，
 不得自行重算或补造未列出的因子。
 
+## ReportV2 结构化档案
+
+`DiagnosisReportV2`（schema `diagnosis-report-v2`）是 `DiagnosisResult` 的无损结构化视图：
+
+- `key_factor` / `invalidation` / `confidence_basis` / 每条 `assumption` → 独立 `claims[]`；
+  有证据包时一律引用 `evidence:<snapshotId>`；无证据包时显式标 `no-evidence-pack`。
+- `dataQuality` 带 coverage、missingFactors、flags、analyticsGeneratedAt，以及
+  `claims` / `claimsWithEvidence` 两个计数，便于判断报告是否“有证据支撑”。
+- `GET /api/analysis/{code}/report?format=json`（也可写 `format=v2`）返回该 JSON；
+  不带 format 时保持原 HTML 渲染契约。
+
+当前 claim 引用是**快照级**引用（同上证据包），不是对某一条因子数值的细粒度引文；
+`claimsWithEvidence` 目前等于 claim 总数减去空 claim。细粒度 `claim → factor/evidence id`
+和情景表仍是下一阶段。
+
 ## 当前边界（下一阶段）
 
 - `percentile/industryPercentile/change20d`：尚未生成；P1 用 DuckDB 做全市场、同行、
   行业的 PIT 分位。
-- `reports` 的 claim → evidence_id 强制引用、情景表、上一份报告 diff：P0 的下一小步。
+- 细粒度 claim → 因子/evidence_id 引用、情景表、上一份报告 diff：下一小步。
 - `factor_validate` 的 IC/分层收益/换手/稳定性报告：P1。
 - 诊断 outcome / calibration：P1。
 - 自定义因子（Factor DSL）进入 `AnalysisEvidencePack`：当前只接入内置评分画像；

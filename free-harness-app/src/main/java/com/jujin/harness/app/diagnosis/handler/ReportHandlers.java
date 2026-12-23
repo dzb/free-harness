@@ -6,6 +6,7 @@ import static com.jujin.harness.market.DataUtils.queryParam;
 import com.jujin.harness.diagnosis.DiagnosisGraph;
 import com.jujin.harness.diagnosis.DiagnosisResult;
 import com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack;
+import com.jujin.harness.diagnosis.report.DiagnosisReportV2;
 import com.jujin.harness.diagnosis.report.ReportGenerator;
 import com.jujin.harness.diagnosis.store.JsonlDiagnosisStore;
 import com.jujin.harness.market.Market;
@@ -59,7 +60,13 @@ public final class ReportHandlers {
                     "该股还没有正式诊断记录，请先诊股，或加 ?refresh=1 现场重跑"));
                 return;
             }
-            ctx.sendJson(200, Map.of("html", ReportGenerator.toHtml(fromRecord(recent.get(0)))));
+            var result = fromRecord(recent.get(0));
+            if ("json".equalsIgnoreCase(queryParam(ctx, "format"))
+                    || "v2".equalsIgnoreCase(queryParam(ctx, "format"))) {
+                ctx.sendJson(200, DiagnosisReportV2.of(result).toJson());
+                return;
+            }
+            ctx.sendJson(200, Map.of("html", ReportGenerator.toHtml(result)));
         }
     }
 

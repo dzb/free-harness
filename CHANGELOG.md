@@ -5,6 +5,7 @@
 - 新增 `AnalysisEvidencePack`（`analysis-evidence-v1`）：诊断前由宿主固定本轮评分、维度分、因子贡献、覆盖率、缺失项、快照 ID、DuckDB manifest 生成时间与质量 flags。
 - `DiagnosisRunService` 生成证据并注入 DAG 的 PM 最终输入；`DiagnosisResult` 新增可选 `evidencePack`（旧构造兼容），JSON/SSE、JSONL 历史与 HTML 报告都保留/展示。
 - 无评分器/无分析层/低覆盖时降级为带 flag 的空包，不阻断诊断；新增证据包纯函数、序列化与报告回归测试。详见 `docs/analysis-evidence.md`。
+- 新增 `DiagnosisReportV2`（`diagnosis-report-v2`）：把 key_factor/invalidation/confidence_basis/assumptions 作为 `claims[]` 绑定 `evidence:<snapshotId>`，附 dataQuality 计数；`GET /api/analysis/{code}/report?format=json|v2` 可返回结构化档案。当前为快照级引用。
 
 ## Unreleased — 腾讯行情 live 测试与分钟入口修复
 
