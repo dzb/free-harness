@@ -1,8 +1,9 @@
 # 变更日志
 
-## Unreleased — P3 架构债（进行中）
+## Unreleased — P3 架构债（收尾）
 
 - KD-10：MCP >100 代理内层显式 ASK 支持可恢复嵌套审批（AgentRunner 二次 Suspended + 内层审批卡 + 继续外层 call）。
+- KD-09：`scripts/check_doc_gates.py` 文档/版本门禁（API route 对拍、DAG/角色/dataset 计数、全部版本 marker），纳入 check-structure 第 11 组。
 
 ## Unreleased — P2 架构债（进行中）
 

@@ -21,7 +21,7 @@
 
 > **2026-12-23 收尾追加**：已知债务中 MCP 审批语义、后台 Executor 生命周期、
 > DocumentKnowledgeIndex 死 search/双 FTS、WebToolsService LlmTool 第二 DTO 已关闭；
-> 随后 P1 KD-01/02/03 也已关闭（诊断入口/生命周期、ToolRuntime RunScope、AgentRunner outcome）；P2 KD-04（StrategyScoringPolicy / StrategyPlanFactory）、KD-05（StockScore codec / 严格 profile）、KD-06（ScoreCacheStore / SchedulerTasks / ChatPrompts 抽取）、KD-07（ApiAuthFilter 唯一鉴权入口）与 KD-08（配置/默认值/toolchain 单源）全部关闭。
+> 随后 P1 KD-01/02/03 也已关闭（诊断入口/生命周期、ToolRuntime RunScope、AgentRunner outcome）；P2 KD-04（StrategyScoringPolicy / StrategyPlanFactory）、KD-05（StockScore codec / 严格 profile）、KD-06（ScoreCacheStore / SchedulerTasks / ChatPrompts 抽取）、KD-07（ApiAuthFilter 唯一鉴权入口）与 KD-08（配置/默认值/toolchain 单源）全部关闭；P3 KD-09（文档/版本门禁）与 KD-10（MCP 嵌套审批）也已关闭。
 > 详见 `docs/known-debt.md` 的已清记录。其余未决项仍按本表触发条件处理。
 
 ## 1. 模块体检
@@ -72,7 +72,6 @@
 
 | 优先级 | 模块 | 问题 | 触发/退出条件 |
 |---|---|---|---|
-| P3 | docs | 跨语言 doc API 路径、版本 marker、历史计数无自动门禁 | 新审计/发布前：extract route 对拍门禁（allowlist）与版本 bump 脚本 |
 
 ## 4. 健康面（后续请保持）
 
@@ -85,9 +84,7 @@
 - **测试**：`check-structure.sh` 10 组 + scripts tests + frontend vitest/tsc/lint；新增回归都先用现有
   结构测试锁定，不新增维护成本高的 mock 系统。
 
-## 5. 建议的后续顺序（如果继续）
+## 5. 后续
 
-1. 只做有明确使用者触发的 P1：MCP approval 或 diagnosis 统一入口（二选一，不要同时大改）。
-2. 接新策略插件前做 strategy policy/assembly 单一入口；否则不会影响现有 5 个插件。
-3. 接新评分字段前做 StockScoreCodec；接新后台入口前做 managed executor。
+P1～P3 已全部收口；后续新增功能时继续遵循各模块“健康面”和 `docs/known-debt.md` 的触发条件。
 4. 巨型类按“加功能前先拆一个协作者”处理，禁止为了拆而拆。
