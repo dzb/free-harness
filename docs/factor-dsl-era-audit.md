@@ -39,32 +39,31 @@
 - `docs/portfolio-factor-attribution.md`：更新 priceSource、cost flag、null 指标语义。
 - CHANGELOG 的 P0–P2 标题统一为“分析内容增强（P0–P2）”。
 
-## 尚未修复、已知且可定位的后续项
+## 后续关闭情况（按序 PR #214–#218）
 
-以下是本轮明确保留的债务（不隐藏、不当作已完成）：
+- **PR #214 后端一致性/预热/原子发布**：统一 analytics.duckdb.dir 解析；unknown manifest 自愈；
+  预检失败退避；queryRaw 复用 isValidBar；SQLite factor reads/coverage/anchor 统一 factor>0；
+  latestFetchedAt 按最新修订；非法 custom panel 日期文件忽略；第二次 rename 失败回滚 + 孤儿恢复。
+- **PR #215 registry fail-closed + volume**：get/list/gcPreview 损坏且不可重建抛 RegistryCorrupt（HTTP 500 store_error）；DSL volume 统一为股，FIELD_REGISTRY 升 2 且旧面板 key 通过 max(...,2) 失效。
+- **PR #216 版本与校验账本**：新增 POST /api/factors/{id}/versions；validationId 内容寻址并落盘
+  validations/<id>.json（0600），写盘成功后才 markValidated；GET /api/factors/{id}/validation。
+- **PR #217 直接入口证据 + 自定义证据收敛**：batch / compare / report refresh 走 buildSafe 并传
+  evidencePack；customFactors 单项异常 flag、30 条上限与截断 flag。
+- **PR #218 研究证据**：factor_validate 可选 horizons → RankIC/ICIR/正 IC 占比、5 分层、top-minus-bottom、
+  单调性、top 桶换手、年度 IC 稳定性；tests/caveats 明示样本内、多重检验与成本边界。
 
-1. **Factor DSL 版本迭代**：`createDraft` 对已存在 id 仍返回 CONFLICT，无创建 v2 入口（文档已如实）。
-2. **registry.json 读路径损坏静默降级**：`get/list/gcPreview` 把 RegistryCorrupt 吞成 404/空列表/空候选；
-   写路径才报 STORE_ERROR。（建议读路径返 STORE_ERROR/500 并补测试）
-3. **`volume` 单位仍跨板块不一致**：688 为股、其他为手；DSL docs 写“手”，vwap 已用
-   `Canonical.toShares`，volume 没有。（影响 rank/ts_mean(volume)）
-4. **DuckDB 分析层残余**：`analytics.duckdb.dir` 只 reader 认、导出服务不认；`unknown` 数据集
-   manifest 不触发自动修复；queryRaw 未用 `KLineStore.isValidBar` 过滤坏 bar；`factor_daily`
-   reader 的 `factor>0` 过滤与 SQLite 回退不一致；`latestFetchedAt` 全修订 MAX 与最新修订不一致；
-   `.old-*` 原子发布第二步失败不回滚；custom_factor_panel 文件名无效日期 Java 指纹与 exporter 不一致；
-   预热预检失败不记 backoff。
-5. **证据未接入的直调路径**：`/api/analysis/batch`、`/api/compare`、报告 `?refresh=1` 仍直调
-   DiagnosisGraph，无 evidencePack（仅文档记录边界）。
-6. **自定义因子证据**：单个 artifact 读取异常只 debug 跳过，无逐项 flag；published+validated 各
-   list 上限 100，prompt/JSON 无总量上限提示。
-7. **Factor DSL 校验证据仍为描述性**：未实现 forward-return IC、分层收益、换手与样本外验证
-   （caveat 已明确）；`/validate` 的 validation 报告未按 validationId 落盘（仅响应与 artifact.validationId）。
-8. **旧风险低优先级项**：重复 metadata 字段 parser 接受后写覆盖前写；`publish(deprecated)`
-   未强制重新校验；registry 版本并发创建等需要单独设计。
+### 仍未做的低优先/研究边界
+
+- parser 的 metadata 重复字段后写覆盖前写、`publish(deprecated)` 重新发布未强制重校验：
+  仍需要单独设计（不阻塞当前单机单用户主链）。
+- 历史回测 date 直调 DiagnosisGraph 的 PIT evidencePack 仍缺（不会把今天的分数冒充历史）。
+- forward-return research 仍是样本内验证，无样本外/交易成本/涨跌停约束，未做多重检验校正；
+  `valid=true` 不等于预测有效。
+- 单机单用户多账户是明确边界：registry 进程内锁足够，不实现多进程分布式锁/tenant 隔离。
 
 ## 验证
 
 - `jeno build`：9 modules 通过。
-- `jeno test`：9 modules，0 failed（diagnosis 196 passed；app 1273 tests / 1272 passed / 1 skipped）。
-- `python3 -m unittest discover -s scripts/tests`：47 passed。
+- `jeno test`（PR #218 后）：9 modules，0 failed（diagnosis 196 passed；strategy 320 passed；app 1278 tests / 1277 passed / 1 skipped）。
+- `python3 -m unittest discover -s scripts/tests`：48 passed。
 - `./scripts/check-structure.sh`：通过。
