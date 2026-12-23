@@ -81,11 +81,11 @@ public record StockScore(
     /** 按策略名获取对应的综合分。 */
     public double compositeFor(String strategy) {
         if (strategy == null) return valueScore;
-        return switch (strategy.toLowerCase()) {
-            case "momentum" -> momentumScore;
-            case "garp"     -> garpScore;
-            case "aigu", "aigu2" -> aiguScore;
-            default         -> valueScore;
+        return switch (ScoringProfile.require(strategy)) {
+            case MOMENTUM -> momentumScore;
+            case GARP -> garpScore;
+            case AIGU -> aiguScore;
+            case VALUE -> valueScore;
         };
     }
 
@@ -113,93 +113,13 @@ public record StockScore(
         return scoreCoverage.getOrDefault(strategy, 1.0);
     }
 
-    /** 从评分文件 JSON 还原，保留 coverage/缺项/贡献（旧文件字段缺失时为空）。 */
+    /** Compatibility decoder; canonical codec is {@link StockScoreCodec}. */
     public static StockScore fromJson(com.jujin.freeway.commons.json.JsonObject obj) {
-        if (obj == null) return null;
-        var code = obj.getString("code");
-        if (code == null) return null;
-        var valuationFactors = new java.util.LinkedHashMap<Factor, Double>();
-        var vf = obj.getObject("valuationFactors");
-        if (vf != null) {
-            for (var key : vf.keySet()) {
-                try {
-                    Double v = vf.getDouble(key);
-                    if (v != null) valuationFactors.put(Factor.valueOf(key), v);
-                } catch (Exception ignored) { }
-            }
-        }
-        var coverage = new java.util.LinkedHashMap<String, Double>();
-        var cov = obj.getObject("scoreCoverage");
-        if (cov != null) for (var key : cov.keySet()) {
-            Double v = cov.getDouble(key);
-            if (v != null) coverage.put(key, v);
-        }
-        var missing = new java.util.LinkedHashMap<String, java.util.List<String>>();
-        var miss = obj.getObject("missingFactors");
-        if (miss != null) for (var key : miss.keySet()) {
-            var arr = miss.getArray(key);
-            if (arr == null) continue;
-            var vals = new java.util.ArrayList<String>();
-            for (int i = 0; i < arr.size(); i++) {
-                String v = arr.getString(i);
-                if (v != null) vals.add(v);
-            }
-            missing.put(key, java.util.List.copyOf(vals));
-        }
-        var contributions = new java.util.LinkedHashMap<String, java.util.Map<String, Double>>();
-        var contrib = obj.getObject("factorContributions");
-        if (contrib != null) for (var key : contrib.keySet()) {
-            var inner = contrib.getObject(key);
-            if (inner == null) continue;
-            var vals = new java.util.LinkedHashMap<String, Double>();
-            for (var f : inner.keySet()) {
-                Double v = inner.getDouble(f);
-                if (v != null) vals.put(f, v);
-            }
-            contributions.put(key, java.util.Map.copyOf(vals));
-        }
-        return new StockScore(code, obj.getString("name") != null ? obj.getString("name") : code,
-            obj.getString("industry") != null ? obj.getString("industry") : "",
-            dbl(obj, "techScore"), dbl(obj, "fundamentalScore"),
-            dbl(obj, "sentimentScore"), dbl(obj, "flowScore"),
-            dbl(obj, "valueScore"), dbl(obj, "momentumScore"), dbl(obj, "garpScore"),
-            dbl(obj, "valuationScore"), dbl(obj, "roadmapStage"), dbl(obj, "aiguScore"),
-            dbl(obj, "entryTimingScore"), valuationFactors, coverage, missing, contributions);
+        return StockScoreCodec.fromJson(obj, false);
     }
 
-    private static double dbl(com.jujin.freeway.commons.json.JsonObject obj, String key) {
-        Double v = obj.getDouble(key);
-        return v != null ? v : 0.0;
-    }
-
-    public Map<String, Object> toJson() {
-        var m = new LinkedHashMap<String, Object>();
-        m.put("code", code);
-        m.put("name", name);
-        m.put("industry", industry);
-        m.put("techScore", techScore);
-        m.put("fundamentalScore", fundamentalScore);
-        m.put("sentimentScore", sentimentScore);
-        m.put("flowScore", flowScore);
-        m.put("valueScore", valueScore);
-        m.put("momentumScore", momentumScore);
-        m.put("garpScore", garpScore);
-        m.put("valuationScore", valuationScore);
-        m.put("roadmapStage", roadmapStage);
-        m.put("aiguScore", aiguScore);
-        if (!valuationFactors.isEmpty()) {
-            var vf = new LinkedHashMap<String, Object>();
-            valuationFactors.forEach((k, v) -> vf.put(k.name(), v));
-            m.put("valuationFactors", vf);
-        }
-        if (entryTimingScore > 0) {
-            m.put("entryTimingScore", entryTimingScore);
-        }
-        if (!scoreCoverage.isEmpty()) m.put("scoreCoverage", scoreCoverage);
-        if (!missingFactors.isEmpty()) m.put("missingFactors", missingFactors);
-        if (!factorContributions.isEmpty()) m.put("factorContributions", factorContributions);
-        return m;
-    }
+    /** Canonical JSON map (field list lives in the codec, not duplicated here). */
+    public Map<String, Object> toJson() { return StockScoreCodec.toMap(this); }
 
     /** 从 StockFactors 一次性构造全维度评分。消除 ScoringSignalProvider/BatchFactorPipeline/BatchScoreEngine 三处重复。 */
     public static StockScore fromFactors(String code, String name, StockFactors factors) {

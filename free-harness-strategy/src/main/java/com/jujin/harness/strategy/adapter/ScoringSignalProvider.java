@@ -23,6 +23,7 @@ import com.jujin.harness.strategy.Factor;
 import com.jujin.harness.strategy.SectorHeatService;
 import com.jujin.harness.strategy.StockFactors;
 import com.jujin.harness.strategy.StockScore;
+import com.jujin.harness.strategy.StockScoreCodec;
 import com.jujin.harness.strategy.ScoringProfile;
 import com.jujin.harness.factor.score.CustomBacktestScoreService;
 import com.jujin.harness.factor.score.CustomFactorScorer;
@@ -527,7 +528,7 @@ public final class ScoringSignalProvider implements SignalProvider {
         var sid = strategy.strategyId();
         // 权重指纹 + 数据修订号进文件名：改标定/权重或回填/导入 bump 数据修订后，
         // 都不能命中旧排名（只带权重指纹会把新 K 线/财报与旧评分混用）。
-        var profileFp = ScoringProfile.fromId(sid).cacheFingerprint();
+        var profileFp = ScoringProfile.require(sid).cacheFingerprint();
         var dataRev = com.jujin.harness.kernel.FactorPanelRevision.current(
             com.jujin.harness.kernel.DataLayout.runtimeDir());
         String calFp = com.jujin.harness.market.CalibrationSettings
@@ -574,7 +575,7 @@ public final class ScoringSignalProvider implements SignalProvider {
         // 信任门槛: CN 全市场 ~5200 只, 健康批量覆盖 700+; 基本面数据退化时批量只剩
         // 117-164 只(门禁缺数据误杀) — 混入缓存会造成新旧日期评分口径断裂, 必须回退序列路径。
         if (batchPipeline != null) {
-            var scored = batchPipeline.computeAsOf(asOf, ScoringProfile.fromId(strategy.strategyId()), publishLagDays);
+            var scored = batchPipeline.computeAsOf(asOf, ScoringProfile.require(strategy.strategyId()), publishLagDays);
             // 覆盖率判据用"门禁前可用数"：资产类别门禁（价值类画像）会刻意把池子收窄，
             // 用门禁后的数量对比 400 会把正常情况误判成数据退化并回退到串行路径。
             int coverage = Math.max(scored.size(), batchPipeline.lastGatePassCount());
@@ -799,20 +800,10 @@ public final class ScoringSignalProvider implements SignalProvider {
             if (rows == null || rows.isEmpty()) return null;
             var out = new ArrayList<StockScore>(rows.size());
             for (var r : rows) {
-                var valuationFactors = new java.util.EnumMap<Factor, Double>(Factor.class);
-                for (var e : r.valuationFactors().entrySet()) {
-                    try {
-                        if (e.getValue() != null) {
-                            valuationFactors.put(Factor.valueOf(e.getKey()), e.getValue());
-                        }
-                    } catch (IllegalArgumentException ignored) { }
-                }
-                out.add(new StockScore(r.code(), r.name(), r.industry(),
-                    r.techScore(), r.fundamentalScore(), r.sentimentScore(), r.flowScore(),
-                    r.valueScore(), r.momentumScore(), r.garpScore(), r.valuationScore(),
-                    r.roadmapStage(), r.aiguScore(), r.entryTimingScore(),
-                    valuationFactors, r.scoreCoverage(), r.missingFactors(),
-                    r.factorContributions()));
+                var obj = JsonUtils.parseObject(JsonUtils.toJson(r));
+                var score = StockScoreCodec.fromJson(obj, true);
+                if (score == null) throw new IllegalArgumentException("ScoreCacheEntry 解析为空");
+                out.add(score);
             }
             return out;
         } catch (Exception e) {
@@ -825,36 +816,16 @@ public final class ScoringSignalProvider implements SignalProvider {
     private static List<StockScore> loadScoreCache(Path file) {
         try {
             var scores = new ArrayList<StockScore>();
-            final List<String> CORE = List.of("techScore", "fundamentalScore", "sentimentScore",
-                "flowScore", "valueScore", "momentumScore", "garpScore", "valuationScore",
-                "aiguScore");
             for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
                 if (line.isBlank()) continue;
                 var o = JsonUtils.parseObject(line);
                 if (o == null) throw new IllegalArgumentException("空 JSON");
-                if (!(o.get("code") instanceof String codeStr) || codeStr.isBlank()) {
-                    throw new IllegalArgumentException("code 缺失或非字符串");
-                }
-                for (String ck : CORE) {
-                    Object cv = o.get(ck);
-                    if (!(cv instanceof Number cn) || !Double.isFinite(cn.doubleValue())) {
-                        throw new IllegalArgumentException("核心分字段缺失/非数字: " + ck);
-                    }
-                }
-                for (String ok : List.of("roadmapStage", "entryTimingScore")) {
-                    Object ov = o.get(ok);
-                    if (ov != null && (!(ov instanceof Number on)
-                            || !Double.isFinite(on.doubleValue()))) {
-                        throw new IllegalArgumentException(ok + " 非有限数字");
-                    }
-                }
-                var ss = StockScore.fromJson(o);
-                if (ss == null) throw new IllegalArgumentException("StockScore 解析为空");
+                var ss = StockScoreCodec.fromJson(o, true);
+                if (ss == null) throw new IllegalArgumentException("code 缺失或 StockScore 解析为空");
                 scores.add(ss);
             }
             return scores;
         } catch (IOException | RuntimeException e) {
-            // 坏 JSON/类型错误等损坏缓存：WARN 并视为未命中（调用方会重算），不炸整轮回测
             LOG.warn("Failed to load score cache {}: {}", file, e.getMessage());
             return List.of();
         }
@@ -871,21 +842,6 @@ public final class ScoringSignalProvider implements SignalProvider {
         } catch (IOException e) {
             LOG.warn("Failed to save score cache {}: {}", file, e.getMessage());
         }
-    }
-
-    private static double strictDbl(com.jujin.freeway.commons.json.JsonObject o, String k) {
-        Object v = o.get(k);
-        if (v == null) return 0;
-        if (!(v instanceof Number n) || !Double.isFinite(n.doubleValue())) {
-            throw new IllegalArgumentException(k + " 非有限数字");
-        }
-        return n.doubleValue();
-    }
-
-    private static double dbl(com.jujin.freeway.commons.json.JsonObject o, String k) {
-        Object v = o.get(k);
-        if (v == null) return 0;
-        try { return Double.parseDouble(v.toString()); } catch (NumberFormatException e) { return 0; }
     }
 
     /** 价值型: 行业内PE/PB标准化 — 银行5x和芯片50x不可直接比较（与批量管线共用实现）。 */

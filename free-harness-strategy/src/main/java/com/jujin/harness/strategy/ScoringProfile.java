@@ -61,6 +61,12 @@ public enum ScoringProfile {
         });
     }
 
+    /** Strict scoring-path lookup: unknown ids fail instead of silently behaving as VALUE. */
+    public static ScoringProfile require(String id) {
+        return find(id).orElseThrow(() -> new IllegalArgumentException(
+            "未知策略评分 profile: " + id));
+    }
+
     /** 根据 id 查找，支持别名；未知 id 回落 VALUE（历史语义，策略 id 解析请用严格版）。 */
     public static ScoringProfile fromId(String id) {
         return find(id).orElse(VALUE);
