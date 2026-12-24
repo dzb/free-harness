@@ -58,6 +58,17 @@ public final class BacktestAbility implements Ability {
             + "待人工审批——产线参数不会自动修改）。";
     }
 
+    /** 计算 job / 本地提案账本无持仓副作用（并发由 single-flight + HEAVY 限流守）。 */
+    @Override public boolean autoAllow(String toolName, boolean readOnly) {
+        return readOnly || "submit_backtest".equals(toolName)
+            || "propose_experiment".equals(toolName) || "save_calibration".equals(toolName);
+    }
+
+    /** submit_backtest 是计算任务；HEAVY 仍保留并发/单飞约束，不构成逐次审批理由。 */
+    @Override public boolean autoAllowHeavy(String toolName, boolean readOnly) {
+        return "submit_backtest".equals(toolName);
+    }
+
     @Override
     public List<ToolDef> tools(Bindings run) {
         var out = new java.util.ArrayList<ToolDef>();

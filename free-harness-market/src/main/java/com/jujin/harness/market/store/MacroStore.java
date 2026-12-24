@@ -4,6 +4,7 @@ import com.jujin.harness.market.analytics.DuckDbAnalyticsReader;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
 import com.jujin.harness.market.client.EastmoneyMacroClient.Point;
+import com.jujin.harness.market.store.db.DbWriteGate;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -57,7 +58,7 @@ public final class MacroStore {
     public int upsertAll(List<Point> points) {
         if (points == null || points.isEmpty()) return 0;
         String now = Instant.now().toString();
-        db.transaction(() -> {
+        DbWriteGate.run(() -> db.transaction(() -> {
             for (var p : points) {
                 db.execute("""
                     INSERT INTO macro_series(series, period, value, yoy, mom, unit, source, as_of)
@@ -68,7 +69,7 @@ public final class MacroStore {
                     p.series(), p.period(), p.value(), p.yoy(), p.mom(),
                     p.unit(), p.source(), now);
             }
-        });
+        }));
         return points.size();
     }
 
@@ -95,10 +96,10 @@ public final class MacroStore {
     }
 
     public void markFetched(String series) {
-        db.execute("""
+        DbWriteGate.run(() -> db.execute("""
             INSERT INTO macro_fetch(series, fetched_at) VALUES(?,?)
             ON CONFLICT(series) DO UPDATE SET fetched_at=excluded.fetched_at""",
-            series, Instant.now().toString());
+            series, Instant.now().toString()));
     }
 
     public Optional<Instant> latestFetched(String series) {

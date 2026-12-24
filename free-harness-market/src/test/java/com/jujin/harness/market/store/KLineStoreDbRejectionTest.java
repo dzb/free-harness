@@ -93,7 +93,7 @@ class KLineStoreDbRejectionTest {
     }
 
     @Test
-    void fundamentalsStrictRejectsWhileLooseSwallows() throws Exception {
+    void fundamentalsStrictAndLooseBothSurfaceContention() throws Exception {
         sandbox();
         LocalDate asOf = LocalDate.now();
         long before = DbContention.count();
@@ -104,8 +104,9 @@ class KLineStoreDbRejectionTest {
                 "严格版必须把被拒暴露出来");
             assertEquals(before + 1, DbContention.count());
 
-            assertEquals(List.of(), fundamentals.queryHistory("600519", asOf, 90, 16),
-                "宽松版保持旧语义：空列表");
+            assertThrows(DbContention.DbRejectedException.class,
+                () -> fundamentals.queryHistory("600519", asOf, 90, 16),
+                "宽松版也不得把事务竞争吞成空列表");
             assertEquals(before + 2, DbContention.count(), "宽松版同样记账（不能无声）");
         } finally {
             release(holder);

@@ -45,7 +45,10 @@ public final class ToolErrorClassifier {
         if (text == null || text.isBlank()) return ToolErrorKind.OTHER;
         String s = text.toLowerCase(java.util.Locale.ROOT);
         if (STATUS_429.matcher(s).find() || s.contains("rate limit") || s.contains("限流")
-            || s.contains("too many requests")) {
+            || s.contains("too many requests")
+            || s.contains("active transaction") || s.contains("database is locked")
+            || s.contains("sqlite_busy") || s.contains("database is busy") || s.contains("db_busy")) {
+            // DB 跨线程事务守卫的拒绝是可恢复的瞬时繁忙：只读工具按 RATE_LIMIT 做一次有界重试。
             return ToolErrorKind.RATE_LIMIT;
         }
         if (STATUS_401_403.matcher(s).find() || s.contains("unauthorized")

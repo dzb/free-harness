@@ -35,6 +35,16 @@ public final class FactorLabAbility implements Ability {
     @Override public String id() { return "factor-lab"; }
     @Override public String title() { return "因子实验室"; }
 
+    /** factor_create 只存不可执行的 draft（静态解析，不读行情）；factor_validate 只读。 */
+    @Override public boolean autoAllow(String toolName, boolean readOnly) {
+        return readOnly || "factor_create".equals(toolName);
+    }
+
+    /** 样本校验是只读求值；HEAVY 用于并发限流，不再逐次审批。 */
+    @Override public boolean autoAllowHeavy(String toolName, boolean readOnly) {
+        return "factor_validate".equals(toolName);
+    }
+
     @Override
     public String whenToUse() {
         return "用户想设计、检查、保存或管理自定义因子表达式时：先写 DSL 源码，"
@@ -55,7 +65,6 @@ public final class FactorLabAbility implements Ability {
                 .param("description", "描述（可选，≤500 字符）", false)
                 .param("source", "DSL 源码（≤64 KiB）")
                 .param("tags", "array", false, "标签数组（≤10 个）")
-                .alwaysAsk()
                 .timeoutMs(10_000)
                 .executor(args -> {
                     String name = str(args, "name");

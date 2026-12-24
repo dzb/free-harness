@@ -50,6 +50,18 @@ public final class DbContention {
         COUNT.incrementAndGet();
     }
 
+    /**
+     * 读路径不得把事务冲突吞成「无数据」：命中竞争时记数并抛专用异常，
+     * 让调用方/HTTP 层显式返回可重试繁忙；普通异常由调用方原来的降级逻辑处理。
+     */
+    public static void rethrowIfContention(Throwable e, String what) {
+        if (e instanceof DbRejectedException rejected) throw rejected;
+        if (matches(e)) {
+            record();
+            throw new DbRejectedException(what, e);
+        }
+    }
+
     /** 累计被拒查询次数（差值口径见类注释）。 */
     public static long count() {
         return COUNT.get();

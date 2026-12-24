@@ -34,6 +34,16 @@ public final class FactorRunAbility implements Ability {
     @Override public String id() { return "factor-run"; }
     @Override public String title() { return "因子运行"; }
 
+    /** 取消是幂等、止损型操作；只读查询照常放行。 */
+    @Override public boolean autoAllow(String toolName, boolean readOnly) {
+        return readOnly || "factor_run_cancel".equals(toolName);
+    }
+
+    /** screen_factor 只读本地面板；HEAVY 用于并发限流，不拦审批。 */
+    @Override public boolean autoAllowHeavy(String toolName, boolean readOnly) {
+        return "screen_factor".equals(toolName);
+    }
+
     @Override
     public String whenToUse() {
         return "需要异步运行已校验/已发布的自定义因子（factor_run 生成 PIT 面板，供自定义画像筛选/"
@@ -105,7 +115,6 @@ public final class FactorRunAbility implements Ability {
             ToolDef.builder("factor_run_cancel")
                 .description("取消排队/运行中的因子运行；幂等。")
                 .param("runId", "运行 id")
-                .alwaysAsk()
                 .timeoutMs(5_000)
                 .executor(args -> {
                     if (service == null) return reply(fail("NOT_CONFIGURED", "因子运行服务未配置"));

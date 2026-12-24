@@ -135,6 +135,11 @@ public final class MarketDataAbility implements Ability {
 
     @Override public String id() { return "market-data"; }
 
+    /** refresh_data 只读重取当前会话的数据快照；HEAVY 仅负责限流。 */
+    @Override public boolean autoAllowHeavy(String toolName, boolean readOnly) {
+        return "refresh_data".equals(toolName);
+    }
+
     @Override public String title() { return "行情与基本面数据"; }
 
     @Override public String whenToUse() {

@@ -39,6 +39,10 @@ public final class FundamentalScreenAbility implements Ability {
     }
 
     @Override public String id() { return "fundamental-screen"; }
+    /** 本地只读筛选：HEAVY 只用于限并发，不需要人工确认。 */
+    @Override public boolean autoAllowHeavy(String toolName, boolean readOnly) {
+        return "screen_fundamentals".equals(toolName);
+    }
     @Override public String title() { return "基本面筛选"; }
     @Override public String whenToUse() {
         return "用户要找低估值、成长、高 ROE、PE/PB 合理的股票，或问「基本面选股/筛选器/PE/PB/股息率」时使用；"

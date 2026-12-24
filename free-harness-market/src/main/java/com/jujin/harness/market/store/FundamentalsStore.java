@@ -1,6 +1,7 @@
 package com.jujin.harness.market.store;
 import com.jujin.harness.market.store.db.DbContention;
 import com.jujin.harness.market.store.db.DbWriteGate;
+import com.jujin.harness.market.store.db.BatchReadPool;
 
 import com.jujin.harness.market.client.FundamentalsClient;
 import com.jujin.harness.market.DataUtils;
@@ -122,12 +123,28 @@ public final class FundamentalsStore {
 
     private final Database db;
     private final DuckDbAnalyticsReader analytics;
+    /** 独立只读连接池（2026-12-24）：普通读不再撞采集线程的主池事务守卫。 */
+    private volatile BatchReadPool readPool;
 
     @Inject
     public FundamentalsStore(Database db) {
         this.db = db;
         this.analytics = DuckDbAnalyticsReader.fromEnvironment(db);
         ensureTable();
+    }
+
+    /** 读走 BatchReadPool 的同文件独立池；写仍走主池。 */
+    public FundamentalsStore(Database db, BatchReadPool readPool) {
+        this(db);
+        this.readPool = readPool;
+    }
+
+    private FundamentalsStore readView() {
+        return readPool != null && !db.inTransaction() ? readPool.fundamentalsStore() : this;
+    }
+
+    private boolean useReadPool() {
+        return readPool != null && !db.inTransaction();
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -303,11 +320,12 @@ public final class FundamentalsStore {
     // ═══════════════════════════════════════════════════════════════
 
     public List<String> queryHistory(String code, LocalDate asOf, int publishLagDays, int maxQuarters) {
+        if (useReadPool()) return readView().queryHistory(code, asOf, publishLagDays, maxQuarters);
         try {
             return queryHistoryOrThrow(code, asOf, publishLagDays, maxQuarters);
         } catch (Exception e) {
-            // 事务竞争单独记账：调用方把空结果当"没有财报"时，这里至少要留下被拒痕迹
-            if (DbContention.matches(e)) DbContention.record();
+            // 事务竞争不能再冒充"没有财报"：记数并抛专用异常，让调用方显式看到缺口。
+            DbContention.rethrowIfContention(e, "FundamentalsStore.queryHistory");
             LOG.warn("FundamentalsStore queryHistory failed for {}: {}", code, e.getMessage());
             return List.of();
         }
@@ -321,9 +339,11 @@ public final class FundamentalsStore {
      */
     public List<String> queryHistoryStrict(String code, LocalDate asOf, int publishLagDays,
                                            int maxQuarters) {
+        if (useReadPool()) return readView().queryHistoryStrict(code, asOf, publishLagDays, maxQuarters);
         try {
             return queryHistoryOrThrow(code, asOf, publishLagDays, maxQuarters);
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.queryHistoryStrict");
             if (DbContention.matches(e)) {
                 DbContention.record();
                 throw new DbContention.DbRejectedException(code, e);
@@ -340,6 +360,7 @@ public final class FundamentalsStore {
                 var rows = analytics.queryHistory(code, asOf, publishLagDays, maxQuarters);
                 if (rows != null) return rows;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.queryHistoryOrThrow");
                 LOG.warn("FundamentalsStore analytics queryHistory failed ({}), fallback sqlite: {}",
                     code, e.getMessage());
             }
@@ -355,10 +376,12 @@ public final class FundamentalsStore {
     }
 
     public String query(String code, LocalDate asOf) {
+        if (useReadPool()) return readView().query(code, asOf);
         return query(code, asOf, 90);
     }
 
     public String query(String code, LocalDate asOf, int publishLagDays) {
+        if (useReadPool()) return readView().query(code, asOf, publishLagDays);
         if (analytics != null) {
             try {
                 var e = analytics.queryLatest(code, asOf, publishLagDays);
@@ -384,6 +407,7 @@ public final class FundamentalsStore {
                     + "% EPS:" + nd(r.asBigDecimal("eps")))
                 .orElse("");
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.query");
             LOG.warn("FundamentalsStore query failed for {}: {}", code, e.getMessage());
             return "";
         }
@@ -395,11 +419,13 @@ public final class FundamentalsStore {
      *  现有 query/queryHistory 返回格式化字符串，无法参与数值计算）。
      */
     public List<FinDataEntity> queryRows(String code) {
+        if (useReadPool()) return readView().queryRows(code);
         if (analytics != null) {
             try {
                 var rows = analytics.queryRows(code);
                 if (rows != null) return rows;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.queryRows");
                 LOG.warn("FundamentalsStore analytics queryRows failed ({}), fallback sqlite: {}",
                     code, e.getMessage());
             }
@@ -409,6 +435,7 @@ public final class FundamentalsStore {
                 .bind("code", code)
                 .list(FinDataEntity.class);
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.queryRows");
             LOG.warn("FundamentalsStore queryRows failed for {}: {}", code, e.getMessage());
             return List.of();
         }
@@ -419,11 +446,13 @@ public final class FundamentalsStore {
      * 供 asOf 时点逐报告期选当时最后可见版本。不要用 queryRows（每报告期只留最新）。
      */
     public List<FinDataEntity> queryRowsAllRevisions(String code) {
+        if (useReadPool()) return readView().queryRowsAllRevisions(code);
         if (analytics != null) {
             try {
                 var rows = analytics.queryRowsAllRevisions(code);
                 if (rows != null) return rows;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.queryRowsAllRevisions");
                 LOG.warn("FundamentalsStore analytics queryRowsAllRevisions failed ({}), fallback sqlite: {}",
                     code, e.getMessage());
             }
@@ -436,6 +465,7 @@ public final class FundamentalsStore {
                 + " ORDER BY report_date DESC, " + REVISION_ORDER)
                 .bind("code", code).list(FinDataEntity.class);
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.queryRowsAllRevisions");
             LOG.warn("FundamentalsStore queryRowsAllRevisions failed for {}: {}", code, e.getMessage());
             return List.of();
         }
@@ -445,11 +475,13 @@ public final class FundamentalsStore {
      * 全市场每代码按 report_date 去重后的最新可见修订（批量预取用；与逐码 queryRows 同口径）。
      */
     public Map<String, List<FinDataEntity>> queryRowsByCode() {
+        if (useReadPool()) return readView().queryRowsByCode();
         if (analytics != null) {
             try {
                 var rows = analytics.queryRowsByCode();
                 if (rows != null) return rows;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.queryRowsByCode");
                 LOG.warn("FundamentalsStore analytics queryRowsByCode failed, fallback sqlite: {}",
                     e.getMessage());
             }
@@ -462,6 +494,7 @@ public final class FundamentalsStore {
             }
             return out;
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.queryRowsByCode");
             LOG.warn("FundamentalsStore queryRowsByCode failed: {}", e.getMessage());
             return Map.of();
         }
@@ -474,11 +507,13 @@ public final class FundamentalsStore {
      * 会包含多个更正版本。调用方必须按 asOf/lag 选“当时最后可见版本”，不能再读最新表。
      */
     public Map<String, List<FinDataEntity>> loadAllRows() {
+        if (useReadPool()) return readView().loadAllRows();
         if (analytics != null) {
             try {
                 var all = analytics.loadAllRows();
                 if (all != null) return all;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.loadAllRows");
                 LOG.warn("FundamentalsStore analytics loadAllRows failed, fallback sqlite: {}",
                     e.getMessage());
             }
@@ -495,6 +530,7 @@ public final class FundamentalsStore {
             }
             return out;
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.loadAllRows");
             LOG.warn("FundamentalsStore loadAllRows failed: {}", e.getMessage());
             return Map.of();
         }
@@ -508,11 +544,13 @@ public final class FundamentalsStore {
      * 基本面表没有独立账本表，这里直接聚合 {@code fin_data}（走 report_date 索引）。
      */
     public java.util.List<CoverageRow> coverageRows() {
+        if (useReadPool()) return readView().coverageRows();
         if (analytics != null) {
             try {
                 var rows = analytics.coverageRows();
                 if (rows != null) return rows;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.coverageRows");
                 LOG.warn("FundamentalsStore analytics coverageRows failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -525,6 +563,7 @@ public final class FundamentalsStore {
                     r.asInt("q") != null ? r.asInt("q") : 0));
             }
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.coverageRows");
             LOG.warn("FundamentalsStore coverageRows failed: {}", e.getMessage());
         }
         return out;
@@ -532,11 +571,13 @@ public final class FundamentalsStore {
 
     /** 某码已有的季报报告期（季末日期集合）— 单码缺口逐季定位用。 */
     public java.util.Set<LocalDate> quarterEnds(String code) {
+        if (useReadPool()) return readView().quarterEnds(code);
         if (analytics != null) {
             try {
                 var rows = analytics.quarterEnds(code);
                 if (rows != null) return rows;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.quarterEnds");
                 LOG.warn("FundamentalsStore analytics quarterEnds failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -548,17 +589,20 @@ public final class FundamentalsStore {
                 if (d != null) out.add(d);
             }
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.quarterEnds");
             LOG.warn("FundamentalsStore quarterEnds failed for {}: {}", code, e.getMessage());
         }
         return out;
     }
 
     public Optional<LocalDate> earliestDate(String code) {
+        if (useReadPool()) return readView().earliestDate(code);
         if (analytics != null) {
             try {
                 var d = analytics.earliestReportDate(code);
                 if (d != null) return d;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.earliestDate");
                 LOG.warn("FundamentalsStore analytics earliestDate failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -567,16 +611,21 @@ public final class FundamentalsStore {
                 .bind("code", code)
                 .one(Row.class)
                 .map(r -> r.asLocalDate("d"));
-        } catch (Exception e) { return Optional.empty(); }
+        } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.earliestDate");
+            return Optional.empty();
+        }
     }
 
     /** 最近一次基本面抓取时间（fetched_at）— 用于持久缓存新鲜度判断。 */
     public Optional<Instant> latestFetchedAt(String code) {
+        if (useReadPool()) return readView().latestFetchedAt(code);
         if (analytics != null) {
             try {
                 var at = analytics.latestFetchedAt(code);
                 if (at != null) return at;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.latestFetchedAt");
                 LOG.warn("FundamentalsStore analytics latestFetchedAt failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -587,16 +636,21 @@ public final class FundamentalsStore {
                 .orElse(null);
             if (row == null) return Optional.empty();
             return DataUtils.toInstant(row.raw("fetched_at"));
-        } catch (Exception e) { return Optional.empty(); }
+        } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.latestFetchedAt");
+            return Optional.empty();
+        }
     }
 
     /** 最新报告期是否已经记录实际公告日期。 */
     public boolean latestHasPublishDate(String code) {
+        if (useReadPool()) return readView().latestHasPublishDate(code);
         if (analytics != null) {
             try {
                 var has = analytics.latestHasPublishDate(code);
                 if (has != null) return has;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.latestHasPublishDate");
                 LOG.warn("FundamentalsStore analytics latestHasPublishDate failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -608,6 +662,7 @@ public final class FundamentalsStore {
                 .map(r -> r.asLocalDate("publish_date") != null)
                 .orElse(false);
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.latestHasPublishDate");
             return false;
         }
     }
@@ -617,16 +672,19 @@ public final class FundamentalsStore {
      * 以及旧迁移遗留修订数（legacy>0 表示迁移前同公告日旧版不可还原）。
      */
     public ReplayCoverage replayCoverage() {
+        if (useReadPool()) return readView().replayCoverage();
         return replayCoverage(null);
     }
 
     /** 单只股票的可回放范围；参数为空时等同于全市场。 */
     public ReplayCoverage replayCoverage(String code) {
+        if (useReadPool()) return readView().replayCoverage(code);
         if (analytics != null) {
             try {
                 var rc = analytics.replayCoverage(code);
                 if (rc != null) return rc;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.replayCoverage");
                 LOG.warn("FundamentalsStore analytics replayCoverage failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -647,6 +705,7 @@ public final class FundamentalsStore {
                 nzLong(r.get().asLong("versions")), nzLong(r.get().asLong("codes")),
                 nzLong(r.get().asLong("quarters")), nzLong(r.get().asLong("legacy")));
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.replayCoverage");
             LOG.warn("FundamentalsStore replayCoverage failed: {}", e.getMessage());
             return ReplayCoverage.EMPTY;
         }
@@ -675,11 +734,13 @@ public final class FundamentalsStore {
 
     /** 当前股票还有多少财务行未记录公告日期。 */
     public int missingPublishDateCount(String code) {
+        if (useReadPool()) return readView().missingPublishDateCount(code);
         if (analytics != null) {
             try {
                 var c = analytics.missingPublishDateCount(code);
                 if (c != null) return c;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.missingPublishDateCount");
                 LOG.warn("FundamentalsStore analytics missingPublishDateCount failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -691,6 +752,7 @@ public final class FundamentalsStore {
                 .map(r -> r.asInt("c"))
                 .orElse(0);
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.missingPublishDateCount");
             return 0;
         }
     }
@@ -741,11 +803,13 @@ public final class FundamentalsStore {
 
     /** 最新报告期（数据路由 freshness 判定用）。 */
     public java.util.Optional<java.time.LocalDate> latestReportDate(String code) {
+        if (useReadPool()) return readView().latestReportDate(code);
         if (analytics != null) {
             try {
                 var d = analytics.latestReportDate(code);
                 if (d != null) return d;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.latestReportDate");
                 LOG.warn("FundamentalsStore analytics latestReportDate failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -753,15 +817,20 @@ public final class FundamentalsStore {
             .list(Row.class);
         var d = rows.isEmpty() ? null : rows.get(0).asString("d");
         try { return d == null ? java.util.Optional.empty() : java.util.Optional.of(java.time.LocalDate.parse(d)); }
-        catch (Exception e) { return java.util.Optional.empty(); }
+        catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.latestReportDate");
+            return java.util.Optional.empty();
+        }
     }
 
     public int count(String code) {
+        if (useReadPool()) return readView().count(code);
         if (analytics != null) {
             try {
                 var c = analytics.countReports(code);
                 if (c != null) return c;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.count");
                 LOG.warn("FundamentalsStore analytics count failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -769,22 +838,30 @@ public final class FundamentalsStore {
             return db.query("SELECT COUNT(*) AS c FROM fin_data WHERE code = :code")
                 .bind("code", code)
                 .one(Row.class).map(r -> r.asInt("c")).orElse(0);
-        } catch (Exception e) { return 0; }
+        } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.count");
+            return 0;
+        }
     }
 
     public int totalCount() {
+        if (useReadPool()) return readView().totalCount();
         if (analytics != null) {
             try {
                 var c = analytics.totalReportCount();
                 if (c != null) return c;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.totalCount");
                 LOG.warn("FundamentalsStore analytics totalCount failed, fallback sqlite: {}", e.getMessage());
             }
         }
         try {
             return db.query("SELECT COUNT(*) AS c FROM fin_data")
                 .one(Row.class).map(r -> r.asInt("c")).orElse(0);
-        } catch (Exception e) { return 0; }
+        } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.totalCount");
+            return 0;
+        }
     }
 
 
@@ -810,6 +887,7 @@ public final class FundamentalsStore {
             for (byte b : digest) sb.append(String.format("%02x", b));
             return sb.toString();
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "FundamentalsStore.totalCount");
             return Integer.toHexString(raw.hashCode());
         }
     }

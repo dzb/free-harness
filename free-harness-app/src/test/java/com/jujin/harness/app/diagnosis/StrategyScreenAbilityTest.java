@@ -21,6 +21,7 @@ class StrategyScreenAbilityTest {
     @Test
     void degradesWhenBatchServiceUnavailable() throws Exception {
         var a = new StrategyScreenAbility(null);
+        assertTrue(a.autoAllowHeavy("screen_strategy", true), "本地只读评分筛选不再逐次审批");
         String out = String.valueOf(tool(a).execute(
             JsonUtils.parseObject("{\"strategy\":\"momentum\"}")));
         assertTrue(out.contains("不可用"), out);

@@ -61,10 +61,12 @@ class PmLoopToolVisibilityTest {
         assertTrue(captured.contains("get_quote"), captured.toString());
         assertTrue(captured.contains("ask_analyst"), captured.toString());
         assertTrue(captured.contains("data_status"), captured.toString());
-        for (String blocked : List.of(
-                "batch_valuations", "ensure_data", "backfill_data", "memory_write")) {
+        // 只读/幂等分析已有 owner 的 autoAllowHeavy 放行，quick 诊断应重新可见并可直接取证。
+        assertTrue(captured.contains("batch_valuations"), captured.toString());
+        assertTrue(captured.contains("ensure_data"), captured.toString());
+        for (String blocked : List.of("backfill_data", "memory_write")) {
             assertFalse(captured.contains(blocked),
-                "quick 诊断不可挂起，不应向模型暴露需要审批的 " + blocked + "：" + captured);
+                "quick 诊断不可挂起，不应向模型暴露仍需审批的 " + blocked + "：" + captured);
         }
     }
 }

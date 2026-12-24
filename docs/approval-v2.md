@@ -84,18 +84,36 @@ record ApprovalDecision(ApprovalAction action, String comment,
 | `delete_research_task` | 删除不可恢复 |
 | `backfill_data` | 全市场/长窗口回填，重资源 |
 | `submit_calibration` | 网格 = 多次完整回测，重资源 |
+| `factor_run` | 全市场自定义因子重算，重资源 |
+| `goal_auto` | 启动后台自动推进（持续消耗 LLM） |
+| `goal_validate` | 配置 test/build 验证器 |
+| `loop_create` / `loop_update` / `loop_delete` | 会话级后台定时任务：创建/修改/删除 |
 
 `alwaysAsk` 在预检中的优先级：用户显式 DENY/ASK > 只读模式 > 用户显式 ALLOW >
 `alwaysAsk` > owner `autoAllow` > `AUTO` 模式 > 会话记忆 > 默认 ASK。
 即：`AUTO` 和「总是允许」都不能绕过它；用户手写的 ALLOW 规则可以（那是更明确的授权）。
-`HEAVY` 工具默认同档 ASK，owner `autoAllow`/AUTO/记忆不能绕过，用户显式 ALLOW 或
-owner 的显式用户 opt-in（MCP_APPROVAL=allow）可放行；
+`HEAVY` 工具默认同档 ASK，owner `autoAllow`/AUTO/记忆不能绕过；用户显式 ALLOW 或
+owner 的显式 `autoAllowHeavy` opt-in（如 MCP_APPROVAL=allow）可放行。
 `TRADE` 是更强硬闸：即使 AUTO、用户显式 ALLOW 或已记忆，也必须逐次确认；READONLY 先 DENY。
 
 另外两条 fail-closed 边界：
 
 - `AUTO` 只自动放行**有 owner** 的非只读工具；owner 未知时保持询问（无法确认归属策略）。
 - `READONLY` 压过用户显式 ALLOW（当前会话的只读意图更强），但用户 DENY/ASK 规则仍最高。
+
+### 3.4 免审批范围（2026-12-24 审批最小化）
+
+审批只留给不可恢复、会改变未来自主行为或重资源的操作。已由 owner 显式放行：
+
+- **只读分析/计算（HEAVY 仅限并发，不再逐次确认）**：`batch_valuations`、`screen_fundamentals`、
+  `screen_strategy`、`aigu_diagnose`、`factor_validate`、`screen_factor`、`refresh_data`。
+- **可重入的用户发起分析任务**：`run_diagnosis`、`batch_analyze`、`ensure_data`、`submit_backtest`。
+- **低风险本地写入**：`factor_create`（只存不可执行 draft）、`factor_run_cancel`、
+  `thesis_save`、`thesis_close`、`research_note_save`、`reflect_diagnosis`、`run_research_task`、
+  `propose_experiment`、`save_calibration`。
+
+仍逐次确认的轻写：`memory_write`（进入后续 system prompt）、`create_research_task`（新增未来排程）。
+`permissions.json` 的用户 DENY/ASK 规则、会话 AUTO/READONLY 模式、`alwaysAsk` 仍按原优先级生效。
 
 ## 4. 执行流
 

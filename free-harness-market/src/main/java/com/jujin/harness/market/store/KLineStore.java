@@ -1,6 +1,7 @@
 package com.jujin.harness.market.store;
 import com.jujin.harness.market.store.db.DbContention;
 import com.jujin.harness.market.store.db.DbWriteGate;
+import com.jujin.harness.market.store.db.BatchReadPool;
 
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
@@ -152,6 +153,8 @@ public final class KLineStore {
     private final AdjustmentFactorStore factorStore;
     /** DuckDB 分析层只读适配器（未启用/缺失为 null；读失败自动回退 SQLite）。 */
     private final DuckDbAnalyticsReader analytics;
+    /** 独立只读连接池（2026-12-24）：主池被后台写入事务占用时，普通读仍可用。 */
+    private volatile BatchReadPool readPool;
 
     /**
      * 串行化写入：SQLite 单写者（freeway DbWriteGate），并发 batch 写互相阻塞排队，
@@ -167,6 +170,21 @@ public final class KLineStore {
         this.factorStore = factorStore;
         this.analytics = DuckDbAnalyticsReader.fromEnvironment(db);
         ensureTables();
+    }
+
+    /** 普通读走 BatchReadPool 的同文件独立池，避免被采集写事务的跨线程守卫拒绝。 */
+    public KLineStore(Database db, AdjustmentFactorStore factorStore, BatchReadPool readPool) {
+        this(db, factorStore);
+        this.readPool = readPool;
+    }
+
+    /** 当前线程在事务内时必须在主池读（要见自己的未提交写）；否则使用独立只读池。 */
+    private KLineStore readView() {
+        return readPool != null && !db.inTransaction() ? readPool.klineStore() : this;
+    }
+
+    private boolean useReadPool() {
+        return readPool != null && !db.inTransaction();
     }
 
     private void ensureTables() {
@@ -241,26 +259,31 @@ public final class KLineStore {
     // ═══════════════════════════════════════════════════════════════
 
     public List<KLineBar> query(String code, LocalDate from, LocalDate to) {
+        if (useReadPool()) return readView().query(code, from, to);
         return query(code, Market.CN, Period.DAILY, from, to);
     }
 
     public List<KLineBar> query(String code, Market market, LocalDate from, LocalDate to) {
+        if (useReadPool()) return readView().query(code, market, from, to);
         return query(code, market, Period.DAILY, from, to);
     }
 
     /** 日线口径参数查询（V2，默认 DAILY）。 */
     public List<KLineBar> query(String code, Market market, LocalDate from, LocalDate to,
                                 String adjust) {
+        if (useReadPool()) return readView().query(code, market, from, to, adjust);
         return query(code, market, Period.DAILY, from, to, adjust);
     }
 
     /** 默认 CN 市场 + DAILY 的口径参数查询（V2，图表/工具路径）。 */
     public List<KLineBar> query(String code, LocalDate from, LocalDate to, String adjust) {
+        if (useReadPool()) return readView().query(code, from, to, adjust);
         return query(code, Market.CN, Period.DAILY, from, to, adjust);
     }
 
     public List<KLineBar> query(String code, Market market, Period period,
                                 LocalDate from, LocalDate to) {
+        if (useReadPool()) return readView().query(code, market, period, from, to);
         return query(code, market, period, from, to, null);
     }
 
@@ -277,6 +300,7 @@ public final class KLineStore {
      */
     public List<KLineBar> query(String code, Market market, Period period,
                                 LocalDate from, LocalDate to, String adjust) {
+        if (useReadPool()) return readView().query(code, market, period, from, to, adjust);
         return query(code, market, period, from, to, adjust, null);
     }
 
@@ -288,6 +312,7 @@ public final class KLineStore {
     public List<KLineBar> query(String code, Market market, Period period,
                                 LocalDate from, LocalDate to, String adjust,
                                 LocalDate adjustAsOf) {
+        if (useReadPool()) return readView().query(code, market, period, from, to, adjust, adjustAsOf);
         List<KLineBar> bars = queryRaw(code, market, period, from, to);
         if (bars.isEmpty() || adjust == null || ADJUST_NONE.equals(adjust)) return bars;
         String stored = bars.get(0).adjust();
@@ -306,6 +331,7 @@ public final class KLineStore {
         try {
             factors = factorStore.factors(code, market);
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.query");
             if (DbContention.matches(e)) DbContention.record();
             LOG.warn("KLineStore adjusted query failed for {}:{}: {}", market, code, e.getMessage());
             throw new IllegalStateException("复权因子查询失败（" + market + ":" + code + "）", e);
@@ -325,6 +351,7 @@ public final class KLineStore {
                 var bars = analytics.queryRaw(code, market, period, from, to);
                 if (bars != null) return bars;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.queryRaw");
                 LOG.warn("KLineStore analytics read failed ({}:{} {}), fallback sqlite: {}",
                     market, code, period, e.getMessage());
             }
@@ -382,11 +409,13 @@ public final class KLineStore {
     }
 
     public Optional<LocalDate> latestDate(String code, Market market, Period period) {
+        if (useReadPool()) return readView().latestDate(code, market, period);
         if (analytics != null) {
             try {
                 var d = analytics.latestDate(code, market, period);
                 if (d != null) return d;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.latestDate");
                 LOG.warn("KLineStore analytics latestDate failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -398,17 +427,20 @@ public final class KLineStore {
             var d = row.get().asLocalDate("d");
             return d != null ? Optional.of(d) : Optional.empty();
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.latestDate");
             return Optional.empty();
         }
     }
 
     /** 该 (code, market, period) 是否已存在指定复权口径的行 — 用于回退决策（避免混口径）。 */
     public boolean hasAdjust(String code, Market market, Period period, String adjust) {
+        if (useReadPool()) return readView().hasAdjust(code, market, period, adjust);
         var sql = "SELECT 1 FROM " + period.table
                 + " WHERE market = :market AND code = :code AND adjust = :adjust LIMIT 1";
         try {
             return db.query(sql, market.name(), code, adjust).one(Row.class).isPresent();
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.hasAdjust");
             return false;
         }
     }
@@ -418,11 +450,13 @@ public final class KLineStore {
      * 用于批量陈旧判断，避免全市场 N+1 次 {@link #latestDate} 小查询。
      */
     public Map<String, LocalDate> latestDatesByCode(Market market, Period period, LocalDate from) {
+        if (useReadPool()) return readView().latestDatesByCode(market, period, from);
         if (analytics != null) {
             try {
                 var m = analytics.latestDatesByCode(market, period, from);
                 if (m != null) return m;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.latestDatesByCode");
                 LOG.warn("KLineStore analytics latestDatesByCode failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -435,6 +469,7 @@ public final class KLineStore {
                 if (d != null) result.put(r.asString("code"), d);
             }
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.latestDatesByCode");
             LOG.warn("KLineStore latestDatesByCode failed for {}: {}", market, e.getMessage());
         }
         return result;
@@ -446,12 +481,14 @@ public final class KLineStore {
      */
     public com.jujin.harness.market.service.FactorCoverage factorCoverage(
             LocalDate start, int lookbackDays) {
+        if (useReadPool()) return readView().factorCoverage(start, lookbackDays);
         if (start == null) return com.jujin.harness.market.service.FactorCoverage.UNKNOWN;
         if (analytics != null) {
             try {
                 var fc = analytics.factorCoverage(start, lookbackDays);
                 if (fc != null) return fc;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.factorCoverage");
                 LOG.warn("KLineStore analytics factorCoverage failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -510,6 +547,7 @@ public final class KLineStore {
             }
             return com.jujin.harness.market.service.FactorCoverage.of(expected, covered, missing);
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.factorCoverage");
             LOG.warn("KLineStore factorCoverage failed: {}", e.getMessage());
             return com.jujin.harness.market.service.FactorCoverage.UNKNOWN;
         }
@@ -517,11 +555,13 @@ public final class KLineStore {
 
     /** 复权因子全市场覆盖起点；无因子返回 empty，查询失败抛错（回测启动校验用）。 */
     public Optional<LocalDate> factorCoverageStart() {
+        if (useReadPool()) return readView().factorCoverageStart();
         if (analytics != null) {
             try {
                 var d = analytics.factorCoverageStart();
                 if (d != null) return d;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.factorCoverageStart");
                 LOG.warn("KLineStore analytics factorCoverageStart failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -530,6 +570,7 @@ public final class KLineStore {
                 + AdjustmentFactorStore.TABLE + " WHERE factor > 0").one(Row.class);
             return row.flatMap(r -> Optional.ofNullable(r.asLocalDate("d")));
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.factorCoverageStart");
             throw new IllegalStateException("复权因子覆盖查询失败", e);
         }
     }
@@ -542,11 +583,13 @@ public final class KLineStore {
      * 回填是 replace 语义，读失败时把 empty 当"无数据"会直接删掉全史。
      */
     public CoverageBounds coverageBounds(String code, Market market, Period period) {
+        if (useReadPool()) return readView().coverageBounds(code, market, period);
         if (analytics != null) {
             try {
                 var b = analytics.coverageBounds(code, market, period);
                 if (b != null) return b;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.coverageBounds");
                 LOG.warn("KLineStore analytics coverageBounds failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -561,16 +604,19 @@ public final class KLineStore {
                 Optional.ofNullable(row.get().asLocalDate("d0")),
                 Optional.ofNullable(row.get().asLocalDate("d1")));
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.coverageBounds");
             throw new IllegalStateException("K线覆盖查询失败（" + market + ":" + code + "）", e);
         }
     }
 
     public Optional<LocalDate> earliestDate(String code, Market market, Period period) {
+        if (useReadPool()) return readView().earliestDate(code, market, period);
         if (analytics != null) {
             try {
                 var d = analytics.earliestDate(code, market, period);
                 if (d != null) return d;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.earliestDate");
                 LOG.warn("KLineStore analytics earliestDate failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -582,16 +628,19 @@ public final class KLineStore {
             var d = row.get().asLocalDate("d");
             return d != null ? Optional.of(d) : Optional.empty();
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.earliestDate");
             return Optional.empty();
         }
     }
 
     public int recordCount(String code, Market market, Period period) {
+        if (useReadPool()) return readView().recordCount(code, market, period);
         if (analytics != null) {
             try {
                 var c = analytics.countKLine(code, market, period);
                 if (c != null) return c;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.recordCount");
                 LOG.warn("KLineStore analytics recordCount failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -603,6 +652,7 @@ public final class KLineStore {
             var cnt = row.get().asInt("cnt");
             return cnt != null ? cnt : 0;
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.recordCount");
             return 0;
         }
     }
@@ -613,6 +663,7 @@ public final class KLineStore {
      * 账本随每次写入增量维护，读取快于 900 万行明细聚合。
      */
     public Map<String, LocalDate> coverageLastDates(Market market, Period period) {
+        if (useReadPool()) return readView().coverageLastDates(market, period);
         var out = new LinkedHashMap<String, LocalDate>();
         try {
             for (var r : db.query("SELECT code, last_date FROM " + TABLE_COVERAGE
@@ -623,6 +674,7 @@ public final class KLineStore {
             }
             return out.isEmpty() ? null : out;
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.coverageLastDates");
             LOG.warn("KLineStore coverageLastDates failed: {}", e.getMessage());
             return null;
         }
@@ -632,6 +684,7 @@ public final class KLineStore {
     /** 账本中最后日期早于指定交易日的代码数（启动补采的判据 — max(trade_date)
      *  会被少数新码满足, 掩盖大盘子滞后, 不可作判据）。 */
     public int staleCoverageCount(Market market, Period period, LocalDate lastTd) {
+        if (useReadPool()) return readView().staleCoverageCount(market, period, lastTd);
         try {
             var row = db.query("SELECT COUNT(*) c FROM " + TABLE_COVERAGE
                 + " WHERE market = :m AND period = :p"
@@ -639,6 +692,7 @@ public final class KLineStore {
                 market.name(), period.name(), lastTd).one(Row.class);
             return row.map(r -> r.asInt("c")).orElse(0);
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.staleCoverageCount");
             LOG.warn("KLineStore staleCoverageCount failed: {}", e.getMessage());
             return 0;
         }
@@ -653,11 +707,13 @@ public final class KLineStore {
      * @return code → [最新收盘, 前收]（某只只有一根时第二项为 null）
      */
     public Map<String, java.math.BigDecimal[]> latestTwoCloses(Market market, Period period) {
+        if (useReadPool()) return readView().latestTwoCloses(market, period);
         if (analytics != null) {
             try {
                 var m = analytics.latestTwoCloses(market, period);
                 if (m != null) return m;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.latestTwoCloses");
                 LOG.warn("KLineStore analytics latestTwoCloses failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -687,6 +743,7 @@ public final class KLineStore {
                 if (date.equals(latest)) slot[0] = close; else slot[1] = close;
             }
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.latestTwoCloses");
             LOG.warn("KLineStore latestTwoCloses failed: {}", e.getMessage());
         }
         return out;
@@ -706,11 +763,13 @@ public final class KLineStore {
      * volume 与库内一致（手）。
      */
     public List<CodeBar> recentDailyBars(Market market, Period period, int tradingDays) {
+        if (useReadPool()) return readView().recentDailyBars(market, period, tradingDays);
         if (analytics != null) {
             try {
                 var rows = analytics.recentDailyBars(market, period, tradingDays);
                 if (rows != null) return rows;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.recentDailyBars");
                 LOG.warn("KLineStore analytics recentDailyBars failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -742,6 +801,7 @@ public final class KLineStore {
                     out.add(new CodeBar(code, date, close, volume != null ? volume : 0L));
             }
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.recentDailyBars");
             LOG.warn("KLineStore recentDailyBars failed: {}", e.getMessage());
         }
         return out;
@@ -752,11 +812,13 @@ public final class KLineStore {
      * 本地金叉筛选用。5500 只 × 30 天 ≈ 16 万行，毫秒级。
      */
     public List<CodeClose> recentDailyCloses(Market market, Period period, int tradingDays) {
+        if (useReadPool()) return readView().recentDailyCloses(market, period, tradingDays);
         if (analytics != null) {
             try {
                 var rows = analytics.recentDailyCloses(market, period, tradingDays);
                 if (rows != null) return rows;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.recentDailyCloses");
                 LOG.warn("KLineStore analytics recentDailyCloses failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -786,6 +848,7 @@ public final class KLineStore {
                 if (code != null && date != null && close != null) out.add(new CodeClose(code, date, close));
             }
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.recentDailyCloses");
             LOG.warn("KLineStore recentDailyCloses failed: {}", e.getMessage());
         }
         return out;
@@ -793,11 +856,13 @@ public final class KLineStore {
 
     /** 最近一个交易日（本地库）；空库 → empty。 */
     public java.util.Optional<LocalDate> latestTradeDate(Market market, Period period) {
+        if (useReadPool()) return readView().latestTradeDate(market, period);
         if (analytics != null) {
             try {
                 var d = analytics.maxTradeDate(market, period);
                 if (d != null) return d;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.latestTradeDate");
                 LOG.warn("KLineStore analytics latestTradeDate failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -807,6 +872,7 @@ public final class KLineStore {
                 .bind("m", market.name()).one(Row.class)
                 .map(r -> r.asLocalDate("d"));
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.latestTradeDate");
             return java.util.Optional.empty();
         }
     }
@@ -876,6 +942,7 @@ public final class KLineStore {
 
     /** V3 覆盖账本：某口径全量行（默认 NONE 事实层）。 */
     public List<CoverageRow> coverageRows(Market market, Period period, String adjust) {
+        if (useReadPool()) return readView().coverageRows(market, period, adjust);
         var out = new ArrayList<CoverageRow>();
         // 账本只记录事实层（NONE）；非 NONE 口径无账本行，保持旧语义返回空。
         if (adjust != null && !ADJUST_NONE.equals(adjust)) return out;
@@ -894,6 +961,7 @@ public final class KLineStore {
                     r.asLong("factor_version") != null ? r.asLong("factor_version") : 0L));
             }
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.coverageRows");
             LOG.warn("KLineStore coverageRows failed: {}", e.getMessage());
         }
         return out;
@@ -902,6 +970,7 @@ public final class KLineStore {
     /** V3 覆盖账本：单码一行（工具解释"为什么价格口径不一致"用；缺失返回 empty）。 */
     public java.util.Optional<CoverageRow> coverageRow(String code, Market market, Period period,
                                                        String adjust) {
+        if (useReadPool()) return readView().coverageRow(code, market, period, adjust);
         if (adjust != null && !ADJUST_NONE.equals(adjust)) return java.util.Optional.empty();
         try {
             var rows = db.query("SELECT c.code, c.first_date, c.last_date, c.bars,"
@@ -921,6 +990,7 @@ public final class KLineStore {
                     r.asLong("factor_version") != null ? r.asLong("factor_version") : 0L));
             }
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.coverageRow");
             LOG.warn("KLineStore coverageRow failed for {}: {}", code, e.getMessage());
         }
         return java.util.Optional.empty();
@@ -928,6 +998,7 @@ public final class KLineStore {
 
     /** V3 覆盖账本：落后清单 — 最新事实层交易日早于 {@code before}（或未初始化）。 */
     public List<CoverageRow> coverageMissingBefore(Market market, Period period, LocalDate before) {
+        if (useReadPool()) return readView().coverageMissingBefore(market, period, before);
         var out = new ArrayList<CoverageRow>();
         try {
             for (var r : db.query("SELECT c.code, c.first_date, c.last_date, c.bars,"
@@ -946,17 +1017,20 @@ public final class KLineStore {
                     r.asLong("factor_version") != null ? r.asLong("factor_version") : 0L));
             }
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.coverageMissingBefore");
             LOG.warn("KLineStore coverageMissingBefore failed: {}", e.getMessage());
         }
         return out;
     }
 
     public Optional<LocalDate> maxTradeDate(Market market, Period period) {
+        if (useReadPool()) return readView().maxTradeDate(market, period);
         if (analytics != null) {
             try {
                 var d = analytics.maxTradeDate(market, period);
                 if (d != null) return d;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.maxTradeDate");
                 LOG.warn("KLineStore analytics maxTradeDate failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -968,17 +1042,20 @@ public final class KLineStore {
             var d = row.get().asLocalDate("d");
             return d != null ? Optional.of(d) : Optional.empty();
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.maxTradeDate");
             return Optional.empty();
         }
     }
 
     /** 窗口期内有数据的股票数（活跃口径） — 有界范围扫描，秒级返回。 */
     public int countDistinctCodes(Market market, Period period, LocalDate from) {
+        if (useReadPool()) return readView().countDistinctCodes(market, period, from);
         if (analytics != null) {
             try {
                 var c = analytics.countDistinctCodes(market, period, from);
                 if (c != null) return c;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.countDistinctCodes");
                 LOG.warn("KLineStore analytics countDistinctCodes failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -990,6 +1067,7 @@ public final class KLineStore {
             var c = row.get().asInt("c");
             return c != null ? c : 0;
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.countDistinctCodes");
             return 0;
         }
     }
@@ -1044,6 +1122,7 @@ public final class KLineStore {
     }
 
     public long count(String code, Market market, Period period) {
+        if (useReadPool()) return readView().count(code, market, period);
         return recordCount(code, market, period);
     }
 
@@ -1053,6 +1132,7 @@ public final class KLineStore {
 
 
     public BatchResult batchQuery(Market market, LocalDate from, LocalDate to) {
+        if (useReadPool()) return readView().batchQuery(market, from, to);
         return batchQuery(market, Period.DAILY, from, to);
     }
 
@@ -1069,12 +1149,14 @@ public final class KLineStore {
      */
     public BatchResult batchQuery(Market market, Period period, LocalDate from, LocalDate to,
                                   String adjust) {
+        if (useReadPool()) return readView().batchQuery(market, period, from, to, adjust);
         return batchQuery(market, period, from, to, adjust, null);
     }
 
     /** 批量查询 + PIT 锚定 QFQ（adjustAsOf 非空时 raw×f(t)÷f(asOf)，仅保留 t≤asOf）。 */
     public BatchResult batchQuery(Market market, Period period, LocalDate from, LocalDate to,
                                   String adjust, LocalDate adjustAsOf) {
+        if (useReadPool()) return readView().batchQuery(market, period, from, to, adjust, adjustAsOf);
         if (analytics != null) {
             try {
                 var result = analytics.batchQuery(market, period, from, to, adjust, adjustAsOf);
@@ -1082,6 +1164,7 @@ public final class KLineStore {
             } catch (FactorCoverageException | AdjustmentMismatchException e) {
                 throw e;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.batchQuery");
                 LOG.warn("KLineStore analytics batchQuery failed, fallback sqlite: {}",
                     e.getMessage());
             }
@@ -1106,6 +1189,7 @@ public final class KLineStore {
         } catch (FactorCoverageException | AdjustmentMismatchException e) {
             throw e;
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.batchQuery");
             if (adjustAsOf != null && ADJUST_QFQ.equals(adjust)) {
                 throw new IllegalStateException("K线批量 PIT 查询失败(" + market + ",asOf="
                     + adjustAsOf + "): " + e.getMessage(), e);
@@ -1132,6 +1216,7 @@ public final class KLineStore {
             }
             return out;
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.carryFactors");
             throw new IllegalStateException("复权因子续接查询失败(" + market + ",from=" + from
                 + "): " + e.getMessage(), e);
         }
@@ -1139,11 +1224,13 @@ public final class KLineStore {
 
     /** 每只股票不晚于 asOf 的最近复权因子（PIT QFQ 锚）；查询失败上抛不静默空 Map。 */
     public Map<String, BigDecimal> anchorFactors(Market market, LocalDate asOf) {
+        if (useReadPool()) return readView().anchorFactors(market, asOf);
         if (analytics != null) {
             try {
                 var anchors = analytics.anchorFactors(market, asOf);
                 if (anchors != null) return anchors;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.anchorFactors");
                 LOG.warn("KLineStore analytics anchorFactors failed, fallback sqlite: {}",
                     e.getMessage());
             }
@@ -1162,6 +1249,7 @@ public final class KLineStore {
             }
             return out;
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.anchorFactors");
             throw new IllegalStateException("复权锚因子查询失败(" + market + ",asOf=" + asOf
                 + "): " + e.getMessage(), e);
         }
@@ -1169,6 +1257,7 @@ public final class KLineStore {
 
     /** 批量查询（原始存储口径，不套复权因子）。 */
     public BatchResult batchQuery(Market market, Period period, LocalDate from, LocalDate to) {
+        if (useReadPool()) return readView().batchQuery(market, period, from, to);
         var sql = "SELECT code, trade_date, open, high, low, close, volume, amount, adjust FROM " + period.table
                 // 复合索引是 (market, trade_date)；先按日期读取避免全量结果再按 code 排序超时。
                 // BatchResult 会按 code 分组，组内仍保持 trade_date 升序。
@@ -1177,6 +1266,7 @@ public final class KLineStore {
             var rows = db.query(sql, market.name(), from, to).list(Row.class);
             return new BatchResult(rows);
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.batchQuery");
             LOG.warn("KLineStore batchQuery failed: {}", e.getMessage());
             return new BatchResult(List.of());
         }
@@ -1588,11 +1678,13 @@ public final class KLineStore {
      * 写入前与存量 amount 合并，避免覆盖丢失。
      */
     public Map<LocalDate, BigDecimal> amountMap(String code, Market market, Period period) {
+        if (useReadPool()) return readView().amountMap(code, market, period);
         if (analytics != null) {
             try {
                 var m = analytics.amountMap(code, market, period);
                 if (m != null) return m;
             } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.amountMap");
                 LOG.warn("KLineStore analytics amountMap failed, fallback sqlite: {}", e.getMessage());
             }
         }
@@ -1606,6 +1698,7 @@ public final class KLineStore {
                 if (d != null && a != null) result.put(d, a);
             }
         } catch (Exception e) {
+            DbContention.rethrowIfContention(e, "KLineStore.amountMap");
             LOG.warn("KLineStore amountMap failed for {}: {}", code, e.getMessage());
         }
         return result;

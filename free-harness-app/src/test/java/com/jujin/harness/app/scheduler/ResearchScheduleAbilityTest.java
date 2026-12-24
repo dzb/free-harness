@@ -97,7 +97,7 @@ class ResearchScheduleAbilityTest {
         assertTrue(a.autoAllow("list_research_tasks", true));
         assertTrue(a.autoAllow("update_research_task", false), "暂停/改名本地可逆，免二次确认");
                 assertFalse(a.autoAllow("create_research_task", false), "创建改变未来行为，走审批");
-        assertFalse(a.autoAllow("run_research_task", false), "试跑会产生报告/通知，走审批");
+        assertTrue(a.autoAllow("run_research_task", false), "手动试跑只生成本次报告，不改排程");
         assertFalse(a.autoAllow("delete_research_task", false), "删除不可恢复，走审批");
     }
 

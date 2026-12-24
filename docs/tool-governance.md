@@ -63,7 +63,7 @@ Builder：`.resource(...)` `.sideEffect(...)` `.heavy()` `.network()` `.financia
 3. `sideEffect=TRADE` → ASK（AUTO/用户显式 ALLOW/remembered 都不能绕过；READONLY 先 DENY）
 4. 用户显式 ALLOW → ALLOW（heavy/write 可由用户规则显式放行）
 5. `alwaysAsk` → ASK
-6. `resourceClass=HEAVY` → ASK（即使只读；owner autoAllow/AUTO/记忆都不能绕过；仅用户显式 ALLOW 或 owner 的显式 opt-in，如 MCP_APPROVAL=allow）
+6. `resourceClass=HEAVY` → ASK（即使只读；owner autoAllow/AUTO/记忆都不能绕过；仅用户显式 ALLOW 或 owner 的显式 `autoAllowHeavy` opt-in 可放行）
 7. owner autoAllow → ALLOW
 8. AUTO + 非只读 + owner 已知 → ALLOW
 9. 会话 remembered → ALLOW
@@ -71,6 +71,23 @@ Builder：`.resource(...)` `.sideEffect(...)` `.heavy()` `.network()` `.financia
 
 长尾 `tool_invoke` 也走同一 `preflight(ApprovalScope.ask())`：只有 ALLOW 才执行，
 heavy/trade/需要审批的工具返回明确错误，不能经目录绕过。
+
+### 审批最小化（2026-12-24）
+
+HEAVY 本身不再等于逐次审批：owner 需要的是**显式声明**可用 `Ability.autoAllowHeavy`。
+当前安全放行的 owner opt-in：
+
+- 只读分析/计算：`batch_valuations`、`screen_fundamentals`、`screen_strategy`、`aigu_diagnose`、
+  `factor_validate`、`screen_factor`、`refresh_data`（HEAVY 仍按 `maxConcurrent` 限并发）。
+- 用户发起、可重入的分析任务：`run_diagnosis`、`batch_analyze`、`ensure_data`、`submit_backtest`。
+- 低风险本地写入走普通 `autoAllow`：`factor_create`（只存不可执行 draft）、`factor_run_cancel`、
+  `thesis_save`、`thesis_close`、`research_note_save`、`reflect_diagnosis`、`run_research_task`、
+  `propose_experiment`、`save_calibration`。
+
+仍保留 `alwaysAsk` 硬闸：`backfill_data`、`submit_calibration`、`factor_run`、`goal_auto`、
+`goal_validate`、`loop_create`、`loop_update`、`loop_delete`、`delete_research_task`；
+仍逐次确认的轻写：`memory_write`、`create_research_task`。用户 `permissions.json` 的 DENY/ASK
+规则、`TRADE` 与 READONLY 边界不变。
 
 ## 资源预算（D2b-1）
 

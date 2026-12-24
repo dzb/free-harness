@@ -125,6 +125,11 @@ public final class QuotesAbility implements Ability {
 
     @Override public String id() { return "quotes"; }
 
+    /** 批量估值是只读分析（并发由 HEAVY 的 maxConcurrent 限流），不必逐次审批。 */
+    @Override public boolean autoAllowHeavy(String toolName, boolean readOnly) {
+        return "batch_valuations".equals(toolName);
+    }
+
     @Override public String title() { return "实时行情与指标"; }
 
     @Override public String whenToUse() {

@@ -8,6 +8,7 @@ import com.jujin.harness.market.TimeUtils;
 import com.jujin.harness.market.client.EastmoneyMacroClient;
 import com.jujin.harness.market.client.EastmoneyMacroClient.Point;
 import com.jujin.harness.market.store.MacroStore;
+import com.jujin.harness.market.store.db.BatchReadPool;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -34,20 +35,28 @@ public final class MacroAbility implements Ability {
 
     private final MacroStore store;
     private final MacroSource source;
+    private final BatchReadPool readPool;
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public MacroAbility(MacroStore store, EastmoneyMacroClient client) {
-        this(store, client == null ? null : client::fetch);
+    public MacroAbility(MacroStore store, EastmoneyMacroClient client, BatchReadPool readPool) {
+        this(store, client == null ? null : client::fetch, readPool);
     }
 
     /** 单测工厂。 */
     static MacroAbility withSource(MacroStore store, MacroSource source) {
-        return new MacroAbility(store, source);
+        return new MacroAbility(store, source, null);
     }
 
-    private MacroAbility(MacroStore store, MacroSource source) {
+    /** 单测工厂：显式注入独立只读池（验证采集事务期间仍可读）。 */
+    static MacroAbility withReadPool(MacroStore store, BatchReadPool readPool,
+                                     MacroSource source) {
+        return new MacroAbility(store, source, readPool);
+    }
+
+    private MacroAbility(MacroStore store, MacroSource source, BatchReadPool readPool) {
         this.store = store;
         this.source = source;
+        this.readPool = readPool;
     }
 
     @Override public String id() { return "macro"; }
@@ -97,8 +106,16 @@ public final class MacroAbility implements Ability {
                 if (!history) periods = 1;
 
                 var degraded = new ArrayList<String>();
+                // 读走独立只读池：后台全市场采集在主池持写事务时，freeway 会对其他
+                // 线程的共享池查询直接抛 active transaction（2026-12-24 get_macro 缺口）。
+                var reader = readPool != null ? readPool.macroStore() : store;
                 for (String id : ids) {
-                    if (!stale(id)) continue;
+                    try {
+                        if (!stale(reader, id)) continue;
+                    } catch (Exception e) {
+                        degraded.add(id + ": 读取缓存状态失败: " + DataUtils.errorMessage(e));
+                        continue;
+                    }
                     if (source == null) { degraded.add(id + ": 数据源未接入"); continue; }
                     try {
                         var points = source.fetch(id, FETCH_LIMIT);
@@ -112,7 +129,13 @@ public final class MacroAbility implements Ability {
                 var seriesOut = new ArrayList<Map<String, Object>>();
                 for (String id : ids) {
                     var def = EastmoneyMacroClient.def(id);
-                    var rows = store.query(id, periods);
+                    List<MacroStore.Item> rows;
+                    try {
+                        rows = reader.query(id, periods);
+                    } catch (Exception e) {
+                        degraded.add(id + ": 读取本地数据失败: " + DataUtils.errorMessage(e));
+                        rows = List.of();
+                    }
                     var m = new LinkedHashMap<String, Object>();
                     m.put("id", id);
                     m.put("label", def != null ? def.label() : id);
@@ -139,8 +162,8 @@ public final class MacroAbility implements Ability {
             .build();
     }
 
-    private boolean stale(String series) {
-        return store.latestFetched(series)
+    private static boolean stale(MacroStore reader, String series) {
+        return reader.latestFetched(series)
             .map(ts -> ts.isBefore(Instant.now().minus(CACHE_TTL)))
             .orElse(true);
     }

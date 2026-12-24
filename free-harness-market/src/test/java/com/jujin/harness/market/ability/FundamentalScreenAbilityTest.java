@@ -11,6 +11,7 @@ class FundamentalScreenAbilityTest {
     @Test
     void toolIsExposedAndDegradesExplicitlyWithoutLocalStores() throws Exception {
         var a = new FundamentalScreenAbility(null, null, null);
+        assertTrue(a.autoAllowHeavy("screen_fundamentals", true), "本地只读筛选不再逐次审批");
         ToolDef tool = a.tools(Ability.Bindings.NONE).stream()
             .filter(t -> t.name().equals("screen_fundamentals")).findFirst().orElseThrow();
         String out = String.valueOf(tool.execute(

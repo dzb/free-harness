@@ -84,6 +84,15 @@ public final class AppModule implements ModuleEx {
                 return java.util.Optional.empty();
             })
             .add(ex -> {
+                if (com.jujin.harness.market.store.db.DbContention.matches(ex)) {
+                    LOG.warn("Database contention while serving request (retryable): {}", ex.getMessage());
+                    return java.util.Optional.of(com.jujin.freeway.http.ErrorResponse.of(
+                        com.jujin.freeway.http.HttpStatus.SERVICE_UNAVAILABLE,
+                        "db_busy", "database is busy, please retry"));
+                }
+                return java.util.Optional.empty();
+            })
+            .add(ex -> {
                 LOG.error("Unhandled error in HTTP handler", ex);
                 return java.util.Optional.of(com.jujin.freeway.http.ErrorResponse.of(
                     com.jujin.freeway.http.HttpStatus.INTERNAL_ERROR,

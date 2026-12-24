@@ -3,17 +3,20 @@ package com.jujin.harness.market.store.db;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.freeway.ioc.annotation.Symbol;
 import com.jujin.harness.kernel.DataLayout;
 import com.jujin.harness.market.store.AdjustmentFactorStore;
 import com.jujin.harness.market.store.FundamentalsStore;
 import com.jujin.harness.market.store.KLineStore;
+import com.jujin.harness.market.store.MacroStore;
 import java.nio.file.Files;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 批量评分只读连接池（2026-11-23 P0）— market.db 的<b>私有</b>数据库实例。
+ * 共享只读连接池（2026-11-23 P0，2026-12-24 扩展）— market.db 的<b>私有</b>数据库实例。
+ * 供批量评分、宏观、KLineStore/FundamentalsStore 的普通读共用（不承接写事务）。
  *
  * <p><b>为什么</b>：freeway 的 {@code Database} 拒绝跨线程调用（{@code ScopedValue}
  * 不跨线程传播）。采集线程持有 K 线写事务时，{@code batch_score} 线程读共享池的
@@ -40,12 +43,28 @@ public final class BatchReadPool {
     private static final long OPEN_BACKOFF_MS = 1000L;
 
     /** 私有池面：评分路径只通过这些 store 读库。 */
-    public record Stores(Database db, KLineStore kline, FundamentalsStore fundamentals) {}
+    public record Stores(Database db, KLineStore kline, FundamentalsStore fundamentals,
+                         MacroStore macro) {}
 
     private volatile Stores stores;
+    private final String configuredUrl;
 
     @Inject
-    public BatchReadPool() {}
+    public BatchReadPool(@Symbol("${freeway.db.url:}") String dbUrl) {
+        this.configuredUrl = dbUrl == null ? "" : dbUrl.trim();
+    }
+
+    /** 测试/旧装配：沿用 DataLayout 默认库路径（或显式 freeway.db.url sysprop）。 */
+    public BatchReadPool() { this(""); }
+
+    /**
+     * 生产主池的 URL 来自 config.json/freeway.db.url（容器经 @Symbol 注入）；
+     * 直构造（单测）未给配置时沿用 DataLayout 默认库路径，兼容自行灌 DataLayout DB 的测试。
+     */
+    private String dbUrl() {
+        if (!configuredUrl.isBlank()) return configuredUrl;
+        return DataLayout.sqliteUrl(DataLayout.marketDb());
+    }
 
     /** 懒建私有连接池（同文件独立实例，WAL + busy_timeout）。 */
     public Stores stores() {
@@ -70,18 +89,19 @@ public final class BatchReadPool {
         }
     }
 
-    private static Stores open() {
+    private Stores open() {
         var file = DataLayout.marketDb();
         try {
             Files.createDirectories(file.getParent());
         } catch (Exception ignored) { }
         Database db = Database.create(PoolConfig.defaults(
-            DataLayout.sqliteUrl(file), "sa", ""));
+            dbUrl(), "sa", ""));
         try {
             var factors = new AdjustmentFactorStore(db);   // ensureTable（幂等 DDL）
             var kline = new KLineStore(db, factors);       // ensureTables（幂等 DDL）
             var fundamentals = new FundamentalsStore(db);  // ensureTable（幂等 DDL）
-            return new Stores(db, kline, fundamentals);
+            var macro = new MacroStore(db);                // ensureTables（幂等 DDL）
+            return new Stores(db, kline, fundamentals, macro);
         } catch (RuntimeException e) {
             try { db.close(); } catch (Exception ignored) { }
             throw e;
@@ -93,6 +113,9 @@ public final class BatchReadPool {
 
     /** 评分读基本面（私有池）。 */
     public FundamentalsStore fundamentalsStore() { return stores().fundamentals(); }
+
+    /** 宏观只读查询（私有池）— 不受采集线程在主池持事务时的跨线程守卫影响。 */
+    public MacroStore macroStore() { return stores().macro(); }
 
     /** 该池是否已经建立（运维观测/测试用）。 */
     public boolean isOpen() { return stores != null; }

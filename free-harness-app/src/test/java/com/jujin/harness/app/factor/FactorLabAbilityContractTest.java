@@ -85,13 +85,15 @@ class FactorLabAbilityContractTest {
             tools.stream().map(ToolDef::name).toList());
 
         var create = tool(a, "factor_create");
-        assertTrue(create.alwaysAsk(), "create 是写工具，必须逐次审批");
+        assertFalse(create.alwaysAsk(), "create 只存不可执行 draft；逐次审批无收益");
+        assertTrue(a.autoAllow("factor_create", false), "draft 保存应自动放行");
         assertFalse(create.readOnly());
         assertEquals(10_000L, create.timeoutMs());
 
         var validate = tool(a, "factor_validate");
         assertTrue(validate.readOnly());
         assertEquals(ToolDef.ResourceClass.HEAVY, validate.resourceClass());
+        assertTrue(a.autoAllowHeavy("factor_validate", true), "只读样本校验不应逐次审批");
         assertEquals(120_000L, validate.timeoutMs());
 
         assertTrue(tool(a, "factor_get").readOnly());

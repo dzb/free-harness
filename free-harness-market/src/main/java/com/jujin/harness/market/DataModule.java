@@ -117,14 +117,19 @@ public final class DataModule implements ModuleEx {
 
         // ── IoC bindings ──────────────────────────────────────
         b.bind(Path.class).id("dataRoot").to(c -> dataRoot);
-        b.bind(FundamentalsStore.class).to(FundamentalsStore.class);
+        b.bind(FundamentalsStore.class).to(c -> new FundamentalsStore(
+            c.get(com.jujin.freeway.db.Database.class),
+            c.get(com.jujin.harness.market.store.db.BatchReadPool.class)));
         b.bind(HttpClientFacade.class).to(HttpClientFacade.class);   // 统一 HTTP 门面（单例、无状态）
-        b.bind(KLineStore.class).to(KLineStore.class);
+        b.bind(KLineStore.class).to(c -> new KLineStore(
+            c.get(com.jujin.freeway.db.Database.class),
+            c.get(com.jujin.harness.market.store.AdjustmentFactorStore.class),
+            c.get(com.jujin.harness.market.store.db.BatchReadPool.class)));
         // 覆盖与缺口报告（/api/data/coverage + agent 工具 market_coverage 的共同真源）
         b.bind(com.jujin.harness.market.service.CoverageService.class)
             .to(com.jujin.harness.market.service.CoverageService.class);
         b.bind(com.jujin.harness.market.store.AdjustmentFactorStore.class).to(com.jujin.harness.market.store.AdjustmentFactorStore.class);
-        // 批量评分私有只读池（2026-11-23 P0）：评分线程不与采集抢共享 Database
+        // 共享只读连接池（2026-11-23 P0；2026-12-24 扩到 KLineStore/FundamentalsStore）：不与采集抢主 Database
         b.bind(com.jujin.harness.market.store.db.BatchReadPool.class)
             .to(com.jujin.harness.market.store.db.BatchReadPool.class);
         b.bind(com.jujin.harness.market.collector.AdjustmentFactorSyncService.class).to(com.jujin.harness.market.collector.AdjustmentFactorSyncService.class);

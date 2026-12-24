@@ -71,8 +71,9 @@ class CustomScreenPanelContractTest {
         for (String key : MANAGED) previous.put(key, System.getProperty(key));
         System.setProperty("harness.data.dir", dir.resolve("app").toString());
         System.setProperty("harness.home", dir.resolve("data").toString());
-        System.setProperty("freeway.db.url",
-            "jdbc:sqlite:" + dir.resolve("market.db") + "?busy_timeout=10000");
+        // 这份测试把共享/只读数据都灌在 DataLayout.marketDb()；主库 URL 必须指向同一文件，
+        // 否则 BatchReadPool 跟随配置后读不到这些 seed（原先它固定读 DataLayout，掩盖了分叉）。
+        System.setProperty("freeway.db.url", DataLayout.sqliteUrl(DataLayout.marketDb()));
         System.setProperty("freeway.db.username", "sa");
         System.setProperty("freeway.db.password", "");
         System.setProperty("freeway.data.firstboot.skip", "true");

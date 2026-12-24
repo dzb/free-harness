@@ -81,6 +81,38 @@ class BatchReadPoolTest {
     }
 
     @Test
+    void sharedStoresInjectedWithPoolReadDuringForeignTransaction() throws Exception {
+        System.setProperty("harness.data.dir", dir.resolve("app").toString());
+        System.setProperty("harness.home", dir.resolve("data").toString());
+        Files.createDirectories(DataLayout.dataDir());
+        pool = new BatchReadPool();
+        shared = Database.create(PoolConfig.defaults(
+            DataLayout.sqliteUrl(DataLayout.marketDb()), "sa", ""));
+        var sharedKline = new KLineStore(shared,
+            new com.jujin.harness.market.store.AdjustmentFactorStore(shared), pool);
+        var sharedFundamentals = new com.jujin.harness.market.store.FundamentalsStore(shared, pool);
+        var inTxn = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var holder = Thread.ofVirtual().start(() -> {
+            try {
+                shared.transaction(() -> {
+                    inTxn.countDown();
+                    try { release.await(15, TimeUnit.SECONDS); } catch (Exception ignored) { }
+                });
+            } catch (Exception ignored) { }
+        });
+        assertTrue(inTxn.await(10, TimeUnit.SECONDS), "事务应已开启");
+        try {
+            assertTrue(sharedKline.query("600519", Market.CN, KLineStore.Period.DAILY,
+                LocalDate.now().minusDays(30), LocalDate.now()).isEmpty());
+            assertTrue(sharedFundamentals.queryHistoryStrict("600519", LocalDate.now(), 90, 16).isEmpty());
+        } finally {
+            release.countDown();
+            holder.join(10_000);
+        }
+    }
+
+    @Test
     void closeReleasesAndReopensLazily() throws Exception {
         System.setProperty("harness.data.dir", dir.resolve("app").toString());
         System.setProperty("harness.home", dir.resolve("data").toString());

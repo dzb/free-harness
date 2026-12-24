@@ -40,8 +40,10 @@ public final class ResearchScheduleAbility implements Ability {
 
     @Override
     public boolean autoAllow(String toolName, boolean readOnly) {
-        // 暂停/改名是本地可逆状态；创建、试跑、删除会改变未来行为或销毁配置，走审批
-        return readOnly || "update_research_task".equals(toolName);
+        // 暂停/改名是本地可逆状态；手动试跑只生成本次报告，不改变后续排程。
+        // 创建（新增未来排程）与删除（不可恢复）仍走审批。
+        return readOnly || "update_research_task".equals(toolName)
+            || "run_research_task".equals(toolName);
     }
 
     @Override

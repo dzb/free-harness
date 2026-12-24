@@ -289,11 +289,10 @@ version   = 从 1 开始的整数
   - 无数据 → `NO_DATA`
   - 内部异常/未知 → `OTHER`
 - `factor_create` 的 `CONFLICT` → `INVALID_ARGUMENT`，`STORE_ERROR` → `OTHER`
-- `factor_create` 是写操作，`alwaysAsk=true`，HTTP/HITL 审批卡沿用现有参数 JSON；
-  `sourceHash` 在工具结果与审计中返回，不承诺新增卡片字段。
-- `factor_validate` 是只读操作、无副作用；但它走 `HEAVY`，按现有 preflight
-  **仍会触发 ASK**（重型资源逐次确认）。如果产品要免审批，必须先把该工具降为
-  LIGHT 或单独改 preflight；本设计不作此改动。
+- `factor_create` 是写操作，但只存**不可执行的 draft**（静态解析，不读行情、不参与评分/回测）；
+  `autoAllow` 放行，不再 `alwaysAsk`。`sourceHash` 在工具结果与审计中返回，不承诺新增卡片字段。
+- `factor_validate` 是只读操作、无副作用；owner 经 `autoAllowHeavy` 放行，不再因 `HEAVY`
+  触发 ASK（`HEAVY` 仍保留并发限流）。
 - `alwaysAsk` 语义与现有 `ToolRuntime` 一致：AUTO、会话记忆、owner autoAllow 不能绕过；
   用户显式 ALLOW 仍可放行。若需要“绝对不可放行”，必须另行修改权限策略。
 
@@ -507,8 +506,8 @@ id: factor-lab
 title: 因子实验室
 whenToUse: 用户要设计、检查、保存或管理自定义因子表达式时
 tools:
-  factor_create   (WRITE, LIGHT, alwaysAsk)
-  factor_validate (READ,  HEAVY)
+  factor_create   (WRITE, LIGHT, autoAllow: 只存 draft)
+  factor_validate (READ,  HEAVY, autoAllowHeavy)
   factor_get      (READ,  LIGHT)
   factor_list     (READ,  LIGHT)
 ```
@@ -516,13 +515,13 @@ tools:
 生命周期写操作（publish/deprecate/retire/purge）不放进普通 chat，见
 [dsl-lifecycle.md](dsl-lifecycle.md)。
 
-- `ChatAgent.SPEC.abilityIds` 增加 `factor-lab`；普通对话即可设计，但保存必须审批。
+- `ChatAgent.SPEC.abilityIds` 增加 `factor-lab`；普通对话即可设计，draft 保存免审批（不可执行）。
 - 本设计选择 **chat 增加 4 个工具**：工具面从 81 → **85**；E2 的 factor-run 再增至 **89**。实现时必须同步
   `AbilityRegistryDiagnosticTest`、AGENTS/ChatAgent 注释与 `/api/tools` 计数。
 - 若后续担心 chat 工具面膨胀，可改为独立 `factor-engineer`，chat 只留
   `factor_validate`/`factor_list`（2 个，81→83）；这是备选，不是本稿默认。
 - `ToolDef.alwaysAsk=true` 不可被 AUTO/记忆/owner autoAllow 绕过（用户显式 ALLOW 仍可放行，见 7.1）。
-- `factor_validate` 无副作用，但 HEAVY 仍触发 ASK；工具审计只存 `sourceHash` 与长度，不存源码全文。
+- `factor_validate` 无副作用，owner `autoAllowHeavy` 已放行（HEAVY 只限并发）；工具审计只存 `sourceHash` 与长度，不存源码全文。
 - 工具结果只返回摘要/预览，不把整段源码回灌 system prompt。
 
 ## 十、求值与数据管线
@@ -570,8 +569,8 @@ factor_validate
 - 空值：`and/or/not` 三值表；窗口含 null 返回 null；`ts_std(x,1)` 为 null；
   `ts_corr` 零方差为 null；截面样本 <20 为 null
 - 归一化：rank/zscore 全同值/空样本；最终值始终 0–100
-- 工具：`factor_create` 纯静态、无数据读取；`factor_validate` 无副作用但 HEAVY
-  触发 ASK；错误码映射到现有 `ToolErrorKind`
+- 工具：`factor_create` 纯静态、无数据读取；`factor_validate` 无副作用，HEAVY 由
+  `autoAllowHeavy` 放行（只限并发）；错误码映射到现有 `ToolErrorKind`
 - 安全：源码不进日志/审计正文；`factor_get` 64 KiB 源码不被默认 20k 输出上限截断
 - Agent：chat 工具面 81 → 85，E2 factor-run 后为 89；`AbilityRegistryDiagnosticTest` 同步更新
 

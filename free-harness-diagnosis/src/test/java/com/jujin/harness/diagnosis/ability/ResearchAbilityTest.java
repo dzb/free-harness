@@ -88,4 +88,13 @@ class ResearchAbilityTest {
             .execute(JsonUtils.parseObject("{}")));
         assertEquals(2, all.getInt("count").intValue());
     }
+
+    @Test
+    void explicitLedgerWritesAreAutoAllowed() {
+        var a = new ResearchAbility(null, null);
+        assertTrue(a.autoAllow("thesis_save", false));
+        assertTrue(a.autoAllow("thesis_close", false));
+        assertTrue(a.autoAllow("research_note_save", false));
+        assertFalse(a.autoAllow("some_other_write", false));
+    }
 }

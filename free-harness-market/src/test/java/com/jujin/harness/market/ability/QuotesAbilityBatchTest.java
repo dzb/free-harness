@@ -38,6 +38,7 @@ class QuotesAbilityBatchTest {
     @Test
     void batchValuationsRequiresService() throws Exception {
         var a = new QuotesAbility(null, null, null, null, null);
+        assertTrue(a.autoAllowHeavy("batch_valuations", true), "只读批量估值不再逐次审批");
         var tool = a.tools(Ability.Bindings.NONE).stream()
             .filter(t -> t.name().equals("batch_valuations")).findFirst().orElseThrow();
         String out = String.valueOf(tool.execute(

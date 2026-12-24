@@ -1,9 +1,13 @@
 package com.jujin.harness.market.ability;
 
 import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.db.Database;
+import com.jujin.freeway.db.PoolConfig;
 import com.jujin.harness.agent.ability.Ability;
+import com.jujin.harness.kernel.DataLayout;
 import com.jujin.harness.market.client.EastmoneyMacroClient.Point;
 import com.jujin.harness.market.store.MacroStore;
+import com.jujin.harness.market.store.db.BatchReadPool;
 import com.jujin.harness.testkit.TestDbs;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -11,7 +15,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.nio.file.Files;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -91,5 +98,51 @@ class MacroAbilityTest {
         String out = a.tools(Ability.Bindings.NONE).get(0).execute(
             JsonUtils.parseObject("{\"series\":\"cpi_bad\"}"));
         assertTrue(out.contains("未知宏观序列"), out);
+    }
+
+    @Test
+    void getMacroReadsThroughPrivatePoolWhileCollectorHoldsSharedTransaction(@TempDir Path dir)
+            throws Exception {
+        System.setProperty("harness.data.dir", dir.resolve("data").toString());
+        System.setProperty("harness.home", dir.resolve("home").toString());
+        Files.createDirectories(DataLayout.dataDir());
+        var shared = Database.create(PoolConfig.defaults(
+            DataLayout.sqliteUrl(DataLayout.marketDb()), "sa", ""));
+        var pool = new BatchReadPool();
+        try {
+            var sharedStore = new MacroStore(shared);
+            sharedStore.upsertAll(List.of(point("cpi")));
+            sharedStore.markFetched("cpi");
+            var a = MacroAbility.withReadPool(sharedStore, pool,
+                (series, limit) -> List.of(point(series)));
+            var entered = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            var holder = Thread.ofVirtual().start(() -> {
+                try {
+                    shared.transaction(() -> {
+                        entered.countDown();
+                        try { release.await(15, TimeUnit.SECONDS); } catch (Exception ignored) { }
+                    });
+                } catch (Exception ignored) { }
+            });
+            assertTrue(entered.await(10, TimeUnit.SECONDS), "共享主池事务应已开启");
+            try {
+                String out = a.tools(Ability.Bindings.NONE).get(0).execute(
+                    JsonUtils.parseObject("{\"series\":\"cpi\"}"));
+                assertFalse(out.startsWith("Error:"), out);
+                var m = JsonUtils.parseObject(out);
+                assertNull(m.get("degraded"), out);
+                assertEquals(1, m.getArray("series").getObject(0)
+                    .getArray("points").size(), out);
+            } finally {
+                release.countDown();
+                holder.join(10_000);
+            }
+        } finally {
+            pool.close();
+            try { shared.close(); } catch (Exception ignored) { }
+            System.clearProperty("harness.data.dir");
+            System.clearProperty("harness.home");
+        }
     }
 }

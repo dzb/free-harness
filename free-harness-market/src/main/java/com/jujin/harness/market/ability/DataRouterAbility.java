@@ -100,6 +100,11 @@ public final class DataRouterAbility implements Ability {
             || "rebuild_periods".equals(toolName) || "sync_events".equals(toolName);
     }
 
+    /** ensure_data 是幂等的按需采集触发器（owner 已 autoAllow）；HEAVY 仅负责单飞限流。 */
+    @Override public boolean autoAllowHeavy(String toolName, boolean readOnly) {
+        return "ensure_data".equals(toolName);
+    }
+
     @Override public String title() { return "数据路由"; }
 
     @Override public String whenToUse() {

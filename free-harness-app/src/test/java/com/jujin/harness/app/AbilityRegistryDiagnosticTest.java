@@ -117,6 +117,19 @@ class AbilityRegistryDiagnosticTest {
             assertTrue(chatNames.contains("task_stop"), "异步子代理停止必须进对话面");
             assertTrue(chatNames.contains("goal_validate"), "目标达成验证必须进对话面");
 
+            var chatRuntime = c.get(com.jujin.harness.agent.tool.ToolRuntime.class);
+            var defaultAskScope = new com.jujin.harness.agent.approval.ApprovalScope(
+                com.jujin.harness.agent.approval.ApprovalMode.ASK);
+            var approvalRequired = face.tools().stream()
+                .filter(t -> chatRuntime.preflight(face, t.name(), null, defaultAskScope).decision()
+                    == com.jujin.harness.agent.tool.PermissionEngine.Decision.ASK)
+                .map(t -> t.name()).sorted().toList();
+            System.out.println(">>> chat approval-required = " + approvalRequired);
+            assertEquals(List.of("backfill_data", "create_research_task", "delete_research_task",
+                    "factor_run", "goal_auto", "goal_validate", "loop_create", "loop_delete",
+                    "loop_update", "memory_write"), approvalRequired,
+                "默认会话下只保留高风险/不可逆审批（2026-12-24 审批最小化）");
+
             // D2a：chat 81 工具必须有治理分类；list 中重型/联网工具分类正确。
             var faceByName = face.tools().stream().collect(java.util.stream.Collectors.toMap(
                 t -> t.name(), t -> t, (a, b) -> a));

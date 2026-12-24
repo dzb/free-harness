@@ -32,6 +32,9 @@ class ToolErrorClassifierTest {
         assertEquals(ToolErrorKind.INVALID_ARGUMENT, ToolErrorClassifier.infer("invalid argument: code"));
         assertEquals(ToolErrorKind.TIMEOUT, ToolErrorClassifier.infer("执行超时（15000ms）"));
         assertEquals(ToolErrorKind.NO_DATA, ToolErrorClassifier.infer("无数据"));
+        assertEquals(ToolErrorKind.RATE_LIMIT,
+            ToolErrorClassifier.infer("Another thread holds an active transaction on this Database"));
+        assertEquals(ToolErrorKind.RATE_LIMIT, ToolErrorClassifier.infer("[SQLITE_BUSY] database busy"));
         assertEquals(ToolErrorKind.OTHER, ToolErrorClassifier.infer("boom"));
         assertEquals(ToolErrorKind.OTHER, ToolErrorClassifier.infer(""));
     }

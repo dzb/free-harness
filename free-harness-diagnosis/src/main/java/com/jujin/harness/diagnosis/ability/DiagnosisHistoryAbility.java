@@ -49,6 +49,11 @@ public final class DiagnosisHistoryAbility implements Ability {
 
     @Override public String id() { return "diagnosis-history"; }
 
+    /** 复盘反思是低风险的本地经验账本写入；只读诊断查询不变。 */
+    @Override public boolean autoAllow(String toolName, boolean readOnly) {
+        return readOnly || "reflect_diagnosis".equals(toolName);
+    }
+
     @Override public String title() { return "诊断历史"; }
 
     @Override public String whenToUse() {

@@ -164,6 +164,11 @@ public final class BatchAnalyzeAbility implements Ability {
         return readOnly || "batch_analyze".equals(toolName);
     }
 
+    /** 批量诊断沿用 run_diagnosis 的免审批策略；HEAVY 仍负责并发限流。 */
+    @Override public boolean autoAllowHeavy(String toolName, boolean readOnly) {
+        return "batch_analyze".equals(toolName);
+    }
+
     @Override
     public List<ToolDef> tools(Bindings run) {
         return List.of(

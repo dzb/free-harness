@@ -280,4 +280,12 @@ class RunDiagnosisAbilityTest {
         assertTrue(captured.get().contains("后台诊断完成"), captured.get());
         assertTrue(captured.get().contains("BUY"), captured.get());
     }
+
+    @Test
+    void heavyDiagnosisRunUsesOwnerOptInButCancelStaysLightAutoAllow() {
+        var a = new RunDiagnosisAbility(null, null);
+        assertTrue(a.autoAllow("run_diagnosis", false), "run_diagnosis 原本已有显式 autoAllow");
+        assertTrue(a.autoAllowHeavy("run_diagnosis", false), "HEAVY 仅限并发，不应再逐次审批");
+        assertTrue(a.autoAllow("cancel_diagnosis", false));
+    }
 }

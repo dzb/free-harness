@@ -76,6 +76,12 @@ public final class ResearchAbility implements Ability {
             + "需要「把观点记下来 / 现在还成不成立 / 未来有哪些催化」时用。";
     }
 
+    /** thesis 与研究笔记是本地可追溯账本（追加修订/笔记），用户要求记录时不再逐次审批。 */
+    @Override public boolean autoAllow(String toolName, boolean readOnly) {
+        return readOnly || "thesis_save".equals(toolName) || "thesis_close".equals(toolName)
+            || "research_note_save".equals(toolName);
+    }
+
     @Override
     public List<ToolDef> tools(Bindings run) {
         var out = new ArrayList<ToolDef>();

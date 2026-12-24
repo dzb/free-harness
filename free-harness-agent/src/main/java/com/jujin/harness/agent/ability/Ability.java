@@ -58,8 +58,9 @@ public interface Ability {
     }
 
     /**
-     * Narrow explicit opt-in for HEAVY tools, for owners whose own user-facing
-     * configuration explicitly says so (currently MCP_APPROVAL=allow only).
+     * Explicit owner opt-in for HEAVY tools (2026-12-24 approval minimization).
+     * Built-in owners declare bounded read-only analysis and user-initiated,
+     * idempotent jobs here; MCP declares its MCP_APPROVAL=allow configuration here.
      * This is not the generic autoAllow: AUTO mode, remembered approvals and
      * default owner policies still cannot bypass the HEAVY gate.
      */

@@ -28,6 +28,10 @@ public final class StrategyScreenAbility implements Ability {
     }
 
     @Override public String id() { return "strategy-screen"; }
+    /** 本地评分筛选只读；HEAVY 用于限并发，不应拦在审批。 */
+    @Override public boolean autoAllowHeavy(String toolName, boolean readOnly) {
+        return "screen_strategy".equals(toolName);
+    }
     @Override public String title() { return "策略评分筛选"; }
     @Override public String whenToUse() {
         return "用户要找动量强势股、AIGU 候选、按策略评分筛选全市场时使用；"

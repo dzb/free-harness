@@ -51,7 +51,7 @@ class FactorRunToolContractTest {
     }
 
     @Test
-    void statusIsReadLightAndCancelIsAsk() {
+    void statusIsReadLightAndCancelIsAutoAllowed() {
         var status = tool("factor_run_status");
         assertTrue(status.readOnly());
         assertFalse(status.alwaysAsk());
@@ -60,7 +60,8 @@ class FactorRunToolContractTest {
         assertEquals(List.of("runId"), params(status));
 
         var cancel = tool("factor_run_cancel");
-        assertTrue(cancel.alwaysAsk());
+        assertFalse(cancel.alwaysAsk(), "幂等止损操作不应逐次审批");
+        assertTrue(ability.autoAllow("factor_run_cancel", false));
         assertEquals(5_000L, cancel.timeoutMs());
         assertEquals(List.of("runId"), params(cancel));
     }
@@ -71,6 +72,7 @@ class FactorRunToolContractTest {
         assertTrue(t.readOnly());
         assertFalse(t.alwaysAsk());
         assertEquals(ToolDef.ResourceClass.HEAVY, t.resourceClass());
+        assertTrue(ability.autoAllowHeavy("screen_factor", true), "只读筛选不应逐次审批");
         assertEquals(120_000L, t.timeoutMs());
         assertTrue(params(t).containsAll(List.of("profileId", "date", "params")));
     }

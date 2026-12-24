@@ -52,6 +52,7 @@ class AiguDiagnosisAbilityTest {
     @Test
     void toolIsReadOnlyAndNamed() {
         var ability = new AiguDiagnosisAbility(null, null);
+        assertTrue(ability.autoAllowHeavy("aigu_diagnose", true), "单股只读诊断不再逐次审批");
         var tool = ability.tools(Ability.Bindings.NONE).get(0);
         assertEquals("aigu_diagnose", tool.name());
         assertTrue(tool.readOnly());

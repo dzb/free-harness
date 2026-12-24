@@ -358,6 +358,7 @@ class BatchAnalyzeAbilityTest {
     void autoAllowCoversBatchButNotUnrelatedWrites() {
         var a = ability(WATCHLIST, Set.of(), constant("BUY"), true, new BatchAnalyzeTracker());
         assertTrue(a.autoAllow("batch_analyze", false), "批量分析免审批（与 run_diagnosis 同策略）");
+        assertTrue(a.autoAllowHeavy("batch_analyze", false), "批量诊断的 HEAVY 只限并发，不变成审批");
         assertFalse(a.autoAllow("some_write_tool", false), "其它写工具不得顺手放行");
         assertTrue(a.autoAllow("get_batch_status", true));
     }

@@ -102,6 +102,11 @@ public final class RunDiagnosisAbility implements Ability {
             || "compare_diagnoses".equals(toolName);
     }
 
+    /** 诊断是用户显式发起、可取消、有在途防重入的只读分析；HEAVY 不应再变成逐次审批。 */
+    @Override public boolean autoAllowHeavy(String toolName, boolean readOnly) {
+        return "run_diagnosis".equals(toolName);
+    }
+
     @Override
     public List<ToolDef> tools(Bindings run) {
         var out = new java.util.ArrayList<ToolDef>();

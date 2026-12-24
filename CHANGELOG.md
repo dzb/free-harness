@@ -2,6 +2,14 @@
 
 ## 0.1.16 — 2026-12-24
 
+### 审批最小化（2026-12-24）
+
+- 读操作和低风险本地写不再逐次审批：只读 HEAVY（`batch_valuations`/`screen_fundamentals`/`screen_strategy`/`aigu_diagnose`/`factor_validate`/`screen_factor`/`refresh_data`）、用户发起可重入分析（`run_diagnosis`/`batch_analyze`/`ensure_data`/`submit_backtest`）、本地账本写（`thesis_*`/`research_note_save`/`reflect_diagnosis`/`factor_create`/`factor_run_cancel`/`run_research_task`/`propose_experiment`/`save_calibration`）由 owner `autoAllowHeavy`/`autoAllow` 放行；HEAVY 的并发限流保留。
+- 仍逐次确认：`backfill_data`、`submit_calibration`、`factor_run`、`goal_auto`、`goal_validate`、`loop_create/update/delete`、`delete_research_task`（`alwaysAsk`），以及 `memory_write`、`create_research_task`。`permissions.json`、AUTO/READONLY、TRADE 边界不变。
+- 不可挂起循环继续剔除 preflight=ASK 工具；可挂起 chat 路径的 HITL 流程不变。默认 chat 工具面的 ASK 集合由完整容器测试钉住。
+- 修复 `get_macro` 在启动全市场采集期间偶发「数据库事务冲突」：`MacroStore` 只读查询改走 `BatchReadPool` 的同文件私有连接池，写路径先过 `DbWriteGate`；`stale()`/本地查询也改为按序列降级，单次读取被拒不再让整个工具失败。补采集线程持共享池事务时 `get_macro` 仍成功的回归。
+- 读路径事务竞争治理（P0/P1）：`KLineStore`、`FundamentalsStore` 的只读入口在容器中统一注入 `BatchReadPool`（读池跟随 config 的 `freeway.db.url`；事务内读仍走主池）；`coverageRows/queryHistory` 等不再把竞争吞成空数据，命中事务竞争时抛 `DbRejectedException`；HTTP 全局映射为可重试 503 `db_busy`，`ToolErrorClassifier` 把 DB 事务竞争归为 `RATE_LIMIT`，只读工具自动重试一次。
+
 ### 主动打磨
 
 - CI 从仅 `v*` tag 触发改为 PR / main push / tag / 手动触发自动门禁；live-release 仍 tag-only report-only。修两处测试隔离抖动：`CompletenessGateDegradedTest` 不再依赖不可变 Set 的迭代顺序（显式选 `DiagnosisKeys.CODE`）；`DiagnosisProgressRegistryTest` 补 `@BeforeEach` reset，避免前序测试残留 run。顺手重建 stale 的前端打包资源（源码哈希与 build-info 对齐）。

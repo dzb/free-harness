@@ -39,6 +39,11 @@ public final class AiguDiagnosisAbility implements Ability {
 
     @Override public String id() { return "aigu-framework"; }
 
+    /** 单股艾古诊断是只读计算，不需要审批。 */
+    @Override public boolean autoAllowHeavy(String toolName, boolean readOnly) {
+        return "aigu_diagnose".equals(toolName);
+    }
+
     @Override public String title() { return "艾古框架诊断"; }
 
     @Override public String whenToUse() {
