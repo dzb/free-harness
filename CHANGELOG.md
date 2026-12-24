@@ -2,7 +2,7 @@
 
 ## Unreleased — 主动打磨（2026-12-24）
 
-- CI 从仅 `v*` tag 触发改为 PR / main push / tag / 手动触发自动门禁；live-release 仍 tag-only report-only。修 `CompletenessGateDegradedTest` 依赖不可变 Set 迭代顺序的偶发失败（显式选 `DiagnosisKeys.CODE`），避免新门禁随机红。
+- CI 从仅 `v*` tag 触发改为 PR / main push / tag / 手动触发自动门禁；live-release 仍 tag-only report-only。修两处测试隔离抖动：`CompletenessGateDegradedTest` 不再依赖不可变 Set 的迭代顺序（显式选 `DiagnosisKeys.CODE`）；`DiagnosisProgressRegistryTest` 补 `@BeforeEach` reset，避免前序测试残留 run。顺手重建 stale 的前端打包资源（源码哈希与 build-info 对齐）。
 
 ## Unreleased — P1–P3 审计打磨
 

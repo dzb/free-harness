@@ -4,6 +4,7 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.diagnosis.DiagnosisEvent;
 import com.jujin.harness.diagnosis.DiagnosisProgressRegistry;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -13,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** 诊断进度查询的输出形状（通过 progressJson 纯函数）。 */
 class DiagnosisProgressViewTest {
 
+    @BeforeEach
     @AfterEach
     void reset() { DiagnosisProgressRegistry.resetForTests(); }
 

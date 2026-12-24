@@ -1,6 +1,7 @@
 package com.jujin.harness.diagnosis;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -10,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** 诊断进度台账：节点聚合、快照字段、预算/耗时、按 mode 取消选择。 */
 class DiagnosisProgressRegistryTest {
 
+    @BeforeEach
     @AfterEach
     void reset() { DiagnosisProgressRegistry.resetForTests(); }
 
