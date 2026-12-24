@@ -5,11 +5,18 @@ name: CI
 #   - 结构检查独立成一个 job，失败即整体失败
 #   - 前端 typecheck + build + 产物一致性
 # 完整 live 集（真实行情源）由 HARNESS_LIVE 门控。
-# 触发策略：仅 push `v*` tag 触发；日常分支/main push 与 PR 不自动触发。
+# 触发策略：PR / main push 自动门禁；tag push 仍触发 release 验证。
 
 on:
+  pull_request:
+    branches: [main]
   push:
+    branches: [main]
     tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}

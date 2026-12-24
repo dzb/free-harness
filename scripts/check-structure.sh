@@ -214,6 +214,13 @@ if [ -n "$auth_owner_bad" ] || [ -n "$auth_call_bad" ]; then
   printf '%s\n%s\n' "$auth_owner_bad" "$auth_call_bad"
 else ok "API 鉴权唯一入口 = ApiAuthFilter（handler 无 AdminAuth 残留）"; fi
 
+say "== 10c. CI 自动门禁触发（PR/main）=="
+if grep -q '^  pull_request:' .github/workflows/ci.yml && grep -q 'branches: \[main\]' .github/workflows/ci.yml; then
+  ok "CI 在 pull_request/main push 自动触发"
+else
+  bad "CI 未配置 PR/main 自动门禁（仅 tag 触发会漏回归）"
+fi
+
 say "== 11. 文档 API 路径 / 机器计数 / 版本 marker 对拍（KD-09）=="
 if doc_out=$(python3 scripts/check_doc_gates.py 2>&1); then
   printf '%s\n' "$doc_out"

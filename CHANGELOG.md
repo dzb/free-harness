@@ -1,5 +1,9 @@
 # 变更日志
 
+## Unreleased — 主动打磨（2026-12-24）
+
+- CI 从仅 `v*` tag 触发改为 PR / main push / tag / 手动触发自动门禁；live-release 仍 tag-only report-only。修两处测试隔离抖动：`CompletenessGateDegradedTest` 不再依赖不可变 Set 的迭代顺序（显式选 `DiagnosisKeys.CODE`）；`DiagnosisProgressRegistryTest` 补 `@BeforeEach` reset，避免前序测试残留 run。顺手重建 stale 的前端打包资源（源码哈希与 build-info 对齐）。
+
 ## Unreleased — P1–P3 审计打磨
 
 - 嵌套 HITL 续跑：同批其他待批卡在二次挂起后重新确认（不再丢失决定/成为永久待审批）；外层 modifiedArgs/备注/remember 随 continuation 持久化；嵌套 callId 唯一；非可挂起调用保留文本 fallback；默认 ASK 才可由外层批准覆盖，alwaysAsk/TRADE 不绕过。
