@@ -1,6 +1,8 @@
 # 变更日志
 
-## Unreleased — 主动打磨（2026-12-24）
+## 0.1.16 — 2026-12-24
+
+### 主动打磨
 
 - CI 从仅 `v*` tag 触发改为 PR / main push / tag / 手动触发自动门禁；live-release 仍 tag-only report-only。修两处测试隔离抖动：`CompletenessGateDegradedTest` 不再依赖不可变 Set 的迭代顺序（显式选 `DiagnosisKeys.CODE`）；`DiagnosisProgressRegistryTest` 补 `@BeforeEach` reset，避免前序测试残留 run。顺手重建 stale 的前端打包资源（源码哈希与 build-info 对齐）。
 - MCP 端到端验收：101 个 MCP 工具经真实 `McpExternalAbility` + `AgentRunner` 走两段审批（外层 `mcp_call_tool` → 内层显式 ASK → 批准后执行一次）；新增真实 stdio 子进程 `McpNestedHitlLiveTest`（含真实 mcp.json 加载、外层 modifiedArgs、拒绝不调用），CI 单独 step 以 `HARNESS_LIVE=1` 只跑该 live 类。
@@ -8,7 +10,7 @@
 - 文档纠正：factor-panel-design 中旧的“下一步跨日期批量复用”已标注由 Phase 3 滚动 KLineWindow 落地，避免重复排期。
 - KD-06 继续：新增 `ChatDiagnosisCommands`，从 ChatAgent 抽出 quick/深度诊断路由、同日报告复用、诊断结果格式化、`recordDeepDiagnosis`/`appendAsyncDiagnosisMessage` 与相关 helpers（ChatAgent 2203→1932 行）；会话写入/日志仍由 ChatAgent 回调，外部 API 不变。
 
-## Unreleased — P1–P3 审计打磨
+### P1–P3 审计打磨
 
 - 嵌套 HITL 续跑：同批其他待批卡在二次挂起后重新确认（不再丢失决定/成为永久待审批）；外层 modifiedArgs/备注/remember 随 continuation 持久化；嵌套 callId 唯一；非可挂起调用保留文本 fallback；默认 ASK 才可由外层批准覆盖，alwaysAsk/TRADE 不绕过。
 - 诊断进度：`requestCancel` / `finish` 原子化，修掉取消与完成竞态留下永久 active run 的 single-flight 泄漏；补竞态回归。
@@ -16,30 +18,30 @@
 - 后续审计观察：momentum 质量门用 capability 恢复 2 季度查询窗口；评分排名统一到 ScoringProfile 权威分（fresh/cache-head/BatchScoreEngine 一致，policy.score 不再采信策略自定义 discrepant score）；value-class 拒绝归因改由策略可选 capability 提供，不再按 profile id 推断。
 - 鉴权/巨型类收口：删除已空转的 `ChatAuthFilter`、83 个 handler 的无用 `AdminAuth` 注入和过期 `tokenRequirementApplies`；structure gate 改为拒绝 handler 残留 AdminAuth；清理调度器抽取后的死 imports/局部量及旧注释；修 doc gate 角色计数/自测、toolchain 文档单源。
 
-## Unreleased — P3 架构债（收尾）
+### P3 架构债（收尾）
 
 - KD-10：MCP >100 代理内层显式 ASK 支持可恢复嵌套审批（AgentRunner 二次 Suspended + 内层审批卡 + 继续外层 call）。
 - KD-09：`scripts/check_doc_gates.py` 文档/版本门禁（API route 对拍、DAG/角色/dataset 计数、全部版本 marker），纳入 check-structure 第 11 组。
 
-## Unreleased — P2 架构债（进行中）
+### P2 架构债
 
 - KD-05：`StockScoreCodec` 统一 StockScore JSON 字段表与 strict 解码（JSONL / analytics `ScoreCacheEntry` 共用）；`StockScore.toJson/fromJson` 委托 codec；`ScoringProfile.require()`，`StockScore.compositeFor` 与评分入口对未知 profile fail-fast，不再静默回落 VALUE。
 - KD-07：删除 84 处 handler 内 `AdminAuth.require*` 与旧 require/requireStrict 语义；`ApiAuthFilter` 成为唯一 `/api/**` 鉴权入口，结构门禁禁止 handler 再调用；直接 handler 的鉴权测试迁到 filter。
 - KD-06（触发式收口）：抽出 `ScoreCacheStore`（评分缓存 I/O 从 ScoringSignalProvider 移出）、`SchedulerTasks`（调度任务体从 SchedulerModule 移出）、`ChatPrompts`（ChatAgent system prompt 独立 + 测试）；无行为变化。
 - KD-08：`CollectSettings` 迁到 `market.collect`；applier 的 @Symbol 默认值引用常量；DeepSeek base/model 默认只在 `LlmProviders`；新增 `scripts/tool-versions.env` 供 build.sh/CI 使用并加单源门禁。
 - KD-04：新增 `StrategyScoringPolicy`（从 `TradingStrategy` 能力位构造，保留 profile 兼容工厂）；`BatchFactorPipeline` / `BatchScoreEngine` / `ScoringSignalProvider` 共用 policy，删除 profile-specific gate/BSE/标准化分支；新增 `StrategyPlanFactory` 统一策略构造/评分源/组合/override/custom scoring/warmPanels，`BacktestRunService` / `ParameterCalibrationService` / `SchedulerModule` / `StrategyProvider.create` 改走单一装配入口。
-## Unreleased — P1 架构债收尾
+### P1 架构债收尾
 
 - KD-02：ToolRuntime guard/aborted/abandoned workers 收进显式 `RunScope`；删除 static ABANDONED 与所有手动 resetRun；AgentRunner.run/resume 自动拥有 scope；独立 dispatch 入口显式起 scope。
 - KD-01 B1：batch / compare / report refresh 直调改为 `DiagnosisRunService.runFresh`（统一 evidence、InFlight、Progress、指纹、落账）；batch 今日跳过抽为 `DiagnosisTodayPolicy` 并以 canonical mode 判断 quick；HTTP batch 的 quick 不再被归一成 full。三个 fresh 入口均落账本（compare/report refresh 行为变化）。
 - KD-01 B2：`DiagnosisProgressRegistry` 成为唯一诊断 run 状态（新增原子 `tryBegin` / active lookup）；`DiagnosisInFlight` 退化为兼容读取 facade。service 单次取得 lease 并对 DAG/quick 成功统一发一次 result 事件。
 - KD-03：AgentRunner 业务错误文案分支移除，legacy 分类收口 `ToolErrorClassifier.legacyOutcomeFailed`，非 legacy 仅看显式 status/errorKind；`ask_analyst`/`get_indicator` 返回 ToolReply.error；通用 runner prompt 去掉领域例子；新增 AgentRunner 域无关结构门禁。
-## Unreleased — 架构审计收尾（MCP 审批 / Executor 生命周期 / 知识层清理）
+### 架构审计收尾（MCP 审批 / Executor 生命周期 / 知识层清理）
 
 - MCP：新增 `Ability.autoAllowHeavy` 给 `MCP_APPROVAL=allow` 的显式 opt-in；HEAVY 默认仍 ASK。>100 工具时 `mcp_call_tool` 标 HEAVY，内层真实工具经 `ToolRuntime.dispatchNested` 走同一 preflight/守卫/审计（共享会话/guard 上下文），AUTO 不能绕过代理，per-tool DENY 仍阻断；补 4 条回归。
 - Executor：新增容器拥有的 `BackgroundExecutor`，AppModule stop hook 关闭；`RunDiagnosisAbility` 和 `SubagentTaskManager` 注入共享执行器，不再每次 newVirtualThreadPerTaskExecutor/无托管。
 - 清理：删 `DocumentKnowledgeIndex.search`、`documents_fts` 维护（检索唯一真源=knowledge_chunks_fts）；WebToolsService 直接返回 ToolDef，删 LlmTool DTO/fromLegacy 桥；补文档（rag/STORAGE/approval-v2/tool-governance/configuration）。
-## Unreleased — 全仓架构审计与收敛（2026-12-23）
+### 全仓架构审计与收敛（2026-12-23）
 
 - 新增全仓模块审计报告 `docs/architecture-audit-2026-12-23.md`；按模块记录已修/健康面/按触发条件的剩余项，并回填 `docs/known-debt.md`。
 - 修复前端 `/api/screen` 仍按旧数组契约消费 envelope 的真实断裂（`stocks[]` + `signal` 列），新增 store 回归。
@@ -47,35 +49,35 @@
 - 消除 `weeklyTrendConfirm` 按策略 id 猜默认值的入口漂移（以 TradingStrategy 能力位为准，显式 knob 才覆盖）；score cache 统一 `score desc, code asc` 排序；`ScoringProfile.find` 接管 quant alias。
 - 补齐 ToolRuntime 长轮询名单（get_diagnosis_progress/factor_run_status/task_wait）；清理 market 未用 flow/MCP 依赖；analytics env 与 Java/Python 数据集注册表口径同步（导出 19 = 读取 18 + diagnosis_outcomes 账本）并加漂移测试。
 - 修正长期记忆真源（SQLite memories；md 为导出）、ops curl 404、KlineStore 拼写、设置页 Tab、工具计数与 mcp_tool_detail 说明；新增 KlineStore 结构门禁。
-## Unreleased — factor_validate 前瞻收益研究证据
+### factor_validate 前瞻收益研究证据
 
 - `factor_validate` 新可选参数 `horizons`（1..120 交易日）：用 provider 后复权 close 计算未来收益；返回 `research.byHorizon`（截面 RankIC mean/std/ICIR/正占比、5 分层未来收益、top-minus-bottom、单调性、top 桶换手、年度 IC 稳定性、flags），并记录 tests（horizons×7）与样本内/多重检验/成本 caveats。
 - 默认不传 horizons 不改变原描述性 evidence 报告；日期不足的 horizon/日跳过并计数；补合成单调因子（正 IC/正向分层/零换手）测试。
 
-## Unreleased — 直调诊断入口证据补齐与自定义因子证据收敛
+### 直调诊断入口证据补齐与自定义因子证据收敛
 
 - 批量诊断、`/api/compare`、报告 `?refresh=1` 的直调 DiagnosisGraph 路径统一经 `AnalysisEvidenceService.buildSafe` 生成并传入 evidencePack，保存记录也带 pack；buildSafe 异常返回 null、不阻断诊断。
 - 自定义因子证据逐项读取异常写 `custom-factor-error:<ref>`；证据上限 30 条（published 优先），溢出写 `custom-factors-truncated:<total>`；补上限/错误 flag 测试与文档。
 
-## Unreleased — Factor 版本迭代与校验报告账本
+### Factor 版本迭代与校验报告账本
 
 - 新增 `POST /api/factors/{id}/versions` → `FactorDslRegistry.createVersion`：从现有因子创建下一版本 DRAFT（同 id 单活跃 draft；旧版本保持不变；`factor_create` 仍 initial-only）。
 - `validateAndMark` 的 validationId 改为内容寻址（sourceHash/版本/params/日期/报告），校验通过且覆盖率≥60%时先写 `validations/<validationId>.json`（0600）再标记 validated；新增 `GET /api/factors/{id}/validation` 读取报告。
 - 补版本迭代/单 draft/旧版本保持与报告落盘测试；文档同步。
 
-## Unreleased — registry 读路径 fail-closed 与成交量字段口径
+### registry 读路径 fail-closed 与成交量字段口径
 
 - `FactorDslRegistry.get/list/gcPreview` 在 registry.json 损坏且 artifact 无法重建时不再静默返回 null/空列表：抛出 `RegistryCorrupt`，HTTP 全局映射 500 `store_error`（artifact 完好时的只读重建保持原行为）。
 - DSL `volume` 统一换算为股（`Canonical.toShares`，688 与非 688 一致）；`fieldRegistry` 升至 2，custom factor panel key 用 `max(artifact.fieldRegistry,2)` 自动淘汰旧口径缓存并同步文档。
 
-## Unreleased — DuckDB 后端一致性、预热自愈与原子发布
+### DuckDB 后端一致性、预热自愈与原子发布
 
 - `analytics.duckdb.dir` 成为 reader/exporter/status/venv 共用的目录解析入口（生产构造函数不再硬编码默认目录）。
 - 预热将可修复的 `unknown` dataset manifest 纳入重导目标；预检异常纳入 failure backoff。
 - Parquet/SQLite 语义对齐：queryRaw 过滤 `isValidBar` 无效 bar；SQLite factor reads/coverage/anchor 统一 `factor > 0`；latestFetchedAt 先取每个 report_date 的最新修订；custom_factor_panel 指纹忽略非法日期文件名。
 - 导出原子发布：第二次 rename 失败会回滚 `.old-*`，下次导出开始恢复中断留下的旧目录；补故障注入与孤儿恢复测试。
 
-## Unreleased — Factor DSL 期全面审计收敛
+### Factor DSL 期全面审计收敛
 
 - 修复 Factor DSL 生命周期断链：新增 AdminAuth 保护的 `POST /api/factors/{id}/validate`，draft 样本校验通过且覆盖率≥60% 才晋升 validated，并记录 validationId；`factor_validate` 保持只读。补测试与文档。
 - 修复 DSL 基本面 PIT：读取全部财报修订，按 observed_date→publish_date→report+90d 选当时可见版本（与 BatchFactorPipeline 同口径）；补修订可见性回归。
@@ -83,7 +85,7 @@
 - 修复组合归因：无评分时 composite/coverage 为 null、按绝对贡献排序、成本价回退写 flag；自定义评分缓存 key 隔离 strategyId；factor_run 完成后释放内存 values；`ts_rank`/value 类型/if 分支/参数默认值范围校验修复；清理 35 个未用 import 与重复定义。
 - 文档计数/状态收敛（18 读取型 + diagnosis_outcomes = 19；P0–P2 状态与已知边界），新增 `docs/factor-dsl-era-audit.md` 记录审计范围、已修复项与未修复债务。
 
-## Unreleased — 分析内容增强（P0–P2）
+### 分析内容增强（P0–P2）
 
 - 新增 `AnalysisEvidencePack`（`analysis-evidence-v1`）：诊断前由宿主固定本轮评分、维度分、因子贡献、覆盖率、缺失项、快照 ID、DuckDB manifest 生成时间与质量 flags。
 - `DiagnosisRunService` 生成证据并注入 DAG 的 PM 最终输入；`DiagnosisResult` 新增可选 `evidencePack`（旧构造兼容），JSON/SSE、JSONL 历史与 HTML 报告都保留/展示。
@@ -96,7 +98,7 @@
 - P2 历史条件基准率：`AnalysisEvidencePack.conditionalBaseline` 用 HS300 近 5 年日线的 20 日收益分位匹配历史同日，给出未来 20 日上涨概率/中位/P25/P75 与无条件基准；带 small-sample、overlapping-windows、multiple-conditions-tested 警示。
 - P2 组合因子暴露/归因：新增 `GET /api/portfolio/factor-exposure` 与 `PortfolioFactorAttributionService`，按当前持仓市值权重汇总评分维度/因子贡献/覆盖率，显式标记未评分权重与 `no-scored-holdings`；`Holding` 增补 marketValue。明确是当前评分敞口，不是已实现收益/PnL 归因。
 
-## Unreleased — 腾讯行情 live 测试与分钟入口修复
+### 腾讯行情 live 测试与分钟入口修复
 
 - `TencentKLineClient` 返回结果按请求的 `[from, to]` 过滤（首屏不带日期，盘中/历史 `to` 曾把窗口后的最新数据交给调用方）；新增范围边界回归。
 - `TencentMinuteClient` 分钟线入口顺序改为 `ifzq.gtimg.cn` → `proxy.finance.qq.com/ifzqgtimg` → `web.ifzq.gtimg.cn`：`web.ifzq` 的 `mkline` 当前 301 到 NXDOMAIN 的 `web3.ifzq.gtimg.cn`，先走可用镜像、保留末位兜底并共享冷却台账。
