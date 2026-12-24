@@ -103,3 +103,9 @@ heavy/trade/需要审批的工具返回明确错误，不能经目录绕过。
 - 治理元数据本身不改审批；D2a-2 只把 heavy/trade 接入审批顺序。
 - D2b-1 只做并发/输出预算，不改变审批；沙箱隔离仍属后续切片。
 - 分类以工具定义处声明为准；`refresh_data` 仅在 session 绑定时展开。
+
+
+### 验收回归
+
+- `McpExternalAbilityTest.hundredPlusMcpToolsNestedAskThroughRealAbilitySuspendsTwiceAndResumes`：101 个 MCP 工具经真实 ability/runner 两次挂起；外层 modifiedArgs 到达内层。
+- `McpNestedHitlLiveTest`：真实 stdio 子进程 + 文件配置 + ability + AgentRunner；CI 以 `HARNESS_LIVE=1` 单独运行（仅本地 Python fixture，无网络）。

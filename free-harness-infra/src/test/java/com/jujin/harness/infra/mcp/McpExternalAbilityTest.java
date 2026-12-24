@@ -1,7 +1,9 @@
 package com.jujin.harness.infra.mcp;
 
+import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.ability.Ability;
+import com.jujin.harness.agent.ability.AbilityRegistry;
 import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
 import com.jujin.harness.agent.ability.AgentSpec;
 import com.jujin.harness.agent.approval.ApprovalMode;
@@ -9,12 +11,20 @@ import com.jujin.harness.agent.approval.ApprovalScope;
 import com.jujin.harness.agent.tool.PermissionEngine;
 import com.jujin.harness.agent.tool.ToolAuditEvent;
 import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.agent.runner.AgentRunner;
+import com.jujin.harness.agent.runner.ReviewGate;
+import com.jujin.harness.agent.runner.ReviewPolicy;
+import com.jujin.harness.agent.runner.TurnChat;
+import com.jujin.harness.agent.approval.ApprovalDecision;
 import com.jujin.harness.agent.tool.ToolRuntime;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -223,4 +233,77 @@ class McpExternalAbilityTest {
         assertTrue(text.contains("工具调用被拒绝"), text);
         assertEquals(0, ran.get(), "permissions.json DENY by actual tool name must apply");
     }
+
+
+    /** Scripted TurnChat for end-to-end MCP nested-approval tests. */
+    private static final class ScriptedChat implements TurnChat {
+        private final Deque<TurnReply> turns = new ArrayDeque<>();
+        ScriptedChat add(TurnReply reply) { turns.add(reply); return this; }
+        @Override public TurnReply turn(List<Map<String, Object>> messages, List<ToolDef> tools) {
+            return turns.removeFirst();
+        }
+        @Override public JsonObject structured(String systemPrompt, String userMessage) {
+            return JsonUtils.parseObject("{\"met\":false}");
+        }
+    }
+
+    @Test
+    void hundredPlusMcpToolsNestedAskThroughRealAbilitySuspendsTwiceAndResumes()
+            throws Exception {
+        var seenArgs = new AtomicReference<String>();
+        var ran = new AtomicInteger();
+        var all = new ArrayList<ToolDef>(nTools(101));
+        all.set(0, ToolDef.builder("mcp_s_tool_0").description("sensitive MCP tool")
+            .executor(args -> {
+                ran.incrementAndGet();
+                seenArgs.set(String.valueOf(args.get("q")));
+                return "ran:mcp_s_tool_0";
+            }).build());
+
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(
+            PermissionEngine.Rule.of("ask-inner", "mcp_s_tool_0",
+                PermissionEngine.Decision.ASK, 10, "confirm inner")),
+            PermissionEngine.Decision.ALLOW));
+        var ability = new McpExternalAbility(new McpToolsService.Stub(all), "ask", runtime);
+        var spec = AgentSpec.of("mcp-agent", "MCP Agent", List.of(ability.id()),
+            "run MCP tools", "use MCP tools");
+        var registry = new AbilityRegistry(List.of(ability));
+        var chat = new ScriptedChat();
+        chat.add(new TurnChat.TurnReply(null, List.of(new TurnChat.ToolCall("c1",
+            "mcp_call_tool", JsonUtils.parseObject(
+                "{\"tool\":\"mcp_s_tool_0\",\"args\":{\"q\":\"orig\"}}"))), null));
+
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, st) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(4));
+        var opts = new AgentRunner.Options("preamble", null, true);
+
+        // >100 MCP tools are exposed as the two proxies; the inner tool is not exposed flat.
+        assertEquals(2, registry.resolve(spec, Ability.Bindings.NONE).tools().size());
+        var outer = assertThrows(AgentRunner.Suspended.class,
+            () -> runner.run(spec, Ability.Bindings.NONE, "任务", opts));
+        assertEquals("mcp_call_tool", outer.toolName);
+        assertEquals(0, ran.get(), "outer suspension must not execute the MCP tool");
+
+        var outerDecision = ApprovalDecision.approve(true).comment("outer note")
+            .modifiedArgs(Map.of("args", Map.of("q", "edited")));
+        var nested = assertThrows(AgentRunner.Suspended.class,
+            () -> runner.resume(spec, Ability.Bindings.NONE, opts, outer,
+                Map.of("c1", outerDecision)));
+        assertEquals(1, nested.pendingApprovals.size());
+        var card = nested.pendingApprovals.get(0);
+        assertEquals("mcp_s_tool_0", card.toolName());
+        assertTrue(card.callId().startsWith("c1#nested"), card.callId());
+        assertTrue(card.argsJson().contains("edited"), "outer modified args reach nested MCP call");
+        assertEquals(0, ran.get(), "explicit inner ASK must not execute before its own approval");
+
+        chat.add(new TurnChat.TurnReply("MCP 调用完成", List.of(), null));
+        var report = runner.resume(spec, Ability.Bindings.NONE, opts, nested,
+            Map.of(card.callId(), ApprovalDecision.approve()));
+        assertEquals(AgentRunner.StopReason.ANSWERED, report.reason());
+        assertEquals(1, ran.get(), "approved nested MCP tool executes exactly once");
+        assertEquals("edited", seenArgs.get());
+        assertTrue(report.toolsUsed().contains("mcp_call_tool"),
+            "the outer proxy call must remain visible in the tool trace");
+    }
+
 }
