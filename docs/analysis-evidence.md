@@ -121,7 +121,7 @@ raw_return_pct/alpha_return_pct/direction_hit/holding_days。原文件仍是真�
   只收录在面板中找到的因子，不虚构。非默认 params 的面板暂无法枚举（key 不可逆）。
   证据最多保留 30 条（published 优先），超过时 flags 加 `custom-factors-truncated:<total>`；
   单因子读取异常加 `custom-factor-error:<ref>`，不影响其它因子。
-- `pm-loop`（quick）当前先生成答案后附加 pack，尚未把 pack 注入它的工具循环 prompt。
+- `pm-loop`（quick）已把同一证据 pack 的紧凑文本放在首条 user message（4,000 字符上限，动态内容不进 system prefix），工具循环前可见；仍以 `withEvidencePack` 附着完整结构化 pack。
 - 批量诊断 `/api/analysis/batch`、`/api/compare`、报告 `?refresh=1` 统一经
   `DiagnosisRunService.runFresh`：由 service 构建 evidencePack、做 InFlight/Progress/指纹、落账本；
   `buildSafe` 异常时返回 null（不中断诊断，记录 no-evidence-pack）。这三个 fresh 入口现在

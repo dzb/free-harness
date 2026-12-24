@@ -45,6 +45,9 @@ public final class PmLoopDiagnosis {
     /** 工具循环轮数上限 — 追问 + 数据查询够用，防跑飞。 */
     private static final int MAX_TURNS = 10;
 
+    /** Host evidence block budget in the first user message; dynamic data never enters system prompt. */
+    static final int EVIDENCE_PROMPT_MAX_CHARS = 4_000;
+
     /** 墙钟 deadline（分层看门狗 L2）— 兜住 LLM×工具超时的最坏组合；外层 chat 无 run 级预算。 */
     private static final long PM_DEADLINE_MS = 10 * 60_000L;
 
@@ -174,6 +177,21 @@ public final class PmLoopDiagnosis {
                                     java.util.List<String> imageDataUrls, String docText,
                                     java.util.function.Consumer<com.jujin.harness.agent.runner.AgentRunner.ToolUse> toolObserver,
                                     String account) {
+        return diagnose(code, market, styleCtx, listener, imageDataUrls, docText,
+            toolObserver, account, null);
+    }
+
+    /**
+     * Full overload: hosts pass the same PIT evidence pack that will be attached to the
+     * result so the PM can use it before deciding. The block goes in the first USER
+     * message (not the stable system preamble).
+     */
+    public DiagnosisResult diagnose(String code, Market market, String styleCtx,
+                                    DiagnosisEvent.Listener listener,
+                                    java.util.List<String> imageDataUrls, String docText,
+                                    java.util.function.Consumer<com.jujin.harness.agent.runner.AgentRunner.ToolUse> toolObserver,
+                                    String account,
+                                    com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack evidence) {
         long t0 = System.currentTimeMillis();
         // dataService 可为 null（单测只验编排契约时不接数据面）
         var identity = dataService != null
@@ -206,6 +224,7 @@ public final class PmLoopDiagnosis {
                 false, com.jujin.harness.diagnosis.runner.AgentRunnerFactory.safeObserver(toolObserver),
                 null, "diagnosis");
             String textTurn = "请开始分析 " + code + "（" + name + "）。"
+                + evidencePromptBlock(evidence)
                 + (docText != null && !docText.isBlank()
                     ? "\n\n【附件内容】\n" + docText.strip() : "");
             Object userTurn = textTurn;
@@ -247,6 +266,16 @@ public final class PmLoopDiagnosis {
             LOG.error("PM loop failed for {}: {}", code, e.getMessage(), e);
             return fallback(code, name, info, "PM 编排异常: " + e.getMessage());
         }
+    }
+
+    /** Evidence is host-authored, read-only context: keep it after the query and out of system prefix. */
+    static String evidencePromptBlock(
+            com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack evidence) {
+        if (evidence == null) return "";
+        return "\n\n## 宿主预计算证据（系统因子证据，固定快照）\n"
+            + evidence.promptText(EVIDENCE_PROMPT_MAX_CHARS)
+            + "\n以上证据由宿主本轮固定；引用时保留数值，不得自行重算或补造未列出的项目；"
+            + "遇到缺失因子或证据质量标记时须在结论/失效条件中说明。";
     }
 
     /** AgentRunner 最终回答 → JSON：优先对象，纯文本包成 reply（与网关循环收尾同款）。 */

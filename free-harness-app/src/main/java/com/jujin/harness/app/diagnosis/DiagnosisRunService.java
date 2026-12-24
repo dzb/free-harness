@@ -166,7 +166,8 @@ public final class DiagnosisRunService {
             if ("pm-loop".equals(req.mode())) {
                 var result = pmLoop.diagnose(req.code(), req.market(),
                     req.style().toContext(), effectiveListener,
-                    req.imageDataUrls(), req.attachmentText(), req.toolObserver(), req.account());
+                    req.imageDataUrls(), req.attachmentText(), req.toolObserver(), req.account(),
+                    evidence);
                 if (evidence != null) result = result.withEvidencePack(evidence);
                 store.save(result, req.market(), styleId, fingerprint(req).orElse(null));
                 if (req.listener() != null) req.listener().onEvent(DiagnosisEvent.result(result));

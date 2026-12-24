@@ -7,6 +7,8 @@ import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.agent.tool.ToolRuntime;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -211,4 +213,70 @@ class PmLoopDiagnosisTest {
             "search_news 失败导致新闻面证据缺失", trace),
             "账本确有该工具失败时不得更正");
     }
+
+    private static LlmClient capturingLlm(String answer,
+                                          AtomicReference<List<Map<String, Object>>> captured) {
+        var base = LlmClientFake.of(answer);
+        return new LlmClient() {
+            @Override public JsonObject chatStructured(String systemPrompt, String userMessage)
+                    throws java.io.IOException, InterruptedException {
+                return base.chatStructured(systemPrompt, userMessage);
+            }
+            @Override public JsonObject chatWithTools(String systemPrompt, String userMessage,
+                    List<com.jujin.harness.agent.tool.ToolDef> tools,
+                    ToolExecutor executor, int maxTurns)
+                    throws java.io.IOException, InterruptedException {
+                return base.chatWithTools(systemPrompt, userMessage, tools, executor, maxTurns);
+            }
+            @Override public LlmClient.TurnReply chatTurn(List<Map<String, Object>> messages,
+                    List<com.jujin.harness.agent.tool.ToolDef> tools) {
+                captured.set(List.copyOf(messages));
+                return new LlmClient.TurnReply(answer, List.of(), null);
+            }
+        };
+    }
+
+    private static String contentForRole(List<Map<String, Object>> messages, String role) {
+        return messages.stream().filter(m -> role.equals(m.get("role")))
+            .map(m -> String.valueOf(m.get("content")))
+            .collect(java.util.stream.Collectors.joining("\n"));
+    }
+
+    @Test
+    void evidencePackIsInjectedIntoFirstUserMessageNotSystemPrompt() {
+        var evidence = new com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack(
+            com.jujin.harness.diagnosis.evidence.AnalysisEvidencePack.SCHEMA_VERSION,
+            "600519", "2026-12-23", "value", "snap-loop", 78.5, 0.86,
+            Map.of("fundamental", 81.0), Map.of("ROE", 3.2), List.of("PE"),
+            "2026-12-23T01:00:00Z", List.of("low-coverage"));
+        var captured = new AtomicReference<List<Map<String, Object>>>();
+        var answer = """
+            {"decision":"BUY","confidence":72,"position":15,"reasoning":"证据支持",
+             "invalidation":"跌破 1300 元","assumptions":["Q4 营收不下滑"],"plan":"分批"}""";
+        var loop = new PmLoopDiagnosis(stubAbilities(),
+            new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW)),
+            capturingLlm(answer, captured), null, null,
+            new com.jujin.harness.agent.runner.LenientReviewPolicy());
+        loop.diagnose("600519", Market.CN, "", null, null, null, null, null, evidence);
+
+        var messages = captured.get();
+        var user = contentForRole(messages, "user");
+        var system = contentForRole(messages, "system");
+        assertTrue(user.contains("宿主预计算证据"), user);
+        assertTrue(user.contains("asOf=2026-12-23"), user);
+        assertTrue(user.contains("综合分=78.50"), user);
+        assertTrue(user.contains("缺失因子: PE"), user);
+        assertTrue(user.contains("证据质量标记: low-coverage"), user);
+        assertFalse(system.contains("宿主预计算证据"), "dynamic evidence must stay out of the stable system prefix");
+
+        var captured2 = new AtomicReference<List<Map<String, Object>>>();
+        var loop2 = new PmLoopDiagnosis(stubAbilities(),
+            new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW)),
+            capturingLlm(answer, captured2), null, null,
+            new com.jujin.harness.agent.runner.LenientReviewPolicy());
+        loop2.diagnose("600519", Market.CN, "", null);
+        assertFalse(contentForRole(captured2.get(), "user").contains("宿主预计算证据"),
+            "null evidence keeps the old prompt unchanged");
+    }
+
 }

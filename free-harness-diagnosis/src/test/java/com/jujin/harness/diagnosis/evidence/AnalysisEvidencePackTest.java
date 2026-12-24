@@ -89,4 +89,21 @@ class AnalysisEvidencePackTest {
         assertNull(AnalysisEvidencePack.fromJsonString("not-json"));
         assertNull(AnalysisEvidencePack.fromJsonString(null));
     }
+
+    @Test
+    void promptTextCapsLongEvidenceWithExplicitMarker() {
+        var cf = new AnalysisEvidencePack.CustomFactorEvidence(
+            "custom:long@1", "x".repeat(1200), "published", "sha", 72.0, 65.0, "2026-12-23");
+        var p = new AnalysisEvidencePack(AnalysisEvidencePack.SCHEMA_VERSION, "600519",
+            "2026-12-23", "value", "snap-long", 71.0, 0.9, Map.of(), Map.of(),
+            List.of(), "", List.of(), null, List.of(cf));
+        String full = p.promptText();
+        String capped = p.promptText(500);
+        assertTrue(full.length() > 500);
+        assertTrue(capped.length() <= 500, "bounded prompt text must respect the character cap");
+        assertTrue(capped.contains("证据文本已截断"), capped);
+        assertTrue(capped.contains("asOf=2026-12-23"), "prefix information stays available");
+        assertEquals(full, p.promptText(100_000));
+    }
+
 }

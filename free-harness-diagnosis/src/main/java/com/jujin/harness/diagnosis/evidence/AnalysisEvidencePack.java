@@ -340,6 +340,19 @@ public record AnalysisEvidencePack(
         return m;
     }
 
+
+    /** Bounded prompt text: deterministic prefix plus an explicit truncation marker. */
+    public String promptText(int maxChars) {
+        String full = promptText();
+        if (maxChars <= 0 || full.length() <= maxChars) return full;
+        String marker = "\n…(证据文本已截断，原长 " + full.length() + " 字符)";
+        if (maxChars <= marker.length()) return full.substring(0, maxChars);
+        int budget = Math.max(0, maxChars - marker.length());
+        String cut = full.substring(0, budget);
+        int newline = cut.lastIndexOf('\n');
+        if (newline > budget / 2) cut = cut.substring(0, newline);
+        return cut + marker;
+    }
     public String toJsonString() { return JsonUtils.toJson(toJson()); }
 
     /** 从历史条目恢复；脏/缺失 JSON 返回 null（老记录没有证据包）。 */
