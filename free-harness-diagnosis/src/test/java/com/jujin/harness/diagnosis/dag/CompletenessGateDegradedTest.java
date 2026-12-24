@@ -36,7 +36,10 @@ class CompletenessGateDegradedTest {
         ctx.put(PipelineContract.DEBATE_ROUNDS_KEY, 0);
         var expected = PipelineContract.prePmKeys(PipelineContract.MODE_LIGHT, 0);
         for (String k : expected) ctx.put(k, "内容");
-        String missingKey = expected.iterator().next();
+        // prePmKeys returns an immutable Set with unspecified iteration order.
+        // Pick a known required key explicitly instead of relying on the first entry.
+        String missingKey = DiagnosisKeys.CODE;
+        assertTrue(expected.contains(missingKey));
         ctx.put(missingKey, "   ");
         ctx.put(DiagnosisKeys.QUALITY_FAILURE_COUNT, 2);
 
