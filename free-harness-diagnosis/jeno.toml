@@ -1,6 +1,6 @@
 [project]
 name = "free-harness-diagnosis"
-version = "0.1.15"
+version = "0.1.16"
 
 [java]
 version = 25
@@ -13,10 +13,10 @@ url = "../vendor"
 
 [deps]
 "freeway-db" = "https://dzb.github.io/freeway/@2.0.2"
-"free-harness-infra" = "vendor:0.1.15"
-"free-harness-kernel" = "vendor:0.1.15"
-"free-harness-agent" = "vendor:0.1.15"
-"free-harness-market" = "vendor:0.1.15"
+"free-harness-infra" = "vendor:0.1.16"
+"free-harness-kernel" = "vendor:0.1.16"
+"free-harness-agent" = "vendor:0.1.16"
+"free-harness-market" = "vendor:0.1.16"
 "freeway-commons" = "https://dzb.github.io/freeway/@2.0.2"
 "freeway-ioc" = "https://dzb.github.io/freeway/@2.0.2"
 "freeway-flow" = "https://dzb.github.io/freeway/@2.0.2"

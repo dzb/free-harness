@@ -9,46 +9,6 @@ sha256 = "b8f9cf0578f6ad01acee51f48cb1e1027d3a016ad946ae298ab6e9331ac49273"
 meta-sha256 = "75224db2c7d51c32f16d20466bcbbf55ac76cbadea587d6c2eeb06b24a8675cb"
 depth = 2
 [[artifacts]]
-id = "com.ethlo.time:itu"
-version = "1.10.3"
-source = "central"
-url = "https://repo.maven.apache.org/maven2/com/ethlo/time/itu/1.10.3/itu-1.10.3.jar"
-sha256 = "23d3ba84095d489a595240f89045085ea5066fb6fc1dc091258d577df9d74abc"
-meta-sha256 = "b218a1a969977d011eac6e93b73a3abb0b8840630ad1a1f16ebfff24e5886d74"
-depth = 4
-[[artifacts]]
-id = "com.fasterxml.jackson.core:jackson-annotations"
-version = "2.18.3"
-source = "central"
-url = "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-annotations/2.18.3/jackson-annotations-2.18.3.jar"
-sha256 = "8aa5740d80b5a5025508b41bbadbaa1fb3772267c628b2e30681a4f45f8b8931"
-meta-sha256 = "b9c98ba9e29ea61b693d4c8c801968feaae220b2b2002364a7bcec524998384b"
-depth = 6
-[[artifacts]]
-id = "com.fasterxml.jackson.core:jackson-core"
-version = "2.18.3"
-source = "central"
-url = "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-core/2.18.3/jackson-core-2.18.3.jar"
-sha256 = "056bc4d3e5e53ce821450fa97b3f9e0f8dde125cf6da6884353bb1f09582e1d9"
-meta-sha256 = "37dc6b8f6391a4709ac215ca98fa2341c6dd65613c2277d96a4fd82a2f50e3c9"
-depth = 6
-[[artifacts]]
-id = "com.fasterxml.jackson.core:jackson-databind"
-version = "2.18.3"
-source = "central"
-url = "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-databind/2.18.3/jackson-databind-2.18.3.jar"
-sha256 = "510bdda75a7a6186c5bf33b851239488a1450906ae5757121f2e1cc48a7e108f"
-meta-sha256 = "e58f48ac14e4dbd48595d69e20bad35019ec1281514ef7ef155e18072ada617f"
-depth = 5
-[[artifacts]]
-id = "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml"
-version = "2.18.3"
-source = "central"
-url = "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/dataformat/jackson-dataformat-yaml/2.18.3/jackson-dataformat-yaml-2.18.3.jar"
-sha256 = "3ca00e47cfcb43e79438ddcfc8fc735e9ebac3824fb7769138609be6bd56e483"
-meta-sha256 = "6b4e7a9d2b5742aea138c15c0c9de04632f1a2d8de6e761edef8b36092b4864a"
-depth = 4
-[[artifacts]]
 id = "com.github.ben-manes.caffeine:caffeine"
 version = "3.1.8"
 source = "central"
@@ -73,44 +33,36 @@ sha256 = "82a80a2ac06901b03cdb233c663d21c4f49c884bf6d0cf85022729e8db9ab86f"
 meta-sha256 = "2255472c91077db93edf5d937ee3ead49954364164493a7b4eebd4fa55d0b51c"
 depth = 2
 [[artifacts]]
-id = "com.networknt:json-schema-validator"
-version = "1.5.7"
-source = "central"
-url = "https://repo.maven.apache.org/maven2/com/networknt/json-schema-validator/1.5.7/json-schema-validator-1.5.7.jar"
-sha256 = "2c71e970dc1b67499b99efaf65982696e98ced0028548d43bf4eba06edd8834f"
-meta-sha256 = "a9053a57115869488d2bcefd8bed77f6cd9ccc0e472fb8039545c2a45bf55534"
-depth = 3
-[[artifacts]]
 id = "free-harness-agent"
-version = "0.1.15"
+version = "0.1.16"
 source = "local:../vendor"
-url = "file:../vendor/free-harness-agent/0.1.15/free-harness-agent-0.1.15.jar"
-sha256 = "fabcc8426afb991a66200457a7e34c2e51ddbf90e77393625d8841f9d7b0e252"
-meta-sha256 = "c6dacd7aec764bc73417ba2d61d9627a551df2b94b64f771b48eef1bbd4b9618"
+url = "file:../vendor/free-harness-agent/0.1.16/free-harness-agent-0.1.16.jar"
+sha256 = "390d661492e0aadd5a52513648e548f0b447e8289c1be9f06241960e68ffe420"
+meta-sha256 = "55d47716b480e964a678858dbd16ba96ea19752a251c955486d702093cfdfeac"
 depth = 2
 [[artifacts]]
 id = "free-harness-backtest"
-version = "0.1.15"
+version = "0.1.16"
 source = "local:../vendor"
-url = "file:../vendor/free-harness-backtest/0.1.15/free-harness-backtest-0.1.15.jar"
-sha256 = "7d20344bb28345d245f96a548d00f131cd5332cf5bcaf8113fe4cfd5981e5ccf"
-meta-sha256 = "3a2f08dadeeb2f2898752d2940af97c9a47dcdd9f82e70056ad7a1bb27c013e3"
+url = "file:../vendor/free-harness-backtest/0.1.16/free-harness-backtest-0.1.16.jar"
+sha256 = "80cd55a39860dffe5f58057119a57bb8efcbfd202229e92e31a728fb35878580"
+meta-sha256 = "53e9fd15f50b073fd6004dd2b3855ea624bf508525fb714baee42e5e1fbe5550"
 depth = 1
 [[artifacts]]
 id = "free-harness-kernel"
-version = "0.1.15"
+version = "0.1.16"
 source = "local:../vendor"
-url = "file:../vendor/free-harness-kernel/0.1.15/free-harness-kernel-0.1.15.jar"
-sha256 = "38b52cd5230a356870578348cfce0a8ecead294952ebba67c6b36978065b41e7"
-meta-sha256 = "aff38d69912289d8633597918d93e012011a1b96ee26be3f664e57604f6f9f23"
+url = "file:../vendor/free-harness-kernel/0.1.16/free-harness-kernel-0.1.16.jar"
+sha256 = "80d8b456117ff2af6a9a77f00f9246a799ed8e3d97c9f06c70d2c18436c70186"
+meta-sha256 = "d97db0941e6a6cecf7c4710efb7753979da8db9efae7221e5672726a76895852"
 depth = 1
 [[artifacts]]
 id = "free-harness-market"
-version = "0.1.15"
+version = "0.1.16"
 source = "local:../vendor"
-url = "file:../vendor/free-harness-market/0.1.15/free-harness-market-0.1.15.jar"
-sha256 = "384552faed02bb8b483f0797e14a50a792f80e30935ee8c0503418d055cbe89e"
-meta-sha256 = "0d1051a0d682d450782b42b23d898654eb713b7f9c3c41e83726026e6fabd29a"
+url = "file:../vendor/free-harness-market/0.1.16/free-harness-market-0.1.16.jar"
+sha256 = "2ef3a7457e53e4e080c87a07be26a9b0fbd8145c5f305b7fff859a891a5f2dee"
+meta-sha256 = "adb455862105c1ee6b9d32fa1b0d74c29c493b44eee438ede831829330da52d3"
 depth = 1
 [[artifacts]]
 id = "freeway-boot"
@@ -137,14 +89,6 @@ sha256 = "9d989f4f5e56a58c4d518ef16973b222cc7691dc6cef584b148b0b5404969eb5"
 meta-sha256 = "222eb8c753274edc962e8d5b67e3b7208407b86b93a4ca9dd03b1befb799262a"
 depth = 1
 [[artifacts]]
-id = "freeway-flow"
-version = "2.0.2"
-source = "https://dzb.github.io/freeway/"
-url = "https://dzb.github.io/freeway/freeway-flow/2.0.2/freeway-flow-2.0.2.jar"
-sha256 = "6629d2d8776ce98947633cac30592b5027d4379276dc4e48a1483f93f84c8332"
-meta-sha256 = "968c3b8a609086cbea66e080ea030c0379912c3645c09e14d37355e9a23b617a"
-depth = 2
-[[artifacts]]
 id = "freeway-http"
 version = "2.0.2"
 source = "https://dzb.github.io/freeway/"
@@ -160,47 +104,6 @@ url = "https://dzb.github.io/freeway/freeway-ioc/2.0.2/freeway-ioc-2.0.2.jar"
 sha256 = "2dad7799668c49492070db0152b17b31d6f41f7cce04955b4c24eb61c6e6414d"
 meta-sha256 = "e91e743d5d14f1a810ddb7a2d7cef5e9bbd169ebe10de33c1ed771473070a167"
 depth = 1
-[[artifacts]]
-id = "io.modelcontextprotocol.sdk:mcp-core"
-version = "0.14.1"
-source = "central"
-url = "https://repo.maven.apache.org/maven2/io/modelcontextprotocol/sdk/mcp-core/0.14.1/mcp-core-0.14.1.jar"
-sha256 = "7f34586cc4ab1d7684cfe65183989c9290a2600538c3268a7de3463feb9798f6"
-meta-sha256 = "8391d749228f51a5384bcf0eae50b711ad504357149f1760e5d7aa6b573b7ffa"
-depth = 2
-[[artifacts]]
-id = "io.modelcontextprotocol.sdk:mcp-json"
-version = "0.14.1"
-source = "central"
-url = "https://repo.maven.apache.org/maven2/io/modelcontextprotocol/sdk/mcp-json/0.14.1/mcp-json-0.14.1.jar"
-sha256 = "088fb3e6c50dde354f403a5ec064b9e32d16e217d1a73275b239dfb168723ff0"
-meta-sha256 = "9006db97b91e1e4ec1adb145becd346b4078bc7e8d5f3ae7df6c633301e8b596"
-depth = 3
-[[artifacts]]
-id = "io.modelcontextprotocol.sdk:mcp-json-jackson2"
-version = "0.14.1"
-source = "central"
-url = "https://repo.maven.apache.org/maven2/io/modelcontextprotocol/sdk/mcp-json-jackson2/0.14.1/mcp-json-jackson2-0.14.1.jar"
-sha256 = "8d09a0e827b79eb58827b77433fcf09857d851c81ef49941d7e77725bde3220a"
-meta-sha256 = "25aaf679ab4f05154adad3a78dd0494d7ae0103b5eeed5a8a95692f72be52684"
-depth = 2
-[[artifacts]]
-id = "io.projectreactor:reactor-core"
-version = "3.7.0"
-source = "central"
-url = "https://repo.maven.apache.org/maven2/io/projectreactor/reactor-core/3.7.0/reactor-core-3.7.0.jar"
-sha256 = "14aebad4882def1f88389656cf9b46177f6b090bb00a0707025d76aeacaaead2"
-meta-sha256 = "4a14dc4602c50a28b3c1a0df6bc7a295e2e39d3d9d1891588c0cfc192d9b2d09"
-depth = 3
-[[artifacts]]
-id = "net.bytebuddy:byte-buddy"
-version = "1.14.9"
-source = "central"
-url = "https://repo.maven.apache.org/maven2/net/bytebuddy/byte-buddy/1.14.9/byte-buddy-1.14.9.jar"
-sha256 = "377352e253282bf86f731ac90ed88348e8f40a63ce033c00a85982de7e790e6f"
-meta-sha256 = "2d6772910d16169bd4c9229e8a365cf54e192bc620cbcfa7f84271f5d115e815"
-depth = 1
-scope = "dev"
 [[artifacts]]
 id = "org.apiguardian:apiguardian-api"
 version = "1.1.2"
@@ -308,14 +211,6 @@ meta-sha256 = "9bf7cffc410f3e8372c2522578df9ca56d9d43bd937e30948706c232a943b355"
 depth = 4
 scope = "dev"
 [[artifacts]]
-id = "org.reactivestreams:reactive-streams"
-version = "1.0.4"
-source = "central"
-url = "https://repo.maven.apache.org/maven2/org/reactivestreams/reactive-streams/1.0.4/reactive-streams-1.0.4.jar"
-sha256 = "f75ca597789b3dac58f61857b9ac2e1034a68fa672db35055a8fb4509e325f28"
-meta-sha256 = "54ba23d87a2d438540c99ef8794a0856fc573a256b498678283c3c67ef18ada8"
-depth = 4
-[[artifacts]]
 id = "org.slf4j:slf4j-api"
 version = "2.0.18"
 source = "central"
@@ -332,11 +227,3 @@ sha256 = "f55e405ed96d5ffe629e05b7b51b059e1c7d64527c0cc90a972fbac06730ccc1"
 meta-sha256 = "27d040cf1420e76dc5b2ce0f8b383bae29e3a4e6f032344e9eb06d731b41278e"
 depth = 1
 scope = "dev"
-[[artifacts]]
-id = "org.yaml:snakeyaml"
-version = "2.3"
-source = "central"
-url = "https://repo.maven.apache.org/maven2/org/yaml/snakeyaml/2.3/snakeyaml-2.3.jar"
-sha256 = "63a76fe66b652360bd4c2c107e6f0258daa7d4bb492008ba8c26fcd230ff9146"
-meta-sha256 = "0f5a265a06331b0049e352be32ca322de18b17f3d4dbb70635d40da692e3582f"
-depth = 5
