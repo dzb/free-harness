@@ -16,10 +16,10 @@ class ChatSpecTest {
 
     @Test
     void sameDayFormalReportReuseRequiresNoMaterialAndNoExplicitAccount() {
-        assertTrue(ChatAgent.shouldReuseSameDayReport(false, false));
-        assertFalse(ChatAgent.shouldReuseSameDayReport(true, false),
+        assertTrue(ChatDiagnosisCommands.shouldReuseSameDayReport(false, false));
+        assertFalse(ChatDiagnosisCommands.shouldReuseSameDayReport(true, false),
             "带新材料必须重跑");
-        assertFalse(ChatAgent.shouldReuseSameDayReport(false, true),
+        assertFalse(ChatDiagnosisCommands.shouldReuseSameDayReport(false, true),
             "显式账户可能换了账户，不能复用");
     }
 
