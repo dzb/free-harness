@@ -64,6 +64,14 @@ jobs:
       - name: Hermetic regression tests
         run: ./scripts/test-clean-env.sh
 
+      # Real stdio MCP subprocess (local Python fixture, no network), enabled only for this
+      # class via HARNESS_LIVE so the normal hermetic run above stays unchanged.
+      - name: MCP stdio nested HITL E2E
+        working-directory: free-harness-infra
+        env:
+          HARNESS_LIVE: '1'
+        run: jeno test --test McpNestedHitlLiveTest
+
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v4

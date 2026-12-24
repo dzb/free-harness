@@ -3,6 +3,7 @@
 ## Unreleased — 主动打磨（2026-12-24）
 
 - CI 从仅 `v*` tag 触发改为 PR / main push / tag / 手动触发自动门禁；live-release 仍 tag-only report-only。修两处测试隔离抖动：`CompletenessGateDegradedTest` 不再依赖不可变 Set 的迭代顺序（显式选 `DiagnosisKeys.CODE`）；`DiagnosisProgressRegistryTest` 补 `@BeforeEach` reset，避免前序测试残留 run。顺手重建 stale 的前端打包资源（源码哈希与 build-info 对齐）。
+- MCP 端到端验收：101 个 MCP 工具经真实 `McpExternalAbility` + `AgentRunner` 走两段审批（外层 `mcp_call_tool` → 内层显式 ASK → 批准后执行一次）；新增真实 stdio 子进程 `McpNestedHitlLiveTest`（含真实 mcp.json 加载、外层 modifiedArgs、拒绝不调用），CI 单独 step 以 `HARNESS_LIVE=1` 只跑该 live 类。
 
 ## Unreleased — P1–P3 审计打磨
 
