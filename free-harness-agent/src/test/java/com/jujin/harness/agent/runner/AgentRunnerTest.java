@@ -75,6 +75,45 @@ class AgentRunnerTest {
     }
 
     @Test
+    void nonSuspendableRunHidesApprovalOnlyToolsFromModelFace() throws Exception {
+        var heavy = ToolDef.builder("heavy_read").description("heavy read").readOnly().heavy()
+            .executor(args -> "ran:heavy").build();
+        var heavyAllowed = ToolDef.builder("heavy_allowed").description("allowed heavy").readOnly()
+            .heavy().executor(args -> "ran:allowed").build();
+        var registry = new AbilityRegistry(List.of(ability(
+            tool("read_ok"), heavy, heavyAllowed, writeTool("write_by_owner"),
+            tool("read_by_rule"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(
+            PermissionEngine.Rule.of("ask-read", "read_by_rule", PermissionEngine.Decision.ASK, 10,
+                "需审批"),
+            PermissionEngine.Rule.of("allow-heavy", "heavy_allowed",
+                PermissionEngine.Decision.ALLOW, 10, "显式放行")),
+            PermissionEngine.Decision.ALLOW));
+
+        var chat = new ScriptedChat();
+        chat.turns.add(reply("done"));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(3));
+        runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务",
+            new AgentRunner.Options("preamble", null, false));
+        var offered = chat.turnCalls.get(0).tools().stream().map(ToolDef::name).toList();
+        assertEquals(List.of("read_ok", "heavy_allowed"), offered,
+            "不可挂起循环不得把 preflight=ASK 的工具暴露给模型；显式 ALLOW 例外");
+
+        var suspendable = new ScriptedChat();
+        suspendable.turns.add(reply("done"));
+        var suspendableRunner = new AgentRunner(suspendable, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(3));
+        suspendableRunner.run(SPEC, Ability.Bindings.of(Map.of()), "任务",
+            new AgentRunner.Options("preamble", null, true));
+        var allOffered = suspendable.turnCalls.get(0).tools().stream()
+            .map(ToolDef::name).toList();
+        assertTrue(allOffered.containsAll(
+            List.of("heavy_read", "heavy_allowed", "write_by_owner", "read_by_rule")),
+            "可挂起（chat）路径仍须暴露审批工具以进入 HITL 卡: " + allOffered);
+    }
+
+    @Test
     void steerSourceFailureDoesNotAbortRun() throws Exception {
         var chat = new ScriptedChat();
         var registry = new AbilityRegistry(List.of(ability(tool("t1"))));

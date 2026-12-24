@@ -43,7 +43,7 @@ soloncode 的 CLI 又补了两点工程细节：
 | `HitlCard` 稳定投影 | **采用** → `ApprovalRequest` + 宿主 `ApprovalCard` | 引擎内部挂起态可演进，UI 只依赖卡片事实 |
 | `PermissionEngine` 的 priority/glob/shell 分段 | **部分采用**：已有规则引擎不变 | free-harness 没有 bash 工具；现有 `PermissionEngine` 已有 DENY/ASK/ALLOW + 参数匹配器 |
 | `--permission-mode` 五档 | **收窄为三档**：`ask / auto / readonly` | 不提供 `bypassPermissions`；`auto` 也受 `alwaysAsk` 与用户 DENY 规则约束 |
-| 子代理不弹审批（ASK 即拒绝） | **沿用**：诊断/研究循环不可挂起 | 现有 `suspendOnAsk=false` 路径保留，返回可执行的降级说明 |
+| 子代理不弹审批（ASK 即拒绝） | **沿用**：诊断/研究循环不可挂起 | `AgentRunner` 在不可挂起运行的工具面上剔除 preflight=ASK 的工具（显式用户 ALLOW 例外），不再把只能「待人工审批」的工具交给模型；残余 ASK 仍返回可执行的降级说明 |
 | REJECT → 流程 END | **改为**「拒绝 observation + 不重试指令」 | 选股对话里用户拒绝一次写操作后，仍希望助手解释/换方案，而不是整轮静默结束 |
 | alwaysAllow 回调写会话规则 | **采用**，但只写 `ApprovalScope`，不写全局规则 | 一个人的「总是允许」不能放大到全进程/其它会话 |
 | 审批卡逐张提问 | **采用**（TUI 阻塞式逐卡；Web 原地切下一张） | 与批级决策齐备语义一致 |

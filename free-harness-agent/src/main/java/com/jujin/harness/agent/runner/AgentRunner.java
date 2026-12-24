@@ -396,7 +396,7 @@ public final class AgentRunner {
                          List<Map<String, Object>> history, Options opts)
         throws IOException, InterruptedException {
         try (var runScope = toolRuntime.beginRun()) {
-        var face = abilities.resolve(spec, bindings);
+        var face = visibleFace(abilities.resolve(spec, bindings), opts);
         var directoryFace = directoryFace(spec, bindings, opts);
         var tools = withNotesTool(face);
         if (directoryFace != null) tools.addAll(directoryTools());
@@ -919,6 +919,40 @@ public final class AgentRunner {
 
     private static boolean isCancelled(Options opts) {
         return opts != null && opts.cancelled() != null && opts.cancelled().getAsBoolean();
+    }
+
+    /**
+     * 不可挂起的循环没有 HITL 卡可发，因此不要把只会返回「待人工审批」的工具
+     * 摆到模型工具面上：否则模型会把它们当作普通工具调用，UI 的轨迹卡只会留下
+     * 一条「失败」（2026-12-24 对话诊股 quick 实测：batch_valuations / ensure_data）。
+     *
+     * <p>用与 dispatch 完全相同的 preflight 判定；当前审批上下文中确定为 ASK 的
+     * 工具（HEAVY、alwaysAsk、非只读、用户 ASK 规则等）从可见工具面移除。显式
+     * 用户 ALLOW 规则放行的工具仍保留。DENY 仍保留原样——它给出明确拒绝说明而非
+     * 假装待审批。可挂起（chat）路径不变。
+     */
+    private AbilityRegistry.ToolFace visibleFace(AbilityRegistry.ToolFace face, Options opts) {
+        if (face == null || opts == null || opts.suspendOnAsk() || face.tools().isEmpty()) {
+            return face;
+        }
+        var scope = scopeOf(opts);
+        var kept = new ArrayList<ToolDef>(face.tools().size());
+        var hidden = new ArrayList<String>();
+        for (var def : face.tools()) {
+            if (toolRuntime.preflight(face, def.name(), null, scope).decision()
+                    == PermissionEngine.Decision.ASK) {
+                hidden.add(def.name());
+            } else {
+                kept.add(def);
+            }
+        }
+        if (hidden.isEmpty()) return face;
+        LOG.info("Non-suspendable run hides {} approval-only tool(s) from the model: {}",
+            hidden.size(), hidden);
+        var owners = new LinkedHashMap<String, Ability>();
+        for (var def : kept) owners.put(def.name(), face.ownerOf(def.name()));
+        return new AbilityRegistry.ToolFace(face.spec(), List.copyOf(kept), face.sources(),
+            Map.copyOf(owners));
     }
 
     private static List<String> drainSteers(Options opts) {
