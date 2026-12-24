@@ -6,6 +6,7 @@
 - MCP 端到端验收：101 个 MCP 工具经真实 `McpExternalAbility` + `AgentRunner` 走两段审批（外层 `mcp_call_tool` → 内层显式 ASK → 批准后执行一次）；新增真实 stdio 子进程 `McpNestedHitlLiveTest`（含真实 mcp.json 加载、外层 modifiedArgs、拒绝不调用），CI 单独 step 以 `HARNESS_LIVE=1` 只跑该 live 类。
 - PM-loop quick：宿主 `AnalysisEvidencePack` 现注入首条 user message（4000 字符上限、动态证据不进 system prefix），工具循环在生成结论前可见；无证据时 prompt 与原样一致，完整 pack 仍附着结果。补齐 promptText 截断与 PmLoopDiagnosis 捕获测试。
 - 文档纠正：factor-panel-design 中旧的“下一步跨日期批量复用”已标注由 Phase 3 滚动 KLineWindow 落地，避免重复排期。
+- KD-06 继续：新增 `ChatDiagnosisCommands`，从 ChatAgent 抽出 quick/深度诊断路由、同日报告复用、诊断结果格式化、`recordDeepDiagnosis`/`appendAsyncDiagnosisMessage` 与相关 helpers（ChatAgent 2203→1932 行）；会话写入/日志仍由 ChatAgent 回调，外部 API 不变。
 
 ## Unreleased — P1–P3 审计打磨
 

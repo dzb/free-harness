@@ -23,7 +23,7 @@
 
 - **KD-07 鉴权未路由级声明**：删除 84 处 handler 手写 `AdminAuth.require*` 与旧 require/requireStrict 语义；`ApiAuthFilter` 成为唯一 `/api/**` 鉴权入口（loopback 信任 / 非 loopback token），handler 只做业务；结构门禁禁止 handler 再调用 AdminAuth.require*，鉴权回归迁到 filter。
 - **KD-08 kernel/market 配置单源**：`CollectSettings` 迁至 `market.collect`；`CollectSettingsApplier` 的 `@Symbol` 默认值改为引用常量；DeepSeek base/model 默认只在 `LlmProviders` 定义，`LlmRuntimeConfig`/`HttpLlmClient`/setup 回退共用；`scripts/tool-versions.env` 为 jeno toolchain 单一来源，build.sh/CI 引用，结构门禁禁止重复字面量。
-- **KD-06 巨型类拆分（触发式收口）**：抽出 `ScoreCacheStore`（ScoringSignalProvider 735 行）、`SchedulerTasks`（SchedulerModule 475 行）、`ChatPrompts`（ChatAgent 2203 行，prompt 契约有独立测试）；以后加功能先在对应交接点继续抽协作者，不做全量大爆炸。
+- **KD-06 巨型类拆分（触发式收口）**：抽出 `ScoreCacheStore`（ScoringSignalProvider 735 行）、`SchedulerTasks`（SchedulerModule 475 行）、`ChatPrompts`（ChatAgent 2203 行，prompt 契约有独立测试）；2026-12-24 再抽 `ChatDiagnosisCommands`（ChatAgent 2203→1932 行：quick/深度诊断路由、结果记录、异步补写）。以后加功能先在对应交接点继续抽协作者，不做全量大爆炸。
 - **KD-04 策略装配/评分门禁重复**：`StrategyScoringPolicy` 由 `TradingStrategy` 能力位构造（profile 兼容工厂仅给旧调用/测试）；`ScoringSignalProvider`、`BatchFactorPipeline`、`BatchScoreEngine` 共用同一 policy，删除 profile-specific gate/BSE/标准化分支；`BatchDiagnosisService` 经插件 registry 取 policy。`StrategyPlanFactory` 统一策略构造/评分源/组合/override/custom scoring/warmPanels，`BacktestRunService`、`ParameterCalibrationService`、`SchedulerModule` 及 `StrategyProvider.create` 共用，宿主不再按 `value`/id 猜参数。
 - **KD-05 StockScore DTO 与未知策略语义**：新增 `StockScoreCodec` 单字段表 + strict 解码，JSONL 与 analytics `ScoreCacheEntry` 共用；`StockScore.toJson/fromJson` 委托 codec；`ScoringProfile.require` 在 `StockScore.compositeFor` 与评分入口 fail-fast，不再把未知 profile 静默当 VALUE。
 
