@@ -1,5 +1,9 @@
 # 变更日志
 
+## Unreleased — 2026-12-25 诊断本地模型适配
+
+- 新增 `LLM_REQUEST_TIMEOUT_SECONDS`（默认 120s，1–3600s）：慢速本地模型可通过 `LLM_MAX_CONCURRENCY=1` + 更大单请求超时避免 7 分析师并发排队被 120s 截断。
+
 ## 0.1.16 — 2026-12-24
 
 ### 主动打磨
@@ -9,6 +13,7 @@
 - PM-loop quick：宿主 `AnalysisEvidencePack` 现注入首条 user message（4000 字符上限、动态证据不进 system prefix），工具循环在生成结论前可见；无证据时 prompt 与原样一致，完整 pack 仍附着结果。补齐 promptText 截断与 PmLoopDiagnosis 捕获测试。
 - 文档纠正：factor-panel-design 中旧的“下一步跨日期批量复用”已标注由 Phase 3 滚动 KLineWindow 落地，避免重复排期。
 - KD-06 继续：新增 `ChatDiagnosisCommands`，从 ChatAgent 抽出 quick/深度诊断路由、同日报告复用、诊断结果格式化、`recordDeepDiagnosis`/`appendAsyncDiagnosisMessage` 与相关 helpers（ChatAgent 2203→1932 行）；会话写入/日志仍由 ChatAgent 回调，外部 API 不变。
+
 
 ### P1–P3 审计打磨
 

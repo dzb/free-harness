@@ -109,7 +109,7 @@ id = "free-harness-diagnosis"
 version = "0.1.16"
 source = "local:../vendor"
 url = "file:../vendor/free-harness-diagnosis/0.1.16/free-harness-diagnosis-0.1.16.jar"
-sha256 = "5f6b1154c93ff8fc4f3095f081e1522cb7a484133ec4ad46d1c468b997cbe3e7"
+sha256 = "edc7ed5bd9f7c7896461954a102a903ec900077a2195e6ee64a2661ec502a68a"
 meta-sha256 = "6615101e8dd02fc7631782fc5ff98d304f2ffcaad933644ece4de37c197679bf"
 depth = 1
 [[artifacts]]
