@@ -367,9 +367,9 @@ final class TuiChatView {
                     }
                     // APPROVAL_REQUEST 不是本轮终点：摘要等续跑流结束后合并打印，
                     // 否则会在嵌套的续跑流之后再打一次（真机表现为同一条摘要重复两遍）。
-                    if (hasTools && !approvalRequest) {
-                        if (!state.traceExpanded()) printToolSummary(terminal);
-                        else TuiTerminal.divider(terminal);
+                    if (hasTools && !approvalRequest && !state.traceExpanded()) {
+                        // 折叠态摘要自带前导 divider；展开态由外层 chat() 的统一收尾 divider 封口。
+                        printToolSummary(terminal);
                     }
                 }
                 case ERROR -> {

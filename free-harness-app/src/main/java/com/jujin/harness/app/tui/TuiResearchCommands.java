@@ -140,6 +140,7 @@ final class TuiResearchCommands implements TuiCommandGroup {
                 chatView.streamSSE("/api/analysis/" + code + "/stream?investStyle=" + style
                     + "&mode=" + mode + "&account=" + java.net.URLEncoder.encode(account, StandardCharsets.UTF_8),
                     terminal);
+                TuiTerminal.divider(terminal);
             }
             default -> { }
         }

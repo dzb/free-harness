@@ -179,6 +179,8 @@ final class TuiChatCommands implements TuiCommandGroup {
             chatView.streamChat(url.toString(), terminal);
         } finally {
             TuiTerminal.println(terminal, "");
+            // 与进入本轮前的 divider 对称：输出结束后也封闭边界，下一条 prompt 不会贴着答案。
+            TuiTerminal.divider(terminal);
         }
     }
 }
