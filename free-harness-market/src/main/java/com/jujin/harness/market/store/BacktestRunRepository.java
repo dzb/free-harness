@@ -56,15 +56,23 @@ public final class BacktestRunRepository {
               error        TEXT,
               strategy_spec_id TEXT
             )""");
+        // 先查 PRAGMA 再 ALTER：已存在列时盲 ALTER 会让 SQLite 抛 duplicate column，
+        // freeway QueryImpl 打 WARN + 堆栈，每次启动刷屏（同 MemoryStore 迁移写法）。
+        addColumnIfMissing("content_hash", "TEXT");
+        addColumnIfMissing("strategy_spec_id", "TEXT");
+        addColumnIfMissing("result_file", "TEXT");
+    }
+
+    private void addColumnIfMissing(String column, String type) {
+        for (Row r : db.query("PRAGMA table_info(backtest_runs)").list(Row.class)) {
+            if (column.equals(r.asString("name"))) return;
+        }
         try {
-            db.execute("ALTER TABLE backtest_runs ADD COLUMN content_hash TEXT");
-        } catch (Exception alreadyPresent) { /* 已存在 */ }
-        try {
-            db.execute("ALTER TABLE backtest_runs ADD COLUMN strategy_spec_id TEXT");
-        } catch (Exception alreadyPresent) { /* 已存在 */ }
-        try {
-            db.execute("ALTER TABLE backtest_runs ADD COLUMN result_file TEXT");
-        } catch (Exception alreadyPresent) { /* 已存在 */ }
+            db.execute("ALTER TABLE backtest_runs ADD COLUMN " + column + " " + type);
+        } catch (Exception e) {
+            org.slf4j.LoggerFactory.getLogger(BacktestRunRepository.class)
+                .warn("backtest_runs.{} 加列失败: {}", column, e.getMessage());
+        }
     }
 
     /** 指标快照（从 BacktestResult.metrics.toJson 取我们关心的列）。 */

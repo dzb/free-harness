@@ -154,25 +154,31 @@ final class TuiStatusController {
     void pollDiagnosisEvents(Terminal terminal) {
         try {
             var d = TuiJson.Json.parse(api.getRaw("/api/diagnosis/events?after=" + state.diagnosisEventCursor(), 3));
+            boolean printed = false;
             if (d.get("events") instanceof List<?> evs) {
                 for (Object o : evs) {
                     if (!(o instanceof Map<?, ?> e)) continue;
                     String code = String.valueOf(e.get("code"));
+                    String name = e.get("name") != null ? String.valueOf(e.get("name")) : "";
+                    String stock = name.isBlank() ? code : name + "（" + code + "）";
                     boolean failed = "diagnosis.failed".equals(String.valueOf(e.get("type")));
                     if (failed) {
-                        TuiTerminal.err(terminal, "✗ " + code + " 诊断失败"
+                        TuiTerminal.err(terminal, "✗ " + stock + " 诊断失败"
                             + (e.get("error") != null ? "：" + e.get("error") : ""));
+                        printed = true;
                         continue;
                     }
                     String decision = e.get("decision") != null ? String.valueOf(e.get("decision")) : "—";
                     String conf = TuiJson.percent(e.get("confidence"));
                     terminal.writer().println(new AttributedStringBuilder()
-                        .append("  ✓ " + code + " 诊断完成（" + decision
+                        .append("  ✓ " + stock + " 诊断完成（" + decision
                             + (conf != null ? " · " + conf : "") + "）— 输入 \"" + code + "诊断结果\" 查看",
                             TuiTheme.fg(TuiTheme.Role.SUCCESS)).toAnsi());
                     terminal.flush();
+                    printed = true;
                 }
             }
+            if (printed) TuiTerminal.divider(terminal);
             if (d.get("cursor") instanceof Number n) state.setDiagnosisEventCursor(n.longValue());
         } catch (Exception ignored) {
             // 事件拉取失败不影响输入（下次再试）

@@ -11,10 +11,13 @@ final class ChatResponseJson {
 
     static Map<String, Object> serializeResponse(ChatAgent.ChatResponse response) {
         return switch (response) {
-            case ChatAgent.ChatResponse.TextResponse text -> Map.of(
-                "type", "TEXT",
-                "text", text.text()
-            );
+            case ChatAgent.ChatResponse.TextResponse text -> {
+                var m = new java.util.LinkedHashMap<String, Object>();
+                m.put("type", "TEXT");
+                m.put("text", text.text());
+                if (text.report() != null && !text.report().isEmpty()) m.put("report", text.report());
+                yield m;
+            }
             case ChatAgent.ChatResponse.DiagnosisResponse diag -> Map.of(
                 "type", "DIAGNOSIS",
                 "text", diag.text(),

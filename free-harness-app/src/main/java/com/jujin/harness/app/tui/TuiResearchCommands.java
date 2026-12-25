@@ -135,11 +135,13 @@ final class TuiResearchCommands implements TuiCommandGroup {
                 String[] stock = resolveStock(parts[1], terminal);
                 if (stock == null) break;
                 String code = stock[0], name = stock[1];
+                TuiTerminal.divider(terminal);
                 TuiTerminal.dim(terminal, "  诊股 " + name + "(" + code + ") (" + style + "/" + mode
                     + " · 账户 " + account + ") …");
                 chatView.streamSSE("/api/analysis/" + code + "/stream?investStyle=" + style
                     + "&mode=" + mode + "&account=" + java.net.URLEncoder.encode(account, StandardCharsets.UTF_8),
                     terminal);
+                TuiTerminal.divider(terminal);
             }
             default -> { }
         }

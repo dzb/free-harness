@@ -207,12 +207,12 @@ public final class KLineStore {
     }
 
     private boolean hasColumn(String table, String column) {
-        try {
-            db.query("SELECT " + column + " FROM " + table + " LIMIT 0").list(Row.class);
-            return true;
-        } catch (Exception e) {
-            return false;
+        // 用 PRAGMA 探测，不要用 `SELECT col … LIMIT 0` 吃异常——列不存在时 SQLite 报错，
+        // freeway QueryImpl 会打 WARN + 整段堆栈，每次启动刷屏（已迁移库上恒触发）。
+        for (Row r : db.query("PRAGMA table_info(" + table + ")").list(Row.class)) {
+            if (column.equals(r.asString("name"))) return true;
         }
+        return false;
     }
 
     /**

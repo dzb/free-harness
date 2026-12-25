@@ -1,5 +1,15 @@
 # 变更日志
 
+## Unreleased — 2026-12-25 诊断本地模型适配
+
+- 新增 `LLM_REQUEST_TIMEOUT_SECONDS`（默认 120s，1–3600s）：慢速本地模型可通过 `LLM_MAX_CONCURRENCY=1` + 更大单请求超时避免 7 分析师并发排队被 120s 截断。
+- 回收旧 worktree 中可复用的修复：5 个 store 用 `PRAGMA table_info` 探测/补列，避免每次启动吃异常并打印 WARN 堆栈；`dist/bin/free.sh` 缺 jar 时不再被 `set -e` 提前退出，保留可读报错。`docs/known-debt.md` 按 2026-12-25 复核重新登记仍在发生的 market.db 事务排他竞争。
+- TUI 输出布局：用户输入后加一条同宽强线，与整轮输出结束后的强线对称（输出正文两侧各一条）；工具摘要只用弱点线，报告内部不画贯穿线。异步诊断通知、`/diag` 与挂起审批续跑后同样收口。补回归测试。
+- TUI 诊断完成/失败通知改为显示“股票名称（代码）”（如 `贵州茅台（600519） 诊断完成`）；诊断事件 feed 增加 `name` 字段，缺失时回退旧版仅代码显示。
+- TUI 输出收尾：去掉最终 divider 前的多余空行，让工具调用摘要与下方分割线贴合，减少版面空隙。
+- TUI 报告渲染 v2：新增 `TuiDiagnosisReportRenderer`，按结构化字段着色（诊断结论、决策语义色、证据、数据缺口、失效条件）；纯文本【…】分节也能变成层级标题，`NO_COLOR` 可读。诊断 chat 响应的 TEXT 增加可选 `report` 字段（Web 兼容），不依赖模型写 Markdown。
+- TUI 分隔线分层：恢复工具摘要上方的弱点线（`┄┄ 本轮工具调用 N 次 … /trace 查看详情` + 工具名第二行）；完整报告详情由「<code>诊断结果」在 TUI 本地读账本展开，包含多空辩论、艾古观察员、关键假设和 7 份分析师；诊断过程进度改为单条 live 行，不再把每个完成节点刷进历史。
+
 ## 0.1.17 — 2026-12-25
 
 ### 审批最小化（2026-12-24）
@@ -10,6 +20,7 @@
 - 修复 `get_macro` 在启动全市场采集期间偶发「数据库事务冲突」：`MacroStore` 只读查询改走 `BatchReadPool` 的同文件私有连接池，写路径先过 `DbWriteGate`；`stale()`/本地查询也改为按序列降级，单次读取被拒不再让整个工具失败。补采集线程持共享池事务时 `get_macro` 仍成功的回归。
 - 读路径事务竞争治理（P0/P1）：`KLineStore`、`FundamentalsStore` 的只读入口在容器中统一注入 `BatchReadPool`（读池跟随 config 的 `freeway.db.url`；事务内读仍走主池）；`coverageRows/queryHistory` 等不再把竞争吞成空数据，命中事务竞争时抛 `DbRejectedException`；HTTP 全局映射为可重试 503 `db_busy`，`ToolErrorClassifier` 把 DB 事务竞争归为 `RATE_LIMIT`，只读工具自动重试一次。
 
+
 ## 0.1.16 — 2026-12-24
 
 ### 主动打磨
@@ -19,6 +30,7 @@
 - PM-loop quick：宿主 `AnalysisEvidencePack` 现注入首条 user message（4000 字符上限、动态证据不进 system prefix），工具循环在生成结论前可见；无证据时 prompt 与原样一致，完整 pack 仍附着结果。补齐 promptText 截断与 PmLoopDiagnosis 捕获测试。
 - 文档纠正：factor-panel-design 中旧的“下一步跨日期批量复用”已标注由 Phase 3 滚动 KLineWindow 落地，避免重复排期。
 - KD-06 继续：新增 `ChatDiagnosisCommands`，从 ChatAgent 抽出 quick/深度诊断路由、同日报告复用、诊断结果格式化、`recordDeepDiagnosis`/`appendAsyncDiagnosisMessage` 与相关 helpers（ChatAgent 2203→1932 行）；会话写入/日志仍由 ChatAgent 回调，外部 API 不变。
+
 
 ### P1–P3 审计打磨
 
