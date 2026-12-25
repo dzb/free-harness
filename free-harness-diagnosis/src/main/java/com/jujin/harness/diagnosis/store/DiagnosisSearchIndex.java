@@ -55,9 +55,12 @@ public final class DiagnosisSearchIndex {
         db.execute(ddl);
         db.execute("CREATE TABLE IF NOT EXISTS diagnosis_fts_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
         // 旧索引没有 revision 列；FTS5 不支持 ALTER，丢弃后由 sanityCheck 从 JSONL 重建。
-        try {
-            db.query("SELECT revision FROM diagnosis_fts LIMIT 0").list(Row.class);
-        } catch (Exception missingRevision) {
+        // 用 PRAGMA 探测列存在性，不用 `SELECT … LIMIT 0` 吃异常（会打 WARN + 堆栈）。
+        boolean hasRevision = false;
+        for (Row r : db.query("PRAGMA table_info(diagnosis_fts)").list(Row.class)) {
+            if ("revision".equals(r.asString("name"))) { hasRevision = true; break; }
+        }
+        if (!hasRevision) {
             LOG.info("诊断索引缺少 revision 列，重建 FTS 表");
             db.execute("DROP TABLE IF EXISTS diagnosis_fts");
             db.execute(ddl);

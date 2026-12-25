@@ -16,7 +16,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 APP_DIR="$(pwd)"
 
-JAR="$(ls bin/free-harness.jar 2>/dev/null || ls ./free-harness.jar 2>/dev/null)"
+# 两个候选都找不到时赋值不能失败退出（set -e），否则下面的提示是死代码
+JAR="$(ls bin/free-harness.jar 2>/dev/null || ls ./free-harness.jar 2>/dev/null || true)"
 if [ -z "${JAR:-}" ]; then echo "free-harness.jar not found under bin/" >&2; exit 1; fi
 
 # 数据目录（市场类数据本体：market.db 等）— 与 DataLayout.dataDir() 同口径：
