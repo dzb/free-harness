@@ -121,4 +121,48 @@ class TuiDiagnosisReportRendererTest {
         assertTrue(text.contains("▌关键假设") && text.contains("毛利率守住22%"), text);
         assertTrue(text.contains("▌分析师报告") && text.contains("技术面") && text.contains("技术摘要"), text);
     }
+
+    @Test
+    void inlineOrdinalsSplitIntoParagraphsWithBlankLines() throws Exception {
+        var m = report();
+        m.put("detail", true);
+        m.put("debateSummary",
+            "观察员核心矛盾：价格结构关键但持仓跑输。(1) 量价背离已持续 12 日，累计换手 18.6%；"
+            + "(2) 北向连续 5 日净流出。(3) 融资余额回落至 238 亿。①风险收益比劣化。②缺口未回补。");
+        String text = strip(render(m, true));
+        // 序号前断段：每个序号各自成段，段间有空行
+        assertTrue(text.contains("(1) 量价背离"), text);
+        assertTrue(text.contains("(2) 北向"), text);
+        assertTrue(text.contains("(3) 融资余额"), text);
+        assertTrue(text.contains("①风险收益比"), text);
+        assertTrue(text.contains("②缺口未回补"), text);
+        assertTrue(text.contains("\n\n") && text.indexOf("(1)") < text.indexOf("(2)"), text);
+        // 序号段之间确有空行相隔
+        int i1 = text.indexOf("(1) 量价背离");
+        int i2 = text.indexOf("(2) 北向");
+        assertTrue(text.substring(i1, i2).contains("\n\n"), "序号段之间应有空行: " + text);
+    }
+
+    @Test
+    void consecutiveOrdinalsAreReferencesNotBreaks() throws Exception {
+        var m = report();
+        m.put("detail", true);
+        m.put("debateSummary",
+            "(5) 宁德自身装车份额对中创新航8.9%。在(1)(2)未落地前，仓位系数不应超过50%。①②均已述。");
+        String text = strip(render(m, true));
+        // (1)(2) 是引用：不得被切成孤段，也不得在引用处断段
+        assertTrue(text.contains("在(1)(2)未落地前"), text);
+        assertFalse(text.contains("\n\n(2)"), "引用序号前不应断段: " + text);
+        assertTrue(text.contains("①②均已述"), text);
+    }
+
+    @Test
+    void decimalsAndDatesAreNotSplitAsOrdinals() throws Exception {
+        var m = report();
+        m.put("detail", true);
+        m.put("debateSummary", "PE(静) 22.45，PB 2.10，2026.11 营收增长 18.6%。");
+        String text = strip(render(m, true));
+        assertTrue(text.contains("22.45") && text.contains("2.10") && text.contains("2026.11"), text);
+        assertFalse(text.contains("\n  ("), "小数不应被当成序号断段: " + text);
+    }
 }
