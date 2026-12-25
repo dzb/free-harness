@@ -18,6 +18,14 @@ final class TuiDiagnosisReportRenderer {
 
     private static final Pattern BRACKET_SECTION = Pattern.compile("【[^】\\n]{1,32}】");
 
+    /**
+     * 段内序号断点：LLM 常把 (1)(2)、①②、1、2、 等序号写在一行里，
+     * 直接折行会糊成一团。命中即在其前断成新段（序号本身保留在段首）。
+     * 小数/日期（116.74、2026.11）靠环视排除：序号前不能是数字或点，点后不能紧跟数字。
+     */
+    private static final Pattern ORDINAL_BREAK = Pattern.compile(
+        "[①②③④⑤⑥⑦⑧⑨⑩]|\\(\\d{1,2}\\)|（\\d{1,2}）|(?<![\\d.])\\d{1,2}[.、](?![\\d])");
+
     private TuiDiagnosisReportRenderer() { }
 
     static void render(Terminal t, Map<String, Object> report) {
@@ -123,7 +131,7 @@ final class TuiDiagnosisReportRenderer {
         return TuiTheme.Role.INFO;
     }
 
-    /** 输出一个「▌标题」+ 原文段落；正文不改变数字或措辞。 */
+    /** 输出一个「▌标题」+ 原文段落；正文不改变数字或措辞。段内【…】提为小节、序号断段。 */
     private static void section(Terminal t, String title, String text, TuiTheme.Role color) {
         if (text == null || text.isBlank()) return;
         TuiTerminal.println(t, "");
@@ -131,7 +139,7 @@ final class TuiDiagnosisReportRenderer {
         hb.append("  ▌", TuiTheme.bold(color));
         hb.append(title, TuiTheme.bold(color));
         TuiTerminal.println(t, hb.toAnsi());
-        body(t, text);
+        narrative(t, text);
     }
 
     /**
@@ -170,9 +178,45 @@ final class TuiDiagnosisReportRenderer {
             }
             previousBlank = false;
             boolean heading = raw.strip().matches("^#{1,4}\\s+.*");
-            for (String part : TuiMarkdownRenderer.wrapStyledMarkdown(raw.strip(), width, heading))
-                TuiTerminal.println(t, "  " + part);
+            boolean firstPara = true;
+            for (String para : splitOrdinals(raw.strip())) {
+                if (!firstPara) TuiTerminal.println(t, "");
+                firstPara = false;
+                for (String part : TuiMarkdownRenderer.wrapStyledMarkdown(para, width, heading))
+                    TuiTerminal.println(t, "  " + part);
+            }
         }
+    }
+
+    /** 按行内序号把一行切成多段；无序号时原样返回单段。 */
+    private static java.util.List<String> splitOrdinals(String line) {
+        Matcher m = ORDINAL_BREAK.matcher(line);
+        var starts = new java.util.ArrayList<Integer>();
+        var ends = new java.util.ArrayList<Integer>();
+        while (m.find()) {
+            starts.add(m.start());
+            ends.add(m.end());
+        }
+        // 连续序号如 (1)(2)、①② 是对前文的引用而非新条目起点：整段序列都不作为断点
+        var skip = new boolean[starts.size()];
+        for (int i = 0; i + 1 < starts.size(); i++) {
+            if (starts.get(i + 1) - ends.get(i) <= 2) {
+                skip[i] = true;
+                skip[i + 1] = true;
+            }
+        }
+        var out = new java.util.ArrayList<String>();
+        int pos = 0;
+        for (int i = 0; i < starts.size(); i++) {
+            if (skip[i]) continue;
+            if (starts.get(i) > pos) {
+                out.add(line.substring(pos, starts.get(i)).strip());
+                pos = starts.get(i);
+            }
+        }
+        out.add(line.substring(pos).strip());
+        out.removeIf(String::isBlank);
+        return out.isEmpty() ? java.util.List.of(line) : out;
     }
 
     /** assumptions 字段是 JSON 数组；提取最有用的假设文本，无法解析时不伪造。 */
