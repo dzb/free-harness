@@ -1,6 +1,6 @@
 # 变更日志
 
-## 0.1.16 — 2026-12-24
+## 0.1.17 — 2026-12-25
 
 ### 审批最小化（2026-12-24）
 
@@ -9,6 +9,8 @@
 - 不可挂起循环继续剔除 preflight=ASK 工具；可挂起 chat 路径的 HITL 流程不变。默认 chat 工具面的 ASK 集合由完整容器测试钉住。
 - 修复 `get_macro` 在启动全市场采集期间偶发「数据库事务冲突」：`MacroStore` 只读查询改走 `BatchReadPool` 的同文件私有连接池，写路径先过 `DbWriteGate`；`stale()`/本地查询也改为按序列降级，单次读取被拒不再让整个工具失败。补采集线程持共享池事务时 `get_macro` 仍成功的回归。
 - 读路径事务竞争治理（P0/P1）：`KLineStore`、`FundamentalsStore` 的只读入口在容器中统一注入 `BatchReadPool`（读池跟随 config 的 `freeway.db.url`；事务内读仍走主池）；`coverageRows/queryHistory` 等不再把竞争吞成空数据，命中事务竞争时抛 `DbRejectedException`；HTTP 全局映射为可重试 503 `db_busy`，`ToolErrorClassifier` 把 DB 事务竞争归为 `RATE_LIMIT`，只读工具自动重试一次。
+
+## 0.1.16 — 2026-12-24
 
 ### 主动打磨
 

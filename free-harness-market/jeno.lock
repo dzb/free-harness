@@ -34,27 +34,27 @@ meta-sha256 = "2255472c91077db93edf5d937ee3ead49954364164493a7b4eebd4fa55d0b51c"
 depth = 2
 [[artifacts]]
 id = "free-harness-agent"
-version = "0.1.16"
+version = "0.1.17"
 source = "local:../vendor"
-url = "file:../vendor/free-harness-agent/0.1.16/free-harness-agent-0.1.16.jar"
-sha256 = "390d661492e0aadd5a52513648e548f0b447e8289c1be9f06241960e68ffe420"
-meta-sha256 = "55d47716b480e964a678858dbd16ba96ea19752a251c955486d702093cfdfeac"
+url = "file:../vendor/free-harness-agent/0.1.17/free-harness-agent-0.1.17.jar"
+sha256 = "cf45f1b6b2e2ac370282c63e3df7bf987f07d957013dbde48811b026abb1d135"
+meta-sha256 = "f40da31cb9f1368de32da238922638c41f2748c1d67eca1d3ff19e3269d5e56d"
 depth = 1
 [[artifacts]]
 id = "free-harness-kernel"
-version = "0.1.16"
+version = "0.1.17"
 source = "local:../vendor"
-url = "file:../vendor/free-harness-kernel/0.1.16/free-harness-kernel-0.1.16.jar"
-sha256 = "80d8b456117ff2af6a9a77f00f9246a799ed8e3d97c9f06c70d2c18436c70186"
-meta-sha256 = "d97db0941e6a6cecf7c4710efb7753979da8db9efae7221e5672726a76895852"
+url = "file:../vendor/free-harness-kernel/0.1.17/free-harness-kernel-0.1.17.jar"
+sha256 = "b986b9d96a319a003cf43f828fe6e5a7591cf437b4ac8afdbc1d5fd500d609bb"
+meta-sha256 = "8a8846fb98b7d02ef3faee7ddc97d2477eed0c12e420d73879ce2d3b1fb20121"
 depth = 1
 [[artifacts]]
 id = "free-harness-testkit"
-version = "0.1.16"
+version = "0.1.17"
 source = "local:../vendor"
-url = "file:../vendor/free-harness-testkit/0.1.16/free-harness-testkit-0.1.16.jar"
-sha256 = "05e09d8a218883955f6b68da370f0c33cfc156aab917cd1ca5dbd9f822cb636f"
-meta-sha256 = "0610894f491e3c2c3a195ce66011830462573f979a41c8b394f58638f4518b89"
+url = "file:../vendor/free-harness-testkit/0.1.17/free-harness-testkit-0.1.17.jar"
+sha256 = "b9e75f2edc655c7581db7b01f35cd325645982c14e7c8efa8f4c915d8fb6a000"
+meta-sha256 = "ebc7f5eb705c1c76a32ea85e6d9692a7933ebc839bf9a35133a622e137d19e4a"
 depth = 1
 scope = "dev"
 [[artifacts]]
