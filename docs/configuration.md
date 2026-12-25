@@ -48,6 +48,7 @@ cd free-harness-app && jeno run
 | 配置项 | 作用 | 默认 |
 |---|---|---|
 | `LLM_MAX_CONCURRENCY` | LLM 进程级并发闸门 | `4` |
+| `LLM_REQUEST_TIMEOUT_SECONDS` | 单次 LLM 请求等待超时（秒，启动时读取，1–3600，0/负值回默认）；流式正文另由 120s 空闲看门狗兜底。慢速本地模型宜调大 | `120` |
 | `ratelimit.emMinIntervalMs` / `ratelimit.emMaxJitterMs` | 东财请求最小间隔与抖动上限 | 代码默认 |
 | `ratelimit.tencentMinIntervalMs` / `ratelimit.tencentMaxJitterMs` | 腾讯请求最小间隔与抖动上限 | 代码默认 |
 | `chat.session.persist` | 对话会话是否落盘 `sessions/` | `true` |
@@ -73,6 +74,10 @@ cd free-harness-app && jeno run
 | `collect.eastmoney.banWindowMs` | 东财（`source=eastmoney`）封禁恢复窗口，按 `(source, op)` 分槽、只作用于被记录失败的 op；钳 1 分钟–24 小时，到期重探仍失败 → 6h→12h→24h 顺延。2026-11-21 实测阻断为**单接口签名级**（`kline/get`、行业 `clist?fs=m:90+t:2` 被封；同 host 其它接口正常） | `21600000`（6h） |
 | `TICKFLOW_API_KEY` | TickFlow 深源密钥。优先读 `DataLayout.configJson()`（`~/.free-harness/config.json`，600 权限），env/sysprop 兜底；**任何日志不输出** | 空（无 key 时 TickFlow 不可用） |
 | `minute.store.enabled` | 分钟线文件存储开关（`$DATA/store/minute`）；关闭时不读不写不建目录。分钟线只用于事后校验/诊断佐证，不影响回测 | `true` |
+
+> **本地模型建议**：单机单模型（实测 Splash 每秒约 60 输出 token、batch=1）请配
+> `LLM_MAX_CONCURRENCY=1`，并把 `LLM_REQUEST_TIMEOUT_SECONDS` 调到 `300–600`；否则
+> 7 分析师并发时排队等待也会被 120s 超时切断，表现为多次 `retry exhausted`。
 
 ### 2. 诊断行为(全可选,有默认)
 

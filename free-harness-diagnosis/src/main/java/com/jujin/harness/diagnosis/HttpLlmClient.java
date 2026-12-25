@@ -99,8 +99,10 @@ public class HttpLlmClient implements LlmClient {
         return (int) Math.round(TOKENS_CACHE.get() * 100.0 / p);
     }
     private static final double DEFAULT_TEMPERATURE = 0.3;
-    /** 单请求超时（到响应头为止；流式正文由空闲看门狗兜底，见 chatTurnStream）。 */
+    /** 单请求超时默认值（到响应头为止；流式正文由空闲看门狗兜底，见 chatTurnStream）。 */
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(120);
+    /** 可配置的单请求超时；慢速本地模型（如 60 tok/s）需要更大的值。 */
+    private static volatile Duration requestTimeout = REQUEST_TIMEOUT;
     /** 流式空闲超时 — 上游保持连接但停发数据多久后关流（P1-4 看门狗）。 */
     private static final long STREAM_IDLE_TIMEOUT_MS = 120_000;
     /** 流式空闲看门狗调度器（daemon，单线程；任务每次调度即 30s 后检查一次）。 */
@@ -128,6 +130,15 @@ public class HttpLlmClient implements LlmClient {
     }
 
     static int gatePermits() { return gatePermits; }
+
+    /** 配置单请求超时（秒）；<=0 回默认 120s，上限 3600s。诊断整跑预算仍可再截短。 */
+    static void configureRequestTimeout(int seconds) {
+        requestTimeout = seconds <= 0 ? REQUEST_TIMEOUT
+            : Duration.ofSeconds(Math.min(3600, Math.max(1, seconds)));
+    }
+
+    /** 当前配置的单请求超时（无诊断 context 时 requestTimeoutForCurrentRun 返回它）。 */
+    static Duration configuredRequestTimeout() { return requestTimeout; }
 
     private static Semaphore gate() {
         var g = llmGate;
@@ -210,8 +221,9 @@ public class HttpLlmClient implements LlmClient {
     private static Duration requestTimeoutForCurrentRun() {
         long remaining = DiagnosisRunGuard.remainingMillis(
             com.jujin.harness.market.DiagnosticContext.getDiagnosisId());
-        if (remaining == Long.MAX_VALUE) return REQUEST_TIMEOUT;
-        return Duration.ofMillis(Math.max(1, Math.min(REQUEST_TIMEOUT.toMillis(), remaining)));
+        Duration base = requestTimeout;
+        if (remaining == Long.MAX_VALUE) return base;
+        return Duration.ofMillis(Math.max(1, Math.min(base.toMillis(), remaining)));
     }
 
     private static void assertRunHasBudget() throws IOException {
@@ -970,10 +982,12 @@ public class HttpLlmClient implements LlmClient {
             @Symbol("${LLM_FAST_MODEL:" + com.jujin.harness.kernel.config.LlmProviders.DEFAULT_FAST_MODEL + "}") String model,
             @Symbol("${LLM_FAST_TEMPERATURE:0.4}") double temperature,
             @Symbol("${LLM_FAST_MAX_TOKENS:16384}") int maxTokens,
-            @Symbol("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
+            @Symbol("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency,
+            @Symbol("${LLM_REQUEST_TIMEOUT_SECONDS:120}") int requestTimeoutSeconds
         ) {
             super(creds, Profile.FAST, resolveMaxTokens(maxTokens, Profile.FAST), temperature);
             configureGate(maxConcurrency);
+            configureRequestTimeout(requestTimeoutSeconds);
         }
     }
 
@@ -984,10 +998,12 @@ public class HttpLlmClient implements LlmClient {
             LlmRuntimeConfig creds,
             @Symbol("${LLM_DEEP_MODEL:" + com.jujin.harness.kernel.config.LlmProviders.DEFAULT_DEEP_MODEL + "}") String model,
             @Symbol("${LLM_DEEP_MAX_TOKENS:16384}") int maxTokens,
-            @Symbol("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
+            @Symbol("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency,
+            @Symbol("${LLM_REQUEST_TIMEOUT_SECONDS:120}") int requestTimeoutSeconds
         ) {
             super(creds, Profile.DEEP, resolveMaxTokens(maxTokens, Profile.DEEP), DEFAULT_TEMPERATURE);
             configureGate(maxConcurrency);
+            configureRequestTimeout(requestTimeoutSeconds);
         }
     }
 
@@ -998,10 +1014,12 @@ public class HttpLlmClient implements LlmClient {
             LlmRuntimeConfig creds,
             @Symbol("${LLM_DEEP_MODEL:" + com.jujin.harness.kernel.config.LlmProviders.DEFAULT_DEEP_MODEL + "}") String model,
             @Symbol("${LLM_THINKING_MAX_TOKENS:32768}") int maxTokens,
-            @Symbol("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
+            @Symbol("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency,
+            @Symbol("${LLM_REQUEST_TIMEOUT_SECONDS:120}") int requestTimeoutSeconds
         ) {
             super(creds, Profile.THINKING, resolveMaxTokens(maxTokens, Profile.THINKING), DEFAULT_TEMPERATURE);
             configureGate(maxConcurrency);
+            configureRequestTimeout(requestTimeoutSeconds);
         }
     }
 }

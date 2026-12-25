@@ -139,7 +139,8 @@ public final class AppConfigLoader implements AppConfig {
                 // 2026-11-19：**不再回退 LLM key**——搜索端点与 LLM 网关不是同一个服务，
                 // 拿 LLM 的 key 去打 DeepSeek search 必然 401。没配就是没配：deepseek 后端跳过，只剩 ddg。
                 case "SEARCH_API_KEY" -> ConfigBootstrap.resolve("SEARCH_API_KEY");
-                case "NOTIFY_WEBHOOK_URL", "LLM_MAX_CONCURRENCY" -> ConfigBootstrap.resolve(name);
+                case "NOTIFY_WEBHOOK_URL", "LLM_MAX_CONCURRENCY", "LLM_REQUEST_TIMEOUT_SECONDS" ->
+                    ConfigBootstrap.resolve(name);
                 default -> null;
             };
             return v == null || v.isBlank() ? null : v;
