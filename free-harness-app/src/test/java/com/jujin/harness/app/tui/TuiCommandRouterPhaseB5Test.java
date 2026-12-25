@@ -209,6 +209,8 @@ class TuiCommandRouterPhaseB5Test {
             int answer = text.indexOf("最终答案");
             assertTrue(answer >= 0, text);
             assertTrue(text.lastIndexOf("──") > answer, "回答结束后要有收尾分割线: " + text);
+            assertEquals(1, text.lines().filter(l -> l.contains("──")).count(),
+                "一轮回答只保留最后一条分割线，中间不加线: " + text);
         }
     }
 

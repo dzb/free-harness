@@ -173,13 +173,11 @@ final class TuiChatCommands implements TuiCommandGroup {
         if (ids.length() > 0)
             url.append("&attachmentIds=").append(java.net.URLEncoder.encode(ids.toString()));
         state.pendingAttachments().clear();
-        // 用户输入与 agent 回复之间用长分割线做明确视觉边界。
-        TuiTerminal.divider(terminal);
         try {
             chatView.streamChat(url.toString(), terminal);
         } finally {
             TuiTerminal.println(terminal, "");
-            // 与进入本轮前的 divider 对称：输出结束后也封闭边界，下一条 prompt 不会贴着答案。
+            // 只在整轮输出结束后封口：agent 正文/工具摘要之间不加线，下一条用户输入前才有边界。
             TuiTerminal.divider(terminal);
         }
     }
