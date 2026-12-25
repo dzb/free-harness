@@ -53,8 +53,8 @@ class TuiStatusControllerTest {
         server.createContext("/api/tools", ex -> respond(ex,
             "{\"abilities\":[{\"tools\":[1,2,3]},{\"tools\":[4]}]}"));
         server.createContext("/api/diagnosis/events", ex -> respond(ex,
-            "{\"events\":[{\"code\":\"600519\",\"decision\":\"BUY\",\"confidence\":0.82},"
-                + "{\"code\":\"000001\",\"type\":\"diagnosis.failed\",\"error\":\"boom\"}],"
+            "{\"events\":[{\"code\":\"600519\",\"name\":\"贵州茅台\",\"decision\":\"BUY\",\"confidence\":0.82},"
+                + "{\"code\":\"000001\",\"name\":\"平安银行\",\"type\":\"diagnosis.failed\",\"error\":\"boom\"}],"
                 + "\"cursor\":7}"));
         server.start();
         baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
@@ -152,10 +152,10 @@ class TuiStatusControllerTest {
             term.flush();
         }
         String text = out.toString(StandardCharsets.UTF_8);
-        assertTrue(text.contains("600519 诊断完成"), text);
+        assertTrue(text.contains("贵州茅台（600519） 诊断完成"), text);
         assertTrue(text.contains("BUY"), text);
         assertTrue(text.contains("82%"), text);
-        assertTrue(text.contains("诊断失败") && text.contains("boom"), text);
+        assertTrue(text.contains("平安银行（000001） 诊断失败") && text.contains("boom"), text);
         assertEquals(7L, state.diagnosisEventCursor());
         String plain = text.replaceAll("\u001B\\[[0-9;]*m", "");
         assertTrue(plain.strip().endsWith("─"), "异步诊断通知后要有分割线: " + plain);
