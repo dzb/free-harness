@@ -176,8 +176,7 @@ final class TuiChatCommands implements TuiCommandGroup {
         try {
             chatView.streamChat(url.toString(), terminal);
         } finally {
-            TuiTerminal.println(terminal, "");
-            // 只在整轮输出结束后封口：agent 正文/工具摘要之间不加线，下一条用户输入前才有边界。
+            // 只在整轮输出结束后封口：正文/工具摘要之间不加空行或分割线，紧贴收尾 divider。
             TuiTerminal.divider(terminal);
         }
     }

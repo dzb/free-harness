@@ -200,7 +200,9 @@ class TuiCommandRouterPhaseB5Test {
     void chatTurnClosesWithDividerAfterAnswer() throws Exception {
         try (var f = new Fixture()) {
             f.routes.put("chat/stream", body -> new Fixture.Resp(200, "text/event-stream",
-                "data: {\"event\":\"message.delta\",\"payload\":{\"index\":0,\"delta\":\"最终答案\\n\"}}\n"
+                "data: {\"event\":\"tool.start\",\"payload\":{\"name\":\"get_quote\",\"args\":\"300750\"}}\n"
+                    + "data: {\"event\":\"tool.end\",\"payload\":{\"result\":\"ok\",\"elapsedMs\":\"1\"}}\n"
+                    + "data: {\"event\":\"message.delta\",\"payload\":{\"index\":0,\"delta\":\"最终答案\\n\"}}\n"
                     + "data: {\"event\":\"run.result\",\"payload\":{\"data\":{\"type\":\"TEXT\",\"text\":\"最终答案\"}}}\n\n"));
             var chat = new TuiChatCommands(f.api, f.state, f.chatView, f.approvals);
             chat.chat("你好", f.term);
@@ -211,6 +213,10 @@ class TuiCommandRouterPhaseB5Test {
             assertTrue(text.lastIndexOf("──") > answer, "回答结束后要有收尾分割线: " + text);
             assertEquals(1, text.lines().filter(l -> l.contains("──")).count(),
                 "一轮回答只保留最后一条分割线，中间不加线: " + text);
+            int summary = text.indexOf("本轮工具调用");
+            assertTrue(summary > answer, text);
+            String afterSummary = text.substring(text.indexOf('\n', summary) + 1);
+            assertTrue(afterSummary.startsWith("  ──"), "工具摘要与收尾 divider 不得留空行: " + text);
         }
     }
 
