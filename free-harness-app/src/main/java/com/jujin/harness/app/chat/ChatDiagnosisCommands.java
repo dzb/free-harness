@@ -167,7 +167,7 @@ final class ChatDiagnosisCommands {
         return m;
     }
 
-    private static Map<String, Object> reportMap(com.jujin.harness.diagnosis.DiagnosisResult r,
+    static Map<String, Object> reportMap(com.jujin.harness.diagnosis.DiagnosisResult r,
                                                   String viewLabel, boolean detail, String hint) {
         if (r == null) return reportMap(Map.of(), viewLabel, detail, hint);
         var m = new java.util.LinkedHashMap<String, Object>(toBriefMap(r));

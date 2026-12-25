@@ -591,6 +591,8 @@ final class TuiChatView {
         var report = new java.util.LinkedHashMap<String, Object>(extra);
         report.put("viewLabel", "完整诊断");
         report.put("detail", false);
+        // 旧 renderResult 在完整诊断尾部会直接展示执行计划；折叠态保留这一核心字段。
+        report.put("showInvestmentPlan", true);
         String code = TuiJson.str(report, "ticker");
         if (code.isBlank()) code = TuiJson.str(report, "code");
         if (!code.isBlank() && TuiJson.str(report, "hint").isBlank())

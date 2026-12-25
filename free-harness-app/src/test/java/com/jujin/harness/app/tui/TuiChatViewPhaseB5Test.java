@@ -319,7 +319,7 @@ class TuiChatViewPhaseB5Test {
             + "data: {\"node\":\"tool\",\"status\":\"running\",\"tool\":\"get_quote\",\"argsSummary\":\"600519\"}\n"
             + "data: {\"node\":\"ask_news\",\"status\":\"done\",\"progress\":\"100\",\"label\":\"新闻\",\"extra\":{\"summary\":\"事件已核验\"}}\n"
             + "data: {\"node\":\"pm\",\"status\":\"error\",\"label\":\"终审\",\"message\":\"boom\"}\n"
-            + "data: {\"status\":\"result\",\"extra\":{\"tickerName\":\"贵州茅台\",\"decision\":\"买入\",\"confidence\":75,\"position\":20,\"keyFactor\":\"批价回升\",\"degraded\":false}}\n";
+            + "data: {\"status\":\"result\",\"extra\":{\"tickerName\":\"贵州茅台\",\"decision\":\"买入\",\"confidence\":75,\"position\":20,\"keyFactor\":\"批价回升\",\"investmentPlan\":\"分批建仓，165 元以下止损\",\"degraded\":false}}\n";
         server.createContext("/diag", ex -> {
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
             ex.sendResponseHeaders(200, bytes.length);
@@ -349,6 +349,8 @@ class TuiChatViewPhaseB5Test {
         assertTrue(text.contains("买入"), text);
         assertTrue(text.contains("75%") && text.contains("20%"), text);
         assertTrue(text.contains("批价回升"), text);
+        assertTrue(text.contains("投资计划") && text.contains("分批建仓，165 元以下止损"),
+            "完整诊断实时结果必须保留投资计划（旧版 renderResult 会显示）: " + text);
         assertFalse(text.contains("事件已核验"), "节点完成只更新 live 行，不能永久刷历史摘要: " + text);
     }
 

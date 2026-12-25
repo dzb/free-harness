@@ -215,8 +215,8 @@ public class HttpLlmClient implements LlmClient {
     }
 
     /**
-     * 当前 DAG run 的请求超时 = min(单请求 120s, 整跑剩余预算)。
-     * 非诊断/未 arm 的调用返回原 REQUEST_TIMEOUT，不受影响。
+     * 当前 DAG run 的请求超时 = min(配置的单请求超时, 整跑剩余预算)。
+     * 未 arm 的调用直接使用配置的单请求超时（默认 120s）。
      */
     private static Duration requestTimeoutForCurrentRun() {
         long remaining = DiagnosisRunGuard.remainingMillis(

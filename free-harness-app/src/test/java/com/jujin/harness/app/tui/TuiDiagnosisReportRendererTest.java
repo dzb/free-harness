@@ -15,7 +15,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class TuiDiagnosisReportRendererTest {
 
     private static String strip(String s) {
-        return s.replaceAll("\u001b\\[[0-9;]*m", "");
+        // Windows 终端输出 CRLF；断言按 LF 写，统一归一化后再比对。
+        return s.replaceAll("\u001b\\[[0-9;]*m", "").replace("\r\n", "\n");
     }
 
     private static Map<String, Object> report() {

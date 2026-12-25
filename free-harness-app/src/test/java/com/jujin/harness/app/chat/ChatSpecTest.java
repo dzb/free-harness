@@ -52,6 +52,26 @@ class ChatSpecTest {
     }
 
     @Test
+    void quickDiagnosisReportMapCarriesStructuredFieldsForTui() {
+        var r = new com.jujin.harness.diagnosis.DiagnosisResult(
+            "600519", "贵州茅台", "2026-12-25",
+            com.jujin.harness.diagnosis.DiagnosisResult.Decision.OVERWEIGHT,
+            new java.math.BigDecimal("72"), "核心推理", java.util.List.of(),
+            "多轮辩论全文", "投资计划全文", "交易方案全文", "风险辩论全文",
+            new java.math.BigDecimal("30"), null, "关键因素", "异议裁决", "失效条件", "置信依据");
+        var report = ChatDiagnosisCommands.reportMap(r, "快速分析", false, "提示文本");
+        assertEquals("快速分析", report.get("viewLabel"));
+        assertEquals(Boolean.FALSE, report.get("detail"));
+        assertEquals("提示文本", report.get("hint"));
+        assertEquals("投资计划全文", report.get("investmentPlan"));
+        assertEquals("交易方案全文", report.get("tradingPlan"));
+        assertEquals("多轮辩论全文", report.get("debateSummary"));
+        assertEquals("风险辩论全文", report.get("riskDebateSummary"));
+        assertEquals("dag", report.get("orchestration"));
+        assertEquals(java.util.List.of(), report.get("failedNodes"));
+    }
+
+    @Test
     void chatToolFaceIncludesRunDiagnosis() {
         assertTrue(ChatAgent.SPEC.abilityIds().contains("diagnosis-run"),
             "chat 必须能发起新诊断: " + ChatAgent.SPEC.abilityIds());

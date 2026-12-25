@@ -74,6 +74,10 @@ final class TuiDiagnosisReportRenderer {
             section(t, "异议裁决", first(report, "dissentRuling"), TuiTheme.Role.HEADING);
             assumptions(t, first(report, "assumptions"));
             analysts(t, first(report, "analystReports", "analystReportsJson"));
+        } else if (truthy(report.get("showInvestmentPlan"))) {
+            // 实时完整诊断的折叠视图仍保留原 renderResult 的核心“投资计划”，
+            // 更长的辩论/分析师明细继续由 detail 开关控制。
+            section(t, "投资计划", first(report, "investmentPlan"), TuiTheme.Role.HEADING);
         }
 
         String hint = first(report, "hint");
