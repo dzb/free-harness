@@ -1792,7 +1792,9 @@ public final class ChatAgent {
 
         String text();
 
-        record TextResponse(String text) implements ChatResponse {}
+        record TextResponse(String text, Map<String, Object> report) implements ChatResponse {
+            public TextResponse(String text) { this(text, null); }
+        }
 
         record DiagnosisResponse(String text, DiagnosisResult result) implements ChatResponse {}
 
@@ -1897,6 +1899,11 @@ public final class ChatAgent {
         // Factory methods
         static ChatResponse text(String text) {
             return new TextResponse(text);
+        }
+
+        /** TUI 结构化报告：text 仍是通用回退文案，report 是可选的诊断字段块。 */
+        static ChatResponse textReport(String text, Map<String, Object> report) {
+            return new TextResponse(text, report);
         }
 
         static ChatResponse diagnosis(String text, DiagnosisResult result) {

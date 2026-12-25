@@ -215,8 +215,45 @@ class TuiCommandRouterPhaseB5Test {
                 "一轮回答只保留最后一条分割线，中间不加线: " + text);
             int summary = text.indexOf("本轮工具调用");
             assertTrue(summary > answer, text);
-            String afterSummary = text.substring(text.indexOf('\n', summary) + 1);
-            assertTrue(afterSummary.startsWith("  ──"), "工具摘要与收尾 divider 不得留空行: " + text);
+            int summaryStart = text.lastIndexOf('\n', summary) + 1;
+            String summaryLine = text.substring(summaryStart, text.indexOf('\n', summary));
+            assertTrue(summaryLine.startsWith("  ┄┄ 本轮工具调用 1 次 "),
+                "工具摘要上方恢复弱分隔线: " + text);
+            String[] afterSummary = text.substring(text.indexOf('\n', summary) + 1).split("\n", -1);
+            assertEquals("  get_quote ×1", afterSummary[0], text);
+            assertTrue(afterSummary[1].startsWith("  ──"),
+                "工具摘要第二行与收尾 divider 不得留空行: " + text);
+        }
+    }
+
+    @Test
+    void diagnosisResultEntryLoadsSavedDetailReport() throws Exception {
+        try (var f = new Fixture()) {
+            f.routes.put("history", body -> new Fixture.Resp(200, "application/json",
+                "{\"history\":[{\"code\":\"300750\",\"name\":\"宁德时代\",\"date\":\"2026-12-25\","
+                    + "\"decision\":\"UNDERWEIGHT\",\"confidence\":62,\"position\":0,"
+                    + "\"investStyle\":\"value\",\"orchestration\":\"dag\",\"degraded\":false,"
+                    + "\"keyFactor\":\"安全边际不足\",\"reasoning\":\"【核心依据】纯文本也可以着色\","
+                    + "\"invalidation\":\"跌破165元\",\"confidenceBasis\":\"仅一项硬数据\","
+                    + "\"investmentPlan\":\"计划全文 here\","
+                    + "\"tradingPlan\":\"分批限价\","
+                    + "\"debateSummary\":\"=== 艾古理论观察员 独立审视 ===\\n质疑全文\","
+                    + "\"riskDebateSummary\":\"风险辩论全文\","
+                    + "\"assumptions\":\"[{\\\"assumption\\\":\\\"毛利率守住22%\\\",\\\"impactIfWrong\\\":\\\"critical\\\"}]\","
+                    + "\"analystReports\":\"[{\\\"role\\\":\\\"analyst_technical\\\",\\\"summary\\\":\\\"技术摘要\\\",\\\"sentiment\\\":\\\"neutral\\\",\\\"confidence\\\":70}]\"}]}"));
+            var chat = new TuiChatCommands(f.api, f.state, f.chatView, f.approvals);
+            chat.chat("300750诊断结果", f.term);
+            f.term.writer().flush();
+            String text = f.output();
+            assertTrue(text.contains("━━ 诊断结论"), text);
+            assertTrue(text.contains("▌核心依据"), text);
+            assertTrue(text.contains("▌投资计划") && text.contains("计划全文 here"), text);
+            assertTrue(text.contains("▌多轮辩论") && text.contains("质疑全文"), text);
+            assertTrue(text.contains("▌分析师报告") && text.contains("技术摘要"), text);
+            assertEquals(1, text.lines().filter(l -> l.contains("──")).count(), text);
+
+            var chatRequests = f.requests.stream().filter(r -> r.contains("/api/chat/stream")).count();
+            assertEquals(0, chatRequests, "诊断结果入口必须在 TUI 本地读账本，不再发起一轮 chat");
         }
     }
 
