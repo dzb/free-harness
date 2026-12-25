@@ -48,6 +48,13 @@ public final class IndustryHistoryStore {
     /** 概念标签历史版本（按生效日）。 */
     public record ConceptVersion(LocalDate effectiveDate, List<String> conceptTags) {}
 
+    private boolean hasColumn(String table, String column) {
+        for (Row r : db.query("PRAGMA table_info(" + table + ")").list(Row.class)) {
+            if (column.equals(r.asString("name"))) return true;
+        }
+        return false;
+    }
+
     private final Database db;
     private final DuckDbAnalyticsReader analytics;
 
@@ -56,10 +63,9 @@ public final class IndustryHistoryStore {
         this.db = db;
         this.analytics = DuckDbAnalyticsReader.fromEnvironment(db);
         db.execute(DDL);
-        // 旧库补 concept_tags 列（SQL 迁移不参与，避免与 Store 建表顺序耦合）
-        try {
-            db.query("SELECT concept_tags FROM " + TABLE + " LIMIT 0").list(Row.class);
-        } catch (Exception missingColumn) {
+        // 旧库补 concept_tags 列（SQL 迁移不参与，避免与 Store 建表顺序耦合）。
+        // 用 PRAGMA 探测列存在性，不用 `SELECT … LIMIT 0` 吃异常（会打 WARN + 堆栈）。
+        if (!hasColumn(TABLE, "concept_tags")) {
             try {
                 db.execute("ALTER TABLE " + TABLE + " ADD COLUMN concept_tags TEXT");
                 LOG.info("stock_industry_history 已补列 concept_tags");

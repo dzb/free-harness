@@ -350,7 +350,7 @@ SQLite 多库 + **三段布局**（`kernel.DataLayout` 单一真源，SQLite 连
 - `docs/account-boundary.md` — 账户/会话边界矩阵：单用户多投资账户，不是多租户
 - `docs/file-secret-boundary.md` — 文件/密钥边界：附件 symlink、ZIP Slip、MCP 响应、审计/日志脱敏
 - `docs/chat-loop.md` — 会话定时任务：LoopTask / loop_* 工具 / LoopService / 边界
-- `docs/known-debt.md` — 已知工程债务（见 2026-12-23 审计 §3 的未决项）
+- `docs/known-debt.md` — 已知工程债务（2026-12-25 复核：market.db 事务排他竞争 1 条未决；KD-01～KD-10 已清）
 - `docs/tui-status-bar.md` — TUI 命令后状态行：在线/账号/会话/审批/排队
 - `docs/settings.md` — 设置页五 Tab / 热生效端点 / 本地偏好 / 鉴权
 - `docs/themes.md` — 主题模式/强调色/图表同步/边界

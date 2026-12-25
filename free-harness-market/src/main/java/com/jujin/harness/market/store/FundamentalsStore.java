@@ -197,12 +197,12 @@ public final class FundamentalsStore {
 
     /** 旧版本表没有 revision_id/observed_date：重建后把旧行标为 legacy。 */
     private void migrateVersionTableIfNeeded() {
-        try {
-            db.query("SELECT revision_id FROM fin_data_versions LIMIT 0").list(Row.class);
-            return;
-        } catch (Exception missingRevision) {
-            // fall through
+        // 用 PRAGMA 探测列存在性，不用 `SELECT … LIMIT 0` 吃异常（会打 WARN + 堆栈）。
+        boolean hasRevision = false;
+        for (Row r : db.query("PRAGMA table_info(fin_data_versions)").list(Row.class)) {
+            if ("revision_id".equals(r.asString("name"))) { hasRevision = true; break; }
         }
+        if (hasRevision) return;
         try {
             db.execute("ALTER TABLE fin_data_versions RENAME TO fin_data_versions_legacy");
             db.execute(VERSIONS_DDL);

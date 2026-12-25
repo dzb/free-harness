@@ -2,15 +2,15 @@
 
 > 记录已知但不阻塞当前正确性的工程债务。这里不是待办清单的替代；新增债务请写清触发条件、影响和退出条件。历史变更见 `CHANGELOG.md`。
 >
-> 最近更新：2026-12-23。
+> 最近更新：2026-12-25。
 
 详见 [全仓架构审计与收敛（2026-12-23）](architecture-audit-2026-12-23.md) §3。
 
-## 未决（2026-12-23 收尾后）
+## 未决
 
-当前已无未决项（KD-01～KD-10 已清）。
+- **market.db 事务排他竞争**（2026-12-21 排查，2026-12-25 复核仍在）：freeway `DatabaseImpl.transaction()` 按实例排他——事务活跃期间其他线程对同一 Database 的**任何** DB 调用（含只读）被 `checkNoForeignTransaction` 立即拒绝；而全部组件共享同一 market.db 实例。`DataCollector.parallelCollect`（PARALLELISM=8）每只股票写入各开一个事务，与并发读者互斥。**触发条件**：采集运行期间（尤其启动 tick 把过点每日任务与启动补采/陈旧采集重叠）任何线程读 market.db——常见受害者：诊断 collect、调度任务（pre_market/invalidation_check）、heartbeat、chat 工具调用、采集 worker 自身的 latestDate/amountMap 读。**影响**：间歇性 `SqlException: Another thread holds an active transaction`；2026-12-25 12:10 曾导致 300750 诊断 collect 首跑失败（其后 60–75s 重试成功），`backend.log` 累计 263 条相关行、最新 13:26；`pre_market` 失败后当天不重跑（markRun 在提交执行之前调用，失败仅写 error: 状态）→ 当日基本面刷新丢失，需手动 `POST /api/scheduler/trigger/pre_market` 补；失效票跳过（下轮重试）；记忆写入失败；采集 worker 跳过该股（WARN，下轮重试，无数据损坏）。**退出条件（方向未定）**：① 只读消费方用独立 Database 实例（SQLite WAL 读写并发，freeway 报错文案建议方向，改动面最大）；② 采集窗口内推迟调度 tick（collecting 标志/租约，改动小但采集可达数分钟）；③ 对事务拒绝做退避短重试（治标，可保 pre_market 不丢当天）。附带：失败任务是否应允许当天补跑（markRun 语义）一并决策。
 
-编号只用于追踪，不是执行顺序；每项按触发条件决定是否进入下一轮。
+2026-12-23 审计的 KD-01～KD-10 已清；编号只用于追踪，不是执行顺序，每项按触发条件决定是否进入下一轮。
 
 
 
