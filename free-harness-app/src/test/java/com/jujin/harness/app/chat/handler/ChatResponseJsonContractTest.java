@@ -24,6 +24,12 @@ class ChatResponseJsonContractTest {
         var text = ChatResponseJson.serializeResponse(ChatAgent.ChatResponse.text("你好"));
         assertEquals("TEXT", text.get("type"));
         assertEquals("你好", text.get("text"));
+        assertFalse(text.containsKey("report"), "无结构化报告时保持旧 TEXT 形状");
+        var withReport = ChatResponseJson.serializeResponse(ChatAgent.ChatResponse.textReport(
+            "文本回退", Map.of("code", "300750", "decision", "UNDERWEIGHT")));
+        assertEquals("TEXT", withReport.get("type"), "type 仍为 TEXT——Web 端兼容");
+        assertEquals("文本回退", withReport.get("text"));
+        assertEquals("300750", ((Map<?, ?>) withReport.get("report")).get("code"));
 
         var busy = ChatResponseJson.serializeResponse(
             ChatAgent.ChatResponse.busy("s1", 3, "忙"));

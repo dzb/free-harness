@@ -86,21 +86,27 @@ final class TuiChatView {
         state.lastToolTrace().add(entry);
     }
 
-    /** 折叠态的结尾摘要：次数 + 工具分布 + /trace 入口。 */
+    /** 折叠态的结尾摘要：弱分隔线 + 次数 + 工具分布 + /trace 入口。 */
     private void printToolSummary(Terminal terminal) {
+        String left = "┄┄ 本轮工具调用 " + state.turnToolCount() + " 次 ";
+        String right = " /trace 查看详情";
+        int width = Math.max(30, TuiMarkdownRenderer.terminalWidth(terminal) - 4);
+        int fill = Math.max(4, width - TuiMarkdownRenderer.displayWidth(left)
+            - TuiMarkdownRenderer.displayWidth(right));
         var b = new AttributedStringBuilder();
-        b.append("  🔧 本轮工具调用 " + state.turnToolCount() + " 次",
-            TuiTheme.fg(TuiTheme.Role.MUTED));
+        b.append("  ").append(left, TuiTheme.fg(TuiTheme.Role.ACCENT));
+        b.append("┄".repeat(fill), TuiTheme.fg(TuiTheme.Role.BORDER));
+        b.append(right, TuiTheme.fg(TuiTheme.Role.ACCENT));
+        TuiTerminal.println(terminal, b.toAnsi());
+
         var names = new StringBuilder();
         int shown = 0;
         for (var e : state.turnToolCounts().entrySet()) {
             if (shown++ == 6) { names.append(" …"); break; }
-            if (names.length() > 0) names.append("、");
+            if (names.length() > 0) names.append(" · ");
             names.append(e.getKey()).append(" ×").append(e.getValue());
         }
-        if (names.length() > 0) b.append("：" + names, TuiTheme.fg(TuiTheme.Role.TEXT));
-        b.append("  · /trace 查看详情", TuiTheme.fg(TuiTheme.Role.MUTED));
-        TuiTerminal.println(terminal, b.toAnsi());
+        if (names.length() > 0) TuiTerminal.println(terminal, "  " + names);
     }
 
     /** 已等待时长：{@code 3.2s} / {@code 59.9s} / {@code 1m12s} / {@code 2m05s}（分钟不补零，秒补两位）。 */
@@ -476,6 +482,14 @@ final class TuiChatView {
     void renderChat(Map<String, Object> resp, Terminal terminal, boolean streamed) throws Exception {
         String type = TuiJson.str(resp, "type");
         String text = TuiJson.str(resp, "text");
+        // 诊断结果带结构化 report：直接走语义渲染，不再依赖正文里的 Markdown 标记。
+        // 若正文已经以 delta 流过（streamed=true），保留已显示内容，避免重复答案。
+        if (!streamed && resp.get("report") instanceof Map<?, ?> rawReport) {
+            @SuppressWarnings("unchecked")
+            var report = (Map<String, Object>) rawReport;
+            TuiDiagnosisReportRenderer.render(terminal, report);
+            return;
+        }
         switch (type) {
             case "APPROVAL_REQUEST" -> approvalHandler.handle(resp, terminal);
             case "DIAGNOSIS_STREAMING" -> {
@@ -527,7 +541,6 @@ final class TuiChatView {
                 String status = TuiJson.str(ev, "status");
                 if ("result".equals(status)) { sealLive(terminal); renderResult(ev, terminal); continue; }
 
-                boolean ask = node.startsWith("ask_");
                 boolean isError = "error".equals(status);
                 String progress = TuiJson.str(ev, "progress");
                 String label = TuiJson.str(ev, "label");
@@ -546,22 +559,15 @@ final class TuiChatView {
                 // 空 label + 无 progress 的路由节点（fork/join/mode_gate）→ 跳过
                 if (label.isBlank() && progress.isBlank()) continue;
 
-                // DAG 节点事件：有 progress → 进度条单行刷新；done → 落定
+                // DAG 节点事件：全程只占用一条 live 行（done 也原地更新），
+                // 不把每个节点的进度条永久刷进历史；完整结论在 result 时统一渲染。
                 if ("done".equals(status)) {
-                    sealLive(terminal);
+                    int shown = pct < 0 ? 100 : pct;
                     var b = new AttributedStringBuilder();
-                    b.append("  ").append(bar(pct < 0 ? 100 : pct), TuiTheme.fg(TuiTheme.Role.SUCCESS));
-                    b.append(" ").append(String.valueOf(pct < 0 ? 100 : pct) + "%", TuiTheme.fg(TuiTheme.Role.SUBTLE));
-                    b.append(" ✓ ").append(label, TuiTheme.fg(TuiTheme.Role.TEXT));
-                    terminal.writer().println(b.toAnsi());
-                    // manager/ask 完成时保留摘要
-                    if ("manager".equals(node) || ask) {
-                        @SuppressWarnings("unchecked")
-                        var extra = ev.get("extra") != null ? (Map<String, Object>) ev.get("extra") : Map.<String, Object>of();
-                        Object summary = extra.get("summary");
-                        if (summary != null && !String.valueOf(summary).isBlank())
-                            TuiTerminal.println(terminal, TuiMain.DIM + "    " + String.valueOf(summary).replace("\n", "\n    ") + TuiMain.R);
-                    }
+                    b.append("  ").append(bar(shown), TuiTheme.fg(TuiTheme.Role.SUCCESS));
+                    b.append(" " + shown + "% ", TuiTheme.fg(TuiTheme.Role.SUBTLE));
+                    b.append("✓ " + label, TuiTheme.fg(TuiTheme.Role.TEXT));
+                    live(terminal, b.toAnsi());
                 } else if (isError) {
                     sealLive(terminal);
                     TuiTerminal.println(terminal, TuiMain.RED + "  ✗ " + label + " — " + TuiJson.str(ev, "message") + TuiMain.R);
@@ -582,50 +588,14 @@ final class TuiChatView {
     void renderResult(Map<String, Object> ev, Terminal terminal) {
         @SuppressWarnings("unchecked")
         var extra = ev.get("extra") != null ? (Map<String, Object>) ev.get("extra") : Map.<String, Object>of();
-        TuiTerminal.println(terminal, "");
-        var b = new AttributedStringBuilder();
-        b.append("  ══ 诊断完成 ══", TuiTheme.bold(TuiTheme.Role.SUCCESS));
-        boolean degraded = "true".equalsIgnoreCase(TuiJson.str(extra, "degraded"));
-        if (degraded) b.append("  ⚠ 降级", TuiTheme.bold(TuiTheme.Role.ERROR));
-        terminal.writer().println(b.toAnsi());
-        b = new AttributedStringBuilder();
-        String diagName = TuiJson.str(extra, "tickerName");
-        if (!diagName.isBlank())
-            b.append("  ").append(diagName, TuiTheme.fg(TuiTheme.Role.TEXT));
-        b.append("  决策=", TuiTheme.fg(TuiTheme.Role.MUTED));
-        b.append(TuiJson.str(extra, "decision"), TuiTheme.bold(TuiTheme.Role.SUCCESS));
-        b.append("  置信=", TuiTheme.fg(TuiTheme.Role.MUTED));
-        b.append(TuiJson.str(extra, "confidence") + "%", TuiTheme.fg(TuiTheme.Role.TEXT));
-        b.append("  仓位=", TuiTheme.fg(TuiTheme.Role.MUTED));
-        b.append(TuiJson.str(extra, "position") + "%", TuiTheme.fg(TuiTheme.Role.TEXT));
-        terminal.writer().println(b.toAnsi());
-
-        String keyFactor = TuiJson.str(extra, "keyFactor");
-        if (!keyFactor.isBlank()) {
-            var kb = new AttributedStringBuilder();
-            kb.append("  ★ ", TuiTheme.fg(TuiTheme.Role.WARNING));
-            kb.append(keyFactor, TuiTheme.fg(TuiTheme.Role.TEXT));
-            terminal.writer().println(kb.toAnsi());
-        }
-        Object reasoning = extra.get("reasoning");
-        if (reasoning != null && !String.valueOf(reasoning).isBlank())
-            TuiTerminal.println(terminal, "\u001b[38;5;250m  "
-                + String.valueOf(reasoning).replace("\n", "\n  ") + TuiMain.R);
-        String plan = TuiJson.str(extra, "investmentPlan");
-        if (!plan.isBlank()) {
-            TuiTerminal.header(terminal, "执行计划");
-            TuiTerminal.println(terminal, TuiMain.DIM + "  " + plan.replace("\n", "\n  ") + TuiMain.R);
-        }
-        String inv = TuiJson.str(extra, "invalidation");
-        if (!inv.isBlank()) {
-            TuiTerminal.header(terminal, "失效条件（可证伪）");
-            TuiTerminal.println(terminal, TuiMain.DIM + "  " + inv.replace("\n", "\n  ") + TuiMain.R);
-        }
-        String basis = TuiJson.str(extra, "confidenceBasis");
-        if (!basis.isBlank()) {
-            TuiTerminal.header(terminal, "置信度依据");
-            TuiTerminal.println(terminal, TuiMain.DIM + "  " + basis.replace("\n", "\n  ") + TuiMain.R);
-        }
+        var report = new java.util.LinkedHashMap<String, Object>(extra);
+        report.put("viewLabel", "完整诊断");
+        report.put("detail", false);
+        String code = TuiJson.str(report, "ticker");
+        if (code.isBlank()) code = TuiJson.str(report, "code");
+        if (!code.isBlank() && TuiJson.str(report, "hint").isBlank())
+            report.put("hint", "完整报告（多空辩论 · 艾古观察员 · 7位分析师原文）：输入 \"" + code + "诊断结果\" 查看");
+        TuiDiagnosisReportRenderer.render(terminal, report);
     }
 
 }

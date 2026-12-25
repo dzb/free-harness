@@ -131,6 +131,44 @@ final class TuiChatCommands implements TuiCommandGroup {
         b.append(TuiMain.DIM + "（" + TuiJson.str(resp, "kind") + "，待发 " + state.pendingAttachments().size() + " 个）" + TuiMain.R);
         terminal.writer().println(b.toAnsi());
     }
+    /**
+     * “000538诊断结果” → 当前账本最新一份诊断（四个风格中取 timestamp 最新）。
+     * 只在找到记录时截胡；找不到继续原聊天路径，避免让旧习惯失效。
+     */
+    private boolean tryShowSavedReport(String message, Terminal terminal) throws Exception {
+        String m = message == null ? "" : message.strip();
+        if (!m.endsWith("诊断结果")) return false;
+        String code = m.substring(0, m.length() - "诊断结果".length()).strip();
+        if (!code.matches("\\d{6}")) return false;
+        Map<String, Object> best = null;
+        String bestTs = "";
+        for (String style : java.util.List.of("value", "momentum", "garp", "quant")) {
+            try {
+                var d = TuiJson.Json.parse(api.getRaw("/api/analysis/" + code
+                    + "/history?style=" + style + "&limit=10&scope=all"));
+                if (!(d.get("history") instanceof java.util.List<?> list)) continue;
+                for (Object o : list) {
+                    if (!(o instanceof Map<?, ?> raw)) continue;
+                    @SuppressWarnings("unchecked")
+                    var h = (Map<String, Object>) raw;
+                    String ts = TuiJson.str(h, "timestamp");
+                    if (best == null || ts.compareTo(bestTs) > 0) {
+                        best = h;
+                        bestTs = ts;
+                    }
+                }
+            } catch (Exception ignored) { }
+        }
+        if (best == null) return false;
+        var report = new java.util.LinkedHashMap<String, Object>(best);
+        report.put("viewLabel", "dag".equals(TuiJson.str(report, "orchestration")) ? "完整诊断" : "快速分析");
+        report.put("detail", true);
+        report.put("hint", "以上为最新保存的报告 · 重新诊断请输入「深度诊断 " + code + "」");
+        TuiDiagnosisReportRenderer.render(terminal, report);
+        TuiTerminal.divider(terminal);
+        return true;
+    }
+
     private static String guessMime(String name) {
         String n = name.toLowerCase();
         if (n.endsWith(".png")) return "image/png";
@@ -157,6 +195,9 @@ final class TuiChatCommands implements TuiCommandGroup {
     }
 
     void chat(String message, Terminal terminal) throws Exception {
+        // “<code>诊断结果”是 TUI 的完整报告入口：直接读诊断账本并展开 detail，
+        // 不走聊天分类器，也不受 account/style 参数影响。找不到再回落普通对话。
+        if (tryShowSavedReport(message, terminal)) return;
         // userId 与 web chat 同源（ChatAgent.DEFAULT_USER_ID）——用户画像不因客户端分叉。
         // 流式端点：delta 逐字渲染 + tool 轨迹实时 + result 复用 POST 同形状。
         var ids = new StringBuilder();

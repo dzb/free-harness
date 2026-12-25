@@ -86,7 +86,9 @@ final class ChatDiagnosisCommands {
             Map<String, Object> diag = existing.get();
             String report = formatDiagnosisResultFromMap(code, diag);
             LOG.info("Returning existing diagnosis for {}", code);
-            return ChatResponse.text("📊 " + code + " 的当日诊断结果：\n\n" + report);
+            return ChatResponse.textReport("📊 " + code + " 的当日诊断结果：\n\n" + report,
+                reportMap(diag, "当日诊断结果", true,
+                    "如需重新诊断请回复：重新诊断 " + code));
         }
 
         // 对话诊股 → PM 编排（不跑 DAG；结果落账本但标记 orchestration=pm-loop，
@@ -138,8 +140,46 @@ final class ChatDiagnosisCommands {
             ? "\n⚠️ 本次结果不完整（" + String.join(", ", outcome.result().failedNodes())
               + "）——如需完整诊断请回复「深度诊断 " + code + "」"
             : "\n💡 需要正式诊断（含投资计划/仓位/复盘跟踪）请回复「深度诊断 " + code + "」";
-        return ChatResponse.text("📊 " + code + " 的快速分析：\n\n" + body + degradedNote);
+        String reportHint = outcome.result() != null && outcome.result().degraded()
+            ? "如需完整诊断请回复「深度诊断 " + code + "」"
+            : "需要正式诊断（含投资计划/仓位/复盘跟踪）请回复「深度诊断 " + code + "」";
+        Map<String, Object> report;
+        if (outcome.isCached()) {
+            report = reportMap(outcome.cached().get(), "快速分析", false, reportHint);
+        } else {
+            report = reportMap(outcome.result(), "快速分析", false, reportHint);
+        }
+        if (report != null) report.put("investStyle", styleName);
+        return report != null
+            ? ChatResponse.textReport("📊 " + code + " 的快速分析：\n\n" + body + degradedNote, report)
+            : ChatResponse.text("📊 " + code + " 的快速分析：\n\n" + body + degradedNote);
 
+    }
+
+    /** 收集 TUI 结构化报告所需字段；不影响旧 text 回退路径。 */
+    private static Map<String, Object> reportMap(Map<String, Object> diag, String viewLabel,
+                                                  boolean detail, String hint) {
+        if (diag == null) return null;
+        var m = new java.util.LinkedHashMap<String, Object>(diag);
+        m.put("viewLabel", viewLabel);
+        m.put("detail", detail);
+        m.put("hint", hint == null ? "" : hint);
+        return m;
+    }
+
+    private static Map<String, Object> reportMap(com.jujin.harness.diagnosis.DiagnosisResult r,
+                                                  String viewLabel, boolean detail, String hint) {
+        if (r == null) return reportMap(Map.of(), viewLabel, detail, hint);
+        var m = new java.util.LinkedHashMap<String, Object>(toBriefMap(r));
+        m.put("failedNodes", r.failedNodes());
+        m.put("orchestration", r.orchestration());
+        m.put("dissentRuling", r.dissentRuling());
+        m.put("investmentPlan", r.investmentPlan());
+        m.put("tradingPlan", r.tradingPlan());
+        m.put("riskDebateSummary", r.riskDebateSummary());
+        m.put("debateSummary", r.debateSummary());
+        m.put("assumptions", r.assumptions());
+        return reportMap(m, viewLabel, detail, hint);
     }
 
     /** 无新材料且无显式账户时才复用同日正式报告；显式账户可能属于另一账户。 */

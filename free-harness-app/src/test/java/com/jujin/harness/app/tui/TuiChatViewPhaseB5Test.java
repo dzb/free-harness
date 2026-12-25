@@ -343,13 +343,13 @@ class TuiChatViewPhaseB5Test {
         assertTrue(text.contains("研究总监"), text);
         assertTrue(text.contains("工具调用 1"), "tool running 计数: " + text);
         assertTrue(text.contains("✓ 新闻"), text);
-        assertTrue(text.contains("事件已核验"), text);
         assertTrue(text.contains("✗ 终审 — boom"), text);
-        assertTrue(text.contains("诊断完成"), text);
+        assertTrue(text.contains("诊断结论"), text);
         assertTrue(text.contains("贵州茅台"), text);
         assertTrue(text.contains("买入"), text);
         assertTrue(text.contains("75%") && text.contains("20%"), text);
         assertTrue(text.contains("批价回升"), text);
+        assertFalse(text.contains("事件已核验"), "节点完成只更新 live 行，不能永久刷历史摘要: " + text);
     }
 
     // ── helpers ───────────────────────────────────────────────────
