@@ -88,7 +88,6 @@ final class TuiChatView {
 
     /** 折叠态的结尾摘要：次数 + 工具分布 + /trace 入口。 */
     private void printToolSummary(Terminal terminal) {
-        TuiTerminal.divider(terminal);
         var b = new AttributedStringBuilder();
         b.append("  🔧 本轮工具调用 " + state.turnToolCount() + " 次",
             TuiTheme.fg(TuiTheme.Role.MUTED));
@@ -271,7 +270,6 @@ final class TuiChatView {
                     String args = TuiJson.str(payloadObj, "args");
                     String ms = "";
                     state.addTurnToolCount(1);
-                    if (state.traceExpanded() && state.turnToolCount() == 1) TuiTerminal.divider(terminal);
                     state.turnToolCounts().merge(tool, 1, Integer::sum);
                     rememberTool("→ " + tool + (args.isBlank() ? "" : " " + args)
                         + (ms.isBlank() ? "" : "  " + ms + "ms"));
@@ -368,7 +366,7 @@ final class TuiChatView {
                     // APPROVAL_REQUEST 不是本轮终点：摘要等续跑流结束后合并打印，
                     // 否则会在嵌套的续跑流之后再打一次（真机表现为同一条摘要重复两遍）。
                     if (hasTools && !approvalRequest && !state.traceExpanded()) {
-                        // 折叠态摘要自带前导 divider；展开态由外层 chat() 的统一收尾 divider 封口。
+                        // 整轮唯一的收尾 divider 由外层 chat() 负责；这里不再在中间插线。
                         printToolSummary(terminal);
                     }
                 }
