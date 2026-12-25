@@ -25,6 +25,13 @@ class DiagnosisEventFeedTest {
     }
 
     @Test
+    void emitCarriesOptionalStockNameForTui() {
+        var feed = new DiagnosisEventFeed();
+        var e = feed.emit("600519", "贵州茅台", "BUY", 0.82, "x", false, null);
+        assertEquals("贵州茅台", e.get("name"));
+    }
+
+    @Test
     void failedEventIsTaggedAndCarriesError() {
         var feed = new DiagnosisEventFeed();
         var e = feed.emit("600519", null, null, null, true, "LLM 超时");

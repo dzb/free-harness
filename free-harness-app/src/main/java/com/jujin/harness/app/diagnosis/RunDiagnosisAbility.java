@@ -153,12 +153,14 @@ public final class RunDiagnosisAbility implements Ability {
                 future.whenComplete((r, err) -> {
                     if (err != null) {
                         if (inFlightCause(err) != null) return; // 同 key 竞争失败：已有在跑，不发失败事件
-                        events.emit(code, null, null, null, true,
+                        events.emit(code, name, null, null, null, true,
                             rootMessage(err));
                         return;
                     }
                     var result = r != null ? r.result() : null;
-                    events.emit(code,
+                    String eventName = result != null && result.tickerName() != null
+                        && !result.tickerName().isBlank() ? result.tickerName() : name;
+                    events.emit(code, eventName,
                         result != null && result.decision() != null ? result.decision().name() : null,
                         result != null ? result.confidence() : null,
                         result != null ? result.ticker() + "@" + result.date() : null,

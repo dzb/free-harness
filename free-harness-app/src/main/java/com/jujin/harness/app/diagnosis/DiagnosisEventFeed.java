@@ -42,14 +42,21 @@ public final class DiagnosisEventFeed {
         this(null);
     }
 
-    /** 记一条诊断完成/失败事件。{@code decision}/{@code confidence} 失败时可为 null。 */
+    /** 兼容旧调用：事件无股票名称。 */
     public Map<String, Object> emit(String code, String decision, Object confidence, String diagId,
                                     boolean failed, String error) {
+        return emit(code, null, decision, confidence, diagId, failed, error);
+    }
+
+    /** 记一条诊断完成/失败事件。{@code decision}/{@code confidence} 失败时可为 null。 */
+    public Map<String, Object> emit(String code, String name, String decision, Object confidence,
+                                    String diagId, boolean failed, String error) {
         var m = new LinkedHashMap<String, Object>();
         long s = seq.incrementAndGet();
         m.put("seq", s);
         m.put("type", failed ? "diagnosis.failed" : "diagnosis.done");
         m.put("code", code);
+        if (name != null && !name.isBlank()) m.put("name", name);
         m.put("decision", decision);
         m.put("confidence", confidence);
         m.put("diagId", diagId);
