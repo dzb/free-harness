@@ -197,6 +197,22 @@ class TuiCommandRouterPhaseB5Test {
     }
 
     @Test
+    void chatTurnClosesWithDividerAfterAnswer() throws Exception {
+        try (var f = new Fixture()) {
+            f.routes.put("chat/stream", body -> new Fixture.Resp(200, "text/event-stream",
+                "data: {\"event\":\"message.delta\",\"payload\":{\"index\":0,\"delta\":\"最终答案\\n\"}}\n"
+                    + "data: {\"event\":\"run.result\",\"payload\":{\"data\":{\"type\":\"TEXT\",\"text\":\"最终答案\"}}}\n\n"));
+            var chat = new TuiChatCommands(f.api, f.state, f.chatView, f.approvals);
+            chat.chat("你好", f.term);
+            f.term.writer().flush();
+            String text = f.output();
+            int answer = text.indexOf("最终答案");
+            assertTrue(answer >= 0, text);
+            assertTrue(text.lastIndexOf("──") > answer, "回答结束后要有收尾分割线: " + text);
+        }
+    }
+
+    @Test
     void chatAndSessionCommandsDelegate() throws Exception {
         try (var f = new Fixture()) {
             f.routes.put("session/new", body -> new Fixture.Resp(200, "application/json",

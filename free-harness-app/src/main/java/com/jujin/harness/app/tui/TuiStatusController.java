@@ -154,6 +154,7 @@ final class TuiStatusController {
     void pollDiagnosisEvents(Terminal terminal) {
         try {
             var d = TuiJson.Json.parse(api.getRaw("/api/diagnosis/events?after=" + state.diagnosisEventCursor(), 3));
+            boolean printed = false;
             if (d.get("events") instanceof List<?> evs) {
                 for (Object o : evs) {
                     if (!(o instanceof Map<?, ?> e)) continue;
@@ -162,6 +163,7 @@ final class TuiStatusController {
                     if (failed) {
                         TuiTerminal.err(terminal, "✗ " + code + " 诊断失败"
                             + (e.get("error") != null ? "：" + e.get("error") : ""));
+                        printed = true;
                         continue;
                     }
                     String decision = e.get("decision") != null ? String.valueOf(e.get("decision")) : "—";
@@ -171,8 +173,10 @@ final class TuiStatusController {
                             + (conf != null ? " · " + conf : "") + "）— 输入 \"" + code + "诊断结果\" 查看",
                             TuiTheme.fg(TuiTheme.Role.SUCCESS)).toAnsi());
                     terminal.flush();
+                    printed = true;
                 }
             }
+            if (printed) TuiTerminal.divider(terminal);
             if (d.get("cursor") instanceof Number n) state.setDiagnosisEventCursor(n.longValue());
         } catch (Exception ignored) {
             // 事件拉取失败不影响输入（下次再试）

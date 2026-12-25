@@ -157,6 +157,8 @@ class TuiStatusControllerTest {
         assertTrue(text.contains("82%"), text);
         assertTrue(text.contains("诊断失败") && text.contains("boom"), text);
         assertEquals(7L, state.diagnosisEventCursor());
+        String plain = text.replaceAll("\u001B\\[[0-9;]*m", "");
+        assertTrue(plain.strip().endsWith("─"), "异步诊断通知后要有分割线: " + plain);
     }
 
     @Test

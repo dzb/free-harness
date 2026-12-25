@@ -217,6 +217,7 @@ public final class TuiMain {
                 } else if (tui.state.pendingCallId() != null
                         && TuiApprovalView.approvalActionOf(line) != null) {
                     tui.approvals.respondPending(line, terminal);
+                    TuiTerminal.divider(terminal);
                     tui.status.markChatFinished();
                 } else {
                     tui.chatCommands.chat(line, terminal);
