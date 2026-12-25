@@ -211,8 +211,9 @@ class TuiCommandRouterPhaseB5Test {
             int answer = text.indexOf("最终答案");
             assertTrue(answer >= 0, text);
             assertTrue(text.lastIndexOf("──") > answer, "回答结束后要有收尾分割线: " + text);
-            assertEquals(1, text.lines().filter(l -> l.contains("──")).count(),
-                "一轮回答只保留最后一条分割线，中间不加线: " + text);
+            assertEquals(2, text.lines().filter(l -> l.contains("──")).count(),
+                "用户输入后、整轮输出结束后各一条强线，中间不加线: " + text);
+            assertTrue(text.indexOf("──") < answer, "用户输入与 agent 输出之间要有强分隔线: " + text);
             int summary = text.indexOf("本轮工具调用");
             assertTrue(summary > answer, text);
             int summaryStart = text.lastIndexOf('\n', summary) + 1;
@@ -250,7 +251,8 @@ class TuiCommandRouterPhaseB5Test {
             assertTrue(text.contains("▌投资计划") && text.contains("计划全文 here"), text);
             assertTrue(text.contains("▌多轮辩论") && text.contains("质疑全文"), text);
             assertTrue(text.contains("▌分析师报告") && text.contains("技术摘要"), text);
-            assertEquals(1, text.lines().filter(l -> l.contains("──")).count(), text);
+            assertEquals(2, text.lines().filter(l -> l.contains("──")).count(), text);
+            assertTrue(text.indexOf("──") < text.indexOf("诊断结论"), "用户输入与详情之间要有强分隔线: " + text);
 
             var chatRequests = f.requests.stream().filter(r -> r.contains("/api/chat/stream")).count();
             assertEquals(0, chatRequests, "诊断结果入口必须在 TUI 本地读账本，不再发起一轮 chat");

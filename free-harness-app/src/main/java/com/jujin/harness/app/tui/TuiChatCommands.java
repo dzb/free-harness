@@ -164,6 +164,7 @@ final class TuiChatCommands implements TuiCommandGroup {
         report.put("viewLabel", "dag".equals(TuiJson.str(report, "orchestration")) ? "完整诊断" : "快速分析");
         report.put("detail", true);
         report.put("hint", "以上为最新保存的报告 · 重新诊断请输入「深度诊断 " + code + "」");
+        TuiTerminal.divider(terminal);
         TuiDiagnosisReportRenderer.render(terminal, report);
         TuiTerminal.divider(terminal);
         return true;
@@ -214,6 +215,8 @@ final class TuiChatCommands implements TuiCommandGroup {
         if (ids.length() > 0)
             url.append("&attachmentIds=").append(java.net.URLEncoder.encode(ids.toString()));
         state.pendingAttachments().clear();
+        // 用户输入与后随的 agent 输出之间也保留一条同宽强线；尾部在同位置收口。
+        TuiTerminal.divider(terminal);
         try {
             chatView.streamChat(url.toString(), terminal);
         } finally {
